@@ -79,7 +79,7 @@ In addition, `Op1fKindHead`'s `shown(where, how)` callback notifies you of page 
 
 `host` identifies the instrument: `0` for synth, `1` for drum. Each instrument maintains its own selected sequencer, just like stock sequencers. If your sequencer is selected on both instruments, you receive callbacks for both one at a time, though only the currently active instrument ticks.
 
-**Callback rules.** `tick`, `key`, `run`, and `octave` follow the same rules as an input callback: no logging, no blocking, no firmware calls, and fast returns. Because `key` may run on the audio thread, a slow `key` handler directly stalls audio. These callbacks may call `op1f_note_on`, `op1f_note_off`, `op1f_note_bend`, `op1f_seq_restart`, `op1f_mask`, `op1f_unmask`, and `op1f_ms`. Accumulate diagnostic counters in memory and log them from your frame function.
+**Callback rules.** `tick`, `key`, `run`, and `octave` follow the same rules as an input callback: no logging, no blocking, no firmware calls, and fast returns. Because `key` may run on the audio thread, a slow `key` handler directly stalls audio. These callbacks may call `op1f_note_on`, `op1f_note_off`, `op1f_note_bend`, `op1f_note_on_at`, `op1f_seq_restart`, `op1f_mask`, `op1f_unmask`, and `op1f_ms`. Accumulate diagnostic counters in memory and log them from your frame function.
 
 `shown` and `playing` run on the display thread outside your frame function. Only store their state into single words—do not paint, update text, touch files, or open/close pages there.
 
@@ -170,15 +170,18 @@ Both helpers also transmit MIDI according to the unit's MIDI settings unless `fl
 
 Octave keys do not transpose notes your pack already started. If you want sounding notes to follow octave shifts, stop and restart them in your `octave` callback.
 
-## Three more helpers
+## Four more helpers
 
 | Helper | Behavior |
 | --- | --- |
 | `op1f_note_bend(card, note, cents)` | Pitch-bends one of your sounding notes on the synth (`cents` in `-4800` to `4800`; `0` returns to unbent pitch). The note retains its original note number for `op1f_note_off`. If the engine is also playing that pitch from a direct key press, both bend together. Always returns `0` on the drum |
+| `op1f_note_on_at(card, note, velocity, flags, cents)` | Triggers a note on the synth that starts at a pitch offset (`cents` in `-4800` to `4800`, as for `op1f_note_bend`; `0` is the unbent pitch). The pitch is passed to the engine together with the note-on, so it applies whichever voice the note gets. A bend sent right after `op1f_note_on` can be lost when the note does not get a free voice (mono, unison, or a stolen voice). Otherwise identical to `op1f_note_on`: same checks, tracking, and return values. Stop the note with `op1f_note_off`; `op1f_note_bend` can move it later. Always returns `0` on the drum. Requires base 50 (capability mark `op1f_note_at_1`) |
 | `op1f_seq_restart(card)` | Resets the clock phase to step 0, matching stock sequencers on a first key press. No-op when synced to an external clock. On the next tick, `pulse` restarts and `jumped` is nonzero; `count` continues uninterrupted |
 | `op1f_mask()`, `op1f_unmask(was)` | Enters and exits a brief critical section during which no other code on the unit runs. Pass the value returned by `op1f_mask()` back to `op1f_unmask()` |
 
-`op1f_note_bend` and `op1f_seq_restart` follow the same call-site rules and refusal behavior as the note helpers.
+`op1f_note_bend`, `op1f_note_on_at`, and `op1f_seq_restart` follow the same call-site rules and refusal behavior as the note helpers.
+
+A pack that calls `op1f_note_on_at` imports it as a required symbol, so a base older than 50 skips the pack and logs `nobody offers the name it needs`. The base also exports the capability mark `op1f_note_at_1` (a constant `1`) for packs that prefer to import the capability by its mark, like the other additions after level 10.
 
 **Keep masked sections to a few microseconds.** Never call base helpers or block inside a masked section. Read or update shared state inside the critical section, unmask, and then perform any helper calls. `echo`'s `tick` dequeues pending keys one at a time like this:
 

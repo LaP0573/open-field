@@ -684,7 +684,7 @@
   "0x8f008388": {
    "name": "note_on",
    "group": "notes",
-   "what": "Begins `note` at `velocity` on the instrument the unit is on, as a key does, and sends it out over MIDI. A `velocity` of -1 is taken as 127. A note above 127 stops the unit. `octave` counts on the drum only. `target` is where the MIDI goes, 0 for the unit's own settings; with `no_midi` not 0 nothing is sent. Our code hands 0 for `third`, `fourth`, `octave` and `target`.",
+   "what": "Begins `note` at `velocity` on the instrument the unit is on, as a key does, and sends it out over MIDI. A `velocity` of -1 is taken as 127. A note above 127 stops the unit. `octave` counts on the drum only. `target` is where the MIDI goes, 0 for the unit's own settings; with `no_midi` not 0 nothing is sent. `fourth` is 0 for the note's own pitch from the table, or a pitch word as `bend` takes it, which the note begins at. Our code hands 0 for `third`, `octave` and `target`, and 0 for `fourth` except from `op1f_note_on_at`, on the synth only.",
    "thread": "Ours: from a pack's sequencer calls: the sequencer thread, the key thread, the audio thread, a MIDI handler's thread."
   },
   "0x8f008518": {
