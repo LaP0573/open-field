@@ -79,9 +79,10 @@ From base 33 the base grows without a new level. A part adds helpers, a kind of 
 | 40 | Ready for the loader N2, which takes more pack files: the base reads that loader's numbers and offers it a second, longer list of cards ([below](#base-40-and-the-next-loader)). Under the first loader, N1, a unit runs as on base 39, but for one thing: a folder with too many pack files can still take a change that does not add files. Nothing for a pack to ask | none |
 | 41 | [More working memory](level-6.md#working-memory): the unit's spare memory first, then its heap as before; up to 32 MiB an ask and 64 asks in all | `op1f_memory_2`, for a pack that cannot do without these limits |
 | 42 | N2's longer list of cards: the base serves up to 128 of them ([below](#base-40-and-the-next-loader)). Under N1 a unit runs as on base 41. Nothing for a pack to ask | none |
-| 43 | [A drum engine](drum-engine.md): a pack's engine in the drum's engine list, riding the drum sampler; picked, its page stands on T1 with the keys and knobs offered to it first, and the drum sound's file keeps its name; one pack holds it | `op1f_drum_engine_1` |
+| 43 | [A drum engine](drum-engine.md): a pack's engine in the drum's engine list, riding the drum sampler; picked, its page stands on T1 with the keys and knobs offered to it first, and the drum sound's file keeps its name; from base 47 the base takes up to 128 of them from all packs | `op1f_drum_engine_1` |
 | 47 | [An effect's working memory is given back](level-8.md#working-memory) once nothing plays the effect there, and handed out again: browsing the unit's lists no longer uses it up. The base may hold 224 blocks for the packs' effects and engines at once, where it could take 16 a session (base 46: and one an engine). Nothing for a pack to ask | none |
 | 47 | [An LFO layer's wave](layers.md#an-lfo-layers-wave-base-47): a function of the pack's, called once a block for a place that rides the layer, which moves the effect's four knob values and a pack engine's eight for that block | `op1f_wave_1` |
+| 47 | Up to 128 [drum engines](drum-engine.md#the-ask) of all packs together, each its own entry of the drum's engine list; one pack held the one drum engine before. Nothing for a pack to ask | none |
 
 A pack with a card needs no entry for the base in its recipe's `works_with`: the mark says it. Faust's four packs in [open-field-packs](https://github.com/LaP0573/open-field-packs) name only each other there (`8 tracks` and `sidechain`, `fx train` and `lfo`), for the names they offer one another.
 
@@ -447,7 +448,7 @@ The base's lines tell how a pack fares on a unit. Each line of a log begins with
 | `op1f_engines` | `engine:` | Level 9: the packs' engines in the unit's list, which sound plays which, their memory, their period, their sounds and the unit's count of user sounds |
 | `op1f_sample` | `sample:` | Base 39: each drop a pack asked for, its end with the frames put in, a refusal and why, and the count of the unit's own drops into its sampler ([your engine's sample](sample.md#the-lines-the-base-writes)) |
 | `op1f_sample_restore` | `sample:` | Base 39: after a start, each cut put back into a sound that plays a pack's engine, or why not |
-| `op1f_drum` | `drum:` | Base 43: the drum engine in the drum's engine list, which drum sound rides it, and when a ride ends ([a drum engine](drum-engine.md#the-lines-the-base-writes)) |
+| `op1f_drum` | `drum:` | Base 43: the drum engines in the drum's engine list, which drum sound rides which, and when a ride ends ([a drum engine](drum-engine.md#the-lines-the-base-writes)) |
 | `op1f_tape_art` | `artwork` | A picture put together on the unit, and from what |
 | | `aud` | Every sixteenth second: the share of the processor the audio thread took, the longest block, and the blocks a second |
 | | `os heap:` | Every sixteenth second: how much of the firmware's own heap is free at its top, and the least it has been |
