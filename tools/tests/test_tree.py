@@ -197,6 +197,29 @@ class TheRecipes(unittest.TestCase):
         self.assertNotIn("op1f_drum_page_1", exports)
         self.assertIn("docs/drum-engine.md", pages())
 
+    def test_every_copy_of_the_count_of_engines_is_the_same(self):
+        # The engines of packs the base registers in all: the header for pack makers, the header the engines unit reads,
+        # the base's own blocks for them (base 47: the blocks it may hold at once, less the effects' at the instrument
+        # and the master and the runs'), the build's check and the install page's room all say one number.
+        def one(pattern, *parts):
+            found = re.findall(pattern, text(*parts), re.M)
+            self.assertEqual(len(found), 1, "%s: %s" % ("/".join(parts), pattern))
+            return int(found[0])
+        effects = one(r"\bOP1F_EFFECTS_MOST = (\d+)\b", "module", "build_r6e_card.h")
+        runs = one(r"\bRACKS = (\d+),", "module", "build_r6d_effects.cpp")
+        counts = {
+            "module/build_r6e_card.h": one(r"\bOP1F_ENGINES_MOST = (\d+)\b", "module", "build_r6e_card.h"),
+            "module/build_r6_card.h": one(r"\bOP1F_ENGINES_MOST = (\d+)\b", "module", "build_r6_card.h"),
+            "module/build_r5_base.h": one(r"\bOP1F_MEMORY_MORE = (\d+)\b", "module", "build_r5_base.h") - 2 * effects - runs,
+            "tools/pack_build.py": one(r"^ENGINE_VALUES_MOST, ENGINE_CYCLES_MOST, ENGINE_VOICE_MOST, ENGINES_MOST = \d+, \d+, 1 << 20, (\d+)\b",
+                                       "tools", "pack_build.py"),
+            "builder/room.mjs": one(r"^export const ENGINES_MOST = (\d+);", "builder", "room.mjs"),
+        }
+        self.assertEqual(len(set(counts.values())), 1, counts)
+        self.assertTrue(1 <= counts["module/build_r6e_card.h"] <= 255, counts)
+        self.assertIn("ENGINES = OP1F_ENGINES_MOST,", text("module", "build_r6d_engines.cpp"))
+        self.assertIn("MORE = OP1F_MEMORY_MORE,", text("module", "build_r5_memory.cpp"))
+
     def test_the_drum_s_pick_is_a_place_of_the_profile_with_the_synth_s_pick_s_sum(self):
         """The drum's engine pick begins with the same eight bytes as the synth's: one sum, two places, each its own room."""
         profile = load(PROFILE)

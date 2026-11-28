@@ -1,8 +1,9 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
-// Base 45 (R23), the base pack: base 44's effects unit, edited in place. An effect's working memory is given back once
+// Base 47, the base pack: base 46's effects unit, edited in place. An effect's working memory is given back once
 // nothing plays it, so that trying pack effects in the unit's lists no longer uses up the base's blocks (open-field issue
-// 80: the unit's lists put each effect the cursor rests on onto the place, and until base 44 each such effect kept its
-// block for the instrument or the master to the end of the session, with 16 blocks for all):
+// 80: the unit's lists put each effect the cursor rests on onto the place, and up to base 46 each such effect kept its
+// block for the instrument or the master to the end of the session, with 16 blocks for all (base 46: 144, shared with
+// the engines)):
 //   - at each frame, an instance (an effect's memory for the instrument, or for the master) that no place of its own rides
 //     stops being READY: from the next block on its place passes the sound dry, as it does for any effect it does not
 //     ride. Its block is given back to the memory unit (op1f_memory_less) once the audio thread's count of blocks
@@ -41,10 +42,10 @@
 // (the firmware's pick of that type's row, the words, the switch at the first frame after that pick has returned, the
 // master's at its return too), and a pick of the row the place
 // rides already, the type unchanged, picks nothing again. The page: the unit's own while the layer's choice is
-// OP1F_LAYER_PAGE_UNIT (stand() answers 0), the layer's for the screen of the type the place holds with
-// OP1F_LAYER_PAGE_OWN. The helpers op1f_layer_start, op1f_layer_end and op1f_layer_page serve kind 7 here and hand an
-// ask of kind OP1F_ASK_LFO to the LFO unit (weak names); the mark op1f_layer_1; at each frame's end, the LFO unit's
-// frame (weak). What base 30's unit said follows and holds.
+// OP1F_LAYER_PAGE_UNIT (stand() answers 0, but while its host's hosted page stands there: page_over), the layer's
+// for the screen of the type the place holds with OP1F_LAYER_PAGE_OWN. The helpers op1f_layer_start, op1f_layer_end
+// and op1f_layer_page serve kind 7 here and hand an ask of kind OP1F_ASK_LFO to the LFO unit (weak names); the mark
+// op1f_layer_1; at each frame's end, the LFO unit's frame (weak). What base 30's unit said follows and holds.
 //
 // Step R6d, base 30, the release's base: the effects unit's sibling. A sibling of base 29's effects unit (base
 // 29), which stays as it was: everything of it is here as it was, its stubs are still module/build_r5_effects.s, and
@@ -174,7 +175,7 @@ enum { OP1F_EFFECT_LAYER = 4, OP1F_ASK_LFO = 11, OP1F_LAYER_PAGE_UNIT = 0, OP1F_
 // R22 (base 44): the words of base 44's part "hosted pages" this unit uses.
 #ifndef OP1F_BUILD_R6E_CARD_H
 enum : unsigned { OP1F_PLACE_NONE = 0xffffffffu };
-enum { OP1F_HOSTED_KEPT_MOST = 44, OP1F_HOSTED_PAGE_UP = 256, OP1F_EFFECT_HOSTED_AT = 184, OP1F_EFFECT_HOSTED_BYTES = 188, OP1F_HOSTED_WAGONS = 1,
+enum { OP1F_HOSTED_KEPT_MOST = 44, OP1F_HOSTED_PAGE_UP = 256, OP1F_HOSTED_PAGE_READY = 512, OP1F_EFFECT_HOSTED_AT = 184, OP1F_EFFECT_HOSTED_BYTES = 188, OP1F_HOSTED_WAGONS = 1,
        OP1F_KEEP_HOSTED = 16 };
 #endif
 
@@ -393,23 +394,23 @@ static u32 waiting;
 static u32 wait_type[PLACES], wait_from[PLACES], wait_frames[PLACES];
 
 enum { NONE = 0, CLEARING = 1, READY = 2, REFUSED = 3, WIPING = 4, LEAVING = 5 };   // R16: WIPING, a run's kept memory cleared again for its new place
-// R23: LEAVING, an instance no place rides, whose block waits to be given back; `left_at` the audio thread's count of
+// Base 47: LEAVING, an instance no place rides, whose block waits to be given back; `left_at` the audio thread's count of
 // blocks when it began to wait; `unreset` 1 while a block handed over anew waits for its effect's `reset`. `whose`, the
-// name on the memory unit's lines, holds 49 characters at most ("place 7 of '...'" with a name of 15 for a run): R23 took
+// name on the memory unit's lines, holds 49 characters at most ("place 7 of '...'" with a name of 15 for a run): base 47 took
 // eight of its 64 bytes for the two words, so that a run's record keeps its size.
 struct Instance { int handle; void* volatile state; volatile u32 status; char whose[56]; u32 left_at; volatile u32 unreset; };
-static_assert(sizeof(Instance) == 76, "an instance as big as base 44's");
+static_assert(sizeof(Instance) == 76, "an instance as big as base 46's");
 static Instance instances[EFFECTS][2];                 // an effect's working memory for the instrument, and for the master
 static_assert((u32)EFFECTS <= 32u, "a bit an effect in a word");
-// R23: every block the base may hold at once, what module/build_r5_base.h counts for OP1F_MEMORY_MORE: one an effect at
+// Base 47: every block the base may hold at once, what module/build_r5_base.h counts for OP1F_MEMORY_MORE: one an effect at
 // the instrument and at the master, one a run inside a pack, one an engine.
 static_assert(2u * (u32)EFFECTS + (u32)RACKS + (u32)OP1F_ENGINES_MOST <= (u32)OP1F_MEMORY_MORE, "the base's blocks held at once");
 
-// R23: the audio thread's count of blocks, the measuring unit's (module/build_r2_measure.cpp; module/m2_measure.s adds 1
+// Base 47: the audio thread's count of blocks, the measuring unit's (module/build_r2_measure.cpp; module/m2_measure.s adds 1
 // to `count` once a block's work has returned). Weak: without it the effects' blocks are never given back.
 struct AudioCounters { u32 busy, count, peak; };
 extern "C" volatile AudioCounters op1f_audio OP1F_NAMED("op1f_audio") __attribute__((weak));
-// R23: the blocks an instance no place rides keeps its memory for, from its first frame unridden: about 1.5 s. A block
+// Base 47: the blocks an instance no place rides keeps its memory for, from its first frame unridden: about 1.5 s. A block
 // that read its state before has ended once the count moved by one; the rest is for a pick that comes straight back.
 static const u32 LINGER = 1024u;
 
@@ -704,7 +705,7 @@ static void* ready_state(u32 r, u32 index, const Wrap* w, u32 place, int* ok) {
     const Instance* in = &instances[r - 1u][index];
     if (in->status != (u32)READY) return 0;
     void* state = in->state;
-    if (e->table->reset != 0 && (reset_seq[index] != w->seq || in->unreset)) return 0;   // R23: unreset, a block handed over anew
+    if (e->table->reset != 0 && (reset_seq[index] != w->seq || in->unreset)) return 0;   // base 47: unreset, a block handed over anew
     *ok = 1;
     return state;
 }
@@ -1672,17 +1673,17 @@ static void first_frame() {
     unit.countdown = PERIOD_FRAMES;
 }
 
-// R23: an instance of the instrument's or the master's (not a run's, which op1f_rack_ready resets itself).
+// Base 47: an instance of the instrument's or the master's (not a run's, which op1f_rack_ready resets itself).
 static inline int of_a_place(const Instance* in) {
     return in >= &instances[0][0] && in < &instances[0][0] + 2u * (u32)EFFECTS;
 }
 
-// An instance's working memory asked, or polled while it is cleared. Answers its status. R23: a block handed over anew
+// An instance's working memory asked, or polled while it is cleared. Answers its status. Base 47: a block handed over anew
 // to an instance of a place is held back until its effect's `reset` has returned (`unreset`).
 static u32 make_ready(Instance* in, const Effect* e, const char* for_what) {
     if (in->status == (u32)READY || in->status == (u32)REFUSED) return in->status;
     if (in->status == (u32)WIPING) return CLEARING;                                 // R16: a run's kept memory, cleared again at the frames (rack_wipe)
-    if (in->status == (u32)LEAVING) {                                               // R23: ridden again before its block went back: as it was
+    if (in->status == (u32)LEAVING) {                                               // base 47: ridden again before its block went back: as it was
         in->status = READY;
         return READY;
     }
@@ -1701,7 +1702,7 @@ static u32 make_ready(Instance* in, const Effect* e, const char* for_what) {
         in->handle = op1f_memory_more(e->state_bytes, e->state_align, in->whose);
         if (in->handle <= 0) {
             in->status = REFUSED;
-            op1f_log(1, LOG_FILE, 9, "effect: '%s' has no room for %s: %s", e->name, for_what, op1f_memory_refusal());   // R23: the memory unit's reason
+            op1f_log(1, LOG_FILE, 9, "effect: '%s' has no room for %s: %s", e->name, for_what, op1f_memory_refusal());   // base 47: the memory unit's reason
             return REFUSED;
         }
         in->status = CLEARING;
@@ -1709,7 +1710,7 @@ static u32 make_ready(Instance* in, const Effect* e, const char* for_what) {
     void* block = op1f_memory_block(in->handle);
     if (block == 0) return CLEARING;
     in->state = block;
-    in->unreset = of_a_place(in) && e->table->reset != 0 ? 1u : 0u;                 // R23: held back until its `reset` has returned
+    in->unreset = of_a_place(in) && e->table->reset != 0 ? 1u : 0u;                 // base 47: held back until its `reset` has returned
     BARRIER();                                                                      // the state before the word that hands it over
     in->status = READY;
     op1f_log(3, LOG_FILE, 8, "effect: '%s' has %u bytes for %s at 0x%08x", e->name, e->state_bytes, for_what, (u32)block);
@@ -1857,14 +1858,14 @@ static u32 rack_spare(u32 effect) {
     return 0;
 }
 
-// R23: whether the memory a record keeps holds `e`'s: as big, on its alignment.
+// Base 47: whether the memory a record keeps holds `e`'s: as big, on its alignment.
 static int rack_fits(const Rack* k, const Effect* e) {
     return k->in.state != 0 && effects[k->effect].state_bytes >= e->state_bytes && ((u32)k->in.state & (e->state_align - 1u)) == 0;
 }
 
 // At 64 records: any spare record without memory, else a spare one whose memory fits `effect` (as big, on its
 // alignment: it is cleared again and kept, the review: no block left behind, since the heap gives nothing back), else
-// (R23) any spare one, whose block is given back and a new one asked; or 0, "no room" as before base 38.
+// (base 47) any spare one, whose block is given back and a new one asked; or 0, "no room" as before base 38.
 static u32 rack_spare_any(u32 effect) {
     for (u32 i = 0; i < rack_count; ++i) {
         u32 status = racks[i].in.status;
@@ -1874,7 +1875,7 @@ static u32 rack_spare_any(u32 effect) {
     if (e->state_bytes != 0)
         for (u32 i = 0; i < rack_count; ++i)
             if (rack_idle(i) && racks[i].in.status == (u32)READY && rack_fits(&racks[i], e)) return i + 1u;
-    for (u32 i = 0; i < rack_count; ++i)                                            // R23: any spare one: its block given back (rack_take)
+    for (u32 i = 0; i < rack_count; ++i)                                            // base 47: any spare one: its block given back (rack_take)
         if (rack_idle(i) && racks[i].in.status == (u32)READY) return i + 1u;
     return 0;
 }
@@ -1894,7 +1895,7 @@ static void rack_take(Rack* k, u32 slot, u32 which, u32 effect) {
         k->in.state = 0;
         k->in.handle = 0;
         BARRIER();
-        if (held) op1f_memory_less(handle, k->whose);                               // R23: given back (until base 44 it was left behind)
+        if (held) op1f_memory_less(handle, k->whose);                               // base 47: given back (up to base 46 it was left behind)
     }
     budget_rearm(&k->budget);
     k->slot = slot;
@@ -2006,6 +2007,12 @@ static int page_live() {
 // Is record i's page the one on the screen?
 static int page_holds(u32 i) {
     return page.up && page.record == i + 1u && page_live();
+}
+
+// Does the hosted page stand for `place`, which rides the layer `l`: its host asked for it on that layer and place, and
+// it is live (page_live)? Then the place stands in (stand()) whatever the layer's page choice, UNIT or OWN.
+static int page_over(const Effect* l, u32 place) {
+    return page.host == l->slot + 1u && page.ask == l->ask && page.place == place && page_live();
 }
 
 // The turns noted moved onto the page's words, as the unit's knob would move them: a 128th of the knob's row a step,
@@ -2154,7 +2161,7 @@ static EFFECTS_APART u32 lent_riding(const Effect* e) {
     return bits;
 }
 
-// R23: an instance's block given back to the memory unit; the instance asks anew at its next ride. Its status first: no
+// Base 47: an instance's block given back to the memory unit; the instance asks anew at its next ride. Its status first: no
 // thread reads the block once it is not READY (the caller waited for the blocks that might have).
 static EFFECTS_APART void give_back(Instance* in) {
     int handle = in->handle;
@@ -2166,7 +2173,7 @@ static EFFECTS_APART void give_back(Instance* in) {
     op1f_memory_less(handle, in->whose);
 }
 
-// R23: the instances no place of their own rides (the instrument's: places 0 to 15; the master's: 16). Ridden: one
+// Base 47: the instances no place of their own rides (the instrument's: places 0 to 15; the master's: 16). Ridden: one
 // waiting to give its block back is READY again, its memory as it was. Not ridden: a READY one waits LINGER blocks of
 // the audio thread, then gives its block back; one being cleared gives it back now; a refusal ends, for another try at
 // the next ride. The display thread, after the rides are settled.
@@ -2293,7 +2300,7 @@ static void frame_work() {
     }
     for (u32 p = 0; p < (u32)PLACES; ++p)                                           // a member refused with OP1F_NOT_NOW, of a place that rides no more
         if (places[p].member_dirty && riding(p) == 0) write_member(p);
-    instances_leave();                                                              // R23
+    instances_leave();                                                              // base 47
     for (u32 index = 0; index < 2u; ++index) {                                      // `reset` for a build that rides
         const Wrap* w = (const Wrap*)RD32(EFFECT_WORD + 4u * index);
         if (w != &wraps[index][0] && w != &wraps[index][1]) continue;
@@ -2302,10 +2309,10 @@ static void frame_work() {
         if (r == 0) continue;
         const Effect* e = &effects[r - 1u];
         Instance* in = &instances[r - 1u][index];
-        if (reset_seq[index] == w->seq && !in->unreset) continue;                   // R23: or a block handed over anew
+        if (reset_seq[index] == w->seq && !in->unreset) continue;                   // base 47: or a block handed over anew
         if (in->status != (u32)READY) continue;
         if (e->table->reset) call_reset(e, place, in->state);
-        BARRIER();                                                                  // R23: `reset` has returned before the word that lets the block play
+        BARRIER();                                                                  // base 47: `reset` has returned before the word that lets the block play
         in->unreset = 0;
         reset_seq[index] = w->seq;
     }
@@ -2332,8 +2339,8 @@ static int stand(Op1fStanding* out, unsigned* mode, unsigned* screen, int asked)
     if (e == 0) return 0;
     u32 shown = e->screen;
     if (is_layer(e)) {                                                              // R11: the unit's page, or the layer's for the type the place holds
-        u32 type = place_type(place);
-        if (e->page != (u32)OP1F_LAYER_PAGE_OWN || type >= (u32)STOCK_COUNT || stock_screens[type] == 0) return 0;
+        u32 type = place_type(place);                                               // (or its host's hosted page there, whatever the choice: page_over)
+        if ((e->page != (u32)OP1F_LAYER_PAGE_OWN && !page_over(e, place)) || type >= (u32)STOCK_COUNT || stock_screens[type] == 0) return 0;
         shown = stock_screens[type];
     } else if (place_type(place) != e->type) {
         return 0;
@@ -3061,6 +3068,13 @@ extern "C" int op1f_rack_kept(const Op1fCard* card, unsigned which, char* out, u
     return (int)n;
 }
 
+// OP1F_HOSTED_PAGE_READY while the hosted page stands at `place` now, on top or under another page: stand()'s test with
+// the screen asked (page_over, the screen of the type the place holds asked there).
+static u32 page_ready(const Effect* l, u32 place) {
+    u32 type = place_type(place);
+    return type < (u32)STOCK_COUNT && stock_screens[type] != 0 && op1f_screen_asked == stock_screens[type] && page_over(l, place) ? (u32)OP1F_HOSTED_PAGE_READY : 0u;
+}
+
 extern "C" int op1f_rack_page(const Op1fCard* card, unsigned ask, unsigned which, int* words) {
     int slot = slot_of(card);
     if (slot < 0) return OP1F_BAD_NAME;
@@ -3085,7 +3099,7 @@ extern "C" int op1f_rack_page(const Op1fCard* card, unsigned ask, unsigned which
         page.changed = 0;
         for (u32 i = 0; i < 4u; ++i) page.words[i] = (u32)words[i];
         page.asked = unit.frames;
-        return page.up ? (int)OP1F_HOSTED_PAGE_UP : 0;
+        return (int)((page.up ? (u32)OP1F_HOSTED_PAGE_UP : 0u) | page_ready(l, place));
     }
     page_move();
     u32 changed = page.changed;
@@ -3095,7 +3109,7 @@ extern "C" int op1f_rack_page(const Op1fCard* card, unsigned ask, unsigned which
     }
     page.changed = 0;
     page.asked = unit.frames;
-    return (int)(changed | (page.up ? (u32)OP1F_HOSTED_PAGE_UP : 0u));
+    return (int)(changed | (page.up ? (u32)OP1F_HOSTED_PAGE_UP : 0u) | page_ready(l, place));
 }
 
 extern "C" int op1f_effects_hosted(unsigned place, Op1fStanding* out) {

@@ -101,7 +101,7 @@ Your `process` gets the values in your own numbers, as the knobs, the LFOs and t
 | `playing` | Not 0 while the tape plays |
 | `state` | Your working memory for this place, or 0 when you asked none |
 
-The block lives for the call only. Never keep it, or the buffers' addresses, or `state`: your memory is yours while the base hands it to you, in `process` and in `reset`. From base 45 it goes to another effect once nothing plays yours there.
+The block lives for the call only. Never keep it, or the buffers' addresses, or `state`: your memory is yours while the base hands it to you, in `process` and in `reset`. From base 47 it goes to another effect once nothing plays yours there.
 
 **The rules on the audio thread are level 6's, whole.** Nothing allocated, no file, no waiting, no line in the log, nothing of the firmware's. No division by a number that isn't a power of two, no 64-bit multiply, no floating point. **Hold every sum at full scale.** At most 1 KiB of stack (`OP1F_STAGE_STACK_MOST`), so a delay line lives in your working memory, never in a local. Of the base's helpers, `process` may call `op1f_memory`, `op1f_stage`, `op1f_mask`, `op1f_unmask` and `op1f_rack_run`. Count what you want to say and say it from your frame function.
 
@@ -148,7 +148,7 @@ static inline int add_held(int a, int b) {
 
 Each is cleared to 0 over the frames after it's taken, a quarter of a megabyte a frame, and the place passes the sound dry until it's handed over. **When it's refused**, the log says why, that place passes the sound dry, and your page says `no room`. `state` is 0 when you asked none.
 
-**From base 45 a block is given back** once nothing rides your effect there: the sound's block once no synth or drum sound rides it, the master's once the master rides another effect, and a run's when another effect takes the run over and the memory does not fit it (a run's memory that fits is handed on, cleared again, as before). The base waits about a second and a half first (1,024 blocks of the sound), so a pick that comes straight back finds your memory as it was. After that, the next ride takes a block anew: cleared to 0, and `reset` is called before its first block, as at the first ride. So the unit's lists can be browsed for as long as the owner likes: the effects the cursor passed over give their memory back. A refusal holds until nothing rides your effect there; the next ride asks again. Before base 45 a block was kept to the end of the session, and the base had 16 of them for every pack's effects and engines together.
+**From base 47 a block is given back** once nothing rides your effect there: the sound's block once no synth or drum sound rides it, the master's once the master rides another effect, and a run's when another effect takes the run over and the memory does not fit it (a run's memory that fits is handed on, cleared again, as before). The base waits about a second and a half first (1,024 blocks of the sound), so a pick that comes straight back finds your memory as it was. After that, the next ride takes a block anew: cleared to 0, and `reset` is called before its first block, as at the first ride. So the unit's lists can be browsed for as long as the owner likes: the effects the cursor passed over give their memory back. A refusal holds until nothing rides your effect there; the next ride asks again. Before base 47 a block was kept to the end of the session, and the base had 16 of them for every pack's effects and engines together (base 46: and one an engine).
 
 ## Starting anew: `fresh` and `reset`
 
@@ -289,6 +289,8 @@ The pack tool then writes the ask's table 188 bytes long: the picture's word at 
 
 **A train of your own** calls three helpers from its frame function, and names the mark `op1f_hosted_1`: `op1f_rack_place` says which sound a wagon plays for and hands it its kept settings, before `op1f_rack_ready`; `op1f_rack_kept` gives back what the effect's pack wrote, to save with the wagon; `op1f_rack_page` asks for the effect's page for one wagon, once a frame, and hands the knob words that page changed.
 
+Since base 45 (release 0.27) that page comes up whatever page your layer chose with `op1f_layer_page`, the unit's or your own. If your train draws a page of its own over the unit's (as `fx train` does on the master, over the mixer), the page you asked for lies under yours. `op1f_rack_page`'s answer then carries `OP1F_HOSTED_PAGE_READY` (512): close your page, and the effect's page comes up. A base before 45 never sets that bit, so a train that waits for it shows nothing new there.
+
 ## Two packs, and your pack's own places
 
 - **Two effects of two packs** play together at two places: one on a sound and one on the master, or each on different sounds. At one place there's one effect, as on the unit.
@@ -308,8 +310,8 @@ Places are said as `synth 1` to `synth 8`, `drum 1` to `drum 8` and `the master`
 | `effect: <place> rides '<name>', whose pack is not here: ...` | A sound or the master saved with an effect whose pack is away: it plays dry |
 | `effect: '<name>' has <bytes> bytes for <place> at ...` | Your working memory for that place |
 | `effect: '<name>' has no room for <place>: ...` | Why not: the reason of the memory unit's line before it |
-| `memory: <name> for <place> is given <bytes> bytes at ...` | The block for that place, new; `... again, a block of <n> bytes given back` when it is one given back before (base 45) |
-| `memory: <name> for <place> gives back <bytes> bytes at ...` | Nothing rides your effect there any more (base 45) |
+| `memory: <name> for <place> is given <bytes> bytes at ...` | The block for that place, new; `... again, a block of <n> bytes given back` when it is one given back before (base 47) |
+| `memory: <name> for <place> gives back <bytes> bytes at ...` | Nothing rides your effect there any more (base 47) |
 | `effect: '<name>' this period: ...` | Through the base's quiet gate: calls, the most cycles, the average, and calls over what you declared |
 | `effect: '<name>' at <place> is switched off until ...: ...` | The call that went too far, or how many went over in one second, against what you declared. Until `an effect is picked there again` at a sound or the master, `it is picked there again` at another pack's place |
 | `effect: '<name>' value <n> '<value>' stands at <v>: the knob row of <effect> has no span` | A knob of the effect yours stands on doesn't move, so that value stays at its `start` |
