@@ -1,8 +1,8 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
 // Base 46: 128 engines of packs in all (OP1F_ENGINES_MOST; 8 before), and every table safe up to 255: a ride's mark of an
 // engine that is away above every ride, the period's figures in each engine's record (not on the display thread's
-// stack), a flag an engine for the folder's line, two lines of the store an engine, and an engine whose sounds are done
-// for the start passed by at a frame in one byte.
+// stack), two lines of the store an engine, an engine whose sounds are done for the start passed by at a frame in one
+// byte, one engine's sounds checked a frame, and the start's lines of the engines past the sixteenth said in one line.
 // Step R6d, base 30, the release's base: the engines unit's sibling. A sibling of base 29's engines unit,
 // which stays as it was: everything of it is here as it was, its stubs are still module/build_r6_engines.s, and these
 // are added or changed:
@@ -192,7 +192,7 @@ enum {
     DSYNTH = 12, NAME = OP1F_KIND_NAME, SOUND_NAME = 24, TABLE_BYTES = 284, BLOCK_BYTES = 52, FRAMES = 128, RATE = 88200,
     CARDS = OP1F_SLOTS_MOST, CARD_4_BYTES = OP1F_CARD_LEVEL_4_BYTES, ROW_BYTES = 64, KNOB_BYTES = 8, RECORD_BYTES = 52,
     KIND_INT = 1, KIND_UINT = 2, KIND_STRING = 4, KIND_ARRAY = 6, KIND_OBJECT = 7, KIND_AT = 4, MEMBER_ROOM = 64,
-    ASIDES_KEPT = 16, RIDE_LINES = 32, PERIOD_FRAMES = 256, ALIGN_LEAST = 4, CALL_SHOWN = OP1F_CALL_SHOWN,
+    ASIDES_KEPT = 16, SAID_ONE_BY_ONE = 16, RIDE_LINES = 32, PERIOD_FRAMES = 256, ALIGN_LEAST = 4, CALL_SHOWN = OP1F_CALL_SHOWN,
     RIDE_AWAY = 0x10000, SOUND_ROOM = OP1F_ENGINE_SOUND_MOST + 64, PATH = 96, SOUNDS = OP1F_ENGINE_SOUNDS_MOST,
     DEPTH_MOST = 4, WRITTEN_SAID = 32,
     USER_MOST = 500, USER_CLASSIC = 100, USER_FREE = 20,  // R6d: the firmware's limits of user sounds; what stays free for the owner's saves
@@ -1212,7 +1212,8 @@ static void poll_memory(Engine* e) {
     e->state = (u8*)block;
     BARRIER();                                                                      // the memory before the word that hands it over
     e->memory = READY;
-    op1f_log(3, LOG_FILE, 9, "engine: '%s' has %u bytes for its six voices at 0x%08x", e->name, (u32)VOICES * e->stride, (u32)block);
+    if (e->number < (u32)SAID_ONE_BY_ONE)                                           // base 46: the memory unit's own line names every one
+        op1f_log(3, LOG_FILE, 9, "engine: '%s' has %u bytes for its six voices at 0x%08x", e->name, (u32)VOICES * e->stride, (u32)block);
 }
 
 static void store_read();
@@ -1288,11 +1289,16 @@ static void first_frame() {
         return;
     }
     op1f_engines_awake = 1;
-    for (u32 k = 0; k < n; ++k) {
+    // Base 46: the first SAID_ONE_BY_ONE engines one line each, the others in one line, so that many engines do not
+    // crowd the start's first lines out of the log's file.
+    for (u32 k = 0; k < n && k < (u32)SAID_ONE_BY_ONE; ++k) {
         Engine* e = &engines[k];
         op1f_log(3, LOG_FILE, 11, "engine: '%s' of '%s' rides dsynth, entry %u of the engine list, %u cycles a voice declared, %u bytes a voice", e->name,
                  op1f_cards_2.slots[e->slot].card->name, (u32)ID_FIRST + k, e->cycles, e->voice_bytes);
     }
+    if (n > (u32)SAID_ONE_BY_ONE)
+        op1f_log(3, LOG_FILE, 11, "engine: %u more ride dsynth, entries %u to %u of the engine list, from '%s' to '%s': not said one by one",
+                 n - (u32)SAID_ONE_BY_ONE, (u32)ID_FIRST + (u32)SAID_ONE_BY_ONE, (u32)ID_FIRST + n - 1u, engines[SAID_ONE_BY_ONE].name, engines[n - 1u].name);
     if (n) map_all();
     if (n) say_count();                                                             // R6d: the room for the engines' sounds
     for (u32 k = 0; k < n; ++k) give_memory(&engines[k]);
@@ -1991,7 +1997,6 @@ static u32 sounds_next;                                // the engine whose sound
 static u32 room[ENGINES];                              // R6d: 0 not weighed this start, ROOM_GIVEN, ROOM_REFUSED
 static u32 room_taken;                                 // the sounds given room this start: the firmware counts them from the next
 static u32 sounds_written[ENGINES];                    // this start's, an engine
-static u8 owners_said[ENGINES];                        // base 46: a flag an engine (a bit of one word before): its "not one the base made" line was said
 static u32 sound_failures[ENGINES];
 static u8 settled[ENGINES];                            // base 46: 1 when nothing more of the engine's sounds is done this start, so that a frame passes it by
 
@@ -2050,7 +2055,11 @@ static void sounds_frame() {
         // byte: no sounds, three failures, a sound the base cannot write, no line in the store, this version's sounds all
         // written, no room this start.
         if (e->table->sounds == 0 || sound_failures[k] >= 3u || room[k] == (u32)ROOM_REFUSED) { settled[k] = 1; continue; }
-        check_sounds(e);
+        if (e->sounds_checked == 0) {                                               // base 46: one engine's sounds checked a frame
+            check_sounds(e);
+            if (e->sounds_checked != 1u) settled[k] = 1;
+            return;
+        }
         if (e->sounds_checked != 1u) { settled[k] = 1; continue; }
         Kept* st = kept_of(e->name);
         if (st == 0 || st->version == e->version) { settled[k] = 1; continue; }
@@ -2058,10 +2067,8 @@ static void sounds_frame() {
         folder_path(folder, e, 0);
         int there = STOCK_IS_FOLDER(folder);
         if (there && !st->made) {                                                   // a folder of the owner's: never touched
-            if (owners_said[k] == 0) {
-                owners_said[k] = 1;
-                op1f_log(2, LOG_FILE, 17, "engine: '%s' writes no sounds: the folder synth_presets/%s is not one the base made", e->name, e->name);
-            }
+            settled[k] = 1;                                                         // base 46: said once, then passed by for the start
+            op1f_log(2, LOG_FILE, 17, "engine: '%s' writes no sounds: the folder synth_presets/%s is not one the base made", e->name, e->name);
             continue;
         }
         if (room[k] == 0) {                                                         // R6d: the room weighed first, once a start, a frame of its own

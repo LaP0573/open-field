@@ -102,8 +102,9 @@ enum { MOST = 64, MORE = 16, ENGINES = 128, OWN = MORE + ENGINES, RECORDS = MOST
 //   SPARE_BYTES  the spare memory, both stretches (OP1F_MEMORY_SPARE)
 //   MOST, MORE   how many asks the packs may make (OP1F_MEMORIES_MOST), and the base for its own (as base 40)
 //   ENGINES      base 46: one more of the base's own for each engine of the packs (OP1F_ENGINES_MOST of
-//                module/build_r6e_card.h, 128 from base 46, 8 before), so that the engines' voices never take the
-//                effects' blocks: OWN in all
+//                module/build_r6e_card.h, 128 from base 46, 8 before): OWN in all, one pool. The engines keep theirs
+//                because they all ask at the cards unit's first frame, before any effect asks; effects may then use
+//                whatever the engines left of it, so with few engines more than sixteen
 static const u32 BYTES_MOST = 32u << 20, HEAP_MOST = 16u << 20, EARLY_MOST = (u32)OP1F_MEMORY_MOST, SPARE_BYTES = 100401152u;
 static const u32 KEPT = (u32)OP1F_MEMORY_KEPT, ALIGN_MOST = (u32)OP1F_MEMORY_ALIGN_MOST;
 static const u32 BASES = 0xffffffffu;                  // the slot of a record of the base's own: no card's
