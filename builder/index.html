@@ -2015,7 +2015,7 @@
     for (const f of set.unknown) key("var(--soft)", f.replace(/\.pack$/i, ""), "room not known");
     const free = room.bytes - set.bytes;
     key(null, free >= 0 ? "free" : "over the room", kb(Math.abs(free)) + " · " + pc(Math.abs(free)), free >= 0 ? "" : "off");
-    // the pack files, engines and effects, against what the unit takes
+    // the pack files, engines, drum engines and effects, against what the unit takes
     const nums = el("div", "nums");
     const num = (label, value, most, known, why) => {
       const s = el("span", value > most ? "warn" : "");
@@ -2026,6 +2026,7 @@
     const count = after ? fig.files.after : fig.files.now;
     num("pack files", count, room.files, true, "Your OP-1 takes " + room.files + " pack files at most.");
     num("engines", set.engines, R.ENGINES_MOST, set.asksKnown, "The base takes " + R.ENGINES_MOST + " engines of all packs together and sets the others aside.");
+    num("drum engines", set.drums, R.DRUM_ENGINES_MOST, set.asksKnown, "The base takes " + R.DRUM_ENGINES_MOST + " drum engines of all packs together and sets the others aside.");
     num("effects", set.effects, R.EFFECTS_MOST, set.asksKnown, "The base takes " + R.EFFECTS_MOST + " effects of all packs together and sets the others aside.");
     const note = el("p", "note");
     if (set.unknown.length) note.textContent = (set.unknown.length === 1 ? "One file is" : set.unknown.length + " files are") + " not counted: the page reads only its own base.pack, the files of the list and the files you pick on this computer.";
