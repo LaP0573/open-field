@@ -1,24 +1,24 @@
-# Level 9: a synth engine of your own
+# Level 9: custom synth engines
 
-Level 9 lets your pack add a synth engine to the unit's own list of engines. You pick it with **shift** and **T1** on a synth sound, as you'd pick `fm` or `string`. Every key then plays your engine, T1 shows its page, the four knobs turn its values (and with **shift** four more), the LFOs move them, and saving the sound keeps it. Your engine can bring sounds of its own too, and they show up in the unit's sound list in a folder named after it. Your pack changes no place of the firmware for any of that.
+Level 9 lets your pack register a synth engine in the OP-1 Field's built-in engine list. Select it with **shift** + **T1** on a synth patch, just like `fm` or `string`. Keyboard notes play your engine, T1 opens its page, the four knobs adjust parameters 1–4 (and **shift** + knobs adjust 5–8), LFOs modulate them, and saving a patch preserves it. An engine can also bundle preset patches, which appear in the sound browser under a folder named after the engine—all without your pack patching the firmware directly.
 
-The words of the interface are in the header `module/build_r6e_card.h`. Where this page and the header disagree, the header is right.
+The API definitions are in `module/build_r6e_card.h`. If this document and the header disagree, the header is authoritative.
 
 ## The two examples: `pluck` and `fold`
 
-[`pluck`](../examples/pluck/README.md) is a plucked string. Each voice is a short delay line plucked by a burst of noise, louder and brighter the harder you play. It has eight values, so it uses the knobs with and without shift, and 16 KiB of working memory for each voice.
+[`pluck`](../examples/pluck/README.md) is a plucked string synth. Each voice uses a short delay line excited by a noise burst whose loudness and brightness scale with velocity. It exposes eight parameters (using the knobs both with and without shift) and allocates 16 KiB of working memory per voice.
 
-[`fold`](../examples/fold/README.md) folds a sine wave over itself for a hollow, buzzy tone, a little different on the left and the right. It renders two channels, has four values and needs no memory.
+[`fold`](../examples/fold/README.md) folds a sine wave over itself for a hollow, buzzy tone with subtle left/right asymmetry. It renders two channels, exposes four parameters, and requires no working memory.
 
-To hear them, with `base.pack`, `pluck.pack` and `fold.pack` in `packs`:
+To try them, place `base.pack`, `pluck.pack`, and `fold.pack` in `packs`:
 
-- On a synth sound, hold **shift** and press **T1**. The list is sorted by name, so `fold` is right after `fm` and `pluck` right after `phase`. Pick one and play.
-- Press **T1** to see its page: the values as the sound plays them, in the knobs' colours.
-- Switch off and on once, then open the sound list as always. There's a folder `pluck` with `nylon` and `harp`, and a folder `fold` with `hollow` and `buzz`, as long as your unit had room for them (below).
+- On a synth patch, hold **shift** + **T1**. The list is sorted alphabetically, so `fold` appears right after `fm` and `pluck` right after `phase`. Select one and play.
+- Press **T1** to view its page, showing live parameter values in the knob colors.
+- Reboot once, then open the sound browser as usual. A `pluck` folder contains `nylon` and `harp`, and a `fold` folder contains `hollow` and `buzz`, provided the device had enough preset slots available (see below).
 
 ## The ask
 
-A card that adds an engine says level 9 or later and has one ask of the kind `engine` for each engine. Its source makes the level's mark a name your pack needs, `op1f_level_9` for a card of level 9, so on an older base the loader leaves your pack out and says which mark was missing. The pack tool writes the table from the recipe and refuses what the base would leave aside. This is `pluck`'s, with six of its eight values left out here:
+A card that adds an engine targets level 9 or later and includes one `engine` ask per engine. Its generated source references the capability symbol `op1f_level_9` (for a level 9 card), so on an older base the loader skips the pack and logs the missing symbol. The pack tool generates the descriptor table from the recipe and rejects configurations the base would ignore. Here is `pluck`'s ask, with six of its eight parameters omitted:
 
 ```json
 "asks": [
@@ -39,63 +39,63 @@ A card that adds an engine says level 9 or later and has one ask of the kind `en
 ]
 ```
 
-The table the tool writes is an `Op1fEngine`:
+The tool generates an `Op1fEngine` struct:
 
-| In the recipe | In the table | What it is |
+| In the recipe | In the table | Description |
 | --- | --- | --- |
-| `name` | `head.name` | What the engine list and the sound list's folder show. 1 to 15 characters of `a`-`z`, `0`-`9`, space, `-` and `_` |
-| `stereo` | `head.flags` | `OP1F_ENGINE_STEREO`: your engine renders two channels (below) |
-| `shown` | `head.shown` | Told when your page comes onto the screen and goes. May be null |
-| `cycles` | `cycles` | What one call of `render` takes at most, for one voice, 1 to 40,000 |
-| `voice_bytes`, `voice_align` | the same | The working memory one voice needs, 0 to 1 MiB, and its alignment, a power of two from 4 to 4,096 |
-| `render` | `render` | The engine itself: one voice's block of sound, on the audio thread |
-| `reset` | `reset` | Clears one voice's memory, on the display thread. May be null |
-| `params` | `count`, `params` | One to eight values, as an effect's at [level 8](level-8.md) |
-| `sounds` | `sounds`, `sound` | None to 32 sounds of your engine's own, each a file beside the recipe (below) |
+| `name` | `head.name` | Display name in the engine list and sound browser folder. 1 to 15 characters from `a`-`z`, `0`-`9`, space, `-`, and `_` |
+| `stereo` | `head.flags` | `OP1F_ENGINE_STEREO`: engine renders two interleaved channels (see below) |
+| `shown` | `head.shown` | Callback invoked when the page enters or leaves the screen. May be null |
+| `cycles` | `cycles` | Maximum CPU cycles per `render` call for one voice, 1 to 40,000 |
+| `voice_bytes`, `voice_align` | `voice_bytes`, `voice_align` | Working memory per voice, 0 to 1 MiB, and alignment (power of two from 4 to 4,096) |
+| `render` | `render` | DSP callback rendering one block for a single voice on the audio thread |
+| `reset` | `reset` | Clears a single voice's memory on the display thread. May be null |
+| `params` | `count`, `params` | 1 to 8 parameters, in the same format as [level 8](level-8.md) effects |
+| `sounds` | `sounds`, `sound` | 0 to 32 bundled presets, each a JSON file next to the recipe (see below) |
 
-**The name.** Not one of the unit's own engines (`amp`, `cluster`, `digital`, `dimension`, `dna`, `dr.wave`, `drwave`, `dsynth`, `fm`, `phase`, `pulse`, `string`, `vocoder`, `voltage`), nor `sampler` or `fazer`. **Where two packs ask for the same name, the earlier file keeps it**, and the later ask is left aside with a line. 128 engines of packs in all; the 129th and later are left aside. Before base 46 it was eight.
+**Name constraints.** The name cannot match any built-in engine (`amp`, `cluster`, `digital`, `dimension`, `dna`, `dr.wave`, `drwave`, `dsynth`, `fm`, `phase`, `pulse`, `string`, `vocoder`, `voltage`), nor `sampler` or `fazer`. **If two packs register the same name, the pack whose filename sorts earlier keeps it**, and the later ask is ignored with a log message. Up to 128 pack engines can be registered in total; the 129th and beyond are ignored. (Prior to base 46, the limit was 8.)
 
-**Where it shows.** The unit sorts its engine list by name, so your engine stands among the unit's own where its name falls, not at the end. In that list your engine's row has no sounds under it (its sounds are in the sound list, below). A walk that steps from sound to sound goes straight past any such row, the unit's own `fm` and `phase` as well as yours, so look for it by its name. Picked, the sound takes your engine's name, as it would take `fm`'s.
+**List order.** The firmware sorts the engine list alphabetically, placing pack engines alongside built-in ones. In the engine list, a pack engine's row has no presets listed under it (its presets live in the sound browser; see below). Stepping sequentially from preset to preset skips any engine row without sub-entries—including built-in `fm` and `phase` as well as pack engines—so browse the engine list by name. Once selected, the patch adopts your engine's name, just like `fm`.
 
-**Level 9 is the synth's.** The drum's sounds are made another way, and no engine of this level reaches them. From base 43 a pack can add a [drum engine](drum-engine.md) to the drum's own list instead: it rides the drum sampler and has a page, not a sound of its own.
+**Synth only.** Level 9 applies strictly to synth patches; drum patches use a different architecture. Starting in base 43, packs can add a [drum engine](drum-engine.md) to the drum engine list instead (riding on the drum sampler with a custom page rather than custom audio synthesis).
 
 ## What the unit keeps doing
 
-Your engine fills one voice's block of sound from its values and its pitch, and that's all. The unit keeps the voices: which voice plays which note, stealing a voice for a seventh note, the play modes, glide, the envelope, velocity, pan and the mix, before and after your engine. **Never apply the envelope, the velocity's loudness, the pan or the mix in `render`.** The unit applies its own afterwards, as for any engine, and you'd get them twice. Using the velocity for the sound's character is yours to do: `pluck` plucks brighter the harder the note. The unit's effect and LFOs work on your sound as on any other.
+Your engine only renders one voice's audio block from its parameters and pitch. The firmware handles voice allocation, voice stealing (for a 7th note), play modes, glide/portamento, the ADSR envelope, velocity gain scaling, panning, and voice mixing before and after your callback. **Do not apply the envelope, velocity amplitude scaling, panning, or voice mix inside `render`**—the firmware applies them afterward, so applying them yourself doubles them. Using velocity to shape timbre is up to you (`pluck` excites the string more brightly at higher velocities). Built-in effects and LFOs work on your patch just like on any stock engine.
 
-A note's start and its release reach no function of yours. The next block of that voice says them in `events`.
+Note-on and note-off events do not invoke separate callbacks; they are reported in the `events` bitmask on that voice's next `render` call.
 
 ## What `render` is handed
 
-`render` is called on the audio thread once a block for each voice that sounds, one voice after the other, never two at once. It's handed an `Op1fVoiceBlock`:
+`render` runs on the audio thread once per block for each active voice, sequentially—never concurrently for two voices. It receives an `Op1fVoiceBlock`:
 
-| Field | What it is |
+| Field | Description |
 | --- | --- |
-| `bytes` | 52 at level 9. A later base may hand more, so read what you know |
-| `slot` | The synth sound the voice plays, 0 to 7 |
-| `voice` | The voice, 0 to 5 |
-| `frames` | 128 |
-| `rate` | The frames a second they stand for: 88,200 |
-| `out` | The voice's sound, which `render` writes whole: `frames` words, each a signed Q1.31 fraction (full scale is -2^31 to 2^31 - 1). With `OP1F_ENGINE_STEREO`, 2 × `frames` words, left and right in turn, left first |
-| `values` | Your values in your own numbers, `count` of them, as the knobs, the LFOs, MIDI and the random key left them for this block |
-| `step` | The pitch: how far one frame moves the phase of a wave at the note's frequency, a whole cycle being 2^32. Glide and pitch bend are in it. One value for the block. A4 (440 Hz) with no bend is 21,426,141 |
-| `velocity` | The note's velocity, 0 (softest) to about `0x7f000000` (hardest): MIDI's 0 to 127 in the top byte |
-| `events` | What happened since the voice's last block (below) |
-| `period` | A 96th of a beat in frames at 44,100, times 2^18, as at [level 6](level-6.md) |
-| `playing` | Not 0 while the tape plays |
-| `state` | This voice's working memory, or 0 when you asked none |
+| `bytes` | Struct size: 52 at level 9. Newer bases may pass a larger struct, so only read fields you know |
+| `slot` | Active synth slot, `0` to `7` |
+| `voice` | Voice index, `0` to `5` |
+| `frames` | `128` |
+| `rate` | Sample rate in Hz: `88,200` |
+| `out` | Output buffer that `render` must fill completely: `frames` signed 32-bit Q1.31 samples (`-2^31` to `2^31 - 1`). With `OP1F_ENGINE_STEREO`, `2 × frames` interleaved samples (left, right, left, right) |
+| `values` | Array of `count` parameter values in your declared ranges, incorporating knobs, LFOs, MIDI, and the random key for this block |
+| `step` | Phase increment per sample at the note's frequency, where `2^32` equals one full cycle. Includes glide and pitch bend; constant for the block. A4 (440 Hz) with no bend is `21,426,141` |
+| `velocity` | Note velocity from `0` (softest) to about `0x7f000000` (hardest): MIDI velocity `0`–`127` in the top byte |
+| `events` | Bitmask of events since this voice's previous block (see below) |
+| `period` | Duration of 1/96 of a beat in frames at 44,100 Hz, scaled by 2^18 (same as [level 6](level-6.md)) |
+| `playing` | Non-zero while tape playback is running |
+| `state` | Pointer to this voice's working memory, or `0` if `voice_bytes` is 0 |
 
-The block lives for the call only. Never keep it, or `out`'s address.
+The block struct is valid only for the duration of the call. Never store pointers to the struct or `out`.
 
-**`events`**, bits that can come together (a short note brings both of the first two):
+**`events`** bits can be combined (a very short note sets both `BEGINS` and `ENDS` in the same block):
 
-| Bit | What |
+| Bit | Meaning |
 | --- | --- |
-| `OP1F_VOICE_BEGINS` | A note began on this voice |
-| `OP1F_VOICE_ENDS` | The note was let go. The unit's envelope goes on, and the voice keeps being rendered until it has faded |
-| `OP1F_VOICE_FRESH` | The voice has just been handed to your engine: picked, a sound loaded, another sound played, the unit started. Forget what it held |
+| `OP1F_VOICE_BEGINS` | A note started on this voice |
+| `OP1F_VOICE_ENDS` | The key was released. The firmware's release envelope continues and `render` keeps being called until the envelope finishes |
+| `OP1F_VOICE_FRESH` | The voice was just handed to your engine (engine selected, patch loaded, slot switched, or boot). Discard any prior voice state |
 
-A voice may be rendered before any `OP1F_VOICE_BEGINS` comes, when a note began just before your engine was picked. **Render silence until one comes.** `pluck` does it with one flag:
+A voice can be rendered before `OP1F_VOICE_BEGINS` arrives (for example, when a note began just before your engine was selected). **Render silence until `OP1F_VOICE_BEGINS` arrives.** `pluck` guards this with a flag:
 
 ```cpp
 if (now->events & (u32)OP1F_VOICE_FRESH) {           // handed anew: what it held is not this note's (the reset cleared the line)
@@ -110,77 +110,77 @@ if (!v->sounding) {                                   // nothing plucked yet: si
 }
 ```
 
-**The rules on the audio thread are level 6's, and tighter.** `render` may not wait, allocate or write a line, and it calls nothing of the firmware's and not one of the base's helpers, not even `op1f_mask`. No division by a number that isn't a power of two, no 64-bit multiply, no floating point. At most 1 KiB of stack (`OP1F_STAGE_STACK_MOST`) with whatever it calls. Write all of `out` every time. What `render` shares with your frame function is single words.
+**Audio-thread rules are stricter than level 6.** `render` must not block, allocate memory, log, call firmware functions, or call *any* base helper—not even `op1f_mask`. Avoid non-power-of-two integer division, 64-bit multiplication, and floating-point arithmetic. Stack usage is capped at 1 KiB (`OP1F_STAGE_STACK_MOST`) including callees. Write every sample of `out` on every call. Share state with your frame function only through single-word variables.
 
-**Voices one at a time** means a word of your own data for each voice is safe without a mask. `fold` keeps its two phases a voice that way, in its own data, and asks no memory.
+**Sequential voice execution** means per-voice state stored in your pack's static data needs no locking or interrupt masking. `fold` stores its two phase accumulators per voice in static data and requests no working memory.
 
 ## The cost you declare
 
-`"cycles"` is what one render of one voice takes at most, from 1 to 40,000 (`OP1F_ENGINE_CYCLES_MOST`). Six voices can sound at once, so the real load is up to six times that a block. It isn't counted in level 6's sum for stages, since your engine takes the place of one of the unit's, which costs about as much.
+`"cycles"` declares the worst-case CPU cycle count for one voice's `render` call, from 1 to 40,000 (`OP1F_ENGINE_CYCLES_MOST`). Because up to six voices can sound simultaneously, actual per-block CPU load can reach six times this value. Engine cycles are not counted against the level 6 stage budget, because your engine replaces a built-in engine of comparable cost.
 
-The base times every render, interrupts served meanwhile included, and holds you to it. **Your engine is switched off until the next start** when eight renders in one second take more than twice what you declared and more than that plus 20,000, or when one render takes more than 120,000 (`OP1F_ENGINE_OFF`). Its sounds are then silent, T1 says `switched off`, and the log says why. Once a period the log gives the renders, the most cycles, the average and the renders over.
+The base times every `render` call (including any interrupts serviced during the call) and enforces the budget. **Your engine is disabled until the next reboot** if eight renders within one second exceed both `2 × cycles` and `cycles + 20,000`, or if any single render exceeds 120,000 cycles (`OP1F_ENGINE_OFF`). Once disabled, its patches output silence, T1 displays `switched off`, and the base logs the reason. Periodically, the base logs render count, peak cycles, average cycles, and overrun count.
 
-**Declare from the most, not the average.** `pluck`'s first version declared 24,000. On a unit it averaged about 18,000 a render, but took up to 29,415, and 245 renders went over in 32 periods of 40. It was never switched off, since it stayed under twice its cost. The version here declares 33,000: the most seen, a ninth more, rounded up to the thousand. `fold` went from 16,000 to 25,000 the same way, after 22,235 at most.
+**Declare from peak cycles, not average.** The first version of `pluck` declared 24,000 cycles; on hardware it averaged ~18,000 per render but peaked at 29,415, logging 245 overruns across 32 of 40 reporting periods (it was not disabled because it stayed below `2 × cycles`). The current recipe declares 33,000: the measured peak plus ~11% headroom, rounded up to the nearest thousand. `fold` was adjusted the same way from 16,000 to 25,000 after peaking at 22,235 cycles.
 
 ## Working memory
 
-`voice_bytes` is the memory one voice needs, up to 1 MiB (`OP1F_ENGINE_VOICE_MOST`). The base gives six blocks of it, one a voice, at its first frame, from level 6's working memory and inside its limits (the six count as one ask). They're cleared and never given back. **When it's refused**, your engine's sounds are silent, the log says why, and the page says `no room`.
+`voice_bytes` specifies the working memory required per voice, up to 1 MiB (`OP1F_ENGINE_VOICE_MOST`). On the first frame, the base allocates six blocks—one per voice—from the level 6 working-memory pool within its limits (the six count as one allocation request). They are zeroed and never freed. **If allocation fails**, patches using your engine output silence, the base logs the reason, and T1 displays `no room`.
 
-A table every voice shares (a wavetable, say) isn't voice memory. Keep it in your pack's own data, or ask for it with a memory ask of [level 6](level-6.md).
+Tables shared across all voices (such as wavetables) do not belong in per-voice memory. Store them in your pack's static data or request them with a [level 6](level-6.md) memory ask.
 
-`reset(slot, voice, state)` is optional. The base calls it on the display thread at the frame after a voice was handed to your engine, before that voice's next `render`, and the voice is silent until it returns. **That's where a voice that holds a lot gets cleared**, a string's delay line for instance. `pluck`'s clears its 16 KiB. With no `reset`, `OP1F_VOICE_FRESH` says it in the voice's next block and the voice renders at once.
+`reset(slot, voice, state)` is optional. The base calls it on the display thread on the frame after a voice is handed to your engine, before that voice's next `render`, and the voice stays silent until `reset` returns. **Use `reset` to clear large per-voice buffers**, such as a string's delay line (`pluck` clears its 16 KiB buffer here). Without `reset`, `OP1F_VOICE_FRESH` is set on the voice's next block and rendering begins immediately.
 
 ## Your engine's own sounds
 
-An engine can bring up to 32 sounds, each a file beside the recipe, named by its `name` (1 to 23 characters as a name's, none twice). The base writes them into the unit's sound list, `user/synth_presets/<engine>/<sound>.json`, and **the folder shows after the next start**.
+An engine can bundle up to 32 presets, each stored as a JSON file next to the recipe and identified by `name` (1 to 23 characters using the same character set as engine names, unique within the engine). The base writes them into the device's sound library at `user/synth_presets/<engine>/<sound>.json`, and **the folder appears after the next reboot**.
 
-Each is one JSON object as the unit writes a synth sound, with `"type": "dsynth"` and `"knobs"` eight whole numbers from 0 to 32767, and only the members the unit's own sounds hold. At most 2,048 bytes. The base adds `"op1f_engine"` with your engine's name at the top when it's missing. This is `pluck`'s `nylon`:
+Each preset is a single JSON object matching the firmware's synth preset format, with `"type": "dsynth"`, `"knobs"` containing eight integers from `0` to `32767`, and only standard preset fields, at most 2,048 bytes in size. If `"op1f_engine"` is missing, the base inserts it with your engine's name at the top level. Here is `pluck`'s `nylon`:
 
 ```json
 {"op1f_engine": "pluck", "adsr": [64, 9600, 0, 9000, 4000, 4800, 18432, 23909], "fx_active": false, "fx_params": [10000, 12000, 8000, 16000, 0, 0, 0, 0], "fx_type": "delay", "knobs": [14745, 23592, 18021, 6553, 13106, 1638, 0, 26213], "lfo_active": false, "lfo_params": [9280, 32606, 1296, 9200, 0, 0, 0, 0], "lfo_type": "value", "name": "nylon", "octave": 0, "synth_version": 3, "type": "dsynth"}
 ```
 
-`knobs` are the knob words as the unit keeps them: 0 is your value's `low` and 32767 its `high`. So `pluck`'s tone at 45 of 0 to 100 is 14745.
+`knobs` holds raw firmware knob values: `0` maps to your parameter's `low` and `32767` maps to `high`. For example, `pluck`'s `tone` at 45 (out of 0–100) is `14745`.
 
-**`adsr` is the sound's envelope and four more settings**, eight whole numbers. The unit refuses a sound with one of them outside its range (its log says `invalid json patch`, and the sound that was there stays), so hold each to its range:
+**`adsr` holds the amplitude envelope and four additional synth settings** as eight integers. The firmware rejects any preset with an out-of-range value (logging `invalid json patch` and leaving the current patch unchanged), so keep every element within bounds:
 
-| | What | Range | Notes |
+| Index | Field | Range | Notes |
 | --- | --- | --- | --- |
-| 0 | attack | 64 to 16320 | Larger is slower, and the rise is a straight line: 64 is at once, 4096 about 20 ms, 8192 about a quarter second, 12288 about 4 s, 16320 about 13 s |
-| 1 | decay | 64 to 16320 | Larger is longer. With a sustain of 0 the note has faded by 60 dB after 0.1 s at 64, 0.6 s at 4096, 1.4 s at 8192, 3.7 s at 12288, and about 23 s at 16320 |
-| 2 | sustain | 0 to 32767 | The level a held note settles at. 0 ends the voice while the key is still down |
-| 3 | release | 64 to 16320 | **Larger is shorter**, the decay's scale read from the other end: 64 fades for about 24 s, 4096 for 3.6 s, 8192 for 1.4 s, 12288 for 0.6 s, 15040 for 0.2 s, 16320 for a few hundredths |
-| 4 | play mode | 2048 to 14336 | The number divided by 4096: 0 poly, 1 mono, 2 legato, 3 unison. 4000 is poly |
-| 5 | portamento | 64 to 16448 | The glide between notes. Up to 4800, as the examples have it, none that can be measured; 8192 about 35 ms for an octave, 12288 about 0.2 s, 16448 over a second |
-| 6 | bend range | 2048 to 18432 | The number divided by 4096: 0 one semitone, 1 two, 2 four, 3 seven, 4 an octave |
-| 7 | volume | 3276 to 32767 | The sound's own volume, linear: half the number is 6 dB less. The unit's own sounds hold about 12600 to 32767 |
+| 0 | attack | 64 to 16320 | Higher is slower; linear ramp: 64 is instant, 4096 ~20 ms, 8192 ~0.25 s, 12288 ~4 s, 16320 ~13 s |
+| 1 | decay | 64 to 16320 | Higher is longer. At sustain 0, fades by 60 dB after 0.1 s at 64, 0.6 s at 4096, 1.4 s at 8192, 3.7 s at 12288, and ~23 s at 16320 |
+| 2 | sustain | 0 to 32767 | Level held while a key stays down. 0 terminates the voice even while the key is held |
+| 3 | release | 64 to 16320 | **Higher is shorter** (the decay scale inverted): 64 fades over ~24 s, 4096 ~3.6 s, 8192 ~1.4 s, 12288 ~0.6 s, 15040 ~0.2 s, 16320 a few hundredths of a second |
+| 4 | play mode | 2048 to 14336 | Value divided by 4096: 0 poly, 1 mono, 2 legato, 3 unison (`4000` is poly) |
+| 5 | portamento | 64 to 16448 | Glide time between notes. Up to 4800 (used in the examples): no measurable glide; 8192 ~35 ms/octave, 12288 ~0.2 s, 16448 >1 s |
+| 6 | bend range | 2048 to 18432 | Value divided by 4096: 0 = 1 semitone, 1 = 2, 2 = 4, 3 = 7, 4 = 1 octave |
+| 7 | volume | 3276 to 32767 | Linear patch output gain (halving drops 6 dB). Built-in patches typically use ~12600 to 32767 |
 
-The release works on your engine's output after a key-up, on top of whatever your engine does itself at `OP1F_VOICE_ENDS`. A voice stays in use, and `render` keeps being called, until the release has run out: a long release keeps all six voices busy long after the keys are up. If your engine damps the note itself, give the sound a release a little longer than that and no more.
+The firmware applies the release envelope to your engine's output after key-up, on top of whatever your engine does upon receiving `OP1F_VOICE_ENDS`. A voice remains active—and `render` continues to run—until the release completes, so a long release keeps all six voices busy long after keys are released. If your engine damps notes internally, give the preset a release only slightly longer than that decay time.
 
-The volume is where an engine's loudness is matched to the unit's other sounds: `pluck`'s sounds carry 23909 and `fold`'s, whose engine is louder, 4000.
+Use `volume` to match your engine's loudness to built-in patches: `pluck`'s presets use `23909`, while the louder `fold` engine uses `4000`.
 
-**When they're written:**
+**Installation rules:**
 
-- Once for each version of your pack. The base remembers, in a small file of its own, which version's sounds it wrote. A sound the owner deletes comes back only with your pack's next version, and a folder he deletes likewise.
-- **Only where the unit has room for all of them and 20 more of the owner's own.** The unit takes 500 user sounds, synth and drum together (100 on a unit set to the classic content), and refuses to save past that with "full". So the base counts first. With too little room it writes none, says so in the log, and weighs again at the next start. It's all of your sounds or none.
-- Never over a file, and never into a folder of that name the base didn't make. That folder is the owner's, and your engine then shows no sounds of its own.
-- The base never takes a file off the disk.
+- Written once per pack version. The base tracks which version's presets it wrote in a small state file. If the user deletes a preset or folder, it is only recreated when a newer version of the pack is installed.
+- **Only installed if space remains for all bundled presets plus 20 spare user slots.** The OP-1 Field holds 500 user presets total across synth and drum (100 when set to classic content) and refuses further saves with "full". The base counts existing presets first; if space is insufficient, it writes none, logs a warning, and rechecks on the next boot. Installation is all-or-nothing.
+- Never overwrites existing files, and never writes into a folder of that name that the base did not create (treating it as the user's folder and skipping preset installation for that engine).
+- The base never deletes files from disk.
 
-**Keep your list short.** Every sound you bring takes a place of the owner's 500. The examples bring two each.
+**Keep your preset list short.** Every bundled preset uses one of the user's 500 slots; the examples bundle two each.
 
 ## A sound saved with your engine
 
-The unit keeps it as a sound of its own engine `dsynth`, with its eight knobs inside `dsynth`'s own ranges, and the base adds the member `op1f_engine` with your engine's name at the top. So:
+The firmware saves patches using your engine as `dsynth` patches (with all eight knobs inside `dsynth`'s ranges), and the base adds `"op1f_engine"` with your engine's name at the top level. Consequently:
 
-- **With open-field and your pack**, the sound plays your engine again when it's loaded.
-- **With open-field and without your pack**, it's silent. T1 shows the base's own page: your engine's name at the top and `'pluck' is not on this unit` under it, in the unit's own letters. The log says so once a start. Nothing is forgotten, and the sound plays your engine again when the pack is back.
-- **On the original firmware**, or with the help key held at power-on, it plays the unit's `dsynth`, with its knobs where your engine left them.
+- **With open-field and your pack installed**, loading the patch restores your engine.
+- **With open-field installed but your pack absent**, the patch outputs silence. T1 shows a placeholder page with your engine's name at the top and `'pluck' is not on this unit` underneath in the built-in font, and the base logs this once per boot. Nothing is lost; reinstalling your pack restores playback.
+- **On stock firmware** (or when holding the help key at power-on), the patch plays the built-in `dsynth` engine with its knobs in their saved positions.
 
-Nothing is ever reset, either way.
+Patch data is never reset in either case.
 
 ## The page on T1, the knobs, the LFOs
 
-While a synth sound that plays your engine shows its engine page (T1), **your page stands in for it**, as a sequencer's does at [level 5](level-5.md) and an effect's at [level 8](level-8.md). Until you call `op1f_page_stand_in(card, ask, document)` it's the base's blank page with your engine's name. `pluck` and `fold` ask for the blank page, with a document of 0, and paint it:
+While a synth patch using your engine is on its engine page (T1), **your page stands in for the built-in page**, just like a sequencer page at [level 5](level-5.md) or an effect page at [level 8](level-8.md). Until you call `op1f_page_stand_in(card, ask, document)`, the base shows a blank page with your engine's name. `pluck` and `fold` request the blank page (`document = 0`) and draw onto `canvas`:
 
 ```cpp
 if (!page.stood) {                                    // the base's blank page, to paint on
@@ -191,83 +191,83 @@ u32 how = shown_how, where = shown_where;
 if (now->page == &op1f_card_pluck && now->canvas != 0 && (how & (u32)OP1F_SHOWN_UP)) paint(now->canvas, where, how);
 ```
 
-**`shown(where, how)`** says which synth sound's page is up (`where`, 0 to 7), with `OP1F_SHOWN_UP`, and `OP1F_SHOWN_OFF` beside it while your engine is switched off for its cost. 0 when the page leaves the screen.
+**`shown(where, how)`** reports which synth slot's page is visible (`where`, `0` to `7`), with `OP1F_SHOWN_UP`, optionally ORed with `OP1F_SHOWN_OFF` while your engine is disabled for cycle overruns, or `0` when the page leaves the screen.
 
-**The knobs.** Values 1 to 4 are turned by the four knobs (**blue**, **second**, **third**, **red**), and values 5 to 8 by the same knobs with **shift**. Keys and knobs go to your input function first, as for any page, and what you don't take goes to the unit, which moves your values. The base maps each knob's whole travel onto your value's range, both ways. The steps a turn makes and what an LFO does to a knob are `dsynth`'s.
+**Knobs.** Parameters 1–4 map to the four knobs (**blue**, **second**, **third**, **red**), and parameters 5–8 map to the same knobs with **shift** held. Keys and knobs go to your input function first, and unhandled inputs pass through to the firmware to update your parameters. The base maps each knob's full travel bidirectionally onto your parameter range, while step sizes and LFO scaling follow `dsynth`.
 
-**The LFOs.** The unit's LFOs, MIDI and the random key move your values as they'd move `dsynth`'s knobs, and the LFO pages name them by your names. A page that shows the values should show them as the sound plays them: that's [level 10](level-10.md).
+**LFOs.** Built-in LFOs, MIDI, and the random key modulate your parameters just like `dsynth` knobs, and LFO pages display your parameter names. To show live modulated values on your page, use [level 10](level-10.md).
 
-If the base passes your engine by (no memory, switched off), the base's page says `no room` or `switched off` under the name. `pluck` and `fold` also paint `switched off` themselves when `shown` says so.
+If the base disables your engine (out of memory or cycle overruns), its fallback page displays `no room` or `switched off` below the title. `pluck` and `fold` also render `switched off` themselves when `OP1F_SHOWN_OFF` is set.
 
 ## The helpers
 
-Level 9 adds no helper. Level 8's answer for an engine as for an effect, with a synth sound's slot, 0 to 7, as the place:
+Level 9 adds no new helpers. The level 8 parameter helpers work identically for synth engines, using the synth slot (`0` to `7`) as `place`:
 
-| Helper | What it does | From |
+| Helper | Description | Callable from |
 | --- | --- | --- |
-| `op1f_param_get(card, ask, slot, index, &out)` | The value `index` of your engine on that sound, as set, in your own numbers. `OP1F_NOT_HERE` when that sound doesn't play your engine | The frame and input functions |
-| `op1f_param_set(card, ask, slot, index, value)` | The value set: held to your range, written as the knob would write it, heard at the next block and kept by the unit's own save | The frame function |
-| `op1f_riding(card, ask)` | The sounds that play your engine now: bit n for slot n | The frame and input functions |
+| `op1f_param_get(card, ask, slot, index, &out)` | Reads parameter `index` on synth `slot` (unmodulated knob setting, in your units). Returns `OP1F_NOT_HERE` if that slot is not running your engine | Frame and input functions |
+| `op1f_param_set(card, ask, slot, index, value)` | Sets parameter `index` (clamped to range) as if turned by the knob; audible on the next block and persisted on save | Frame function |
+| `op1f_riding(card, ask)` | Returns a bitmask of synth slots currently running your engine: bit `n` for slot `n` | Frame and input functions |
 
-[Level 10](level-10.md)'s `op1f_param_heard` answers for an engine too.
+[Level 10](level-10.md)'s `op1f_param_heard` also works for engines.
 
-From base 39 a sound that plays your engine can take a cut the tape has lifted into its sample, as the sampler does, and your engine can read any sound's sample: [your engine's sample](sample.md).
+Starting in base 39, a synth patch running your engine can receive a lifted tape clip into its sample buffer (like the sampler), and your engine can read any patch's sample buffer; see [your engine's sample](sample.md).
 
 ## Two engines
 
-Two engine packs play on different sounds. Only one synth sound plays at a time, so only one engine renders at a time, and switching sounds hands the voices to the other one with `OP1F_VOICE_FRESH`. Their memory is their own.
+Multiple engine packs can be assigned to different synth slots simultaneously. Because only one synth patch plays at a time, only one engine renders at a time; switching patches hands the voices to the newly active engine with `OP1F_VOICE_FRESH`. Each engine has its own per-voice working memory.
 
-**With no engine pack on the unit, and no sound that names one, level 9 costs nothing**: not one instruction in the audio's blocks, and one line at the start.
+**Zero overhead when unused:** if no engine pack is installed and no patch references one, level 9 adds zero instructions to the audio path and logs a single startup line.
 
 ## The lines the base writes
 
-Sounds are said as `synth 1` to `synth 8`. The tag is `op1f_engines`.
+Synth slots are formatted as `synth 1`–`synth 8`. The log tag is `op1f_engines`.
 
-| Line begins | What it says |
+| Line prefix | Meaning |
 | --- | --- |
-| `engine: none registered and no sound names one: level 9 is at rest` | Once a start, on a unit with no engine pack |
-| `engine: '<name>' of '<pack>' rides dsynth, entry <n> of the engine list, <c> cycles a voice declared, <b> bytes a voice` | Your engine is in the list, once a start. From base 46 the first 16 engines get this line |
-| `engine: <n> more ride dsynth, entries <a> to <b> of the engine list, from '<name>' to '<name>': not said one by one` | The engines past the 16th, in one line, so that many engines don't push the start's first lines out of the log's file. Your engine's memory line (`memory: the six voices of '<name>' is given ...`) still names it |
-| `engine: '<name>' of '<pack>' is left aside: ...` | Why not: its name, its cost, its table, or that the base takes 128 engines of packs already (from base 46; before, that it would be the ninth) |
-| `engine: the knob rows of dsynth: ...` | The eight knobs' ranges your values are mapped onto, as the unit holds them, once a start |
-| `engine: '<name>' value <n> '<value>' stands at <v>: the knob row of dsynth has no span` | That knob doesn't move, so that value stays at its `start` |
-| `engine: '<name>' has <bytes> bytes for its six voices at ...` | Your working memory. From base 46 for the first 16 engines |
-| `engine: '<name>' has no room for its six voices: ...` | Why not. Your sounds are silent |
-| `engine: synth <n> rides '<name>'` | Your engine was picked there, or found there at a start |
-| `engine: synth <n> rides nothing now: ...` | It isn't there any more: another engine was picked, a sound without it was loaded, or the unit built another engine there |
-| `engine: synth <n> names '<name>', which is not on this unit: it is silent` | A sound saved with an engine whose pack is away |
-| `engine: '<name>' this period: ...` | Through the base's quiet gate: renders, the most cycles, the average, and renders over |
-| `engine: '<name>' is switched off until the next start: ...` | The render that went too far, or how many went over in one second |
-| `engine: the unit holds <n> user sound(s) of the <m> it takes, synth and drum together` | The count, at each start an engine is registered |
-| `engine: '<name>' writes its <n> sound(s): the unit holds ...` | There's room, and the sounds go in |
-| `engine: '<name>' writes no sounds: the unit holds ...` | A warning: your sounds would leave fewer than 20 free. Weighed again at the next start |
-| `engine: '<name>' writes no sounds: ...` | Another reason: the folder is the owner's, a sound isn't one the base can write, a file couldn't be written |
-| `engine: '<name>' wrote <n> sound(s) into synth_presets/<name>` | Done for this version. 0 when the folder already held them all |
-| `page: '<pack>' stands in for the engine's page of synth <n>, ...` | Your page went up |
-| `page: the base's own page says '<name>' is not on this unit, for synth <n>` | The page for an engine that's away |
+| `engine: none registered and no sound names one: level 9 is at rest` | Logged once at boot when no engine pack is installed and no patch references one |
+| `engine: '<name>' of '<pack>' rides dsynth, entry <n> of the engine list, <c> cycles a voice declared, <b> bytes a voice` | Engine registered in the list (once per boot; from base 46, logged individually for the first 16 engines) |
+| `engine: <n> more ride dsynth, entries <a> to <b> of the engine list, from '<name>' to '<name>': not said one by one` | Summary line for engines beyond the 16th so startup logs do not overflow the log buffer. Each engine's memory line (`memory: the six voices of '<name>' is given ...`) still names it |
+| `engine: '<name>' of '<pack>' is left aside: ...` | Registration rejected: invalid name, cycle budget, or table, or already at the 128-engine limit (from base 46; limit was 8 previously) |
+| `engine: the knob rows of dsynth: ...` | The eight `dsynth` knob ranges mapped onto engine parameters (logged once per boot) |
+| `engine: '<name>' value <n> '<value>' stands at <v>: the knob row of dsynth has no span` | Underlying `dsynth` knob has zero span, so parameter stays fixed at `start` |
+| `engine: '<name>' has <bytes> bytes for its six voices at ...` | Per-voice working memory allocated (from base 46, logged for the first 16 engines) |
+| `engine: '<name>' has no room for its six voices: ...` | Working memory allocation failed and why; patches output silence |
+| `engine: synth <n> rides '<name>'` | Engine selected on `synth <n>`, or restored there at boot |
+| `engine: synth <n> rides nothing now: ...` | Engine detached: another engine was selected, a patch without it was loaded, or the firmware initialized a different engine |
+| `engine: synth <n> names '<name>', which is not on this unit: it is silent` | Saved patch references an uninstalled engine pack |
+| `engine: '<name>' this period: ...` | Periodic timing summary (rate-limited): render count, peak cycles, average cycles, and overrun count |
+| `engine: '<name>' is switched off until the next start: ...` | Cycle limit exceeded (single spike or overrun count in one second) |
+| `engine: the unit holds <n> user sound(s) of the <m> it takes, synth and drum together` | Current user preset count at boot when at least one engine is registered |
+| `engine: '<name>' writes its <n> sound(s): the unit holds ...` | Sufficient preset slots available; installing bundled presets |
+| `engine: '<name>' writes no sounds: the unit holds ...` | Warning: installing bundled presets would leave fewer than 20 spare slots; rechecked at next boot |
+| `engine: '<name>' writes no sounds: ...` | Preset installation skipped for another reason (pre-existing user folder, invalid preset file, or write error) |
+| `engine: '<name>' wrote <n> sound(s) into synth_presets/<name>` | Preset installation complete for this pack version (`0` if all files were already present) |
+| `page: '<pack>' stands in for the engine's page of synth <n>, ...` | Engine's T1 page activated |
+| `page: the base's own page says '<name>' is not on this unit, for synth <n>` | Placeholder T1 page shown for an uninstalled engine |
 
 ## Limits, in one place
 
-| | |
+| Limit | Value |
 | --- | --- |
-| Engines of packs | 128 in all, entries 32 to 159 of the engine list (8 before base 46, entries 32 to 39) |
-| Where they show | In the unit's engine list (shift and T1 on a synth sound), among the unit's own by name. The synth only |
-| From MIDI | The unit's MIDI message that picks an engine carries a number up to 127, so entries 128 to 159 can't be picked over MIDI. Pick them in the list |
-| A name | 1 to 15 characters of `a`-`z`, `0`-`9`, space, `-`, `_`. None of the unit's engines, nor `sampler` or `fazer` |
-| Values | 1 to 8, a range of at most 65,535. 1 to 4 on the knobs, 5 to 8 with shift |
-| A render | 128 frames at 88,200 a second, one channel or two |
-| Declared cost | 1 to 40,000 cycles a voice's render |
-| Switched off | Eight renders in one second over twice the declared cost and over the declared cost plus 20,000, or one render over 120,000 |
-| Stack | 1 KiB a render, with whatever it calls |
-| Working memory | Up to 1 MiB a voice, six voices, from level 6's working memory and inside its limits ([level 6](level-6.md#limits-in-one-place)) |
-| Sounds | 32 an engine, 2,048 bytes each, written only with room for all and 20 more of the owner's |
+| Pack engines | 128 total, entries 32 to 159 of the engine list (8 prior to base 46, entries 32 to 39) |
+| Visibility | Built-in synth engine list (`shift` + `T1` on a synth patch), sorted alphabetically with stock engines; synth only |
+| MIDI selection | The firmware's MIDI engine-select message only addresses 0–127, so entries 128–159 cannot be selected via MIDI; select them from the on-device list |
+| Name | 1 to 15 characters from `a`-`z`, `0`-`9`, space, `-`, `_`; cannot match built-in engines, `sampler`, or `fazer` |
+| Parameters | 1 to 8, range span at most 65,535; 1–4 on knobs, 5–8 with shift |
+| Render block | 128 frames at 88,200 Hz, mono or stereo |
+| Declared cost | 1 to 40,000 cycles per voice render |
+| Disable threshold | 8 renders in 1 second exceeding both `2 × cycles` and `cycles + 20,000`, or 1 render exceeding 120,000 cycles |
+| Stack | 1 KiB per `render` call, including callees |
+| Working memory | Up to 1 MiB per voice (six voices total), allocated from the level 6 pool within its limits ([level 6](level-6.md#limits-in-one-place)) |
+| Bundled presets | Up to 32 per engine, 2,048 bytes each, installed only if room remains for all of them plus 20 spare user slots |
 
 ## How `pluck` works
 
-One voice is a delay line one period of the note long, the old trick for a string. A note plucks it: for one period a burst of noise goes in, louder and brighter the harder the note and the higher `tone`. The line feeds back through a gentle low-pass (`damping`, darker as it rises) and a gain a little under one (`decay`, longer as it rises). What you hear is read off the line at the note's pitch, with a comb at the pick's place (`pick`), a little warmth (`body`), a slow wander of the pitch (`drift`), a breath of noise that keeps the string moving (`noise`), and a `level`.
+Each voice is a delay line tuned to one period of the note (Karplus-Strong synthesis). On note-on, a noise burst excites the line for one period, louder and brighter with higher velocity and `tone`. The delay line feeds back through a gentle low-pass filter (`damping`, darker as it increases) and a feedback gain just below unity (`decay`, longer as it increases). Output is read at the note's pitch with a comb filter modeling pick position (`pick`), subtle body warmth (`body`), slow pitch wander (`drift`), a continuous breath of noise to sustain vibration (`noise`), and an output `level`.
 
-The line's length is 2^32 / `step` frames, worked out once a block by shifts and subtractions, since a pack links no division. A linear read between two frames takes care of the fraction. Its memory is 16 KiB a voice: a short header and 8,160 frames of line, enough for a note of 10.8 Hz. `pluck_reset` clears it on the display thread, so `render` never has to.
+The delay length is `2^32 / step` samples, computed once per block using shifts and subtractions (since packs do not link division), with linear interpolation for the fractional part. Each voice uses 16 KiB: a short header and an 8,160-sample delay line, enough for pitches down to 10.8 Hz. `pluck_reset` clears the buffer on the display thread so `render` never has to.
 
 ## How `fold` works
 
-A sine at the note's pitch, made louder than full scale by `fold` (and a little by the velocity), is folded back each time it passes the top or the bottom, so one cycle turns over itself again and again. `symmetry` shifts the fold one way on the left and the other way on the right, which widens the sound. `sub` mixes in a sine an octave down, and `drive` pushes the sum into a soft limit. The sine is a parabola of the phase, with no table and no division, and the fold is one mask and one subtraction. It writes 256 words a render, left and right in turn.
+A sine wave at the note's pitch is boosted past full scale by `fold` (and slightly by velocity) and folded back each time it crosses ±full scale, turning each cycle over on itself repeatedly. `symmetry` shifts the fold threshold in opposite directions on left and right to widen the stereo image. `sub` mixes in a sine wave one octave down, and `drive` pushes the sum into a soft clipper. The sine oscillator uses a parabolic approximation with no lookup table and no division, and folding takes a single mask and subtraction. Each render writes 256 interleaved samples (left and right).

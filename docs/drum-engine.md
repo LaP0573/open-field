@@ -1,24 +1,24 @@
-# A drum engine (base 43)
+# Drum engines (base 43)
 
-At [level 9](level-9.md) a pack adds a synth engine that rides the unit's `dsynth`. From base 43 a pack can add an engine to the **drum's** engine list too (shift and T1 in the drum's mode, where the unit offers the drum sampler and `dbox`). A drum engine rides the unit's **drum sampler** and makes no sound of its own: under it the drum sampler plays on as always, with its kit, its sample, its keys' points, and the unit saves and loads the kit as it did. What is yours is the engine's name in the list and in the sound's file, and its page on T1, with the keys and knobs offered to it first. A pack that works on the kit (one that cuts the kit's sample into its keys, say) is such an engine.
+At [level 9](level-9.md), a pack adds a synth engine that rides the stock `dsynth`. From base 43 onward, a pack can also add an entry to the **drum** engine list (Shift+T1 in drum mode, alongside the stock drum sampler and `dbox`). A drum engine rides the stock **drum sampler** and produces no audio of its own: underneath, the drum sampler runs normally with its kit, sample buffer, and slice points, and the firmware saves and loads the kit as usual. Your pack provides the engine name in the list and in saved sound files, plus a custom T1 page that receives key and knob events first. This fits packs that edit or manipulate drum kits — for example, slicing a kit's sample across keys.
 
-This is not a level. The level stays 10. Base 43 adds one kind of ask, `OP1F_ASK_DRUM_ENGINE` (12), on a card of level 8 or later, and a mark, `op1f_drum_engine_1` ([below](#the-mark)).
+This does not increment the card level, which remains 10. Base 43 adds one ask kind, `OP1F_ASK_DRUM_ENGINE` (12), valid on cards of level 8 or later, and the marker symbol `op1f_drum_engine_1` ([below](#the-mark)).
 
-The words of the interface are in the header `module/build_r6e_card.h`, the section "Base 43: a drum engine". Where this page and the header disagree, the header is right.
+The API declarations are in `module/build_r6e_card.h`, under "Base 43: a drum engine". If this document and the header disagree, the header is authoritative.
 
 ## What the owner meets
 
-- **The drum's engine list** (shift and T1 in the drum's mode) shows your engine's name among the unit's own. The unit sorts the list by name, as it sorts the synth's, so your engine stands where its name falls, not at the end. Its row has no sounds under it.
-- **Picked on a drum sound that plays the drum sampler**: the sound stays as it was (the same kit, the same keys), and T1 shows your page. Until your frame function gives a document with `op1f_page_stand_in(card, ask, document)`, it is the base's blank page with your ask's name, for you to paint on (a document of 0), as for an engine's page.
-- **Picked on a drum sound that plays `dbox`**: nothing changes, and the base says a line. Pick the drum sampler (one of its kits) on that sound first, then your engine.
-- **Keys and knobs** go to your input function first, as for any page: the four knobs, shift, and the keyboard's keys. What you don't take goes to the unit as it would on the drum sampler's own page: a key plays its drum sound, a knob turns what the unit's page turns.
-- **Another screen** (T2 to T4, shift and T1, another mode) takes your page off as any page that stands in, and T1 brings it back at once.
-- **As the list closes** the unit loads a kit of the drum sampler on that sound (seen on the unit, some 0.1 to 1 s after the pick). A kit loaded, or a kit picked, on that sound within about 2.5 s of your pick keeps the ride; after that, it ends it.
-- **The ride ends** when the owner picks the drum sampler (one of its kits) or `dbox` in the list on that sound, or loads a sound there that does not name your engine. T1 shows the unit's own page again.
-- **The sound's file** keeps your engine's name in the base's member `op1f_engine`, as a synth sound that rides a pack's engine does ([level 9](level-9.md)). Loaded again, the sound rides your engine again. Without your pack, or on a stock unit, the same file loads as the drum sampler with its kit and its keys' points: the unit's own members are untouched.
-- **`shown(where, how)`** is told when your page comes up and goes: `where` is the drum sound's place, `OP1F_PLACE_DRUM + slot` (8 to 15), `how` is `OP1F_SHOWN_UP`, and 0 when the page leaves the screen.
+- **Drum engine list** (Shift+T1 in drum mode): displays your engine's name alongside the stock engines. Because the firmware sorts the list alphabetically (just like the synth list), your engine appears in alphabetical order rather than at the end. Its entry has no preset list underneath it.
+- **Selected on a drum sound playing the drum sampler**: the sound remains unchanged (same kit, same slice points) and T1 displays your page. Until your frame callback registers a document with `op1f_page_stand_in(card, ask, document)`, the base shows a blank stand-in page with your ask name for direct painting (document pointer `0`), just like a synth engine page.
+- **Selected on a drum sound playing `dbox`**: nothing changes and the base logs a message. Switch that slot to the drum sampler (any kit) first, then select your engine.
+- **Keys and knobs**: delivered to your input callback first, as on any custom page (all four encoders, Shift, and the keyboard). Events your callback does not consume pass through to the stock drum sampler page: keys trigger slices and encoders adjust the stock parameters.
+- **Other screens** (T2–T4, Shift+T1, or another mode): hide your page like any stand-in page, and pressing T1 brings it back immediately.
+- **Automatic kit load on list close**: on hardware, closing the engine list triggers a drum sampler kit load roughly 0.1–1 s after selection. Any kit loaded or selected on that slot within about 2.5 s of picking your engine preserves the ride; after that window, loading or selecting a kit ends it.
+- **Ending the ride**: ends when the user selects the drum sampler (one of its kits) or `dbox` from the list on that slot, or loads a sound that does not name your engine. T1 returns to the stock page.
+- **Saved files**: the sound file records your engine name in the base's `op1f_engine` field, just like a synth sound riding a pack engine ([level 9](level-9.md)). Reloading the file restores the ride. Without your pack — or on stock firmware — the same file loads as the drum sampler with its kit and slice points intact, because all stock fields remain untouched.
+- **`shown(where, how)`**: notified when your page enters or leaves the screen. `where` is the drum slot (`OP1F_PLACE_DRUM + slot`, `8`–`15`); `how` is `OP1F_SHOWN_UP` when shown and `0` when hidden.
 
-Each of the eight drum sounds rides your engine or not on its own: picking it on one drum sound changes no other.
+Each of the eight drum slots tracks its ride independently; selecting your engine on one drum slot does not affect the others.
 
 ## The ask
 
@@ -27,44 +27,46 @@ static const Op1fDrumEngine chop_engine = {{sizeof(Op1fDrumEngine), "chop", 0, c
 static const Op1fAsk asks[] = {{OP1F_ASK_DRUM_ENGINE, &chop_engine, sizeof chop_engine}};
 ```
 
-In a recipe, the card's ask is `{"kind": "drum engine", "name": "chop", "shown": "chop_shown"}` (`shown` may be `null`); `tools/pack_build.py card` writes the table and the word that names the mark.
+In a recipe, declare the ask as `{"kind": "drum engine", "name": "chop", "shown": "chop_shown"}` (`shown` may be `null`); `tools/pack_build.py card` generates the descriptor table and marker reference automatically.
 
-The table is level 5's head, 28 bytes: `name` 1 to 15 characters of `a`-`z`, `0`-`9`, space, `-` and `_`, never one of the unit's own (`dbox`, `drum`, `drums`, `sampler`, `drum sampler`, `drum_sampler`, `synth`) nor a name the drum's list already shows; `flags` 0; `shown` your function or 0. It names no address of the unit's.
+The descriptor is level 5's 28-byte header: `name` must be 1–15 characters from `a`–`z`, `0`–`9`, space, `-`, and `_`, excluding reserved stock names (`dbox`, `drum`, `drums`, `sampler`, `drum sampler`, `drum_sampler`, `synth`) and any name already present in the drum list; `flags` is `0`; `shown` is your callback or `0`. It references no firmware addresses.
 
-**One pack holds it.** The first card in the list's order (the packs' file names) with such an ask holds the drum engine. The ask of any other card is left aside with a line ([below](#the-lines-the-base-writes)), and that pack runs without it. Ask for it only if your pack needs it.
+**Single-pack limit.** Only one pack can hold the drum engine slot: the first card in load order (by pack filename) that requests it wins. Any subsequent card's drum engine ask is skipped with a log message ([below](#the-lines-the-base-writes)), and that pack loads without it. Only request this ask if your pack needs it.
 
 ## Beside the other pages
 
-The drum engine's page uses the same place in the base as an engine's page (the engine's entry of the table of screens): an engine's page is the synth's and the drum engine's is the drum's, so the two never stand in one mode. A page of the whole mode (a page you open with `op1f_page_open`, a sequencer's page that stands in for the sequencer's screen) goes over it as over any page that stands in for one screen. The drum's effect page (T3) and LFO page (T4) of a pack are told apart by their screens: each has its own.
+The drum engine page shares the base's engine screen-table entry with synth engine pages: because synth engines belong to synth mode and drum engines belong to drum mode, the two never conflict. Full-mode overlays (pages opened with `op1f_page_open` or sequencer stand-in pages) sit above it just as over any single-screen stand-in page. Pack drum effect pages (T3) and drum LFO pages (T4) occupy separate screen entries and coexist independently.
 
 ## The mark
 
-A pack with an ask of this kind names `op1f_drum_engine_1` (a constant 1), so that a base before 43 leaves it out. A base before 43 that loads a pack without naming the mark leaves the ask aside with its line for kinds it does not know.
+A pack with a drum engine ask references `op1f_drum_engine_1` (constant `1`) so bases earlier than 43 skip loading it. On an earlier base, a pack that omits the marker symbol loads with the unrecognized ask skipped and logged.
 
 ## The lines the base writes
 
-| Line | What it means |
+| Line | Meaning |
 | --- | --- |
-| `drum: '<name>' of '<pack>' rides the drum sampler, entry 32 of the drum's engine list` | Your engine is in the list, once a start |
-| `drum: the drum engine of '<pack>' (its ask <n>) is left aside: <why>` | Your engine is not in the list: its name is one the list shows or cannot show, or the unit's catalog has no list of drum engines or no row for `dbox` |
-| `drum: '<name>' picked on drum <n>, which plays another engine: pick the drum sampler there first` | Picked on a drum sound that plays `dbox`; nothing changed |
-| `drum: drum <n> rides '<name>'` | That drum sound rides your engine now (picked, or loaded from a file that names it) |
-| `drum: drum <n> plays the drum sampler's own page again` | The ride on that drum sound ended |
-| `drum: drum <n> keeps '<name>' over the kit loaded just after the pick` | The list loaded a kit of the drum sampler as it closed (within about 2.5 s of your pick); the ride stays, and your engine's name goes into that kit's sound |
-| `cards: '<pack>' asks for a drum engine (its ask <n>) that is left aside: '<other>' holds it` | Another pack, earlier by file name, holds the drum engine |
-| `cards: '<pack>' asks for a drum engine (its ask <n>) that is left aside: its table is not a head` | The ask points at nothing, or at fewer than 28 bytes |
-| `page: '<pack>' stands in for the drum engine's page of drum <n>, its document at 0x...` | Your page went up |
+| `drum: '<name>' of '<pack>' rides the drum sampler, entry 32 of the drum's engine list` | Drum engine registered in the list (logged once per boot) |
+| `drum: the drum engine of '<pack>' (its ask <n>) is left aside: <why>` | Registration skipped: invalid or conflicting name, or the catalog is missing its drum engine list or `dbox` entry |
+| `drum: '<name>' picked on drum <n>, which plays another engine: pick the drum sampler there first` | Selected on a slot running `dbox`; nothing changed |
+| `drum: drum <n> rides '<name>'` | Drum slot is now riding your engine (via selection or preset load) |
+| `drum: drum <n> plays the drum sampler's own page again` | Ride ended on that drum slot |
+| `drum: drum <n> keeps '<name>' over the kit loaded just after the pick` | A drum sampler kit loaded as the list closed (within ~2.5 s of selection); the ride persists and your engine name is written into that kit's sound |
+| `cards: '<pack>' asks for a drum engine (its ask <n>) that is left aside: '<other>' holds it` | Another pack (earlier by filename) already holds the drum engine slot |
+| `cards: '<pack>' asks for a drum engine (its ask <n>) that is left aside: its table is not a head` | Ask descriptor pointer is null or smaller than 28 bytes |
+| `page: '<pack>' stands in for the drum engine's page of drum <n>, its document at 0x...` | Your custom page was displayed |
 
-The `drum:` lines come from `../src/main/op1f_drum.cpp` in the log. The four about picks and rides (picked on another engine, rides, plays the drum sampler's own page again, keeps over the kit) are said 32 times at most a start, together.
+The `drum:` lines originate from `../src/main/op1f_drum.cpp` in the log. The four pick/ride messages (picked on another engine, rides, plays the drum sampler's own page again, and keeps over the kit) are rate-limited to 32 log lines combined per boot.
 
 ## A lifted cut dropped into the drum sound
 
-Your engine may drop what the tape has lifted into the drum sound it rides, with the base's [sample helpers](sample.md): `op1f_sample_drop(card, ask, OP1F_PLACE_DRUM + slot)` from your input function (the drop key on your page, key 11), then watch `done` with `op1f_sample_get` in your frame function. The unit does the drum sampler page's own drop in its own turn. It changes one more place of the firmware, the head of the drum's drop job (`0x8f00ba38`, [the change list](changes.md)): a drop no pack asked for goes on there as before.
+Your engine can drop lifted tape audio into the drum sound it rides using the base's [sample helpers](sample.md): call `op1f_sample_drop(card, ask, OP1F_PLACE_DRUM + slot)` from your input callback (typically key 11, Drop, on your page), then poll `done` with `op1f_sample_get` in your frame callback. The firmware runs the stock drum sampler page's asynchronous drop job. This patches one additional firmware site — the entry point of the drum drop job (`0x8f00ba38`, [the change list](changes.md)) — while drops not requested by a pack proceed unchanged.
 
 ## A sample your pack wrote itself
 
-A pack that writes into the drum sound's sample itself (veffchop pastes a copied key's sound behind the kit's material) asks the unit to keep it with `op1f_sample_changed(card, ask, OP1F_PLACE_DRUM + slot)`, from its input function only, in an event on the key thread, as a drop. A pack that wrote the sample in its frame function asks at the next such event of its page; from anywhere else the call answers `OP1F_NOT_NOW` and asks nothing of the unit. In the unit's turn the base marks that drum sound changed, as the drum's own drop does after its import, and the unit keeps the sample as it keeps a dropped cut. It answers a ticket (watch `done` with `op1f_sample_get`; `answer` 0 when marked) or a refusal: `OP1F_NOT_NOW`, `OP1F_BAD_NAME`, `OP1F_NOT_HERE`, `OP1F_BUSY`, `OP1F_FAILED`, as a drop's. The log says `sample: mark <t> into drum <n> for '<name>': queued` and `sample: mark <t>: drum <n> marked changed after <k> frame(s): the unit keeps its sample`.
+If your pack writes directly into a drum sound's sample buffer (for example, `veffchop` pasting a copied slice's audio after the kit's sample data), call `op1f_sample_changed(card, ask, OP1F_PLACE_DRUM + slot)` to tell the firmware to persist the modified buffer. Like a drop, this may only be called from your input callback on an `OP1F_KEY_THREAD` event — a pack that writes the buffer in its frame callback calls it on the next eligible input event on its page; calling from anywhere else returns `OP1F_NOT_NOW` without queuing anything. When the job executes asynchronously, the base marks the drum sound modified (just as the stock drum drop does after importing), so the firmware saves the sample buffer as it does for a dropped clip. Returns a positive ticket (poll `done` with `op1f_sample_get`; `answer` is `0` once marked) or an error code (`OP1F_NOT_NOW`, `OP1F_BAD_NAME`, `OP1F_NOT_HERE`, `OP1F_BUSY`, or `OP1F_FAILED`), matching `op1f_sample_drop`. Logs `sample: mark <t> into drum <n> for '<name>': queued` and `sample: mark <t>: drum <n> marked changed after <k> frame(s): the unit keeps its sample`.
 
 ## What the base reads and changes of the firmware
 
-Two places of the firmware are changed: the entry of the drum's engine pick, the function the drum's engine list and MIDI call with the id picked and the drum sound ([the change list](changes.md), `0x8d4eb160`), and the head of the drum's drop job ([above](#a-lifted-cut-dropped-into-the-drum-sound)). A pick of your engine on a sound that plays the drum sampler goes no further: the firmware makes no pick, and the sound stays as it was. Every other pick goes on to the firmware's function as before, after the base has ended the ride (a kit picked on that sound within about 2.5 s of your pick keeps it, as said above). The base adds your engine's row to the catalog's `drum_types` when it reads the catalog, as it adds a synth engine's to `synth_types` (the place it already had for level 9), and leaves it out of the catalog it writes back. The member `op1f_engine` of a drum sound is kept by the base's values unit, which already reads and writes the base's members in the drum's files. It reads the drum sound the owner sees and the engine type each drum sound plays, and, once, the drum's own function that answers the screen of an engine type ([the firmware's functions](firmware-interfaces.md)).
+Two firmware sites are patched: the entry point of the drum engine selection function called by the drum engine list and MIDI with the selected engine ID and drum slot ([the change list](changes.md), `0x8d4eb160`), and the entry point of the drum drop job ([above](#a-lifted-cut-dropped-into-the-drum-sound)). Selecting your engine on a slot playing the drum sampler is intercepted completely — the firmware's selection function is skipped and the sound remains unchanged. Every other selection passes through to the firmware after the base ends any active ride (unless a kit is selected on that slot within ~2.5 s of picking your engine, which keeps the ride as noted above).
+
+The base inserts your engine's entry into `drum_types` when reading the catalog (just as level 9 inserts synth engines into `synth_types`) and strips it when writing the catalog back. The `op1f_engine` field on drum sounds is handled by the base's values unit, which already reads and writes base metadata fields in drum sound files. The base also reads the currently selected drum slot, each drum slot's active engine type, and — once — the firmware function that maps a drum engine type to its screen ([the firmware's functions](firmware-interfaces.md)).
