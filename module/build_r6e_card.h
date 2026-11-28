@@ -1040,13 +1040,13 @@ enum { OP1F_VOICE_BEGINS = 1, OP1F_VOICE_ENDS = 2, OP1F_VOICE_FRESH = 4 };
 //   OP1F_ENGINE_CYCLES_MOST  the most one call of `render` may declare, for one voice, in the processor's cycles. It is
 //                            not counted in level 6's sum (the engine takes the place of the unit's own engine, which
 //                            costs as much)
-//   OP1F_ENGINES_MOST        how many engines the packs may register in all
+//   OP1F_ENGINES_MOST        how many engines the packs may register in all: 128 from base 46, 8 before
 //   OP1F_ENGINE_SOUNDS_MOST  how many sounds one engine's list may hold
 //   OP1F_ENGINE_SOUND_MOST   the most bytes one sound's text may have
 //   OP1F_ENGINE_VOICE_MOST   the most working memory one voice may ask (the base gives it six times, one a voice)
 //   OP1F_ENGINE_OFF          a render that takes more than this switches the engine off at once
 // An ask beyond a limit is left aside at the start with a line, and its card is used.
-enum { OP1F_ENGINE_VALUES_MOST = 8, OP1F_ENGINE_CYCLES_MOST = 40000, OP1F_ENGINES_MOST = 8, OP1F_ENGINE_SOUNDS_MOST = 32,
+enum { OP1F_ENGINE_VALUES_MOST = 8, OP1F_ENGINE_CYCLES_MOST = 40000, OP1F_ENGINES_MOST = 128, OP1F_ENGINE_SOUNDS_MOST = 32,
        OP1F_ENGINE_SOUND_MOST = 2048, OP1F_ENGINE_VOICE_MOST = 1 << 20, OP1F_ENGINE_OFF = 120000 };
 
 // What `render` is handed, once a block, for one voice that sounds.
@@ -1794,7 +1794,7 @@ enum { OP1F_EFFECT_LAYER = 4 };
 // eight words, its switch), the unit's own LFO playing under it as always and changing without ending the ride, the
 // three ways it ends, the file (the unit's own LFO saved as left, and the base's member op1f_lfo, beside op1f_effect
 // and op1f_engine, naming the layer), and the page on T4 (the unit's own LFO's page until op1f_layer_page chooses the
-// pack's). An LFO layer has no function on the audio thread, but its wave (base 45): the unit's LFO acts in many
+// pack's). An LFO layer has no function on the audio thread, but its wave (base 47): the unit's LFO acts in many
 // places of a voice, and a pack that moves the sound itself does it through level 6's stages. The row never reaches
 // the firmware: no pick, no file, no catalog the unit writes ever holds its name (the unit resets a whole sound whose LFO it does not know).
 // The places: a synth sound's slot, 0 to 7; with OP1F_LFO_DRUM also a drum sound's, OP1F_PLACE_DRUM + slot (8 to 15),
@@ -1820,7 +1820,7 @@ enum { OP1F_LFOS_MOST = 8 };
 //   head  level 5's head: `name` is what the list of LFO kinds shows (1 to 15 characters of a-z, 0-9, ' ', '-' and '_':
 //         none of the unit's LFO kinds, "tremolo", "value", "random", "element", "midi", "velocity", nor a name an
 //         earlier pack registered for an LFO; the lists of effects and of LFOs are separate, so an effect's name may be
-//         an LFO's, though the pack tool refuses one name for an effect and an LFO layer of the same card); `bytes` 28 at base 35 (base 45: 36 with a wave); `flags` OP1F_LFO_...;
+//         an LFO's, though the pack tool refuses one name for an effect and an LFO layer of the same card); `bytes` 28 at base 35 (base 47: 36 with a wave); `flags` OP1F_LFO_...;
 //         `shown(where, how)` is told when the layer's own page comes on the screen and goes, as an effect's: `where`
 //         the place, `how` OP1F_SHOWN_UP, with OP1F_SHOWN_OFF while the unit's LFO under it is switched off, and 0 when
 //         the page leaves the screen. Not told while the unit's own LFO page shows
@@ -2114,8 +2114,9 @@ extern "C" int op1f_rack_kept(const Op1fCard* card, unsigned which, char* out, u
 
 // The page of the effect at `which`, for the place on the screen while it rides the host's layer `ask` (an effect of
 // the card with OP1F_EFFECT_LAYER): T3's page becomes the effect's own page for that instance (its page that stands
-// in, or the base's blank page with its name), a third choice beside OP1F_LAYER_PAGE_UNIT and _OWN. Call it once a
-// frame while the host wants that page; a frame without the call, or op1f_layer_page, ends it. `words` is four ints, in
+// in, or the base's blank page with its name), a third choice beside OP1F_LAYER_PAGE_UNIT and _OWN. It comes up
+// whatever the layer's page choice is, UNIT or OWN. Call it once a frame while the host wants that page; a frame
+// without the call, or op1f_layer_page, ends it. `words` is four ints, in
 // and out, as OP1F_RACK_WORDS has them (the unit's knob words of the effect the pack's stands on): in, the instance's
 // four words as the host keeps them (as set, not moved by an LFO); out, the words the page changed since the last
 // call (the effect's op1f_param_set at the instance's place, or a knob turn no pack took, moved as the unit's knob of
@@ -2126,7 +2127,11 @@ extern "C" int op1f_rack_kept(const Op1fCard* card, unsigned which, char* out, u
 // card: "Declared or not", below), OP1F_BAD_NAME (no such layer of the card, `which`, or `words` 0), OP1F_NOT_NOW (not
 // from the pack's frame function). While the page is up, a knob's turn, click or press that no pack took is not handed to the unit (it would
 // move the unit's effect under the layer): a turn moves the instance's word, a click or a press is dropped.
-enum { OP1F_HOSTED_PAGE_UP = 256 };
+// OP1F_HOSTED_PAGE_READY comes with the mask while the page stands now at the place on the screen (its type's screen
+// asked there), up or lying under another page (the host's own, the base's top page or another pack's): a host that
+// draws its own page over the unit's closes that page then, and the page comes up (a base before this bit never sets
+// it).
+enum { OP1F_HOSTED_PAGE_UP = 256, OP1F_HOSTED_PAGE_READY = 512 };
 extern "C" int op1f_rack_page(const Op1fCard* card, unsigned ask, unsigned which, int* words) OP1F_NAMED("op1f_rack_page");
 
 // For an effect's pack: the declaration of wagons. An effect knows wagons when its table is OP1F_EFFECT_HOSTED_BYTES
@@ -2151,7 +2156,7 @@ enum { OP1F_EFFECT_HOSTED_AT = 184, OP1F_EFFECT_HOSTED_BYTES = 188, OP1F_HOSTED_
 //   - Not declared (every effect pack written before base 44): the fallback, only meant for packs written before base
 //     44. Do not rely on it in new work: it will eventually be deprecated or removed, and a pack that relies on it then
 //     loses its page on wagons, nothing worse. While the place a host lent the instance (op1f_rack_place) rides a layer
-//     of the host's own card (checked at each use: never the master under such a train, and a pick of another effect
+//     of the host's own card (checked at each use, for a sound's place or the master's alike; a pick of another effect
 //     there ends it), the base answers the effect's pack as if that place rode the effect: `process` and `reset` get the
 //     place (not OP1F_PLACE_HOSTED + which; when the ride begins or ends, `reset` is told the new place before the next
 //     `process` there, and `fresh` comes with that block); op1f_riding has its bit for as long as the wagon is lent;
@@ -2167,7 +2172,7 @@ enum { OP1F_KEEP_HOSTED = 16 };
 // so that a base before 44 leaves it out. An effect that declares wagons needs no mark.
 extern "C" const unsigned op1f_hosted_1 OP1F_NAMED("op1f_hosted_1");
 
-// Base 45: an LFO layer's wave (step R24, 2026-11-27). Up to here every word is the earlier bases' (base 44's hosted
+// Base 47: an LFO layer's wave (2026-11-27). Up to here every word is the earlier bases' (base 44's hosted
 // pages last); this part only adds behind it, and an LFO layer without a wave is base 35's. No new level or kind of ask:
 // level stays 10.
 //
@@ -2206,11 +2211,11 @@ extern "C" const unsigned op1f_hosted_1 OP1F_NAMED("op1f_hosted_1");
 // and over `cycles` and OP1F_STAGE_CYCLES_SPARE switch it off too. Off, it is never called and moves nothing, until
 // its row is picked again in a list of LFOs (any place) or the next start.
 //
-// The mark op1f_wave_1. A base 35 to 44 reads a 36-byte LFO table as a plain layer and never calls the wave: the row,
+// The mark op1f_wave_1. A base 35 to 46 reads a 36-byte LFO table as a plain layer and never calls the wave: the row,
 // the ride and the page are there, the moves are not. A card with a wave names the mark, so that such a base leaves
 // the pack out.
 //   OP1F_LFO_WAVE_BYTES     an LFO table with a wave, its head's `bytes`
-//   OP1F_WAVE_BYTES         the block as base 45 hands it (a later base may hand more: read `bytes`)
+//   OP1F_WAVE_BYTES         the block as base 47 hands it (a later base may hand more: read `bytes`)
 //   OP1F_WAVE_CYCLES_MOST   the most a wave may declare
 enum { OP1F_LFO_WAVE_BYTES = 36, OP1F_WAVE_BYTES = 184, OP1F_WAVE_CYCLES_MOST = 8000 };
 
@@ -2227,7 +2232,7 @@ struct Op1fLfoWave {
 };
 
 // What a wave is handed.
-//   bytes         what the base wrote: 184 at base 45
+//   bytes         what the base wrote: 184 at base 47
 //   place         0 to 7 a synth sound's slot, 8 to 15 a drum sound's (OP1F_PLACE_DRUM + slot)
 //   frames        the block's frames, 64
 //   period        a 96th of a beat, in samples times 2^18, as an effect's block has it
@@ -2248,13 +2253,13 @@ struct Op1fWaveBlock {
     int engine_values[8], engine_low[8], engine_high[8];
 };
 static_assert(sizeof(Op1fLfoWave) == OP1F_LFO_WAVE_BYTES && OP1F_PLACE_IN(Op1fLfoWave, wave) == 28 && OP1F_PLACE_IN(Op1fLfoWave, cycles) == 32,
-              "an LFO layer with a wave is 36 bytes at base 45");
+              "an LFO layer with a wave is 36 bytes at base 47");
 static_assert(sizeof(Op1fWaveBlock) == OP1F_WAVE_BYTES && OP1F_PLACE_IN(Op1fWaveBlock, on) == 28 && OP1F_PLACE_IN(Op1fWaveBlock, effect_values) == 36 &&
               OP1F_PLACE_IN(Op1fWaveBlock, engine_count) == 84 && OP1F_PLACE_IN(Op1fWaveBlock, engine_high) == 152,
-              "what a wave is handed is 184 bytes at base 45");
+              "what a wave is handed is 184 bytes at base 47");
 
 // The mark of a base that calls an LFO layer's wave (a constant 1). A card with a wave names it (the pack tool writes
-// the word), so that a base before 45 leaves the pack out.
+// the word), so that a base before 47 leaves the pack out.
 extern "C" const unsigned op1f_wave_1 OP1F_NAMED("op1f_wave_1");
 
 #endif

@@ -1,13 +1,13 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
-// Base 45 (R24), the base pack: base 44's effects unit, edited in place, with an LFO layer's wave (module/build_r6e_card.h,
-// "Base 45"). The LFO unit holds the waves; this unit calls a place's wave once a block, before the place's effect plays
+// Base 47, the base pack: base 46's effects unit, edited in place, with an LFO layer's wave (module/build_r6e_card.h,
+// "Base 47"). The LFO unit holds the waves; this unit calls a place's wave once a block, before the place's effect plays
 // that block, at one of two points: the wrapping object's `process` (index 0, the effect on), else op1f_effects_after at
 // the instrument (the effect off, or an object made before the waves), which also counts the instrument's blocks
 // (op1f_effects_wave_ticks). Objects are wrapped once a wave is registered, with no effect of a pack too. The wave is
 // handed the effect's four values: a pack's effect in its own numbers and ranges, the unit's own effect (alone or under
 // an effect layer) as the knob words' upper halves and the knob rows' ranges, read at the first frame. A moved value
 // lasts the block: a pack's effect is called with it, the unit's own object with a copy of the eight words in which only
-// a moved knob's word is new. No stored word is written. With no wave registered every word, call and line is base 44's.
+// a moved knob's word is new. No stored word is written. With no wave registered every word, call and line is base 46's.
 //
 // Base 38 (R16), the base pack: base 37's effects unit (base 35's with R13's list starts), edited in place, with hasis's open-field pull request 38 (made
 // on base 32's unit) and two mends of its review. The runs inside packs: op1f_rack_ready kept a record for every pack's
@@ -33,10 +33,10 @@
 // (the firmware's pick of that type's row, the words, the switch at the first frame after that pick has returned, the
 // master's at its return too), and a pick of the row the place
 // rides already, the type unchanged, picks nothing again. The page: the unit's own while the layer's choice is
-// OP1F_LAYER_PAGE_UNIT (stand() answers 0), the layer's for the screen of the type the place holds with
-// OP1F_LAYER_PAGE_OWN. The helpers op1f_layer_start, op1f_layer_end and op1f_layer_page serve kind 7 here and hand an
-// ask of kind OP1F_ASK_LFO to the LFO unit (weak names); the mark op1f_layer_1; at each frame's end, the LFO unit's
-// frame (weak). What base 30's unit said follows and holds.
+// OP1F_LAYER_PAGE_UNIT (stand() answers 0, but while its host's hosted page stands there: page_over), the layer's
+// for the screen of the type the place holds with OP1F_LAYER_PAGE_OWN. The helpers op1f_layer_start, op1f_layer_end
+// and op1f_layer_page serve kind 7 here and hand an ask of kind OP1F_ASK_LFO to the LFO unit (weak names); the mark
+// op1f_layer_1; at each frame's end, the LFO unit's frame (weak). What base 30's unit said follows and holds.
 //
 // Step R6d, base 30, the release's base: the effects unit's sibling. A sibling of base 29's effects unit (base
 // 29), which stays as it was: everything of it is here as it was, its stubs are still module/build_r5_effects.s, and
@@ -166,7 +166,7 @@ enum { OP1F_EFFECT_LAYER = 4, OP1F_ASK_LFO = 11, OP1F_LAYER_PAGE_UNIT = 0, OP1F_
 // R22 (base 44): the words of base 44's part "hosted pages" this unit uses.
 #ifndef OP1F_BUILD_R6E_CARD_H
 enum : unsigned { OP1F_PLACE_NONE = 0xffffffffu };
-enum { OP1F_HOSTED_KEPT_MOST = 44, OP1F_HOSTED_PAGE_UP = 256, OP1F_EFFECT_HOSTED_AT = 184, OP1F_EFFECT_HOSTED_BYTES = 188, OP1F_HOSTED_WAGONS = 1,
+enum { OP1F_HOSTED_KEPT_MOST = 44, OP1F_HOSTED_PAGE_UP = 256, OP1F_HOSTED_PAGE_READY = 512, OP1F_EFFECT_HOSTED_AT = 184, OP1F_EFFECT_HOSTED_BYTES = 188, OP1F_HOSTED_WAGONS = 1,
        OP1F_KEEP_HOSTED = 16 };
 #endif
 
@@ -697,7 +697,7 @@ static EFFECTS_APART void layer_run(u32 r, u32 index, const Wrap* w, u32 place, 
     run(e, place, left, right, 0, on, fresh, state, &places[place].budget);
 }
 
-// ---------------------------------------------------------------- R24 (base 45): a wave's block, on the audio thread
+// ---------------------------------------------------------------- Base 47: a wave's block, on the audio thread
 
 // A wave is called once an instrument's block, at the wrap's `process` (the effect on) or at op1f_effects_after (where
 // the wrap did not call it): `wave_done` holds the tick + 1 of the block whose wave was called, a host's. The ticks
@@ -858,11 +858,11 @@ static u32 wrapped_process(Wrap* self, int* left, int* right, const u32* words) 
     u32 place = index ? (u32)MASTER : playing_place();
     u32 r = may_play(self, index, place);
     int values[VALUES];
-    u32 moved = index == 0 && waves() != 0 ? wave_wrap(self, place, r, words, values) : 0u;   // R24: the place's wave, once a block
+    u32 moved = index == 0 && waves() != 0 ? wave_wrap(self, place, r, words, values) : 0u;   // the place's wave, once a block
     if (r == 0 || (effects[r - 1u].flags & (u32)OP1F_EFFECT_LAYER) != 0) {         // R11: a layer: the unit's effect, then the layer
         void* inner = self->inner;
         ObjectFn fn = (ObjectFn)(*(const void* const* const*)inner)[2];
-        u32 answer = fn(inner, (u32)left, (u32)right, (u32)(moved ? wave_words : words));   // R24: the copy, its moved knobs rewritten
+        u32 answer = fn(inner, (u32)left, (u32)right, (u32)(moved ? wave_words : words));   // the copy, its moved knobs rewritten
         if (r != 0) layer_run(r, index, self, place, left, right, 1u);
         return answer;
     }
@@ -870,7 +870,7 @@ static u32 wrapped_process(Wrap* self, int* left, int* right, const u32* words) 
     void* state = ready_state(r, index, self, place, &ok);
     if (!ok) return 0;                                                              // the place passes the sound dry
     Effect* e = &effects[r - 1u];
-    if (!moved)                                                                     // R24: else the wave's values
+    if (!moved)                                                                     // else the wave's values
         for (u32 i = 0; i < e->count; ++i) values[i] = value_of(e, i, words[i]);
     heard_keep(place, e, values);                                                   // R6d
     u32 fresh = self->fresh;
@@ -890,17 +890,17 @@ static u32 wrapped_delete(Wrap* self, u32 a, u32 b, u32 c) { return forward(self
 static u32 wrapped_init(Wrap* self, u32 a, u32 b, u32 c) { return forward(self, 3, a, b, c); }
 
 // After the effect at S1, S2 (OP1F_AT_INSTRUMENT, host 0 the synth, 1 the drum) and S4 (OP1F_AT_MASTER_OUT, host 2):
-// an effect that keeps its tails, at the place that plays, while that place's effect is switched off. R24: at S1 and
+// an effect that keeps its tails, at the place that plays, while that place's effect is switched off. At S1 and
 // S2, first the place's wave where the wrap did not call it this block, and the instrument's block counted.
 extern "C" void op1f_effects_after(unsigned point, unsigned host, int* left, int* right) {
-    if ((op1f_effects_registered == 0 && waves() == 0) || host > 2u) return;     // R24: or a wave
+    if ((op1f_effects_registered == 0 && waves() == 0) || host > 2u) return;     // or a wave
     if (host == 2u ? point != (u32)OP1F_AT_MASTER_OUT : point != (u32)OP1F_AT_INSTRUMENT) return;
     u32 index = host == 2u ? 1u : 0u;
     u32 place = host == 2u ? (u32)MASTER : host == 0u ? (RD32(SYNTH_BUILT) & 7u) : (u32)DRUM + (RD32(DRUM_BUILT) & 7u);
     const Wrap* w = (const Wrap*)RD32(EFFECT_WORD + 4u * index);
     int wrapped = w == &wraps[index][0] || w == &wraps[index][1];
     int values[VALUES];
-    u32 moved = index == 0 && waves() != 0 ? wave_after(host, place, wrapped ? w : 0, values) : 0u;   // R24
+    u32 moved = index == 0 && waves() != 0 ? wave_after(host, place, wrapped ? w : 0, values) : 0u;
     if (!wrapped) return;
     u32 r = may_play(w, index, place);
     if (r == 0) return;
@@ -914,7 +914,7 @@ extern "C" void op1f_effects_after(unsigned point, unsigned host, int* left, int
     void* state = ready_state(r, index, w, place, &ok);
     if (!ok) return;
     u32 words = index ? (u32)MASTER_WORDS : (u32)STOCK_CTX;
-    if (!moved)                                                                     // R24: else the wave's values
+    if (!moved)                                                                     // else the wave's values
         for (u32 i = 0; i < e->count; ++i) values[i] = value_of(e, i, RD32(words + 4u * i));
     heard_keep(place, e, values);                                                   // R6d
     u32 fresh = w->fresh;
@@ -927,7 +927,7 @@ extern "C" void op1f_effects_after(unsigned point, unsigned host, int* left, int
 extern "C" void* op1f_fx_make(unsigned type, unsigned index) OP1F_NAMED("op1f_fx_make");
 extern "C" void* op1f_fx_make(unsigned type, unsigned index) {
     void* object = STOCK_FACTORY(type, index);
-    if (object == 0 || index > 1u || (op1f_effects_registered == 0 && waves() == 0)) return object;   // R24: or a wave
+    if (object == 0 || index > 1u || (op1f_effects_registered == 0 && waves() == 0)) return object;   // or a wave
     u32 mask;
     MASK_OFF(mask);
     Wrap* w = &wraps[index][wrap_next[index] & 1u];                                 // the other one may still be in a block
@@ -2128,6 +2128,12 @@ static int page_holds(u32 i) {
     return page.up && page.record == i + 1u && page_live();
 }
 
+// Does the hosted page stand for `place`, which rides the layer `l`: its host asked for it on that layer and place, and
+// it is live (page_live)? Then the place stands in (stand()) whatever the layer's page choice, UNIT or OWN.
+static int page_over(const Effect* l, u32 place) {
+    return page.host == l->slot + 1u && page.ask == l->ask && page.place == place && page_live();
+}
+
 // The turns noted moved onto the page's words, as the unit's knob would move them: a 128th of the knob's row a step,
 // held to the row (the display thread).
 static EFFECTS_APART void page_move() {
@@ -2404,8 +2410,8 @@ static int stand(Op1fStanding* out, unsigned* mode, unsigned* screen, int asked)
     if (e == 0) return 0;
     u32 shown = e->screen;
     if (is_layer(e)) {                                                              // R11: the unit's page, or the layer's for the type the place holds
-        u32 type = place_type(place);
-        if (e->page != (u32)OP1F_LAYER_PAGE_OWN || type >= (u32)STOCK_COUNT || stock_screens[type] == 0) return 0;
+        u32 type = place_type(place);                                               // (or its host's hosted page there, whatever the choice: page_over)
+        if ((e->page != (u32)OP1F_LAYER_PAGE_OWN && !page_over(e, place)) || type >= (u32)STOCK_COUNT || stock_screens[type] == 0) return 0;
         shown = stock_screens[type];
     } else if (place_type(place) != e->type) {
         return 0;
@@ -2769,7 +2775,7 @@ extern "C" int op1f_rack_run(const Op1fCard* card, unsigned which, const Op1fRac
 
 // ---------------------------------------------------------------- R11: layers' helpers and the frame's end
 
-// R24: once a wave is registered, the knob rows read once, and the lines the audio thread marked, each said once. First
+// once a wave is registered, the knob rows read once, and the lines the audio thread marked, each said once. First
 // in the frame, so that frame_work's return with no effect of a pack does not pass it by.
 static void wave_frame() {
     if (waves() == 0) return;
@@ -2805,7 +2811,7 @@ static void wave_frame() {
 }
 
 extern "C" void op1f_effects_frame() {
-    wave_frame();                                                                   // R24
+    wave_frame();
     frame_work();
     if (&op1f_lfos_frame != 0) op1f_lfos_frame();                                   // R11: the LFO unit's, when it is linked
 }
@@ -3169,6 +3175,13 @@ extern "C" int op1f_rack_kept(const Op1fCard* card, unsigned which, char* out, u
     return (int)n;
 }
 
+// OP1F_HOSTED_PAGE_READY while the hosted page stands at `place` now, on top or under another page: stand()'s test with
+// the screen asked (page_over, the screen of the type the place holds asked there).
+static u32 page_ready(const Effect* l, u32 place) {
+    u32 type = place_type(place);
+    return type < (u32)STOCK_COUNT && stock_screens[type] != 0 && op1f_screen_asked == stock_screens[type] && page_over(l, place) ? (u32)OP1F_HOSTED_PAGE_READY : 0u;
+}
+
 extern "C" int op1f_rack_page(const Op1fCard* card, unsigned ask, unsigned which, int* words) {
     int slot = slot_of(card);
     if (slot < 0) return OP1F_BAD_NAME;
@@ -3193,7 +3206,7 @@ extern "C" int op1f_rack_page(const Op1fCard* card, unsigned ask, unsigned which
         page.changed = 0;
         for (u32 i = 0; i < 4u; ++i) page.words[i] = (u32)words[i];
         page.asked = unit.frames;
-        return page.up ? (int)OP1F_HOSTED_PAGE_UP : 0;
+        return (int)((page.up ? (u32)OP1F_HOSTED_PAGE_UP : 0u) | page_ready(l, place));
     }
     page_move();
     u32 changed = page.changed;
@@ -3203,7 +3216,7 @@ extern "C" int op1f_rack_page(const Op1fCard* card, unsigned ask, unsigned which
     }
     page.changed = 0;
     page.asked = unit.frames;
-    return (int)(changed | (page.up ? (u32)OP1F_HOSTED_PAGE_UP : 0u));
+    return (int)(changed | (page.up ? (u32)OP1F_HOSTED_PAGE_UP : 0u) | page_ready(l, place));
 }
 
 extern "C" int op1f_effects_hosted(unsigned place, Op1fStanding* out) {

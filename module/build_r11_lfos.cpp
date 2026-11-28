@@ -30,10 +30,10 @@
 //       whose pack chose its own page (OP1F_LAYER_PAGE_OWN), on the LFO screen of the kind the place holds now
 //   the helpers' part for kind 11 (op1f_lfos_layer_start, _end, _page, called by the effects unit's op1f_layer_start,
 //       op1f_layer_end and op1f_layer_page), from the pack's frame function
-// Nothing of it ran on the audio thread up to base 44: an LFO layer had no function there. Step R24 (base 45) adds one,
+// Nothing of it ran on the audio thread up to base 46: an LFO layer had no function there. Base 47 adds one,
 // below.
 //
-// R24 (base 45): an LFO layer's wave (module/build_r6e_card.h, "Base 45"). A layer's table of 36 bytes or more may
+// Base 47: an LFO layer's wave (module/build_r6e_card.h, "Base 47"). A layer's table of 36 bytes or more may
 // carry a function `wave` (not 0) and its cost behind the head. At the catalog's first read enrol keeps both and counts
 // the layers with a wave in op1f_lfos_waves, before layer_count. Every write of a place's ride writes the place's byte
 // op1f_lfos_wave_ride right behind it (the layer's number + 1 when that layer has a wave, else 0), and a ride that
@@ -60,9 +60,9 @@
 #include "build_r6d_base.h"
 #ifdef __GNUC__
 #pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"     // R24: the gate's half for the power popup, which this unit does not use
+#pragma GCC diagnostic ignored "-Wunused-function"     // the gate's half for the power popup, which this unit does not use
 #endif
-#include "build_q_quiet.h"                             // R24: the gate of the waves' period line
+#include "build_q_quiet.h"                             // the gate of the waves' period line
 #ifdef __GNUC__
 #pragma GCC diagnostic pop
 #endif
@@ -103,7 +103,7 @@ extern "C" u8 op1f_layer_lh_room[] OP1F_NAMED("op1f_layer_lh_room");
 #define MASK_OFF(mask) asm volatile("cli %0;" : "=d"(mask) : : "memory")
 #define MASK_ON(mask) asm volatile("sti %0;" : : "d"(mask) : "memory")
 #define BARRIER() asm volatile("" : : : "memory")
-// R24: the processor's cycle counter, read with a memory clobber, as the effects unit reads it (the PC's stand-ins
+// the processor's cycle counter, read with a memory clobber, as the effects unit reads it (the PC's stand-ins
 // bring their own).
 static inline u32 cycles_now() {
     u32 c;
@@ -161,11 +161,11 @@ enum {
 };
 static_assert(sizeof(Op1fKindHead) == TABLE_BYTES, "an LFO layer's table is the head, 28 bytes at base 35");
 
-// R24 (base 45): a table with a wave, the most a wave declares; the budget's limits, level 6's as the effects unit
+// Base 47: a table with a wave, the most a wave declares; the budget's limits, level 6's as the effects unit
 // takes them; the period of the lines.
 enum { WAVE_TABLE_BYTES = OP1F_LFO_WAVE_BYTES, WAVE_CYCLES_MOST = OP1F_WAVE_CYCLES_MOST, WAVE_EFFECT_VALUES = 4, WAVE_ENGINE_VALUES = 8,
        PERIOD_FRAMES = 256 };
-static_assert(sizeof(Op1fLfoWave) == WAVE_TABLE_BYTES, "an LFO layer with a wave is 36 bytes at base 45");
+static_assert(sizeof(Op1fLfoWave) == WAVE_TABLE_BYTES, "an LFO layer with a wave is 36 bytes at base 47");
 static const u32 CYCLES_OFF = (u32)OP1F_STAGE_CYCLES_OFF, OVER_CALLS = (u32)OP1F_STAGE_OVER_CALLS, SPARE = (u32)OP1F_STAGE_CYCLES_SPARE;
 static const u32 SECOND = 400000000u;                  // the processor's cycles in a second
 
@@ -205,7 +205,7 @@ extern "C" int op1f_lfos_layer_end(const Op1fCard* card, unsigned ask, unsigned 
 extern "C" int op1f_lfos_layer_page(const Op1fCard* card, unsigned ask, unsigned which) OP1F_NAMED("op1f_lfos_layer_page");
 extern "C" unsigned op1f_lfos_riding(const Op1fCard* card, unsigned ask) OP1F_NAMED("op1f_lfos_riding");
 
-// ---- R24 (base 45): what this unit offers for the waves (module/build_r5_base.h, module/build_r6d_base.h) ----
+// ---- Base 47: what this unit offers for the waves (module/build_r5_base.h, module/build_r6d_base.h) ----
 
 volatile unsigned op1f_lfos_waves;
 volatile unsigned char op1f_lfos_wave_ride[16];
@@ -215,7 +215,7 @@ const unsigned op1f_wave_1 = 1;
 
 // ---------------------------------------------------------------- the registry
 
-// R24: a wave's budget, the effects unit's Budget: the audio thread writes it, the display thread reads it, the key
+// a wave's budget, the effects unit's Budget: the audio thread writes it, the display thread reads it, the key
 // thread re-arms it only while `off` (R16's rule).
 struct Budget {
     u32 window_start, window_over, window_most;
@@ -230,10 +230,10 @@ struct Layer {
     u32 flags;                                         // the head's, OP1F_LFO_DRUM
     volatile u32 page;                                // OP1F_LAYER_PAGE_UNIT or _OWN, the pack's choice
     char name[NAME];
-    void (*wave)(Op1fWaveBlock* now);                  // R24: the wave, 0 for none (a 28-byte table)
-    u32 cycles;                                        // R24: its cost, 1 to WAVE_CYCLES_MOST
-    Budget budget;                                     // R24
-    volatile u32 calls, sum, most, over;               // R24: this period's: the audio thread writes, the display thread reads and clears masked
+    void (*wave)(Op1fWaveBlock* now);                  // the wave, 0 for none (a 28-byte table)
+    u32 cycles;                                        // its cost, 1 to WAVE_CYCLES_MOST
+    Budget budget;
+    volatile u32 calls, sum, most, over;               // this period's: the audio thread writes, the display thread reads and clears masked
 };
 static Layer layers[LAYERS];
 static volatile u32 layer_count;                       // the layers registered, written once at the catalog's first read
@@ -272,18 +272,18 @@ static volatile u32 back;                              // a switch to put back
 static volatile u32 list_open;                         // the place's list of LFO kinds is open (LH)
 static volatile u32 list_seen;                         // and the frame saw its screen asked
 
-// R24: a place's rides begun (a pick, op1f_layer_start, a load or a start found by read_member), for `fresh`.
+// a place's rides begun (a pick, op1f_layer_start, a load or a start found by read_member), for `fresh`.
 static volatile u32 ride_begins[PLACES];
 
-// R24: the audio thread's own words of a place's last call of a wave: the ride_begins it saw, the tick it was in.
+// the audio thread's own words of a place's last call of a wave: the ride_begins it saw, the tick it was in.
 struct WaveSeen { u32 called, begins, tick; };
 static WaveSeen wave_seen[PLACES];
 
 static struct {
     u32 first_done;
     u32 ride_lines;
-    int countdown;                                     // R24: frames to the next period line
-    QuietGate gate;                                    // R24
+    int countdown;                                     // frames to the next period line
+    QuietGate gate;
 } unit;
 
 // ---------------------------------------------------------------- small helpers
@@ -351,7 +351,7 @@ static const Layer* riding(u32 place) {
     return &layers[r - 1u];
 }
 
-// R24: a place's ride written, and right behind it the place's byte for the waves: the layer's number + 1 when that
+// a place's ride written, and right behind it the place's byte for the waves: the layer's number + 1 when that
 // layer has a wave, else 0. `begins` 1 when a ride begins (counted for `fresh`). Inside the caller's mask, where it has
 // one.
 static void ride_is(u32 place, u32 r, u32 begins) {
@@ -397,8 +397,8 @@ static int inside(u32 at, const Op1fCardSlot* slot, u32 bytes) {
 // Whether an ask of kind 11 is in order, by the cards unit's rules (its lfo_verdict): its table at least the head, in
 // its pack on a word, the head saying the ask's bytes; its name plain, 1 to 15 characters, none of the unit's kinds nor
 // a layer's taken before it; no flag but OP1F_LFO_DRUM; its `shown` 0 or of its pack on an even address; eight at most.
-// R24 (base 45): a table of 36 bytes or more whose wave is not 0 carries one: the wave of its pack on an even address
-// and its cost 1 to WAVE_CYCLES_MOST. Any other table of 28 or more is a plain layer, as on base 44.
+// Base 47: a table of 36 bytes or more whose wave is not 0 carries one: the wave of its pack on an even address
+// and its cost 1 to WAVE_CYCLES_MOST. Any other table of 28 or more is a plain layer, as on base 46.
 static int in_order(const Op1fAsk* ask, const Op1fCardSlot* slot) {
     const Op1fKindHead* h = (const Op1fKindHead*)ask->what;
     if (h == 0 || ask->bytes < (u32)TABLE_BYTES || ask->bytes > (u32)OP1F_ASK_BYTES_MOST) return 0;
@@ -412,7 +412,7 @@ static int in_order(const Op1fAsk* ask, const Op1fCardSlot* slot) {
     u32 f = (u32)h->shown;
     if (f != 0 && (f < slot->first || f >= slot->end || (f & 1u) != 0)) return 0;
     const Op1fLfoWave* w = (const Op1fLfoWave*)h;
-    if (ask->bytes >= (u32)WAVE_TABLE_BYTES && w->wave != 0) {                      // R24
+    if (ask->bytes >= (u32)WAVE_TABLE_BYTES && w->wave != 0) {
         u32 wave = (u32)w->wave;
         if (wave < slot->first || wave >= slot->end || (wave & 1u) != 0) return 0;
         if (w->cycles < 1u || w->cycles > (u32)WAVE_CYCLES_MOST) return 0;
@@ -485,13 +485,13 @@ static void enrol(const void* list) {
         l->page = OP1F_LAYER_PAGE_UNIT;
         copy_name(l->name, l->head->name);
         const Op1fLfoWave* w = (const Op1fLfoWave*)l->head;
-        if (l->head->bytes >= (u32)WAVE_TABLE_BYTES && w->wave != 0) {             // R24: a wave and its cost
+        if (l->head->bytes >= (u32)WAVE_TABLE_BYTES && w->wave != 0) {             // a wave and its cost
             l->wave = w->wave;
             l->cycles = w->cycles;
             ++waves;
         }
     }
-    op1f_lfos_waves = waves;                                                        // R24: before the objects are made, and before the count
+    op1f_lfos_waves = waves;                                                        // before the objects are made, and before the count
     BARRIER();                                                                      // every record whole before the word that counts them
     layer_count = candidate_count;
 }
@@ -577,7 +577,7 @@ extern "C" int op1f_lfo_start_do(void* record) {
     return (int)list_starts(place, (u32)start);
 }
 
-// ---------------------------------------------------------------- R24: the wave, on the audio thread
+// ---------------------------------------------------------------- the wave, on the audio thread
 
 // R16's way (the effects unit's budget_rearm): another go after a switch-off, the counters first, `off` last. Called
 // only while `off` is set, when the audio thread leaves the budget alone (op1f_lfos_wave_run calls no wave then).
@@ -688,7 +688,7 @@ extern "C" void op1f_lfo_pick_do(unsigned record, unsigned id) {
         return;
     }
     u32 k = id - (u32)ID_FIRST, bit = 1u << place, mask;
-    if (layers[k].budget.off) budget_rearm(&layers[k].budget);                    // R24: a wave switched off gets another go (R16's rule)
+    if (layers[k].budget.off) budget_rearm(&layers[k].budget);                    // a wave switched off gets another go (R16's rule)
     if (!may_ride(&layers[k], place)) {                                             // a layer the drum does not take: no ride, nothing handed on
         end_by_pick(place);                                                         // the cursor left the row the place rode
         return;
@@ -830,7 +830,7 @@ static void read_member(u32 place) {
     }
     u32 was = places[place].ride, mask;
     MASK_OFF(mask);
-    ride_is(place, found, found != 0 ? 1u : 0u);                                  // R24: a load or a start that finds a ride begins it
+    ride_is(place, found, found != 0 ? 1u : 0u);                                  // a load or a start that finds a ride begins it
     if (found != was) back &= ~(1u << place);
     MASK_ON(mask);
     if (found == 0) {
@@ -850,20 +850,20 @@ static void first_frame() {
     if (list_state) op1f_log(2, LOG_FILE, 5, "lfo: the unit's list of LFOs could not be read (%u): no LFO layer is registered", list_state);
     for (u32 k = 0; k < n; ++k) {
         const char* drum = (layers[k].flags & (u32)OP1F_LFO_DRUM) ? ", the drum's too" : "";
-        if (layers[k].wave)                                                         // R24: the wave's cost said too
+        if (layers[k].wave)                                                         // the wave's cost said too
             op1f_log(3, LOG_FILE, 1, "lfo: '%s' of '%s' is a layer of the lists of LFOs, entry %u%s, a wave of %u cycles a block declared", layers[k].name,
                      op1f_cards_2.slots[layers[k].slot].card->name, (u32)ID_FIRST + k, drum, layers[k].cycles);
         else
             op1f_log(3, LOG_FILE, 1, "lfo: '%s' of '%s' is a layer of the lists of LFOs, entry %u%s", layers[k].name, op1f_cards_2.slots[layers[k].slot].card->name,
                      (u32)ID_FIRST + k, drum);
     }
-    unit.countdown = PERIOD_FRAMES;                                                 // R24
+    unit.countdown = PERIOD_FRAMES;
     if (n == 0) return;
     for (u32 k = 0; k < (u32)KINDS; ++k) kind_screens[k] = STOCK_LFO_SCREEN_OF(k);
     for (u32 p = 0; p < (u32)PLACES; ++p) read_member(p);
 }
 
-// R24: n / d by shifts and subtractions, d not 0 (the module links no runtime).
+// n / d by shifts and subtractions, d not 0 (the module links no runtime).
 static u32 divided(u32 n, u32 d) {
     u32 q = 0, r = 0;
     for (int bit = 31; bit >= 0; --bit) {
@@ -876,7 +876,7 @@ static u32 divided(u32 n, u32 d) {
     return q;
 }
 
-// R24: a wave switched off, said once a switch-off, as the effects unit's say_off words it.
+// a wave switched off, said once a switch-off, as the effects unit's say_off words it.
 static void say_off(Layer* l) {
     Budget* b = &l->budget;
     if (!b->off || b->off_said) return;
@@ -888,7 +888,7 @@ static void say_off(Layer* l) {
                  l->name, b->off_overs, b->off_cycles, l->cycles);
 }
 
-// R24: the lines of the waves at a frame: a switch-off, and every PERIOD_FRAMES frames the period's calls, behind the
+// the lines of the waves at a frame: a switch-off, and every PERIOD_FRAMES frames the period's calls, behind the
 // quiet gate as the effects unit's period line.
 static void waves_frame() {
     u32 n = layer_count;
@@ -933,7 +933,7 @@ extern "C" void op1f_lfos_frame() {
         return;
     }
     if (layer_count == 0) return;
-    if (op1f_lfos_waves != 0) waves_frame();                                        // R24
+    if (op1f_lfos_waves != 0) waves_frame();
     for (u32 p = 0; p < (u32)PLACES; ++p)                                           // a member refused with OP1F_NOT_NOW at an earlier frame
         if (places[p].member_dirty) write_member(p);
     u32 mask;

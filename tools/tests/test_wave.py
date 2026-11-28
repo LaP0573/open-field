@@ -1,4 +1,4 @@
-"""tools/pack_build.py and base 45: an LFO layer's wave, as a recipe asks for it and as the card's source names it.
+"""tools/pack_build.py and base 47: an LFO layer's wave, as a recipe asks for it and as the card's source names it.
 
   python -I -m unittest discover -s tools/tests -p "test_wave.py"
 
@@ -198,20 +198,20 @@ class TheCheck(unittest.TestCase):
         said = "it asks for a wave and the pack does not need op1f_wave_1"
         self.assertTrue(any(said in f for f in faults_of(table(), [])))
         self.assertFalse(any(said in f for f in faults_of(table(), [pack_build.WAVE_MARK])))
-        self.assertFalse(any("wave" in f or "base 45" in f for f in faults_of(table(28), [])))
+        self.assertFalse(any("wave" in f or "base 47" in f for f in faults_of(table(28), [])))
 
-    def test_what_base_45_would_leave_aside(self):
+    def test_what_base_47_would_leave_aside(self):
         for raw, said in ((table(wave=LOAD + WAVE_AT + 1), "its wave does not lie"),
                           (table(40, wave=LOAD + 0x300), "its wave does not lie"),
                           (table(cycles=0), "its wave's cost is not between")):
             with self.subTest(said=said, bytes=len(raw)):
                 faults = faults_of(raw, [])
-                self.assertTrue(any(f.startswith("its ask 1 is not in order for base 45") and said in f for f in faults), faults)
+                self.assertTrue(any(f.startswith("its ask 1 is not in order for base 47") and said in f for f in faults), faults)
 
     def test_other_sizes_are_not_faults(self):
         for raw in (table(32), table(36, wave=0, cycles=0), table(40, wave=0)):
             with self.subTest(bytes=len(raw)):
-                self.assertFalse(any("base 45" in f or "not in order" in f for f in faults_of(raw, [])), faults_of(raw, []))
+                self.assertFalse(any("base 47" in f or "not in order" in f for f in faults_of(raw, [])), faults_of(raw, []))
 
 
 if __name__ == "__main__":

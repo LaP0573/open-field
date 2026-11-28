@@ -73,14 +73,14 @@ extern "C" int op1f_effects_hosted_turn(unsigned knob, int turn) OP1F_NAMED("op1
 // are the two helpers', OP1F_BAD_NAME for no instance `which` of a declared effect of the card. The display thread.
 extern "C" int op1f_effects_hosted_get(const Op1fCard* card, unsigned which, const char* key, char* out, unsigned room) OP1F_NAMED("op1f_effects_hosted_get");
 extern "C" int op1f_effects_hosted_set(const Op1fCard* card, unsigned which, const char* key, const char* text) OP1F_NAMED("op1f_effects_hosted_set");
-// ---- R24, base 45: an LFO layer's wave (module/build_r6e_card.h, "Base 45") ----
+// ---- base 47: an LFO layer's wave (module/build_r6e_card.h, "Base 47") ----
 //
 // The LFO unit (module/build_r11_lfos.cpp) holds the waves; the effects unit fills a block at its two call points and
 // calls op1f_lfos_wave_run; the LFO unit asks the engines unit for a pack engine's part. Each name a unit may be linked
-// without is weak, as R11's are: its user reads the address as 0 and does as base 44 did. op1f_lfos_waves is in
+// without is weak, as R11's are: its user reads the address as 0 and does as base 46 did. op1f_lfos_waves is in
 // module/build_r5_base.h, beside op1f_effects_registered.
 
-// Base 45's words, named here where the header for packs is not read (the units read base 29's header). The same
+// Base 47's words, named here where the header for packs is not read (the units read base 29's header). The same
 // layout as that header's: the sizes are held below.
 #ifndef OP1F_BUILD_R6E_CARD_H
 enum { OP1F_LFO_WAVE_BYTES = 36, OP1F_WAVE_BYTES = 184, OP1F_WAVE_CYCLES_MOST = 8000 };
@@ -99,7 +99,7 @@ struct Op1fWaveBlock {
     int engine_values[8], engine_low[8], engine_high[8];
 };
 #endif
-static_assert(sizeof(Op1fLfoWave) == 36 && sizeof(Op1fWaveBlock) == 184, "an LFO layer with a wave is 36 bytes, its block 184, at base 45");
+static_assert(sizeof(Op1fLfoWave) == 36 && sizeof(Op1fWaveBlock) == 184, "an LFO layer with a wave is 36 bytes, its block 184, at base 47");
 
 // From the LFO unit. A place's byte: the layer's number + 1 while the place (0 to 15) rides a layer with a wave, else 0.
 // The key thread and the display thread write it, right after the place's ride; the audio thread reads it.

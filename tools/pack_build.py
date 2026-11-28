@@ -203,7 +203,7 @@ out zero), the count of sounds and the list of sounds (or 0); the list under _as
 name in 24, its text and its bytes), each text under _ask_<n>_sound_<k>. The word in front of the card names
 op1f_level_9. What a base of level 9 would leave aside is refused, in the words of its line: a name that is not one the
 engine list can show, a name of the unit's own engines (or sampler, or fazer) or of an earlier engine of the card, a cost
-out of range, a ninth engine, and a table not in order (its memory, its alignment, its values, its sounds: a name, one
+out of range, an engine past the base's 128 (8 before base 46), and a table not in order (its memory, its alignment, its values, its sounds: a name, one
 named twice, a text of more than 2048 bytes); and a sound the base would not write (one JSON object of the unit's own
 synth sounds' members and op1f_engine, its type dsynth, its knobs eight whole numbers from 0 to 32767; op1f_engine, if it
 is there, this engine's name), in the words of its line. No card keeps a member named op1f_engine, the base's own.
@@ -408,7 +408,7 @@ ASK_KEYS_6[8] = ("kind", "name", "stereo", "cycles", "voice_bytes", "voice_align
 ASK_ADDRESSES_6[8] = (("shown", 24), ("render", 40), ("reset", 44), ("sounds", 280))
 KINDS_COUNTED[9] = "eight"
 ENGINE_STEREO = 1                                                # an engine's flag
-ENGINE_VALUES_MOST, ENGINE_CYCLES_MOST, ENGINE_VOICE_MOST, ENGINES_MOST = 8, 40000, 1 << 20, 8
+ENGINE_VALUES_MOST, ENGINE_CYCLES_MOST, ENGINE_VOICE_MOST, ENGINES_MOST = 8, 40000, 1 << 20, 128   # engines of packs in all: 8 before base 46
 ENGINE_SOUNDS_MOST, ENGINE_SOUND_MOST, ENGINE_SOUND_NAME = 32, 2048, 24
 ENGINE_ALIGN_LEAST = 4
 # since R6d (base 30, module/build_r6e_card.h): a card of level 10 is a card of level 9, the same 64 bytes and the same kinds
@@ -469,10 +469,10 @@ KIND_WORDS_6[DRUM_PAGE] = "drum engine"
 TABLE_BYTES_6[DRUM_PAGE] = 28
 ASK_KEYS_6[DRUM_PAGE] = ("kind", "name", "shown")
 ASK_ADDRESSES_6[DRUM_PAGE] = (("shown", 24),)
-# since R24 (base 45, module/build_r6e_card.h, "Base 45: an LFO layer's wave"): an LFO layer may carry a wave
+# since base 47 (module/build_r6e_card.h, "Base 47: an LFO layer's wave"): an LFO layer may carry a wave
 # ({"kind": "lfo", ..., "wave": a function's symbol, "cycles": its cost a call}; both or neither), a function the base
 # calls once a block before the place's effect. Its table is then 36 bytes: the head, the wave, its cost. A card with
-# a wave names the mark op1f_wave_1 in a word behind op1f_layer_1's, as a base 35 to 44 would take the table as a
+# a wave names the mark op1f_wave_1 in a word behind op1f_layer_1's, as a base 35 to 46 would take the table as a
 # plain layer.
 WAVE_MARK, LFO_WAVE_BYTES, WAVE_CYCLES_MOST = "op1f_wave_1", 36, 8000      # the mark, OP1F_LFO_WAVE_BYTES, OP1F_WAVE_CYCLES_MOST
 ASK_KEYS_6[LFO] = ASK_KEYS_6[LFO] + ("wave", "cycles")
@@ -1793,7 +1793,7 @@ def lfo_of_card(number, ask, earlier):
         raise ValueError("%s: its drum is true or false, not %r (a flag this base does not know is left aside)" % (said, ask["drum"]))
     if not a_symbol(ask.get("shown")):
         raise ValueError("%s: its shown is the symbol of a function of the pack, or null: %r" % (said, ask["shown"]))
-    wave, extra = ask.get("wave"), {}                       # since R24 (base 45): a wave and its cost, both or neither
+    wave, extra = ask.get("wave"), {}                       # since Base 47: a wave and its cost, both or neither
     if not a_symbol(wave):
         raise ValueError("%s: its wave is the symbol of a function of the pack, or null: %r" % (said, wave))
     if wave is None and "cycles" in ask:
@@ -1836,7 +1836,7 @@ def has_layer(asks):
 
 
 def has_wave(asks):
-    """Since R24 (base 45): whether a card's asks (as card_asks or ask_tables answer them) hold an LFO layer with a wave
+    """Since Base 47: whether a card's asks (as card_asks or ask_tables answer them) hold an LFO layer with a wave
     (a recipe writes its table in 36 bytes), for which the card names the mark op1f_wave_1."""
     return any(ask is not None and ask[0] == LFO and "cycles" in ask[4] for ask in asks)
 
@@ -1976,7 +1976,7 @@ def engine_of_card(number, ask, earlier):
         if other[0] == 8 and other[1] == name:
             raise ValueError("%s: its name is a stock engine's or an earlier pack's (ask %d of the card registers it first); %s" % (said, other_number, aside))
     if sum(1 for other in earlier if other[0] == 8) >= ENGINES_MOST:
-        raise ValueError("%s: it would be the ninth; %s" % (said, aside))
+        raise ValueError("%s: the base takes %d engines of packs already; %s" % (said, ENGINES_MOST, aside))
     cycles = ask.get("cycles")
     if not whole(cycles, 1, ENGINE_CYCLES_MOST):
         raise ValueError("%s: its cost is not between 1 and %d cycles a voice, %r; %s" % (said, ENGINE_CYCLES_MOST, cycles, aside))
@@ -2014,7 +2014,7 @@ def ask_words(what, name, flags, functions, extra=None):
         return "drum engine '%s', rides the drum sampler" % name + (", shown" if functions.get("shown") else "")
     if what == LFO:                                         # since R11 (base 35): "lfo layer 'ufo', the synth's and the drum's, shown"
         return ("lfo layer '%s', the synth's%s" % (name, " and the drum's" if flags & LFO_DRUM else "") + (", shown" if functions.get("shown") else "")
-                + (", a wave of %d cycles" % extra["cycles"] if extra and "cycles" in extra else ""))     # since R24 (base 45)
+                + (", a wave of %d cycles" % extra["cycles"] if extra and "cycles" in extra else ""))     # since base 47
     if what == 7 and flags & EFFECT_LAYER:                  # since R11 (base 35): "effect 'train', a layer, 2000 cycles a call, mono, reset"
         said = "effect '%s', a layer, %s" % (name, "%d cycles a call" % extra["cycles"] if functions.get("process") else "no process")
         said += "".join(", " + word for bit, word in ((EFFECT_MONO, "mono"), (EFFECT_TAILS, "tails")) if flags & bit)
@@ -2114,7 +2114,7 @@ def ask_table_words(ask, address_of=None):
     if what == DRUM_PAGE:                                   # since base 43: a table that is its head alone
         return []
     if what == LFO:                                         # since R11 (base 35): an LFO layer's table is its head alone
-        return [address(functions["wave"]), extra["cycles"]] if "cycles" in extra else []     # since R24 (base 45): or its wave and cost behind
+        return [address(functions["wave"]), extra["cycles"]] if "cycles" in extra else []     # since Base 47: or its wave and cost behind
     if what == 3:
         return [extra["point"], extra["cycles"], extra["memory"], address(functions["process"])]
     if what == 4:
@@ -2208,7 +2208,7 @@ def table_bytes_of(ask):
         return EFFECT_HOSTED_BYTES
     if ask[0] == 7 and ask[4].get("wagon"):
         return EFFECT_WAGON_BYTES
-    if has_wave([ask]):                                     # since R24 (base 45): an LFO layer with a wave, 36
+    if has_wave([ask]):                                     # since Base 47: an LFO layer with a wave, 36
         return LFO_WAVE_BYTES
     return TABLE_BYTES_6[ask[0]] if ask[0] > 2 else ASK_TABLE_BYTES[ask[0]]
 
@@ -2354,9 +2354,9 @@ def render_card(recipe, recipe_name):
                                 % DRUM_PAGE_MARK, 1)
             level_end = ".size %s_level, .-%s_level\n" % (label, label)
             text = text.replace(level_end, level_end + DATA_OBJECT.format(label + "_drum_engine", "    .long %s\n" % DRUM_PAGE_MARK, "OBJECT"), 1)
-        if has_wave(asks):                                  # since R24 (base 45): a word behind op1f_layer_1's names op1f_wave_1
-            text = text.replace(" */\n.section", " * Base 45 (module/build_r6e_card.h, \"Base 45: an LFO layer's wave\"): an LFO layer carries a wave, so a\n"
-                                " * word behind op1f_layer_1's names the mark %s, and a base before 45 leaves the pack out. Nothing reads it.\n */\n.section"
+        if has_wave(asks):                                  # since Base 47: a word behind op1f_layer_1's names op1f_wave_1
+            text = text.replace(" */\n.section", " * Base 47 (module/build_r6e_card.h, \"Base 47: an LFO layer's wave\"): an LFO layer carries a wave, so a\n"
+                                " * word behind op1f_layer_1's names the mark %s, and a base before 47 leaves the pack out. Nothing reads it.\n */\n.section"
                                 % WAVE_MARK, 1)
             layer_end = ".size %s_layer, .-%s_layer\n" % (label, label)
             text = text.replace(layer_end, layer_end + DATA_OBJECT.format(label + "_wave", "    .long %s\n" % WAVE_MARK, "OBJECT"), 1)
@@ -2475,9 +2475,9 @@ def ask_tables_6(data, level, layered=None, waved=None):
         known.add(LFO)
     if (DRUM_PAGE_MARK, True) in fields["lists"]["imports"] and level >= DRUM_PAGE_LEVEL_LEAST:     # since base 43
         known.add(DRUM_PAGE)
-    # since R24: a pack that needs op1f_wave_1 runs only on base 45 or later, which reads a wave in an LFO table of 36
+    # since base 47: a pack that needs op1f_wave_1 runs only on base 47 or later, which reads a wave in an LFO table of 36
     # bytes or more whose wave word is not 0
-    if waved is None:                                        # `waved` True: read as base 45 would, whatever the pack needs
+    if waved is None:                                        # `waved` True: read as base 47 would, whatever the pack needs
         waved = (WAVE_MARK, True) in fields["lists"]["imports"]
     out = []
     for kind, size, what in asks_in(data):
@@ -2652,7 +2652,7 @@ def drum_page_table(fields, body, size, what, earlier):
 def lfo_table(fields, body, size, what, earlier, waved=False):
     """Since R11 (base 35): one table of an LFO layer read from a pack file as linked, held as the cards unit holds it
     (lfo_verdict) and said in the words of its line 49. Answers (11, size, what, the ask as lfo_of_card answers it, its
-    shown linked, or None, what is not in order or None). Since R24 (base 45), `waved`: read as base 45 reads it, for a
+    shown linked, or None, what is not in order or None). Since base 47, `waved`: read as base 47 reads it, for a
     pack that needs op1f_wave_1: a table of 36 bytes or more whose word at +28 is not 0 carries a wave and its cost (the
     ask then {"shown", "wave"}, {"cycles"}); any other table of 28 or more is a plain layer, its head alone, as on base
     44. Without `waved` every table is read as before, its head alone."""
@@ -2665,7 +2665,7 @@ def lfo_table(fields, body, size, what, earlier, waved=False):
     name = effect_name(name_raw)
     ask = (LFO, name if name is not None else name_raw.split(b"\0")[0].decode("latin-1"), flags, {"shown": shown}, {})
     wave = cycles = None
-    if table == LFO_WAVE_BYTES:                              # since R24 (base 45): the wave at +28, its cost at +32
+    if table == LFO_WAVE_BYTES:                              # since Base 47: the wave at +28, its cost at +32
         wave, cycles = struct.unpack_from("<2I", raw, TABLE_BYTES_6[LFO])
         if wave:
             ask = ask[:3] + ({"shown": shown, "wave": wave}, {"cycles": cycles})
@@ -2843,7 +2843,7 @@ def engine_table(fields, body, size, what, earlier):
     if wrong is None and (name in STOCK_ENGINES or any(o[0] == 8 and o[3] is not None and o[4] is None and o[3][1] == name for o in earlier)):
         wrong = "its name is a stock engine's or an earlier pack's"
     elif wrong is None and sum(1 for o in earlier if o[0] == 8 and o[3] is not None and o[4] is None) >= ENGINES_MOST:
-        wrong = "it would be the ninth"
+        wrong = "the base takes %d engines of packs already" % ENGINES_MOST
     elif wrong is None and not 1 <= cycles <= ENGINE_CYCLES_MOST:
         wrong = "its cost is not between 1 and %d" % ENGINE_CYCLES_MOST
     return (8, size, what, ask, wrong)
@@ -2917,15 +2917,15 @@ def card_faults(data):
                 faults.append("it asks for a layer and the pack does not need %s, so a base before 35 would not leave it out" % LAYER_MARK)
             if (DRUM_PAGE_MARK, True) not in lists["imports"] and any(kind == DRUM_PAGE for kind, _s, _w in asks_in(data)):     # since base 43
                 faults.append("it asks for a drum engine and the pack does not need %s, so a base before 43 would not leave it out" % DRUM_PAGE_MARK)
-            # since R24 (base 45): a table base 45 would take with a wave, in a pack that does not need op1f_wave_1; and
-            # an LFO table base 45 would leave aside (one of 36 bytes or more whose wave word is not 0, read with its wave)
+            # since Base 47: a table base 47 would take with a wave, in a pack that does not need op1f_wave_1; and
+            # an LFO table base 47 would leave aside (one of 36 bytes or more whose wave word is not 0, read with its wave)
             if (WAVE_MARK, True) not in lists["imports"] and card["level"] >= LFO_LEVEL_LEAST:
                 as_45 = ask_tables_6(data, card["level"], True, True)
                 if has_wave([t[3] for t in as_45 if not t[4]]):
-                    faults.append("it asks for a wave and the pack does not need %s, so a base before 45 would not leave it out" % WAVE_MARK)
+                    faults.append("it asks for a wave and the pack does not need %s, so a base before 47 would not leave it out" % WAVE_MARK)
                 for number, (t, t45) in enumerate(zip(tables, as_45), 1):
                     if t45[0] == LFO and t45[4] and not t[4]:
-                        faults.append("its ask %d is not in order for base 45, which would leave it aside: %s" % (number, t45[4]))
+                        faults.append("its ask %d is not in order for base 47, which would leave it aside: %s" % (number, t45[4]))
             for number, (_kind, _size, what, ask, wrong) in enumerate(tables, 1):
                 if wrong:
                     faults.append("its ask %d is not in order: %s" % (number, wrong))
@@ -3219,10 +3219,10 @@ def build3(recipe, target_os, out_dir=None, objects=None, log=print, serve=None)
                 raise ValueError("The card's word for the mark %s in the sources is not the recipe's: write it again with `card`" % DRUM_PAGE_MARK)
             if has_drum_page(asks) and (DRUM_PAGE_MARK not in needed or (values[label + "_drum_engine"] - origin, KIND_WORD, needed.index(DRUM_PAGE_MARK), 0) not in places):
                 raise ValueError("The card asks for a drum engine and the pack does not need %s: a base before 43 would not leave it out" % DRUM_PAGE_MARK)
-            if has_wave(asks) != has(label + "_wave"):      # since R24 (base 45): the word that names op1f_wave_1
+            if has_wave(asks) != has(label + "_wave"):      # since Base 47: the word that names op1f_wave_1
                 raise ValueError("The card's word for the mark %s in the sources is not the recipe's: write it again with `card`" % WAVE_MARK)
             if has_wave(asks) and (WAVE_MARK not in needed or (values[label + "_wave"] - origin, KIND_WORD, needed.index(WAVE_MARK), 0) not in places):
-                raise ValueError("The card asks for a wave and the pack does not need %s: a base before 45 would not leave it out" % WAVE_MARK)
+                raise ValueError("The card asks for a wave and the pack does not need %s: a base before 47 would not leave it out" % WAVE_MARK)
         if bytes(body[card_place:card_place + len(linked)]) != linked or level_place not in places:
             raise ValueError("The card in the sources is not the recipe's: write it again with `card`")
         if not card_place:
