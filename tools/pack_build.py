@@ -203,7 +203,7 @@ out zero), the count of sounds and the list of sounds (or 0); the list under _as
 name in 24, its text and its bytes), each text under _ask_<n>_sound_<k>. The word in front of the card names
 op1f_level_9. What a base of level 9 would leave aside is refused, in the words of its line: a name that is not one the
 engine list can show, a name of the unit's own engines (or sampler, or fazer) or of an earlier engine of the card, a cost
-out of range, a ninth engine, and a table not in order (its memory, its alignment, its values, its sounds: a name, one
+out of range, an engine past the base's 128 (8 before base 46), and a table not in order (its memory, its alignment, its values, its sounds: a name, one
 named twice, a text of more than 2048 bytes); and a sound the base would not write (one JSON object of the unit's own
 synth sounds' members and op1f_engine, its type dsynth, its knobs eight whole numbers from 0 to 32767; op1f_engine, if it
 is there, this engine's name), in the words of its line. No card keeps a member named op1f_engine, the base's own.
@@ -408,7 +408,7 @@ ASK_KEYS_6[8] = ("kind", "name", "stereo", "cycles", "voice_bytes", "voice_align
 ASK_ADDRESSES_6[8] = (("shown", 24), ("render", 40), ("reset", 44), ("sounds", 280))
 KINDS_COUNTED[9] = "eight"
 ENGINE_STEREO = 1                                                # an engine's flag
-ENGINE_VALUES_MOST, ENGINE_CYCLES_MOST, ENGINE_VOICE_MOST, ENGINES_MOST = 8, 40000, 1 << 20, 8
+ENGINE_VALUES_MOST, ENGINE_CYCLES_MOST, ENGINE_VOICE_MOST, ENGINES_MOST = 8, 40000, 1 << 20, 128   # engines of packs in all: 8 before base 46
 ENGINE_SOUNDS_MOST, ENGINE_SOUND_MOST, ENGINE_SOUND_NAME = 32, 2048, 24
 ENGINE_ALIGN_LEAST = 4
 # since R6d (base 30, module/build_r6e_card.h): a card of level 10 is a card of level 9, the same 64 bytes and the same kinds
@@ -1953,7 +1953,7 @@ def engine_of_card(number, ask, earlier):
         if other[0] == 8 and other[1] == name:
             raise ValueError("%s: its name is a stock engine's or an earlier pack's (ask %d of the card registers it first); %s" % (said, other_number, aside))
     if sum(1 for other in earlier if other[0] == 8) >= ENGINES_MOST:
-        raise ValueError("%s: it would be the ninth; %s" % (said, aside))
+        raise ValueError("%s: the base takes %d engines of packs already; %s" % (said, ENGINES_MOST, aside))
     cycles = ask.get("cycles")
     if not whole(cycles, 1, ENGINE_CYCLES_MOST):
         raise ValueError("%s: its cost is not between 1 and %d cycles a voice, %r; %s" % (said, ENGINE_CYCLES_MOST, cycles, aside))
@@ -2791,7 +2791,7 @@ def engine_table(fields, body, size, what, earlier):
     if wrong is None and (name in STOCK_ENGINES or any(o[0] == 8 and o[3] is not None and o[4] is None and o[3][1] == name for o in earlier)):
         wrong = "its name is a stock engine's or an earlier pack's"
     elif wrong is None and sum(1 for o in earlier if o[0] == 8 and o[3] is not None and o[4] is None) >= ENGINES_MOST:
-        wrong = "it would be the ninth"
+        wrong = "the base takes %d engines of packs already" % ENGINES_MOST
     elif wrong is None and not 1 <= cycles <= ENGINE_CYCLES_MOST:
         wrong = "its cost is not between 1 and %d" % ENGINE_CYCLES_MOST
     return (8, size, what, ask, wrong)

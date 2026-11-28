@@ -53,7 +53,7 @@ The table the tool writes is an `Op1fEngine`:
 | `params` | `count`, `params` | One to eight values, as an effect's at [level 8](level-8.md) |
 | `sounds` | `sounds`, `sound` | None to 32 sounds of your engine's own, each a file beside the recipe (below) |
 
-**The name.** Not one of the unit's own engines (`amp`, `cluster`, `digital`, `dimension`, `dna`, `dr.wave`, `drwave`, `dsynth`, `fm`, `phase`, `pulse`, `string`, `vocoder`, `voltage`), nor `sampler` or `fazer`. **Where two packs ask for the same name, the earlier file keeps it**, and the later ask is left aside with a line. Eight engines of packs in all. The ninth is left aside.
+**The name.** Not one of the unit's own engines (`amp`, `cluster`, `digital`, `dimension`, `dna`, `dr.wave`, `drwave`, `dsynth`, `fm`, `phase`, `pulse`, `string`, `vocoder`, `voltage`), nor `sampler` or `fazer`. **Where two packs ask for the same name, the earlier file keeps it**, and the later ask is left aside with a line. 128 engines of packs in all; the 129th and later are left aside. Before base 46 it was eight.
 
 **Where it shows.** The unit sorts its engine list by name, so your engine stands among the unit's own where its name falls, not at the end. In that list your engine's row has no sounds under it (its sounds are in the sound list, below). A walk that steps from sound to sound goes straight past any such row, the unit's own `fm` and `phase` as well as yours, so look for it by its name. Picked, the sound takes your engine's name, as it would take `fm`'s.
 
@@ -226,11 +226,12 @@ Sounds are said as `synth 1` to `synth 8`. The tag is `op1f_engines`.
 | Line begins | What it says |
 | --- | --- |
 | `engine: none registered and no sound names one: level 9 is at rest` | Once a start, on a unit with no engine pack |
-| `engine: '<name>' of '<pack>' rides dsynth, entry <n> of the engine list, <c> cycles a voice declared, <b> bytes a voice` | Your engine is in the list, once a start |
-| `engine: '<name>' of '<pack>' is left aside: ...` | Why not: its name, its cost, its table, or that it would be the ninth |
+| `engine: '<name>' of '<pack>' rides dsynth, entry <n> of the engine list, <c> cycles a voice declared, <b> bytes a voice` | Your engine is in the list, once a start. From base 46 the first 16 engines get this line |
+| `engine: <n> more ride dsynth, entries <a> to <b> of the engine list, from '<name>' to '<name>': not said one by one` | The engines past the 16th, in one line, so that many engines don't push the start's first lines out of the log's file. Your engine's memory line (`memory: the six voices of '<name>' is given ...`) still names it |
+| `engine: '<name>' of '<pack>' is left aside: ...` | Why not: its name, its cost, its table, or that the base takes 128 engines of packs already (from base 46; before, that it would be the ninth) |
 | `engine: the knob rows of dsynth: ...` | The eight knobs' ranges your values are mapped onto, as the unit holds them, once a start |
 | `engine: '<name>' value <n> '<value>' stands at <v>: the knob row of dsynth has no span` | That knob doesn't move, so that value stays at its `start` |
-| `engine: '<name>' has <bytes> bytes for its six voices at ...` | Your working memory |
+| `engine: '<name>' has <bytes> bytes for its six voices at ...` | Your working memory. From base 46 for the first 16 engines |
 | `engine: '<name>' has no room for its six voices: ...` | Why not. Your sounds are silent |
 | `engine: synth <n> rides '<name>'` | Your engine was picked there, or found there at a start |
 | `engine: synth <n> rides nothing now: ...` | It isn't there any more: another engine was picked, a sound without it was loaded, or the unit built another engine there |
@@ -249,8 +250,9 @@ Sounds are said as `synth 1` to `synth 8`. The tag is `op1f_engines`.
 
 | | |
 | --- | --- |
-| Engines of packs | 8 in all, entries 32 to 39 of the engine list |
+| Engines of packs | 128 in all, entries 32 to 159 of the engine list (8 before base 46, entries 32 to 39) |
 | Where they show | In the unit's engine list (shift and T1 on a synth sound), among the unit's own by name. The synth only |
+| From MIDI | The unit's MIDI message that picks an engine carries a number up to 127, so entries 128 to 159 can't be picked over MIDI. Pick them in the list |
 | A name | 1 to 15 characters of `a`-`z`, `0`-`9`, space, `-`, `_`. None of the unit's engines, nor `sampler` or `fazer` |
 | Values | 1 to 8, a range of at most 65,535. 1 to 4 on the knobs, 5 to 8 with shift |
 | A render | 128 frames at 88,200 a second, one channel or two |

@@ -1040,13 +1040,13 @@ enum { OP1F_VOICE_BEGINS = 1, OP1F_VOICE_ENDS = 2, OP1F_VOICE_FRESH = 4 };
 //   OP1F_ENGINE_CYCLES_MOST  the most one call of `render` may declare, for one voice, in the processor's cycles. It is
 //                            not counted in level 6's sum (the engine takes the place of the unit's own engine, which
 //                            costs as much)
-//   OP1F_ENGINES_MOST        how many engines the packs may register in all
+//   OP1F_ENGINES_MOST        how many engines the packs may register in all: 128 from base 46, 8 before
 //   OP1F_ENGINE_SOUNDS_MOST  how many sounds one engine's list may hold
 //   OP1F_ENGINE_SOUND_MOST   the most bytes one sound's text may have
 //   OP1F_ENGINE_VOICE_MOST   the most working memory one voice may ask (the base gives it six times, one a voice)
 //   OP1F_ENGINE_OFF          a render that takes more than this switches the engine off at once
 // An ask beyond a limit is left aside at the start with a line, and its card is used.
-enum { OP1F_ENGINE_VALUES_MOST = 8, OP1F_ENGINE_CYCLES_MOST = 40000, OP1F_ENGINES_MOST = 8, OP1F_ENGINE_SOUNDS_MOST = 32,
+enum { OP1F_ENGINE_VALUES_MOST = 8, OP1F_ENGINE_CYCLES_MOST = 40000, OP1F_ENGINES_MOST = 128, OP1F_ENGINE_SOUNDS_MOST = 32,
        OP1F_ENGINE_SOUND_MOST = 2048, OP1F_ENGINE_VOICE_MOST = 1 << 20, OP1F_ENGINE_OFF = 120000 };
 
 // What `render` is handed, once a block, for one voice that sounds.

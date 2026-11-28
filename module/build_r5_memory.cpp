@@ -5,7 +5,8 @@
 // module/build_r5_base.h): the effects unit asks it for an effect's working memory at a place.
 //
 // Base 41 (step R19): the memory comes first from the unit's spare memory, then from the heap as before (below), and the
-// limits are wider: one ask at most BYTES_MOST (32 MiB), MOST asks of the packs (64), MORE of the base's own (16), at most
+// limits are wider: one ask at most BYTES_MOST (32 MiB), MOST asks of the packs (64), MORE of the base's own (16; base 46:
+// OWN, those 16 and one for each engine of the packs, 144 in all), at most
 // HEAP_MOST (16 MiB) of all asks together from the heap. Base 40 gave 16 MiB for one ask and for all asks together, and
 // 16 asks. The mark op1f_memory_2 says so to the packs.
 //
@@ -32,7 +33,7 @@
 // The base's own asks (op1f_memory_more, from the display thread, at any frame): each is held to the same limits, its
 // bytes counted with the packs' where they come from the heap, and has the same lines with the name it is handed
 // (`whose`) in the place of the ask's and the pack's. They are records of the same table behind the packs' asks, at
-// most MORE; a record of the base's own matches no card's slot, so that no stage waits for it. The handle is the
+// most OWN (base 46; MORE before); a record of the base's own matches no card's slot, so that no stage waits for it. The handle is the
 // record's number + 1.
 //
 // A block from the heap is asked for its bytes and its alignment more, and begins at the first multiple of the
@@ -91,7 +92,7 @@ typedef int (*HeapFreeFn)(int index);
 // R20 (base 42): the cards unit's list is op1f_cards_2 (module/build_r3_base.h), up to OP1F_SLOTS_MOST slots,
 // read past op1f_cards_lists (or a name of the cards unit's that calls it).
 
-enum { MOST = 64, MORE = 16, RECORDS = MOST + MORE, CARDS = OP1F_SLOTS_MOST, NAME = OP1F_KIND_NAME, TABLE_BYTES = 36,
+enum { MOST = 64, MORE = 16, ENGINES = 128, OWN = MORE + ENGINES, RECORDS = MOST + OWN, CARDS = OP1F_SLOTS_MOST, NAME = OP1F_KIND_NAME, TABLE_BYTES = 36,
        CARD_4_BYTES = OP1F_CARD_LEVEL_4_BYTES, HEAP = 0, ALIGN_LEAST = 4, CLEAR_A_FRAME = 256 * 1024, WHOSE = 48, STRETCHES = 2 };
 // Base 41's limits, named here where module/build_r6e_card.h ("Level 6: working memory") is not read; the header this
 // unit reads (module/build_r5_card.h) keeps base 40's, 16 MiB for one ask and for all asks together, and 16 asks.
@@ -100,12 +101,18 @@ enum { MOST = 64, MORE = 16, RECORDS = MOST + MORE, CARDS = OP1F_SLOTS_MOST, NAM
 //   EARLY_MOST   what base 40 gave of all asks together: the early blocks, cleared first, come to at most this
 //   SPARE_BYTES  the spare memory, both stretches (OP1F_MEMORY_SPARE)
 //   MOST, MORE   how many asks the packs may make (OP1F_MEMORIES_MOST), and the base for its own (as base 40)
+//   ENGINES      base 46: one more of the base's own for each engine of the packs (OP1F_ENGINES_MOST of
+//                module/build_r6e_card.h, 128 from base 46, 8 before): OWN in all, one pool. The engines keep theirs
+//                because they all ask at the cards unit's first frame, before any effect asks; effects may then use
+//                whatever the engines left of it, so with few engines more than sixteen
 static const u32 BYTES_MOST = 32u << 20, HEAP_MOST = 16u << 20, EARLY_MOST = (u32)OP1F_MEMORY_MOST, SPARE_BYTES = 100401152u;
 static const u32 KEPT = (u32)OP1F_MEMORY_KEPT, ALIGN_MOST = (u32)OP1F_MEMORY_ALIGN_MOST;
 static const u32 BASES = 0xffffffffu;                  // the slot of a record of the base's own: no card's
 static_assert(sizeof(Op1fMemory) == TABLE_BYTES, "a memory's table is 36 bytes at level 6");
 static_assert(EARLY_MOST == (16u << 20) && BYTES_MOST >= EARLY_MOST && (u32)MOST >= (u32)OP1F_MEMORIES_MOST && (u32)MORE == 16u,
               "base 41 gives every ask base 40 gave");
+static_assert((u32)ENGINES >= 1u && (u32)ENGINES <= 255u && (u32)OWN == (u32)MORE + (u32)ENGINES && (u32)RECORDS == (u32)MOST + (u32)OWN,
+              "base 46: a block of the base's own for each engine besides base 45's sixteen, a record for each");
 
 // The spare memory: the room our base hands out first for working memory, 95.75 MiB in OS 1.7.0 and in 1.7.3 alike
 // (base 41). Two stretches, in this order, written as 64 KiB block numbers (the port to 1.7.3 stops on a word that
@@ -392,8 +399,8 @@ extern "C" int op1f_memory_more(unsigned bytes, unsigned align, const char* whos
         op1f_log(1, LOG_FILE, 6, "memory: %s is refused %u bytes: %s", whose, bytes, "its alignment or its size is not in order");
         return OP1F_FAILED;
     }
-    if (unit.bases == (u32)MORE) {
-        op1f_log(1, LOG_FILE, 6, "memory: %s is refused %u bytes: %s", whose, bytes, "the base has asked sixteen blocks already");
+    if (unit.bases == (u32)OWN) {
+        op1f_log(1, LOG_FILE, 6, "memory: %s is refused %u bytes: the base has asked %u blocks already", whose, bytes, (u32)OWN);
         return OP1F_FAILED;
     }
     const char* why = 0;
