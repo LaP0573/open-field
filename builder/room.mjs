@@ -26,7 +26,8 @@ export const ROOM_FIRST = Object.freeze({ 1: 0x8d2f4234, 2: 0x85000000 });
 // How many engines and effects the base registers for all packs together: OP1F_ENGINES_MOST and OP1F_EFFECTS_MOST in
 // module/build_r6e_card.h. The door does not say them, so they are written here; validate-room.mjs holds them to the
 // header. One ask of kind OP1F_ASK_ENGINE (8) on a card is one engine, one of kind OP1F_ASK_EFFECT (7) one effect.
-export const ENGINES_MOST = 8;
+// The engines: 128 from base 46, 8 before.
+export const ENGINES_MOST = 128;
 export const EFFECTS_MOST = 16;
 const ASK_EFFECT = 7, ASK_ENGINE = 8;
 const CARD_MARK = 0x44524143;                       // "CARD"
