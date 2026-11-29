@@ -794,16 +794,21 @@ extern "C" void op1f_sample_frame() OP1F_NAMED("op1f_sample_frame") __attribute_
 enum { OP1F_ASK_LFO = 11, OP1F_LFO_DRUM = 1, OP1F_LFOS_MOST = 8 };
 #endif
 enum { LFO_BYTES = 28, STAND_LFO = 3, LFO_KINDS = 6 };
+// Base 47: an LFO layer's table with a wave (module/build_r6e_card.h, "Base 47": OP1F_LFO_WAVE_BYTES), and the
+// most its wave may declare (OP1F_WAVE_CYCLES_MOST), named here for the same reason.
+enum { LFO_WAVE_BYTES = 36, LFO_WAVE_CYCLES_MOST = 8000 };
 enum { BY_EFFECTS = 0, BY_ENGINES = 1, BY_LFOS = 2, BY_DRUM = 3 };
 
 // R21 (base 43): the drum engine's page. One ask of kind OP1F_ASK_DRUM_ENGINE (module/build_r6e_card.h), on a card of
 // level 8 or later: an engine the drum unit (module/build_r21_drum.cpp) adds to the drum's engine list, riding the drum
-// sampler, whose page stands in for the engine page (T1) of the drum while the sound the owner sees there rides it. The
-// first card in the list's order (the packs' file names) holds it; any other's ask is left aside with line 51. Its page
+// sampler, whose page stands in for the engine page (T1) of the drum while the sound the owner sees there rides it.
+// Base 47: no card holds the page alone. Every ask the drum unit registered is an engine of its own (op1f_drum_holds),
+// up to 128 of them; the page that stands in is that of the engine the sound on screen rides (op1f_drum_ride); an ask
+// whose table is not a head is left aside with line 51. Its page
 // is placed, kept, kept ready and closed as an engine's page is, by the engine's entry of the table of screens (entry
 // 2): that entry is the synth's for an engine and the drum's for this page, never both at once in one mode, and the
 // cards unit holds one entry at a time. The firmware's words it reads: the drum's slot the owner sees, and the drum's
-// screen of an engine type (a function), both OS 1.7.3's; whether the sound rides the engine, the drum unit answers.
+// screen of an engine type (a function), both OS 1.7.3's; which engine the sound rides, the drum unit answers.
 #ifndef OP1F_BUILD_R21_DRUM_H
 enum { OP1F_ASK_DRUM_ENGINE = 12 };
 #endif
@@ -813,18 +818,24 @@ typedef u32 (*DrumScreenFn)(u32 type);                  // R21: 0x8fc2757c: the 
 #ifndef OP1F_HOST
 #define STOCK_DRUM_SCREEN ((DrumScreenFn)0x8fc2757cu)
 #endif
-// R21: the drum unit's two names (module/build_r21_drum.cpp), weak: away, no drum sound rides a pack's engine.
+// R21: the drum unit's names (module/build_r21_drum.cpp), weak: away, no drum sound rides a pack's engine. Base 47:
+// op1f_drum_ride (which engine a drum sound rides) and op1f_drum_holds (whether an ask is a registered engine) too.
 #if defined(OP1F_HOST)
 static int (*const r18_none_drum_rides)(unsigned drum, unsigned slot, unsigned ask) = 0;
 #define op1f_drum_rides (*r18_none_drum_rides)
 static void (*const r18_none_drum_frame)() = 0;
 #define op1f_drum_frame (*r18_none_drum_frame)
+static unsigned (*const r18_none_drum_ride)(unsigned slot, unsigned* card, unsigned* ask, unsigned* count) = 0;
+#define op1f_drum_ride (*r18_none_drum_ride)
+static int (*const r18_none_drum_holds)(unsigned card_slot, unsigned ask) = 0;
+#define op1f_drum_holds (*r18_none_drum_holds)
 #else
 extern "C" int op1f_drum_rides(unsigned drum, unsigned slot, unsigned ask) OP1F_NAMED("op1f_drum_rides") __attribute__((weak));
 extern "C" void op1f_drum_frame() OP1F_NAMED("op1f_drum_frame") __attribute__((weak));
+extern "C" unsigned op1f_drum_ride(unsigned slot, unsigned* card, unsigned* ask, unsigned* count) OP1F_NAMED("op1f_drum_ride") __attribute__((weak));
+extern "C" int op1f_drum_holds(unsigned card_slot, unsigned ask) OP1F_NAMED("op1f_drum_holds") __attribute__((weak));
 #endif
 static struct {
-    u32 slot1, ask;                                     // the card's slot + 1 that holds the drum engine's page, 0 for none; its ask
     u32 screen;                                         // the drum sampler's screen, asked once; 0 before
 } drumpage;
 
@@ -1423,7 +1434,9 @@ static OP1F_APART int lfo_taken(u32 slot, const char* name) {
 // Its table (the check held it to lie in its pack on a word with its bytes) at least an Op1fLfo, 28 bytes, its head
 // saying the ask's bytes; its name 1 to 15 characters of a-z, 0-9, ' ', '-' and '_', none of the unit's LFO kinds nor an
 // LFO layer's taken before it; no flag but OP1F_LFO_DRUM; its `shown` 0 or a function of its pack on an even address; and
-// no more than OP1F_LFOS_MOST in all.
+// no more than OP1F_LFOS_MOST in all. Base 47: a table of 36 bytes or more whose word at +28 is not 0 carries a
+// wave: the wave a function of its pack on an even address and its cost, at +32, 1 to 8000 cycles a call. Any other
+// table of 28 or more is a plain layer, as on base 46 (a wave word of 0 says no wave; its cost is not read).
 static OP1F_APART const char* lfo_verdict(u32 slot, const Op1fAsk* ask) {
     const Op1fCardSlot* in = &op1f_cards_2.slots[slot];
     const Op1fKindHead* head = (const Op1fKindHead*)ask->what;
@@ -1439,6 +1452,12 @@ static OP1F_APART const char* lfo_verdict(u32 slot, const Op1fAsk* ask) {
     if ((head->flags & ~(u32)OP1F_LFO_DRUM) != 0) return "it has a flag this base does not know";
     u32 shown = (u32)head->shown;
     if (shown != 0 && (shown < in->first || shown >= in->end || (shown & 1u) != 0)) return "its shown does not lie in its pack on an even address";
+    const u32* tail = (const u32*)(head + 1);
+    if (ask->bytes >= (u32)LFO_WAVE_BYTES && tail[0] != 0) {                       // the wave's address at +28, its cost at +32
+        u32 wave = tail[0], cycles = tail[1];
+        if (wave < in->first || wave >= in->end || (wave & 1u) != 0) return "its wave does not lie in its pack on an even address";
+        if (cycles < 1u || cycles > (u32)LFO_WAVE_CYCLES_MOST) return "its wave's cost is not between 1 and 8000 cycles a call";
+    }
     if (lfos.count >= (u32)OP1F_LFOS_MOST) return "the packs ask for more LFO layers than the base takes";
     return 0;
 }
@@ -1458,23 +1477,14 @@ static OP1F_APART void lfo_look(const Op1fCard* card, u32 ask) {
     STOCK_LOG(2, LOG_FILE, 49, "cards: '%s' asks for an LFO layer (its ask %u) that is left aside: %s", card->name, ask, why);
 }
 
-// R21 (base 43): an ask of kind OP1F_ASK_DRUM_ENGINE, from the line of the kinds this base knows: held by the first card
-// whose ask has a head's table, or left aside with line 51.
+// R21 (base 43): an ask of kind OP1F_ASK_DRUM_ENGINE, from the line of the kinds this base knows: one whose table is not
+// a head is left aside with line 51. Base 47: every other is the drum unit's to register or leave aside (head_of asks it).
 static OP1F_APART void drum_look(const Op1fCard* card, u32 ask) {
     int slot = slot_of(card);
     if (slot < 0) return;
     const Op1fAsk* a = &card->asks[ask];
-    if (a->what == 0 || a->bytes < (u32)sizeof(Op1fKindHead)) {
+    if (a->what == 0 || a->bytes < (u32)sizeof(Op1fKindHead))
         STOCK_LOG(2, LOG_FILE, 51, "cards: '%s' asks for a drum engine (its ask %u) that is left aside: its table is not a head", card->name, ask);
-        return;
-    }
-    if (drumpage.slot1 != 0) {
-        STOCK_LOG(2, LOG_FILE, 51, "cards: '%s' asks for a drum engine (its ask %u) that is left aside: '%s' holds it", card->name, ask,
-                  op1f_cards_2.slots[drumpage.slot1 - 1u].card->name);
-        return;
-    }
-    drumpage.slot1 = (u32)slot + 1u;
-    drumpage.ask = ask;
 }
 
 // R5: level 8 knows one kind more, for a card of level 8: an effect, whose lines the effects unit says.
@@ -1491,7 +1501,7 @@ static OP1F_APART void said_asks(const Op1fCard* card) {
         if (six && kind == (u32)OP1F_ASK_OPTIONS) continue;                         // R8 (base 32): the options unit's
         if (kind == (u32)OP1F_ASK_EFFECT && level_8(card)) continue;               // R5
         if (kind == (u32)OP1F_ASK_ENGINE && level_9(card)) continue;               // R6
-        if (kind == (u32)OP1F_ASK_DRUM_ENGINE && level_8(card)) {                  // R21 (base 43): the drum engine, the first card's
+        if (kind == (u32)OP1F_ASK_DRUM_ENGINE && level_8(card)) {                  // R21 (base 43): a drum engine, the drum unit's
             drum_look(card, i);
             continue;
         }
@@ -2547,8 +2557,8 @@ static const Op1fKindHead* head_of(u32 slot, u32 ask) {
         return (const Op1fKindHead*)asks[ask].what;                                 // R6
     if (ask < count && asks[ask].kind == (u32)OP1F_ASK_LFO && level_8(op1f_cards_2.slots[slot].card) && ((lfos.good[slot] >> ask) & 1u) != 0)
         return (const Op1fKindHead*)asks[ask].what;                                 // R11 (base 35): an LFO layer's, held to its form
-    if (drumpage.slot1 == slot + 1u && ask == drumpage.ask && ask < count)
-        return (const Op1fKindHead*)asks[ask].what;                                 // R21 (base 43): the drum engine's page, held
+    if (ask < count && asks[ask].kind == (u32)OP1F_ASK_DRUM_ENGINE && &op1f_drum_holds != 0 && op1f_drum_holds(slot, ask))
+        return (const Op1fKindHead*)asks[ask].what;                                 // R21 (base 43), base 47: a drum engine's page, one the drum unit registered
     if (ask >= count || asks[ask].kind != (u32)OP1F_ASK_SEQUENCER || asks[ask].what == 0 || asks[ask].bytes < (u32)sizeof(Op1fKindHead)) return 0;
     return (const Op1fKindHead*)asks[ask].what;
 }
@@ -2605,12 +2615,18 @@ static OP1F_APART void stand_off_top() {
 
 // ---------------------------------------------------------------- R5: an effect's page standing in
 
-// R21 (base 43): does the drum engine's page stand in, while the drum's controller asked for the drum sampler's screen
-// (`asked` 1), or whatever screen it asked (`asked` 0)? In the drum's mode, the sound the owner sees there riding the
-// pack's drum engine (on the drum sampler, as the drum unit answers), a card holding the page. `where` is the drum's
-// place (OP1F_PLACE_DRUM + slot), `how` OP1F_SHOWN_UP.
+// R21 (base 43): does a drum engine's page stand in, while the drum's controller asked for the drum sampler's screen
+// (`asked` 1), or whatever screen it asked (`asked` 0)? In the drum's mode, the sound the owner sees there riding a
+// pack's drum engine (on the drum sampler, as the drum unit answers). Base 47: the page of the engine that sound rides,
+// the card and the ask as op1f_drum_ride names them. `where` is the drum's place (OP1F_PLACE_DRUM + slot), `how`
+// OP1F_SHOWN_UP.
 static OP1F_APART int drum_answer(Op1fStanding* out, u32* screen, int asked) {
-    if (drumpage.slot1 == 0 || &op1f_drum_rides == 0 || RD32(CURRENT_MODE) != (u32)DRUM_MODE) return 0;
+    if (&op1f_drum_rides == 0 || &op1f_drum_ride == 0 || RD32(CURRENT_MODE) != (u32)DRUM_MODE) return 0;
+    u32 g = RD32(DRUM_GUI_SLOT);
+    unsigned card = 0, ask = 0;
+    if (g >= 8u) return 0;
+    op1f_drum_ride(g, &card, &ask, 0);
+    if (!op1f_drum_rides(g, card, ask)) return 0;
     if (drumpage.screen == 0) {
 #ifdef OP1F_HOST
         return 0;
@@ -2618,11 +2634,9 @@ static OP1F_APART int drum_answer(Op1fStanding* out, u32* screen, int asked) {
         drumpage.screen = STOCK_DRUM_SCREEN((u32)DRUM_SAMPLER);
 #endif
     }
-    u32 g = RD32(DRUM_GUI_SLOT);
-    if (g >= 8u || !op1f_drum_rides(g, drumpage.slot1 - 1u, drumpage.ask)) return 0;
     if (asked && op1f_screen_asked != drumpage.screen) return 0;
-    out->slot = drumpage.slot1 - 1u;
-    out->ask = drumpage.ask;
+    out->slot = card;
+    out->ask = ask;
     out->where = (u32)OP1F_PLACE_DRUM + g;
     out->how = (u32)OP1F_SHOWN_UP;
     *screen = drumpage.screen;
@@ -3685,12 +3699,42 @@ static OP1F_APART void input_seen() {
     for (u32 i = 0; i < state.seen; ++i) state.seen_took[i] = input.took_down[i] + input.took_up[i] + input.took_turn[i];
 }
 
+// Issue #62: a card's document that has left screen 77 gives back the rasterizers of its shapes, as the firmware's own
+// documents do at every change of screen. The firmware's display loop, at a change of screen, asks the document of each
+// registered screen to release what its shapes hold (the virtual at +0x30 of the document, whose first word is its
+// table), and the cells are made again at the document's next draw. A card's document is under 77 only while its page
+// is up; once another document takes 77 (another pack's page, a hosted page, the base's own), no screen holds it, so
+// that walk never reaches it, and the shapes it was drawn with in its last frame stay held, about 2.4 KiB a shape, until
+// the same document is under 77 again at a later change of screen. So once a frame, on the display thread and before
+// anything draws, the document that was under 77 at the frame before and is no longer is asked to release, when a card
+// made it (op1f_cards_document): the base's own pages are passed by. Its nodes stay; only the cells go.
+typedef void (*ReleaseFn)(void* document);
+enum { DOCUMENT_RELEASE = 0x30 / 4, RELEASES_SAID = 64 };
+static void* under_77;                                      // the document under 77 at the frame before
+static u32 releases;                                        // documents asked to release since the start
+static OP1F_APART void release_left_77() {
+    u32* screens = STOCK_SCREENS();
+    u32* s77 = screens != 0 ? (u32*)screens[PAGE_SCREEN] : 0;
+    void* now = s77 != 0 ? (void*)s77[SCREEN_DOCUMENT] : 0;
+    if (now == under_77) return;
+    void* left = under_77;
+    under_77 = now;
+    int slot = left != 0 ? op1f_cards_document(left) : -1;
+    if (slot < 0) return;
+    u32* table = *(u32**)left;
+    ((ReleaseFn)table[DOCUMENT_RELEASE])(left);
+    ++releases;
+    if (releases <= (u32)RELEASES_SAID)
+        STOCK_LOG(3, LOG_FILE, 53, "page: the shapes of a document that left screen %u released (%u), of slot %u", (u32)PAGE_SCREEN, releases, (u32)slot);
+}
+
 // From the measuring unit's frame function, once a frame, after our own features' frame work and before the shared
 // screens are dressed: the clock, the page, then each used card's frame function in the list's order.
 extern "C" void op1f_cards_frame() OP1F_NAMED("op1f_cards_frame");
 static inline void places_ready();                          // R4: pictures that take a place, below
 static OP1F_APART void said_passed();
 extern "C" void op1f_cards_frame() {
+    release_left_77();                                      // issue #62: the shapes of a document that left 77 given back
     places_ready();                                         // R4: the check, and the places after it
     u32 cycles = stamp();
     if (state.started) {

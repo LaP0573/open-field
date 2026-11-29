@@ -4,8 +4,8 @@
 //
 // Pack files are made up here, each a header of 96 bytes and a body, with the sizes, versions, names and cards each
 // check needs; the page's own base.pack beside this file is read too. Held here: what a file takes of the room (its
-// body and the larger of its lists and its zeroed data) and what is no pack the loader reads; the engines and effects
-// a card asks for; the order of the names, byte by byte; each pack at the next multiple of 32 bytes from where it was
+// body and the larger of its lists and its zeroed data) and what is no pack the loader reads; the engines, drum
+// engines and effects a card asks for; the order of the names, byte by byte; each pack at the next multiple of 32 bytes from where it was
 // linked, the next behind its foot rounded to a word; of two files of one pack the higher version, the other counted
 // only where the placed file stays on the unit; a file of another firmware, and a file the page does not hold; the
 // files after a change; and the numbers this file keeps beside the files that give them (the loader's manifest, the
@@ -62,7 +62,7 @@ odd[42] = 0x07; odd[43] = 0x63;
 check("the name ends at the first byte that is not printable, as the loader takes it", R.footOf(odd).name === "ab");
 check("the firmware it was made for is read", R.footOf(pack({ osId: 0x12345678 })).osId === 0x12345678);
 
-// ---------- the engines and effects a card asks for ----------
+// ---------- the engines, drum engines and effects a card asks for ----------
 
 const engine = R.footOf(pack({ body: 256, card: { level: 9, asks: [8, 7, 7, 4] } }));
 check("a card's asks: one engine, two effects (a memory ask counts for neither)", engine.engines === 1 && engine.effects === 2, JSON.stringify(engine));
@@ -74,6 +74,12 @@ check("a card that does not stand where the header says: its asks are not known"
 const far = pack({ body: 256, card: { level: 9, asks: [8] } });
 new DataView(far.buffer).setUint32(96 + 4 + 56, LINK + 4096, true); // the list of asks outside the body
 check("a list of asks outside the body: not known", R.footOf(far).engines === null);
+const drums = R.footOf(pack({ body: 256, card: { level: 8, asks: [12, 12, 7, 12, 4] } }));
+check("a card's drum engines: each ask of kind 12 counted (three), beside its effect", drums.drums === 3 && drums.effects === 1 && drums.engines === 0, JSON.stringify(drums));
+check("... on a card of level 9 or 10 too", R.footOf(pack({ body: 256, card: { level: 10, asks: [12, 8] } })).drums === 1);
+check("a card of level below 8 counts no drum engine (the base takes kind 12 from level 8)", R.footOf(pack({ body: 256, card: { level: 7, asks: [12, 12] } })).drums === 0 && R.footOf(pack({ body: 256, card: { level: 4, asks: [12] } })).drums === 0);
+check("a pack without a card asks for no drum engine", R.footOf(pack()).drums === 0);
+check("a card that does not stand where the header says: its drum engines are not known", R.footOf(lost).drums === null && R.footOf(far).drums === null);
 
 // ---------- the room of the unit's loader ----------
 
@@ -126,6 +132,9 @@ const equal = R.placeSet(R.withFacts([file("twin a.pack", "t3", pack({ name: "tw
 check("of equal versions the first by name", equal.placed[0].file === "twin a.pack" && equal.placed[1].standsBy);
 const asks = R.placeSet(R.withFacts([file("e1.pack", "e1", pack({ name: "e", version: 1, body: 256, card: { level: 9, asks: [8, 8] } })), file("e2.pack", "e2", pack({ name: "e", version: 2, body: 256, card: { level: 9, asks: [8] } })), file("f.pack", "f1", pack({ name: "f", body: 256, card: { level: 8, asks: [7] } }))], feet), n1);
 check("engines and effects: of the placed files only", asks.engines === 1 && asks.effects === 1 && asks.asksKnown, JSON.stringify(asks));
+const drumSet = R.placeSet(R.withFacts([file("d1.pack", "d1", pack({ name: "d", version: 1, body: 256, card: { level: 8, asks: [12, 12, 12] } })), file("d2.pack", "d2", pack({ name: "d", version: 2, body: 256, card: { level: 8, asks: [12, 12] } })), file("g.pack", "g1", pack({ name: "g", body: 256, card: { level: 9, asks: [12, 8] } })), file("h.pack", "h1", pack({ name: "h", body: 256, card: { level: 7, asks: [12] } }))], feet), n1);
+check("drum engines: the set's total of the placed files only (2 + 1, the file that stands by and a card of level 7 none)", drumSet.drums === 3 && drumSet.engines === 1 && drumSet.asksKnown, JSON.stringify(drumSet));
+check("... and each placed row says its own", drumSet.placed.map((p) => p.file + ":" + p.drums).join() === "d2.pack:2,d1.pack:3,g.pack:1,h.pack:0", JSON.stringify(drumSet.placed));
 
 // ---------- what the page cannot count ----------
 
@@ -137,7 +146,7 @@ feet.set("np", null);
 const notPack = R.placeSet(R.withFacts([{ file: "a.pack", sha256: "s3" }, { file: "junk.pack", sha256: "np" }], feet), n1);
 check("a file the page holds that is no pack takes no room and is not unknown", notPack.bytes === 64 && notPack.unknown.length === 0 && notPack.asksKnown);
 const unread = R.placeSet(R.withFacts([{ file: "far.pack", sha256: "far" }].map((e) => (feet.set("far", R.footOf(far)), e)), feet), n1);
-check("a placed card whose asks can't be read: the counts are least ones", !unread.asksKnown && unread.engines === 0);
+check("a placed card whose asks can't be read: the counts are least ones", !unread.asksKnown && unread.engines === 0 && unread.drums === 0);
 
 // ---------- the files after a change ----------
 
@@ -155,7 +164,7 @@ const base = R.footOf(baseBytes);
 const bv = new DataView(baseBytes.buffer, baseBytes.byteOffset, baseBytes.byteLength);
 check("the page's base.pack: its name and version, linked where every pack is", base && base.name === "base" && base.version === named.version && base.link === LINK && base.osId === OS_ID, JSON.stringify(base));
 check("its foot from its header's own fields", base.foot === bv.getUint32(24, true) + Math.max(bv.getUint32(64, true), bv.getUint32(32, true)));
-check("it asks for no engine and no effect of its own", base.engines === 0 && base.effects === 0, JSON.stringify(base));
+check("it asks for no engine, no drum engine and no effect of its own", base.engines === 0 && base.drums === 0 && base.effects === 0, JSON.stringify(base));
 const baseN1 = R.placeSet(R.withFacts([{ file: "base.pack", sha256: named.sha256 }], new Map([[named.sha256, base]])), n1);
 check("it fits N1's room alone", baseN1.bytes === base.foot && baseN1.bytes < n1.bytes);
 
@@ -171,6 +180,8 @@ const card = readFileSync(join(root, "module", "build_r6e_card.h"), "utf8");
 check("ENGINES_MOST is the base's OP1F_ENGINES_MOST", new RegExp("\\bOP1F_ENGINES_MOST = " + R.ENGINES_MOST + "\\b").test(card));
 check("EFFECTS_MOST is the base's OP1F_EFFECTS_MOST", new RegExp("\\bOP1F_EFFECTS_MOST = " + R.EFFECTS_MOST + "\\b").test(card));
 check("an engine is an ask of kind 8, an effect of kind 7", /\bOP1F_ASK_ENGINE = 8\b/.test(card) && /\bOP1F_ASK_EFFECT = 7\b/.test(card));
+check("DRUM_ENGINES_MOST is the base's OP1F_DRUM_ENGINES_MOST", new RegExp("\\bOP1F_DRUM_ENGINES_MOST = " + R.DRUM_ENGINES_MOST + "\\b").test(card));
+check("a drum engine is an ask of kind 12", /\bOP1F_ASK_DRUM_ENGINE = 12\b/.test(card));
 check("a pack stands at a multiple of 32 from where it was linked: the loader's PACK_ALIGN", R.PACK_ALIGN === 32 && /\bPACK_ALIGN = 32\b/.test(readFileSync(join(root, "module", "build_m4_loader.cpp"), "utf8")));
 
 console.log((failed ? "FAILED: " : "OK: ") + passed + " passed, " + failed + " failed");

@@ -2,7 +2,7 @@
 
 At [level 9](level-9.md) a pack adds a synth engine that rides the unit's `dsynth`. From base 43 a pack can add an engine to the **drum's** engine list too (shift and T1 in the drum's mode, where the unit offers the drum sampler and `dbox`). A drum engine rides the unit's **drum sampler** and makes no sound of its own: under it the drum sampler plays on as always, with its kit, its sample, its keys' points, and the unit saves and loads the kit as it did. What is yours is the engine's name in the list and in the sound's file, and its page on T1, with the keys and knobs offered to it first. A pack that works on the kit (one that cuts the kit's sample into its keys, say) is such an engine.
 
-This is not a level. The level stays 10. Base 43 adds one kind of ask, `OP1F_ASK_DRUM_ENGINE` (12), on a card of level 8 or later, and a mark, `op1f_drum_engine_1` ([below](#the-mark)).
+This is not a level. The level stays 10. Base 43 adds one kind of ask, `OP1F_ASK_DRUM_ENGINE` (12), on a card of level 8 or later, and a mark, `op1f_drum_engine_1` ([below](#the-mark)). From base 47 the base takes up to 128 drum engines of all packs together ([below](#the-ask)); before, one.
 
 The words of the interface are in the header `module/build_r6e_card.h`, the section "Base 43: a drum engine". Where this page and the header disagree, the header is right.
 
@@ -14,12 +14,14 @@ The words of the interface are in the header `module/build_r6e_card.h`, the sect
 - **Keys and knobs** go to your input function first, as for any page: the four knobs, shift, and the keyboard's keys. What you don't take goes to the unit as it would on the drum sampler's own page: a key plays its drum sound, a knob turns what the unit's page turns.
 - **Another screen** (T2 to T4, shift and T1, another mode) takes your page off as any page that stands in, and T1 brings it back at once.
 - **The list loads every kit its cursor passes.** Each row the cursor stops on is picked at once: a folder's row loads its first kit, a kit's row that kit. So on the way to your engine's row the list loads the kits of the folders it passes, and the unit loads them one after another, some of them after your pick (0.1 to 2 s on the unit). When the list loaded kits on that sound on the way, the base asks the unit, behind them, for the kit the sound had before: the kit the list was last closed on, or, with none picked since the start, the kit the list opened its cursor on. The sound ends with its own kit. A kit loaded within about 2.5 s of your pick, or of the load kept before it, keeps the ride. With no kit of the sound known (a sound the list cannot find among its rows, and none picked since the start), the kit the list loaded last stays, and a line says so.
-- **Moving the cursor off your engine's row** (to a kit, or another engine) ends the ride at once, as any pick does; coming back to the row starts it again, with the sound's own kit asked for again.
+- **Moving the cursor off your engine's row** to a kit or to an engine of the unit's ends the ride at once, as any pick does; to another pack's drum engine it moves the ride there. Coming back to an engine's row from a kit's starts the ride again, with the sound's own kit asked for again. This holds for each of the drum engines in the list.
 - **The ride ends** when the owner picks the drum sampler (one of its kits) or `dbox` in the list on that sound, or loads a sound there that does not name your engine. T1 shows the unit's own page again.
 - **The sound's file** keeps your engine's name in the base's member `op1f_engine`, as a synth sound that rides a pack's engine does ([level 9](level-9.md)). Loaded again, the sound rides your engine again. Without your pack, or on a stock unit, the same file loads as the drum sampler with its kit and its keys' points: the unit's own members are untouched.
 - **`shown(where, how)`** is told when your page comes up and goes: `where` is the drum sound's place, `OP1F_PLACE_DRUM + slot` (8 to 15), `how` is `OP1F_SHOWN_UP`, and 0 when the page leaves the screen.
 
-Each of the eight drum sounds rides your engine or not on its own: picking it on one drum sound changes no other.
+Each of the eight drum sounds rides one engine or none. Picking it on one drum sound changes no other. Picking another pack's drum engine on a sound that rides one moves the ride, and T1 shows that engine's page.
+
+MIDI's drum engine pick (CC 111) carries 7 bits, so it reaches entries up to 127 only; the list reaches all.
 
 ## The ask
 
@@ -32,7 +34,9 @@ In a recipe, the card's ask is `{"kind": "drum engine", "name": "chop", "shown":
 
 The table is level 5's head, 28 bytes: `name` 1 to 15 characters of `a`-`z`, `0`-`9`, space, `-` and `_`, never one of the unit's own (`dbox`, `drum`, `drums`, `sampler`, `drum sampler`, `drum_sampler`, `synth`) nor a name the drum's list already shows; `flags` 0; `shown` your function or 0. It names no address of the unit's.
 
-**One pack holds it.** The first card in the list's order (the packs' file names) with such an ask holds the drum engine. The ask of any other card is left aside with a line ([below](#the-lines-the-base-writes)), and that pack runs without it. Ask for it only if your pack needs it.
+**Up to 128 of them.** From base 47 the base takes up to 128 drum engines of all packs together (before, one). Each is its own row of the drum's engine list, entries 32 to 159. The order is the packs by file name, then each card's asks in order. The first 128 are taken; the others are left aside, and those packs run without them. The log says so: a line each for the first 16 left aside, then one line that counts the rest ([below](#the-lines-the-base-writes)).
+
+A card may ask for several drum engines, each with its own name. Two of one name on one card: the pack tool refuses it. A name the list already shows (the unit's own, or an earlier pack's drum engine) is left aside with a line. Ask for a drum engine only if your pack needs it.
 
 ## Beside the other pages
 
@@ -46,8 +50,10 @@ A pack with an ask of this kind names `op1f_drum_engine_1` (a constant 1), so th
 
 | Line | What it means |
 | --- | --- |
-| `drum: '<name>' of '<pack>' rides the drum sampler, entry 32 of the drum's engine list` | Your engine is in the list, once a start |
-| `drum: the drum engine of '<pack>' (its ask <n>) is left aside: <why>` | Your engine is not in the list: its name is one the list shows or cannot show, or the unit's catalog has no list of drum engines or no row for `dbox` |
+| `drum: '<name>' of '<pack>' rides the drum sampler, entry <n> of the drum's engine list` | Your engine is in the list, once a start; one line each for the first 16 engines |
+| `drum: <k> more ride the drum sampler, entries <a> to <b> of the drum's engine list, from '<x>' to '<y>': not said one by one` | The other engines in the list |
+| `drum: the drum engine of '<pack>' (its ask <n>) is left aside: <why>` | Your engine is not in the list: its name is one the list shows or cannot show, the base takes 128 drum engines of packs already, or the unit's catalog has no list of drum engines or no row for `dbox`; one line each for the first 16 |
+| `drum: <k> more drum engine ask(s) left aside, not said` | The other asks left aside |
 | `drum: '<name>' picked on drum <n>, which plays another engine: pick the drum sampler there first` | Picked on a drum sound that plays `dbox`; nothing changed |
 | `drum: drum <n> rides '<name>'` | That drum sound rides your engine now (picked, or loaded from a file that names it) |
 | `drum: drum <n> plays the drum sampler's own page again` | The ride on that drum sound ended |
@@ -55,7 +61,6 @@ A pack with an ask of this kind names `op1f_drum_engine_1` (a constant 1), so th
 | `drum: drum <n> rides '<name>' with its own kit (<id>), asked again behind the kits the list loaded on the way` | The list loaded kits on that sound on the way to your engine's row: the base asked the unit for the sound's own kit again, after them |
 | `drum: drum <n> rides '<name>' over the kit the list loaded last: its own kit is not known` | The same, but no kit of the sound is known: the kit the list loaded last stays |
 | `drum: drum <n>'s own kit, as the list opened on it: <id>` | No kit was picked on that sound since the start: the base took the one the list opened its cursor on |
-| `cards: '<pack>' asks for a drum engine (its ask <n>) that is left aside: '<other>' holds it` | Another pack, earlier by file name, holds the drum engine |
 | `cards: '<pack>' asks for a drum engine (its ask <n>) that is left aside: its table is not a head` | The ask points at nothing, or at fewer than 28 bytes |
 | `page: '<pack>' stands in for the drum engine's page of drum <n>, its document at 0x...` | Your page went up |
 

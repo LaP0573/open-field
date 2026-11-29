@@ -906,13 +906,13 @@ enum { OP1F_EFFECT_MONO = 1, OP1F_EFFECT_TAILS = 2 };
 //   OP1F_EFFECT_CYCLES_MOST  the most one call of an effect's `process` may declare, in the processor's cycles: about
 //                            what the costliest of the unit's own effects takes. It is not counted in level 6's sum
 //                            (an effect takes the place of the unit's own effect there, which costs as much)
-//   OP1F_EFFECTS_MOST        how many effects the packs may register in all
+//   OP1F_EFFECTS_MOST        how many effects the packs may register in all: 128 from base 49, 16 before
 //   OP1F_EFFECT_STATE_MOST   the most working memory one instance of an effect may ask
 //   OP1F_RACK_PLACES         how many places of its own a pack may run effects at (op1f_rack_run's `which`)
 //   OP1F_NOT_HERE            what the helpers answer when the place does not ride this effect, or when no instance is
 //                            ready there
 // An ask beyond a limit is left aside at the start with a line, and its card is used.
-enum { OP1F_EFFECT_VALUES_MOST = 4, OP1F_EFFECT_CYCLES_MOST = 84000, OP1F_EFFECTS_MOST = 16, OP1F_EFFECT_STATE_MOST = 8 << 20,
+enum { OP1F_EFFECT_VALUES_MOST = 4, OP1F_EFFECT_CYCLES_MOST = 84000, OP1F_EFFECTS_MOST = 128, OP1F_EFFECT_STATE_MOST = 8 << 20,
        OP1F_RACK_PLACES = 8, OP1F_NOT_HERE = -8 };
 
 // One value of an effect: a knob of the unit's, in the pack's own numbers.
@@ -1505,9 +1505,10 @@ extern "C" int op1f_param_set(const Op1fCard* card, unsigned ask, unsigned place
 extern "C" unsigned op1f_rack_at(const Op1fCard* card, unsigned place) OP1F_NAMED("op1f_rack_at");
 
 // Level 8. The list of every effect the packs registered, the base's, the same from the first frame to the end:
-// `count` set to how many entries it holds (0 to OP1F_EFFECTS_MOST). Answers the first entry, or 0 when no effect is
-// registered (or `card` is not one the base uses). From the frame function and the input function. Any pack may read
-// it: a pack that offers effects of its own (a chain, a lane) offers these beside them.
+// `count` set to how many entries it holds (0 to OP1F_EFFECTS_MOST; a base before 49 holds 16 at most, so a pack reads
+// `count` and keeps no copy sized by this number). Answers the first entry, or 0 when no effect is registered (or
+// `card` is not one the base uses). From the frame function and the input function. Any pack may read it: a pack that
+// offers effects of its own (a chain, a lane) offers these beside them.
 extern "C" const Op1fRackEntry* op1f_rack_list(const Op1fCard* card, unsigned* count) OP1F_NAMED("op1f_rack_list");
 
 // Level 8. An instance of the effect `id` made ready at the pack's own place `which` (0 to OP1F_RACK_PLACES - 1, a
@@ -1794,9 +1795,9 @@ enum { OP1F_EFFECT_LAYER = 4 };
 // eight words, its switch), the unit's own LFO playing under it as always and changing without ending the ride, the
 // three ways it ends, the file (the unit's own LFO saved as left, and the base's member op1f_lfo, beside op1f_effect
 // and op1f_engine, naming the layer), and the page on T4 (the unit's own LFO's page until op1f_layer_page chooses the
-// pack's). An LFO layer has no function on the audio thread: the unit's LFO acts in many places of a voice, and a pack
-// that moves the sound itself does it through level 6's stages. The row never reaches the firmware: no pick, no
-// file, no catalog the unit writes ever holds its name (the unit resets a whole sound whose LFO it does not know).
+// pack's). An LFO layer has no function on the audio thread, but its wave (base 47): the unit's LFO acts in many
+// places of a voice, and a pack that moves the sound itself does it through level 6's stages. The row never reaches
+// the firmware: no pick, no file, no catalog the unit writes ever holds its name (the unit resets a whole sound whose LFO it does not know).
 // The places: a synth sound's slot, 0 to 7; with OP1F_LFO_DRUM also a drum sound's, OP1F_PLACE_DRUM + slot (8 to 15),
 // from base 37 on. Never the master: the master has no LFO.
 //
@@ -1820,7 +1821,7 @@ enum { OP1F_LFOS_MOST = 8 };
 //   head  level 5's head: `name` is what the list of LFO kinds shows (1 to 15 characters of a-z, 0-9, ' ', '-' and '_':
 //         none of the unit's LFO kinds, "tremolo", "value", "random", "element", "midi", "velocity", nor a name an
 //         earlier pack registered for an LFO; the lists of effects and of LFOs are separate, so an effect's name may be
-//         an LFO's, though the pack tool refuses one name for an effect and an LFO layer of the same card); `bytes` 28 at base 35 (a later base may read more); `flags` OP1F_LFO_...;
+//         an LFO's, though the pack tool refuses one name for an effect and an LFO layer of the same card); `bytes` 28 at base 35 (base 47: 36 with a wave); `flags` OP1F_LFO_...;
 //         `shown(where, how)` is told when the layer's own page comes on the screen and goes, as an effect's: `where`
 //         the place, `how` OP1F_SHOWN_UP, with OP1F_SHOWN_OFF while the unit's LFO under it is switched off, and 0 when
 //         the page leaves the screen. Not told while the unit's own LFO page shows
@@ -1993,7 +1994,7 @@ extern "C" const unsigned op1f_sample_1 OP1F_NAMED("op1f_sample_1");
 // A pack may add an engine of its own to the drum's engine list (shift and T1 in the drum's mode), as level 9 lets a
 // pack add a synth engine that rides dsynth. A drum engine rides the unit's drum sampler and makes no sound of its own:
 // the drum sampler plays on under it (the kit, its sample, the keys' points, the saving and loading of the kit stay the
-// unit's), and the engine is the pack's page on T1 and a name in the list and in the sound's file. One ask of kind
+// unit's), and the engine is the pack's page on T1 and a name in the list and in the sound's file. An ask of kind
 // OP1F_ASK_DRUM_ENGINE, on a card of level 8 or later. The owner meets it so:
 //   - the engine's name stands in the drum's engine list among the unit's own (dbox, the drum sampler), where the unit
 //     sorts it by its name, as a pack's synth engine stands in the synth's;
@@ -2009,14 +2010,23 @@ extern "C" const unsigned op1f_sample_1 OP1F_NAMED("op1f_sample_1");
 //   - the sound's file keeps the engine's name in the base's member op1f_engine, as a synth sound's does; loaded again,
 //     the sound rides the engine again. Without the pack, or on a stock unit, the same file loads as the drum sampler
 //     with its kit and its keys' points.
-// Only one pack holds the drum engine: the first card in the list's order (the packs' file names) with such an ask. The
-// ask of any other card is left aside with a line, and that pack runs without it.
+// Base 47: the base registers up to OP1F_DRUM_ENGINES_MOST drum engines of packs in all (1 before, the first card's).
+// Any card may hold one, or several on one card, each ask an engine with its own name. They are registered in the
+// list's order (the packs' file names) and each card's asks in theirs, as ids 32 to 159 of the drum's catalog; each
+// drum sound rides one of them at a time, and another one picked on it takes its place. An ask whose name the drum's
+// engine list already shows (one of the unit's own, or an engine registered before it), or one past the most, is left
+// aside with a line, and that pack runs without it. MIDI's CC 111 reaches the ids up to 127 only: the first 96.
 //
 // The kind of ask a base 43 knows beside the earlier ones, for a card of level 8 or later. A base that does not know it
 // (42 or earlier) leaves the ask aside, with its line for kinds it does not know, and uses the card.
 //   OP1F_ASK_DRUM_ENGINE  a drum engine: what `what` points at is an Op1fDrumEngine
 #define OP1F_BUILD_R21_DRUM_H
 enum { OP1F_ASK_DRUM_ENGINE = 12 };   // after OP1F_ASK_LFO (11); 9 stays proposed for files per tape
+
+// The limit:
+//   OP1F_DRUM_ENGINES_MOST  how many drum engines the packs may register in all: base 47: 128 drum engines of packs in
+//                           all, 1 before
+enum { OP1F_DRUM_ENGINES_MOST = 128 };
 
 // A drum engine: what its ask points at; its `bytes` 28 at base 43 (a later base may read more).
 //   head  level 5's head: `name` is the engine's name in the drum's engine list and in the sound's file, and what the
@@ -2171,5 +2181,95 @@ enum { OP1F_KEEP_HOSTED = 16 };
 // The mark of a base that carries out hosted pages (a constant 1): a host that calls the three helpers above names it,
 // so that a base before 44 leaves it out. An effect that declares wagons needs no mark.
 extern "C" const unsigned op1f_hosted_1 OP1F_NAMED("op1f_hosted_1");
+
+// Base 47: an LFO layer's wave (2026-11-27). Up to here every word is the earlier bases' (base 44's hosted
+// pages last); this part only adds behind it, and an LFO layer without a wave is base 35's. No new level or kind of ask:
+// level stays 10.
+//
+// A wave. An LFO layer's table (OP1F_ASK_LFO) may be an Op1fLfoWave: the head with `bytes` OP1F_LFO_WAVE_BYTES, then a
+// function `wave` and its cost `cycles`. The base reads the part it knows: a table of 36 bytes or more whose `wave` is
+// not 0 carries a wave; any other table of 28 or more is a plain layer, as before (a `wave` of 0: `cycles` is not read). The base calls `wave` on the audio thread, once a block, for every place that
+// rides the layer and whose sound the instrument's block plays now: a synth sound's slot (0 to 7), a drum sound's
+// (8 to 15) with OP1F_LFO_DRUM, never the master. It comes before the place's effect plays that block. It may move the
+// four knob values of the place's effect and the eight values of a pack's engine the place plays, for that block
+// only. The knob stays where it is: the base writes no stored word, and the saved sound is as the owner left it.
+//
+// The call. Once a block where the place plays, whether its effect is switched on or not (`on` says which). Not while
+// the place does not ride the layer, nor while another place's sound plays, nor while the wave is switched off for its
+// cost. The block lives for the call only: read it and write its values inside the call, keep no pointer to it.
+//
+// What it is handed.
+//   - The effect's part. For a pack's effect the place rides: `effect_values` are the pack's own values, in its own
+//     numbers, and `effect_low`, `effect_high` its ranges. For the unit's own effect (alone, or under a pack's effect
+//     layer): each value is the upper half of the knob's word, and the range is that knob's row. `effect_count` 0 when
+//     the base cannot reach the knobs in this block (the effect played already, or its rows are not in order). The
+//     effect on and its object made before the waves, a second of the sound's blocks in a row: the log says so once.
+//   - The engine's part. For a pack's engine on a synth slot: its values in its numbers, its ranges, `engine_count`
+//     its count. 0 for the unit's own engines, for the envelope and for a drum sound.
+//   - A value beyond its count is not read. The base holds every written value to its range.
+//
+// The move. A value written lasts one block: the next call is handed the value as set again. An effect's move plays
+// in the same block. An engine's plays at the next block (the voices of that block rendered before the call): about
+// 1.45 ms late, and dropped when the wave was not called in the block after. Only a value written other than as handed
+// counts as a move; a knob left as handed keeps its word to the last bit.
+//
+// `fresh` is 1 at the first call after a ride began (a pick, a load, op1f_layer_start, a start), and when the call
+// before at that place was not in the instrument's block just before (another sound played, or the place was silent).
+//
+// The cost. `cycles` is the most one call takes, 1 to OP1F_WAVE_CYCLES_MOST. A call that takes more than
+// OP1F_STAGE_CYCLES_OFF switches the wave off at once; OP1F_STAGE_OVER_CALLS calls in one second over twice `cycles`
+// and over `cycles` and OP1F_STAGE_CYCLES_SPARE switch it off too. Off, it is never called and moves nothing, until
+// its row is picked again in a list of LFOs (any place) or the next start.
+//
+// The mark op1f_wave_1. A base 35 to 46 reads a 36-byte LFO table as a plain layer and never calls the wave: the row,
+// the ride and the page are there, the moves are not. A card with a wave names the mark, so that such a base leaves
+// the pack out.
+//   OP1F_LFO_WAVE_BYTES     an LFO table with a wave, its head's `bytes`
+//   OP1F_WAVE_BYTES         the block as base 47 hands it (a later base may hand more: read `bytes`)
+//   OP1F_WAVE_CYCLES_MOST   the most a wave may declare
+enum { OP1F_LFO_WAVE_BYTES = 36, OP1F_WAVE_BYTES = 184, OP1F_WAVE_CYCLES_MOST = 8000 };
+
+struct Op1fWaveBlock;
+
+// An LFO layer with a wave: what its ask points at.
+//   head    as Op1fLfo's, `bytes` OP1F_LFO_WAVE_BYTES
+//   wave    the function, in the pack, on an even address
+//   cycles  its cost, 1 to OP1F_WAVE_CYCLES_MOST
+struct Op1fLfoWave {
+    Op1fKindHead head;
+    void (*wave)(Op1fWaveBlock* now);
+    unsigned cycles;
+};
+
+// What a wave is handed.
+//   bytes         what the base wrote: 184 at base 47
+//   place         0 to 7 a synth sound's slot, 8 to 15 a drum sound's (OP1F_PLACE_DRUM + slot)
+//   frames        the block's frames, 64
+//   period        a 96th of a beat, in samples times 2^18, as an effect's block has it
+//   playing       1 while the tape plays
+//   fresh         see above
+//   blocks        the instrument's blocks since the start (the synth and the drum count their own)
+//   on            1 when the place's effect is switched on
+//   effect_count  0 to 4: the effect's values handed
+//   effect_values in and out; effect_low, effect_high their ranges
+//   engine_count  0 to 8: the engine's values handed
+//   engine_values in and out; engine_low, engine_high their ranges
+struct Op1fWaveBlock {
+    unsigned bytes, place, frames, period;
+    unsigned playing, fresh, blocks, on;
+    unsigned effect_count;
+    int effect_values[4], effect_low[4], effect_high[4];
+    unsigned engine_count;
+    int engine_values[8], engine_low[8], engine_high[8];
+};
+static_assert(sizeof(Op1fLfoWave) == OP1F_LFO_WAVE_BYTES && OP1F_PLACE_IN(Op1fLfoWave, wave) == 28 && OP1F_PLACE_IN(Op1fLfoWave, cycles) == 32,
+              "an LFO layer with a wave is 36 bytes at base 47");
+static_assert(sizeof(Op1fWaveBlock) == OP1F_WAVE_BYTES && OP1F_PLACE_IN(Op1fWaveBlock, on) == 28 && OP1F_PLACE_IN(Op1fWaveBlock, effect_values) == 36 &&
+              OP1F_PLACE_IN(Op1fWaveBlock, engine_count) == 84 && OP1F_PLACE_IN(Op1fWaveBlock, engine_high) == 152,
+              "what a wave is handed is 184 bytes at base 47");
+
+// The mark of a base that calls an LFO layer's wave (a constant 1). A card with a wave names it (the pack tool writes
+// the word), so that a base before 47 leaves the pack out.
+extern "C" const unsigned op1f_wave_1 OP1F_NAMED("op1f_wave_1");
 
 #endif
