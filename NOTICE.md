@@ -1,13 +1,13 @@
 # Notice
 
-**open-field is an unofficial project.** It is not made, endorsed, sponsored or supported by Teenage Engineering, and it is not affiliated with them. "OP-1 Field" and "Teenage Engineering" are named here only to say which device this software works with. All trademarks belong to their owners.
+**open-field is an unofficial project.** It is not created, endorsed, sponsored, or supported by Teenage Engineering, and is not affiliated with them. "OP-1 Field" and "Teenage Engineering" are used solely to identify the compatible hardware. All trademarks belong to their respective owners.
 
-**Installing it is your own decision, and you do it at your own risk.** Changing the firmware of a device is a risky process. A unit can end up unable to start, for good ("bricked"). Nobody promises that it works on yours, that it is free of faults, or that a unit that no longer starts can be brought back.
+**Use at your own risk.** Modifying device firmware is inherently risky and can permanently brick your OP-1 Field. There is no guarantee that this software will work on your unit, that it is free of bugs, or that a non-booting device can be recovered.
 
-**It voids the warranty.** Installing this will void the warranty of your device. Do not expect its maker to repair, replace or support a unit that has run it.
+**Warranty void.** Installing custom firmware voids your device warranty. Do not expect Teenage Engineering to repair, replace, or support a device that has run open-field.
 
-**No firmware is provided.** This repository holds no firmware of the device, original or changed, and nothing else that belongs to its maker. Each owner builds from the firmware file on their own unit, on their own computer. Do not pass a built firmware file on to anyone.
+**No firmware is distributed here.** This repository contains no stock or modified firmware and no Teenage Engineering assets. Every user patches the firmware extracted from their own OP-1 Field locally. Do not redistribute patched firmware images.
 
-**No warranty of ours either.** The software is offered as it is, with no warranty of any kind. The [licence](LICENSE) has the full wording.
+**No warranty.** This software is provided "as is", without warranty of any kind. See [LICENSE](LICENSE) for full terms.
 
-**Keep the firmware file you copy off your unit.** It is your way back.
+**Back up your stock firmware image.** Keep a safe copy of the firmware file extracted from your device—you will need it to restore stock firmware.

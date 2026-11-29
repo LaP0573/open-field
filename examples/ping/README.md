@@ -1,35 +1,35 @@
-# The example pack: ping
+# Example pack: ping
 
-The example of levels 8 and 10 of the base: an effect of its own in the unit's own lists of effects, an echo in time with the tempo that bounces left and right. It changes no place of the firmware and names no address of it. [Level 8](../../docs/level-8.md) says what an effect gets, [level 10](../../docs/level-10.md) how its page shows the values as the sound plays them, and both quote this pack.
+An example of levels 8 and 10 of the base: a custom tempo-synced ping-pong stereo delay added to the built-in effect lists. It does not patch the firmware or reference any firmware addresses. [Level 8](../../docs/level-8.md) describes the effect API, [level 10](../../docs/level-10.md) describes displaying live post-modulation parameter values, and both use this pack as an example.
 
-**To hear it**: with `ping.pack` and `base.pack` in `packs`, go to the mixer, open the master effect's list as always and pick `ping`, between `phone` and `punch`. Everything you play now echoes on the beat, left, then right, then left. It works on a single sound too: shift and T3 on a synth or drum sound.
+**To hear it**: with `ping.pack` and `base.pack` in `packs`, open the mixer master effect list as usual and select `ping` (between `phone` and `punch`). Everything you play echoes on the beat—left, right, left. It also works on individual synth or drum patches via shift + T3.
 
-| On its page (T3) | What happens |
+| On its page (T3) | Action |
 | --- | --- |
-| Turn the blue knob | `time`: how far behind the echo comes, 1 to 4 sixteenth notes (a sixteenth, an eighth, a dotted eighth, a quarter), in time with the tempo. 3 when picked |
-| Turn the second knob | `feedback`: how much of each echo comes back as the next, 0 to 90 hundredths. 40 when picked |
-| Turn the third knob | `spread`: how far the echoes bounce, 0 (both sides alike) to 100 (left, right, left, all the way). 100 when picked |
-| Turn the red knob | `mix`: how much of what comes out is echo, 0 (none) to 100. 30 when picked |
-| T3 | Switches the effect off and on. Switched off, the last echoes ring out and nothing new goes in |
+| Turn the blue knob | `time`: tempo-synced delay time from 1 to 4 sixteenth notes (sixteenth, eighth, dotted eighth, quarter; default 3) |
+| Turn the second knob | `feedback`: feedback amount from 0 to 90 percent (default 40) |
+| Turn the third knob | `spread`: stereo bounce width from 0 (centered) to 100 (full left/right ping-pong; default 100) |
+| Turn the red knob | `mix`: wet/dry mix from 0 (dry) to 100 (default 30) |
+| T3 | Toggles the effect off and on; when switched off, existing echoes ring out while new input is muted |
 
-Its page is the base's blank page with its name, on which it paints the four values in the knobs' colours, as the sound plays them, and `off` while the effect is switched off. The page takes no key and no knob.
+The UI uses the base's blank page with the effect name, painting the four live parameter values in the knob colors and `off` while bypassed. The page handles no keys or knobs directly.
 
-**Its memory.** A megabyte of working memory for each place it plays at, about three seconds of two lines. Its `reset` clears it on the display thread before the first block at a place. Once its lines are silent and it's switched off, it does nothing at all.
+**Memory.** Allocates 1 MiB of working memory per active slot—about three seconds across two delay lines. The `reset` callback clears a slot's buffer on the display thread before its first audio block. Once the delay lines decay to silence while the effect is off, it skips processing entirely.
 
-**Without the pack.** `ping` stands on the unit's `delay`. A sound or the master saved with it keeps delay's name and four knobs, switched off. With open-field and no `ping.pack`, or on the original firmware, it plays dry. Put the pack back and it plays `ping` again.
+**Without the pack.** `ping` stands on the built-in `delay` effect. Patches or master settings saved with `ping` keep `delay`'s name and four knob values, bypassed. Without `ping.pack` (on open-field or stock firmware), they play dry. Reinstalling `ping.pack` restores `ping`.
 
-| File | What it is |
+| File | Purpose |
 | --- | --- |
-| `recipe.json` | The pack's name and version, its sources, and its card: level 10, the frame function `ping_frame`, no input function, no folder, and one ask, an effect named `ping` standing on `delay`, with tails, declaring 42,000 cycles a call and a megabyte of memory a place, with its four values, its `reset` and its `shown` |
-| `ping.cpp` | The effect, `ping_process`, which runs the two lines on the audio thread, `ping_reset`, which clears a place's memory, `ping_shown`, and the frame function, which paints the page |
-| `ping_card.s` | The card and its ask, made from the recipe by `tools/pack_build.py card`. Do not edit it |
+| `recipe.json` | Pack name, version, source files, and card: level 10, frame callback `ping_frame`, no input callback, no folder, and one `ask` registering an effect named `ping` standing on `delay` with tails, declaring 42,000 cycles per call and 1 MiB of memory per slot, with four parameters and its `reset` and `shown` callbacks |
+| `ping.cpp` | Effect DSP `ping_process` (runs the two delay lines on the audio thread), `ping_reset` (clears a slot's buffer), `ping_shown`, and the frame callback (paints the page) |
+| `ping_card.s` | Pack card and `ask` generated from `recipe.json` by `tools/pack_build.py card` (do not edit) |
 
-It uses the base's helpers `op1f_param_heard`, `op1f_paint_text` and `op1f_log`, and needs the mark `op1f_level_10`.
+It calls the base helpers `op1f_param_heard`, `op1f_paint_text`, and `op1f_log`, and requires the `op1f_level_10` capability symbol.
 
-Build it, from the top of the repository, into a file that is not there yet (the tool overwrites nothing):
+Build it from the repository root into a new output file (the tool will not overwrite existing files):
 
 ```bash
 python -I tools/pack_build.py build3 --recipe examples/ping/recipe.json --profile profiles/op1f-1.7.3.json --out out/ping.pack
 ```
 
-`python -I tools/build_all.py` builds it too, into `out/examples/`, and holds it to the size and SHA-256 kept in `packs/built.json`.
+`python -I tools/build_all.py` also builds it into `out/examples/` and verifies it against the expected size and SHA-256 in `packs/built.json`.

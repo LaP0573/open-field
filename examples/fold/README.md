@@ -1,37 +1,37 @@
-# The example pack: fold
+# Example pack: fold
 
-The example of levels 9 and 10 of the base: a synth engine of its own in the unit's own list of engines, a sine folded over itself, which renders two channels. It changes no place of the firmware and names no address of it. [Level 9](../../docs/level-9.md) says what an engine gets, [level 10](../../docs/level-10.md) how its page shows the values as the sound plays them, and both quote this pack.
+An example of levels 9 and 10 of the base: a custom stereo (2-channel) wavefolder synth engine added to the built-in synth engine list. It does not patch the firmware or reference any firmware addresses. [Level 9](../../docs/level-9.md) describes the synth engine API, [level 10](../../docs/level-10.md) describes displaying live post-modulation parameter values, and both use this pack as an example.
 
-**To hear it**: with `fold.pack` and `base.pack` in `packs`, hold **shift** and press **T1** on a synth sound, and pick `fold`. The list is sorted by name, so it's right after `fm`. Play: a hollow, buzzy tone, brighter the harder you play and the higher `fold`, a little different on the left and the right. The unit's own envelope, play mode, glide, effect and LFOs work on it as on any engine.
+**To hear it**: with `fold.pack` and `base.pack` in `packs`, hold **shift** and press **T1** on a synth patch, then select `fold` (the list is alphabetical, so it appears right after `fm`). Playing produces a hollow, buzzy tone—brighter with higher velocity and higher `fold`, with stereo variation between left and right. The built-in envelope, play mode, glide, effects, and LFOs all work on it normally.
 
-| On its page (T1) | What happens |
+| On its page (T1) | Action |
 | --- | --- |
-| Turn the blue knob | `fold`: how many times the wave folds over, 0 to 100. 40 when picked |
-| Turn the second knob | `symmetry`: folds the left and the right apart, -50 to 50. 0 |
-| Turn the third knob | `sub`: a sine an octave down, 0 to 100. 20 |
-| Turn the red knob | `drive`: pushes the sum into a soft limit, 0 to 100. 30 |
+| Turn the blue knob | `fold`: wavefolding amount, 0 to 100 (default 40) |
+| Turn the second knob | `symmetry`: offsets left and right folding apart, -50 to 50 (default 0) |
+| Turn the third knob | `sub`: sine oscillator one octave down, 0 to 100 (default 20) |
+| Turn the red knob | `drive`: drives the summed signal into a soft limiter, 0 to 100 (default 30) |
 
-Its page is the base's blank page, on which it paints the four values in the knobs' colours, as the sound plays them.
+The UI uses the base's blank page and paints the four live parameter values in the knob colors.
 
-**Its memory.** None. Its two phases a voice are words of its own data, which is safe because the base renders one voice at a time.
+**Memory.** None. Each voice's two oscillator phases are stored in static pack data, which is safe because the base renders voices sequentially one at a time.
 
-**Its sounds.** Two of its own, `hollow` and `buzz`. The base writes them into a folder `fold` of the unit's sound list the first time the pack runs, and the folder shows after the next start. It writes them only when the unit has room for both and 20 more of yours, since the unit takes 500 user sounds and no more.
+**Presets.** Ships with two presets, `hollow` and `buzz`. The base writes them into a `fold` folder in the unit's preset list the first time the pack runs; the folder appears after the next reboot. Presets are only installed if the unit has space for both plus 20 spare user slots (the unit holds at most 500 user presets).
 
-**Without the pack.** A sound saved with `fold` is, for the unit, a sound of its own engine `dsynth`. With open-field and no `fold.pack` it's silent, and T1 shows `'fold' is not on this unit`. On the original firmware it plays `dsynth`. Put the pack back and it plays `fold` again.
+**Without the pack.** Patches saved with `fold` are stored as built-in `dsynth` patches. With open-field and without `fold.pack`, they play silently and T1 shows `'fold' is not on this unit`. On stock firmware, they play `dsynth`. Reinstalling `fold.pack` restores `fold`.
 
-| File | What it is |
+| File | Purpose |
 | --- | --- |
-| `recipe.json` | The pack's name and version, its sources, and its card: level 10, the frame function `fold_frame`, no input function, no folder, and one ask, an engine named `fold` of two channels, declaring 25,000 cycles a voice and no memory, with its four values, its two sounds and its `shown` |
-| `fold.cpp` | The engine, `fold_render`, which fills one voice's block, left and right in turn, on the audio thread, `fold_shown`, and the frame function, which paints the page |
-| `fold_card.s` | The card, its ask and its sounds, made from the recipe by `tools/pack_build.py card`. Do not edit it |
-| `hollow.json`, `buzz.json` | The two sounds, as the unit writes a synth sound. The pack tool reads them from beside the recipe |
+| `recipe.json` | Pack name, version, source files, and card: level 10, frame callback `fold_frame`, no input callback, no folder, and one `ask` registering a stereo (2-channel) synth engine named `fold`, declaring 25,000 cycles per voice and no working memory, with four parameters, two presets, and its `shown` callback |
+| `fold.cpp` | Engine DSP `fold_render` (renders one voice's block, left then right, on the audio thread), `fold_shown`, and the frame callback (paints the page) |
+| `fold_card.s` | Pack card, `ask`, and embedded presets generated from `recipe.json` by `tools/pack_build.py card` (do not edit) |
+| `hollow.json`, `buzz.json` | The two presets in the unit's native synth preset format, read from the recipe directory by `tools/pack_build.py` |
 
-It uses the base's helpers `op1f_page_stand_in`, `op1f_param_heard`, `op1f_paint_box`, `op1f_paint_text` and `op1f_log`, and needs the mark `op1f_level_10`.
+It calls the base helpers `op1f_page_stand_in`, `op1f_param_heard`, `op1f_paint_box`, `op1f_paint_text`, and `op1f_log`, and requires the `op1f_level_10` capability symbol.
 
-Build it, from the top of the repository, into a file that is not there yet (the tool overwrites nothing):
+Build it from the repository root into a new output file (the tool will not overwrite existing files):
 
 ```bash
 python -I tools/pack_build.py build3 --recipe examples/fold/recipe.json --profile profiles/op1f-1.7.3.json --out out/fold.pack
 ```
 
-`python -I tools/build_all.py` builds it too, into `out/examples/`, and holds it to the size and SHA-256 kept in `packs/built.json`.
+`python -I tools/build_all.py` also builds it into `out/examples/` and verifies it against the expected size and SHA-256 in `packs/built.json`.

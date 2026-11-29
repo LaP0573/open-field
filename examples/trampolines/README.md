@@ -1,23 +1,23 @@
-# The example pack: trampolines
+# Example pack: trampolines
 
-The smallest pack that changes the firmware, kept here as the model for a pack that has to stand in the firmware's own code. [A first pack](../../docs/first-pack.md), "A pack that changes the firmware", walks through it step by step. A pack that only needs what the base offers is better made like `wink`, `yoyo` or `list`, which name no address of the firmware ([the base](../../docs/base.md)).
+The smallest pack that directly patches the firmware, kept here as a template for packs that must hook stock firmware code. [A first pack](../../docs/first-pack.md), "A pack that changes the firmware", walks through it step by step. Packs that only need base APIs should follow `wink`, `yoyo`, or `list` instead, which reference no firmware addresses ([the base](../../docs/base.md)).
 
-It adds nothing you can see or hear. It stands at the first instruction of two functions of the firmware that the start-up calls once each, counts, and writes one line into the unit's log. It needs no other pack, the base neither. It has run on a unit under OS 1.7.0 only: its form for 1.7.3 is built and checked on a computer, and has not run on a unit yet.
+It adds no visible or audible feature. It hooks the entry point of two firmware functions called once each during boot, increments a counter, and writes one message to the unit's log. It has no dependencies—not even `base.pack`. It has only been tested on hardware under OS 1.7.0; the OS 1.7.3 version has been built and verified on a host computer, and has not yet been tested on hardware.
 
-| File | What it is |
+| File | Purpose |
 | --- | --- |
-| `recipe.json` | The pack's name and version, and what it is built from |
-| `profile.json` | Its two places in the firmware: an address, a length and a checksum each. No byte of the firmware |
-| `trampolines_table.s` | Its table of changes, made from `profile.json` by `tools/table_build.py`. Do not edit it |
-| `trampolines.s` | The two routines the firmware arrives in, and their rooms |
-| `trampolines.cpp` | The function that writes the line into the log |
+| `recipe.json` | Pack name, version, and source files |
+| `profile.json` | The two firmware patch sites: address, length, and checksum each (contains no firmware bytes) |
+| `trampolines_table.s` | Patch table generated from `profile.json` by `tools/table_build.py` (do not edit) |
+| `trampolines.s` | The two hook routines and their trampoline buffers |
+| `trampolines.cpp` | Writes the message to the unit's log |
 
-At every start the loader checks each place by its checksum, copies the instructions the jump will stand on into the pack's rooms, and writes the two jumps.
+At every boot, the loader validates each patch site against its checksum, copies the displaced instructions into the pack's trampoline buffers, and writes the two jumps.
 
-Build it, from the top of the repository, into a file that is not there yet (the tool overwrites nothing):
+Build it from the repository root into a new output file (the tool will not overwrite existing files):
 
 ```bash
 python -I tools/pack_build.py build3 --recipe examples/trampolines/recipe.json --profile examples/trampolines/profile.json --out out/trampolines.pack
 ```
 
-`python -I tools/build_all.py` builds it too, into `out/examples/`, and holds it to the size and SHA-256 kept in `packs/built.json`.
+`python -I tools/build_all.py` also builds it into `out/examples/` and verifies it against the expected size and SHA-256 in `packs/built.json`.

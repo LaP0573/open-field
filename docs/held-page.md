@@ -1,26 +1,26 @@
-# A page that holds its picture (bases 33 and 36)
+# Retained framebuffers and partial redraws (bases 33 and 36)
 
-At every frame the unit clears the picture to black and draws your page's document into it, and then the packs paint over that. A page with many parts pays for that drawing at every frame, even when nothing on it moved. On the maintainer's unit a test page of 510 circles ran at 28 frames a second drawn whole, and at 58 once it held its picture.
+By default, the OP-1 Field clears the framebuffer to black every frame, renders your page's document into it, and lets packs paint on top. Complex pages pay that full rendering cost every frame even when nothing on screen has changed. On hardware, a test page with 510 circles ran at 28 fps when redrawn in full and at 58 fps once it retained its framebuffer.
 
-Two parts of the base let a page skip that work:
+Two base features let a page skip redundant drawing:
 
-- **Base 33**: the page asks to keep its picture. The unit draws nothing of the page in the next frame, and your frame function repaints only what changed. For a page whose document stays as it is and whose moving things you paint yourself: a few numbers, a dot, a bar.
-- **Base 36**: the page keeps its picture and names the rectangles that changed and the parts of its document that lie there. The unit draws only those. For a page whose moving things are parts of its own picture, moved, shown or hidden, or texts set.
+- **Base 33 (`op1f_page_hold`)**: retains the framebuffer across frames. The system skips rendering the page document on the next frame, and your frame callback repaints only what changed. Use this for pages with a static document where you paint dynamic elements directly (readouts, cursors, bars).
+- **Base 36 (`op1f_page_parts` / `op1f_page_redraw`)**: retains the framebuffer while listing dirty rectangles and the document nodes inside them. The system redraws only those nodes, clipped to those rectangles. Use this for pages whose moving elements are document nodes (repositioned, shown/hidden, or updated text).
 
-Neither is a level. The level stays 10, and each part has a mark of its own: `op1f_hold_1` from base 33, `op1f_parts_1` from base 36. A page that asks neither is drawn as before.
+Neither feature increments the card level, which stays at 10. Each has its own marker symbol: `op1f_hold_1` (base 33) and `op1f_parts_1` (base 36). Pages that use neither are redrawn in full as before.
 
-The words of the interface are in the header `module/build_r6e_card.h`, the sections "Base 33" and "Base 36". Where this page and the header disagree, the header is right.
+The API declarations are in `module/build_r6e_card.h`, under the "Base 33" and "Base 36" sections. If this document and the header disagree, the header is authoritative.
 
 ## What a frame function is handed, from base 33
 
-Base 33 hands a frame function 48 bytes and says so in `bytes`: level 4's 40, then two words. `Op1fFrame` keeps its size, so a pack that compares `bytes` with it keeps its meaning. Read the two words with the helpers, which answer 0 on an older base:
+From base 33 onward, the base passes a 48-byte structure to your frame callback and sets `bytes` accordingly: the 40 bytes from level 4 followed by two extra words. `sizeof(Op1fFrame)` is unchanged, so packs comparing `bytes` against it keep working. Read the two new fields with these helpers, which return `0` on older bases:
 
-| Helper | What it answers |
+| Helper | Return value |
 | --- | --- |
-| `op1f_frame_held(now)` | 1 when the unit drew nothing of the page in this frame: the canvas holds the picture of two frames before, with everything painted into it then. 0 when the page was drawn whole |
-| `op1f_frame_picture(now)` | Which of the display's two pictures this frame's canvas is, 0 or 1. It alternates frame by frame |
+| `op1f_frame_held(now)` | `1` when the system skipped drawing the page document this frame — the canvas still holds the framebuffer from two frames ago, including everything painted then. `0` when the page was drawn in full |
+| `op1f_frame_picture(now)` | Index (`0` or `1`) of the display framebuffer backing this frame's canvas. Alternates every frame |
 
-**The display has two pictures and draws into them in turn.** So a held canvas is the picture of the last frame with the same `picture`, two frames back. What you painted into the other picture in the frame between is not in it.
+**The display is double-buffered.** A held canvas contains the framebuffer from the last frame with the same `picture` index — two frames ago. Anything painted into the other buffer on the intervening frame is not present in this one.
 
 ## Holding the picture (base 33)
 
@@ -28,30 +28,30 @@ Base 33 hands a frame function 48 bytes and says so in `bytes`: level 4's 40, th
 int op1f_page_hold(const Op1fCard* card, unsigned redraw);
 ```
 
-- **Call it at every frame the hold should go on**, from your card's frame function, while your page is the one shown (the frame's `page` is your card). It asks for the next frame. A frame without the ask is followed by a whole picture.
-- **Read `held` at every frame.** 0: the page was drawn whole, so paint all of your own, as on base 32. 1: repaint what changed since the frame with the same `picture`. What you painted stays until you paint over it.
-- **`redraw` not 0** asks for the next two frames at least to be drawn whole: for a change the base cannot see (below).
-- It answers 1 when the ask is taken, 0 when not: another page shown, or a call from anywhere but your card's frame function.
+- **Call it every frame you want to keep holding**, from your card's frame callback, while your page is active (`now->page == card`). Each call applies to the next frame; omitting it causes a full redraw on the following frame.
+- **Check `op1f_frame_held(now)` every frame.** When `0`, the page was drawn in full, so repaint all custom elements as on base 32. When `1`, repaint only what changed since the last frame with the same `picture` index; previously painted pixels remain until overwritten.
+- **Non-zero `redraw`** forces at least the next two frames to be drawn in full. Use this after changes the base cannot detect (see below).
+- Returns `1` when accepted, or `0` if another page is shown or the call came from outside your card's frame callback.
 
-**The base draws the page whole by itself, for the next three frames,** whenever the picture could differ from the one kept:
+**The base automatically falls back to full redraws for the next three frames** whenever the framebuffer could be out of sync:
 
-- the page comes onto the screen, or another document comes under it;
-- the base changes the document: `op1f_show` and `op1f_move` where they change a part, `op1f_text` and `op1f_text_set`, a picture made with `op1f_picture`;
-- one of the unit's popups, the base's notice or its top page lies over your page, or the power popup is up;
-- the base paints the ask's name on a stand-in's blank page;
-- you asked it with `redraw`.
+- the page comes onto the screen, or a different document is attached underneath it;
+- the base modifies the document via `op1f_show` or `op1f_move` (when a node changes), `op1f_text`, `op1f_text_set`, or `op1f_picture`;
+- a system popup, a base notice, a base overlay page, or the power popup appears over your page;
+- the base draws the ask name on a blank stand-in page;
+- your code requested a redraw with a non-zero `redraw` argument.
 
-You need to know none of these: read `held`. Anything you change in your picture by other means than those helpers, say it with `redraw`.
+You do not need to track these cases yourself — just check `op1f_frame_held(now)`. For any document modifications made outside those helpers, pass a non-zero `redraw`.
 
-**Something that moves leaves its old place painted.** Keep what lies under it with `op1f_paint_copy` before you paint it, and put that back with `op1f_paint_block` and a `key` of -1 in the next frame with the same `picture`:
+**Moving graphics leave trails unless you restore the background.** Save the pixels underneath with `op1f_paint_copy` before painting, and restore them with `op1f_paint_block` (`key` = `-1`) on the next frame with the same `picture` index:
 
 ```cpp
 int op1f_paint_copy(void* canvas, int x, int y, int w, int h, unsigned short* pixels, int stride);
 ```
 
-It copies `w` by `h` pixels of this frame's picture from (x, y) into `pixels`, row by row from the top, `stride` pixels from one row's start to the next: the layout `op1f_paint_block` takes back. Pixels of the block that lie outside the picture are not written. The painting helpers' rules hold ([level 4](level-4.md), "Painting"): only from your own frame function and with this frame's canvas. Nothing for a `w` or an `h` of 0 or less or more than 480, or for `pixels` 0. It answers 1 when anything was copied.
+`op1f_paint_copy` copies a `w` x `h` region starting at `(x, y)` from the current frame's framebuffer into `pixels`, row by row from top to bottom, with `stride` pixels between row starts — the same layout `op1f_paint_block` expects. Pixels outside the screen bounds are skipped without writing. The standard painting rules apply ([level 4](level-4.md), "Painting"): call only from your own frame callback with the current frame's `canvas`. Does nothing if `w` or `h` is `<= 0` or `> 480`, or if `pixels` is null. Returns `1` if any pixels were copied.
 
-A dot that moves over a held page, one copy of what lies under it for each picture:
+Example of a dot moving across a held page, maintaining a separate saved background per framebuffer:
 
 ```cpp
 static unsigned short under[2][DOT * DOT];
@@ -59,9 +59,9 @@ static int under_x[2], under_y[2], kept[2];
 
 extern "C" void dot_frame(const Op1fFrame* now) {
     if (now->page != &op1f_card_dot) return;
-    op1f_page_hold(&op1f_card_dot, 0);                   // at every frame the hold goes on
+    op1f_page_hold(&op1f_card_dot, 0);                   // request hold on every frame
     unsigned p = op1f_frame_picture(now);
-    if (op1f_frame_held(now) && kept[p])                 // the dot of two frames ago is in this picture
+    if (op1f_frame_held(now) && kept[p])                 // dot from two frames ago is in this buffer
         op1f_paint_block(now->canvas, under_x[p], under_y[p], DOT, DOT, under[p], DOT, -1);
     int x = dot_x(now->ms), y = dot_y(now->ms);
     kept[p] = op1f_paint_copy(now->canvas, x, y, DOT, DOT, under[p], DOT);
@@ -71,50 +71,50 @@ extern "C" void dot_frame(const Op1fFrame* now) {
 }
 ```
 
-On a canvas drawn whole there is nothing to put back: the copy of that picture is simply taken again. A number that changes is the same idea in a smaller form: paint a box of the ground's colour behind it, then the number.
+On a freshly redrawn canvas there is nothing to restore; just capture the background and draw. For a changing numeric readout, you can simply fill a box with the background color and draw the updated number over it.
 
-**The mark.** A pack that calls `op1f_page_hold` or `op1f_paint_copy` needs base 33. The two helpers are names your pack needs, so under an older base the loader leaves it out with `nobody offers the name it needs`. Name `op1f_hold_1` in your code too (a line in the log that prints it will do), and the loader's line names the mark instead.
+**Marker symbol.** A pack that calls `op1f_page_hold` or `op1f_paint_copy` requires base 33. Because those symbols are imported directly, the loader on an older base skips the pack with `nobody offers the name it needs`. Reference `op1f_hold_1` in your code as well (for example, by logging its value) so the loader reports the missing marker symbol instead.
 
 ## Redrawing only the parts that changed (base 36)
 
-A page held with `op1f_page_hold` may not change its document: any change makes the base draw it whole. A page whose own parts keep moving asks instead with `op1f_page_parts`, and in the same frame names each rectangle of its picture that changed and the parts of its document that lie there, with `op1f_page_redraw`.
+A page held with `op1f_page_hold` triggers a full redraw whenever its document changes. If your page moves or updates document nodes, call `op1f_page_parts` instead and register each dirty rectangle along with the document nodes inside it using `op1f_page_redraw`.
 
 ```cpp
 int op1f_page_parts(const Op1fCard* card);
 int op1f_page_redraw(const Op1fCard* card, int x, int y, int w, int h, void* const* parts, unsigned count);
 ```
 
-In the next frame, when the base holds the page, the unit draws, for each rectangle in turn, your document cut to that rectangle with only the named parts shown: each named part with everything under it as its own display says, and the groups that hold it. Everything else of the document is left out of that drawing. Outside the rectangles the picture stays as it was two frames before, as with `op1f_page_hold`. When the base draws whole instead, for one of the reasons above, the names are not used.
+On the next frame, if the page is held, the system clips rendering to each registered rectangle in turn and renders only the listed nodes — each listed node with its subtree (respecting each child's own visibility) and its ancestor groups. Everything else in the document is excluded from that pass. Outside the rectangles, the framebuffer stays as it was two frames ago, just as with `op1f_page_hold`. If the base falls back to a full redraw for any of the reasons above, the registered rectangles are ignored.
 
-So the page's look is the unit's own. A frame costs what the named parts cost to draw (about the same as in a whole picture, part for part: the cut saves little), plus a little for each rectangle. On the maintainer's unit a busy page whose few moving parts were named went from 29 frames a second to 55 to 59.
+Because the firmware's own renderer draws the nodes, visual fidelity matches a full redraw. Frame cost scales with the listed nodes (roughly the same per-node cost as a full redraw, since clipping itself saves little), plus a small overhead per rectangle. On hardware, a dense page with a few moving elements improved from 29 fps to 55–59 fps.
 
-What to name:
+What to register:
 
-- **What changed since the frame with the same `picture`**: where a part was and where it is now. Two frames, not one.
-- **Everything that lies in a rectangle, its ground first among them.** The base does not clear a rectangle, and a part not named is missing there for that frame.
-- **Only parts of your page's own document**, as `op1f_node` or `op1f_text_node` answered them, and none twice in one rectangle.
+- **Everything that changed since the last frame with the same `picture` index**: both the previous and current bounds of any moved node (spanning two frames, not one).
+- **Every node intersecting the rectangle, including its background first.** The base does not clear dirty rectangles, and any omitted node will be missing from that region for the frame.
+- **Only nodes from your page's own document**, as returned by `op1f_node` or `op1f_text_node`, with no duplicates in a single rectangle.
 
-The rules:
+Rules:
 
-- `op1f_page_parts` takes the place of `op1f_page_hold`. Call it from your card's frame function while your page is shown, at every frame the asking should go on. With no rectangle named, the picture is held as it is. It answers 1 when the ask is taken, 0 when not.
-- `op1f_page_redraw` names a rectangle of `w` by `h` pixels from (x, y), cut to the picture, and the `count` parts drawn in it. Call it from the same place, before or after `op1f_page_parts` in the same frame. It answers 1 when taken, and 0 when not: another page shown, a call from elsewhere, a rectangle of nothing once cut to the picture, no parts, a part that is 0, or more than `OP1F_REDRAWS_MOST` rectangles (8) or `OP1F_REDRAW_PARTS_MOST` parts (160, all rectangles together) in this frame. Then the next frame is drawn whole.
-- In a frame where the page asks `op1f_page_parts`, the changes your card makes from its frame function (`op1f_show`, `op1f_move`, and `op1f_text` and `op1f_text_set` on the page's document) no longer make the base draw whole. Everything else in base 33's list still does, and so does a rectangle refused, or rectangles named in a frame that then does not ask.
-- **A page that asks changes its document only from its frame function.** Around each drawing the base hides and shows parts itself, and puts back what it found.
-- The base also draws the frame whole when it cannot work out what to leave out: more than 2,048 parts to leave out in all the frame's rectangles, groups nested deeper than 24, or a document in which a part is reached by two ways. The line below counts those frames as `plans failed`.
+- `op1f_page_parts` replaces `op1f_page_hold`. Call it from your frame callback on every frame while your page is active. With no rectangles registered, the framebuffer is held as-is. Returns `1` when accepted, `0` otherwise.
+- `op1f_page_redraw` registers a `w` x `h` rectangle at `(x, y)` (clipped to the screen) and the `count` nodes to draw inside it. Call it from your frame callback before or after `op1f_page_parts` in the same frame. Returns `1` when accepted, or `0` if rejected: another page is shown, called outside the frame callback, the clipped rectangle is empty, `count` is `0`, any node pointer is null, or the frame exceeds `OP1F_REDRAWS_MOST` (8) rectangles or `OP1F_REDRAW_PARTS_MOST` (160) total node entries across all rectangles. Any rejected call causes a full redraw on the next frame.
+- When a page calls `op1f_page_parts`, document edits made from its frame callback (`op1f_show`, `op1f_move`, `op1f_text`, and `op1f_text_set` on the page's document) no longer trigger a full redraw. All other base 33 triggers still force a full redraw, as does a rejected rectangle or registering rectangles on a frame that does not call `op1f_page_parts`.
+- **Modify the document only from your frame callback** while using `op1f_page_parts`. Around each rectangle pass, the base temporarily toggles node visibility and restores the original state afterward.
+- The base also falls back to a full redraw if it cannot build the hide plan: more than 2,048 nodes to hide across all rectangles in a frame, group nesting deeper than 24 levels, or a document graph where a node is reachable via multiple paths. These fallbacks are counted as `plans failed` in the log.
 
-A needle that turns on a dial, its ground and its old and new places in one rectangle:
+Example of a rotating dial needle redrawing its background and the union of its previous and current bounds:
 
 ```cpp
 static void* ground;                                     // op1f_node(document, "dial_ground"), once
 static void* needle;                                     // op1f_node(document, "dial_needle"), once
-static int box[2][4];                                    // where the needle lay at each picture
+static int box[2][4];                                    // needle bounds for each framebuffer
 
 extern "C" void dial_frame(const Op1fFrame* now) {
     if (now->page != &op1f_card_dial) return;
     unsigned p = op1f_frame_picture(now);
     op1f_move(needle, needle_matrix(angle()));
     int x0, y0, x1, y1;
-    union_of(box[p], needle_box(angle()), &x0, &y0, &x1, &y1);   // its place two frames ago and now
+    union_of(box[p], needle_box(angle()), &x0, &y0, &x1, &y1);   // bounds two frames ago and now
     void* const parts[2] = { ground, needle };
     op1f_page_redraw(&op1f_card_dial, x0, y0, x1 - x0, y1 - y0, parts, 2);
     op1f_page_parts(&op1f_card_dial);
@@ -122,7 +122,7 @@ extern "C" void dial_frame(const Op1fFrame* now) {
 }
 ```
 
-**The mark.** `op1f_parts_1`. A pack that must have base 36 names it. A pack that also runs on an older base declares `op1f_page_parts` and `op1f_page_redraw` weak and calls them only when their address is not 0, and holds or draws whole otherwise:
+**Marker symbol.** `op1f_parts_1`. Reference it if your pack requires base 36. To remain compatible with older bases, declare `op1f_page_parts` and `op1f_page_redraw` as weak symbols, check that their addresses are non-null before calling, and fall back to `op1f_page_hold` or full redraws otherwise:
 
 ```cpp
 extern "C" int __attribute__((weak)) op1f_page_parts(const Op1fCard* card) OP1F_NAMED("op1f_page_parts");
@@ -132,25 +132,25 @@ extern "C" int __attribute__((weak)) op1f_page_redraw(const Op1fCard* card, int 
 
 ## The lines the base writes
 
-The tag is `op1f_cards`.
+Log tag: `op1f_cards`.
 
-| Line begins | What it says |
+| Line prefix | Meaning |
 | --- | --- |
-| `page: '<pack>' holds its picture from frame to frame; <n> time(s) since the start` | A hold began. For the first sixteen holds of a start |
-| `page: '<pack>' stopped holding its picture: <n> frame(s) held, <n> drawn whole since it began` | It ended: the page stopped asking, went, or another document came under it |
-| `page: '<pack>' parts, second <n>: <n> frames, <n> held, <n> rectangles drawn, <n> hidden, <n> us in all, <n> most; <n> refused, <n> plans failed` | Base 36, once a second for the first 30 seconds of a page's asking, for its first sixteen runs: the frames, how many were held, the rectangles drawn and the parts left out of them, the time the drawings took, and the rectangles refused |
+| `page: '<pack>' holds its picture from frame to frame; <n> time(s) since the start` | A hold started (logged for the first 16 holds per boot) |
+| `page: '<pack>' stopped holding its picture: <n> frame(s) held, <n> drawn whole since it began` | A hold ended because the page stopped requesting it, left the screen, or had its document replaced |
+| `page: '<pack>' parts, second <n>: <n> frames, <n> held, <n> rectangles drawn, <n> hidden, <n> us in all, <n> most; <n> refused, <n> plans failed` | Base 36 summary logged once per second for the first 30 seconds of a page's active runs (first 16 runs): total frames, held frames, rectangles drawn, nodes hidden, total/max draw time in microseconds, rejected rectangles, and failed plans |
 
-A held frame against one drawn whole shows in `frame cost:` ([the base](base.md), "The lines the base writes into the log").
+Held frame timings versus full redraws also appear in `frame cost:` ([the base](base.md), "The lines the base writes into the log").
 
 ## Limits, in one place
 
 | | |
 | --- | --- |
-| From | Your card's frame function, while its page is the one shown |
-| A hold | Asked again at every frame; after anything in base 33's list, three frames drawn whole before the next hold |
-| A held canvas | The picture of two frames before |
-| Rectangles a frame | 8 (`OP1F_REDRAWS_MOST`) |
-| Parts a frame | 160 in all rectangles together (`OP1F_REDRAW_PARTS_MOST`) |
-| The marks | `op1f_hold_1` (base 33), `op1f_parts_1` (base 36) |
+| Calling context | Your card's frame callback, while its page is active |
+| Hold lifecycle | Must be requested every frame; after any base 33 reset trigger, three full frames are drawn before holding resumes |
+| Held canvas age | Two frames old (previous frame with the same buffer index) |
+| Rectangles per frame | 8 (`OP1F_REDRAWS_MOST`) |
+| Total nodes per frame | 160 across all rectangles combined (`OP1F_REDRAW_PARTS_MOST`) |
+| Marker symbols | `op1f_hold_1` (base 33), `op1f_parts_1` (base 36) |
 
-Both have run on the maintainer's unit with test pages of his own: base 33's hold with a page of 510 circles, a square moved with `op1f_paint_copy` and `op1f_paint_block` and no trail left, and texts that changed; base 36's rectangles with a busy page, each held picture compared after a whole redraw and found the same. No example in this repository uses them yet.
+Both features have been tested on an OP-1 Field with dedicated test pages: base 33 holding with a 510-circle page, a moving square restored via `op1f_paint_copy` and `op1f_paint_block` with no trails, and dynamic text; base 36 partial redraws with a dense page whose held frames matched a full redraw identically. No example pack in this repository uses these APIs yet.

@@ -1,34 +1,34 @@
-# The example pack: dub
+# Example pack: dub
 
-The example of levels 6 and 7 of the base: an echo on everything the unit plays, worked out on the sound itself, its values kept with each tape. It changes no place of the firmware and names no address of it. [Level 6](../../docs/level-6.md) and [level 7](../../docs/level-7.md) say what those levels offer, and quote this pack throughout.
+The levels 6 and 7 example for the base: a master-output audio echo whose settings are saved per tape. It does not patch the firmware or reference any firmware addresses. [Level 6](../../docs/level-6.md) and [level 7](../../docs/level-7.md) describe what those levels provide and use this pack as their running example.
 
-**To hear it**: with `dub.pack` and `base.pack` in `packs`, hold **shift** and press the **metronome** key, in any mode. Its page comes up: the word `dub`, three numbers and three bars in the knobs' colours. **It starts dry**, with the level at 0, so the unit sounds exactly as before until you turn the third knob.
+**To hear it**: with `dub.pack` and `base.pack` in `packs`, hold **shift** and press the **metronome** key in any mode. Its page opens showing `dub`, three values, and three knob-colored bars. **It starts dry**, with `level` at 0, so audio passes through unchanged until you turn the third knob.
 
-| On its page | What happens |
+| On its page | Action |
 | --- | --- |
-| Turn the blue knob | `time`: the echo comes 1 to 8 sixteenth notes after the sound, in time with the tempo |
-| Turn the second knob | `back`: how much of the echo comes back again, 0 to 6 tenths |
-| Turn the third knob | `level`: how loud the echo is, 0 to 10. At 0 the sound goes out exactly as it came in |
-| Shift and the metronome key | The page closes |
+| Turn the blue knob | `time`: echo delay from 1 to 8 sixteenth notes, synced to the tempo |
+| Turn the second knob | `back`: feedback amount, 0 to 6 tenths |
+| Turn the third knob | `level`: echo level, 0 to 10 (at 0, audio passes through unchanged) |
+| Shift + metronome key | Closes the page |
 
-While its page is up it takes all four knobs, so nothing under it moves without you seeing it. If the base couldn't give it its memory, or switched its stage off, the page says so in red and the pack does nothing to the sound.
+While the page is open, it captures all four knobs so nothing underneath changes out of view. If the base could not allocate working memory or disabled the audio stage, the page reports the error in red and leaves the audio untouched.
 
-**Its values go with each tape.** Load a tape and `dub` takes that tape's echo. A new tape starts dry. A copy of a tape keeps the original's echo. A tape from before has none, and takes the values `dub` keeps in its own folder, `user/pf/dub/dub.bin`, which the computer doesn't see.
+**Per-tape settings.** Settings travel with each tape. Loading a tape restores that tape's echo; a new tape starts dry; copying a tape preserves the original's echo. Older tapes with no saved echo fall back to the values stored in `dub`'s hidden folder, `user/pf/dub/dub.bin` (not exposed in disk mode).
 
-Shift and the metronome key open `sketch` and `yoyo` too. `dub`'s file sorts first, so while it's on your unit those two have no way in.
+Shift + metronome is also used by `sketch` and `yoyo`. Because `dub.pack` sorts first alphabetically, `sketch` and `yoyo` cannot be opened while `dub.pack` is installed.
 
-| File | What it is |
+| File | Purpose |
 | --- | --- |
-| `recipe.json` | The pack's name and version, its sources, and its card: level 7, the frame function `dub_frame`, the input function `dub_input`, one folder that is not shown, and three asks: one megabyte of working memory, a sound stage after the master effect that waits for that memory and declares 40,000 cycles a call, and the member `dub_echo` kept with the tape |
-| `dub.cpp` | The stage, `dub_process`, which runs the echo on the audio thread, the input function, the frame function, which paints the page and reads and sets the tape's values, and `dub_changed`, which notes when a tape was loaded or written |
-| `dub_card.s` | The card, its folder and its asks, made from the recipe by `tools/pack_build.py card`. Do not edit it |
+| `recipe.json` | Pack name, version, source files, and card: level 7, frame callback `dub_frame`, input callback `dub_input`, one hidden folder, and three `asks`: 1 MiB of working memory, a post-master-effect audio stage that depends on that memory and declares a budget of 40,000 cycles per call, and the per-tape member `dub_echo` |
+| `dub.cpp` | Audio stage `dub_process` (runs the echo on the audio thread), input callback, frame callback (paints the page and reads/writes per-tape settings), and `dub_changed` (tracks when a tape is loaded or saved) |
+| `dub_card.s` | Pack card, folder entry, and `asks` generated from `recipe.json` by `tools/pack_build.py card` (do not edit) |
 
-It uses the base's helpers `op1f_memory`, `op1f_stage`, `op1f_value_get`, `op1f_value_set`, `op1f_page_show`, `op1f_page_close`, `op1f_paint_box`, `op1f_paint_text`, `op1f_read`, `op1f_write` and `op1f_log`, and needs the mark `op1f_level_7`.
+It calls the base helpers `op1f_memory`, `op1f_stage`, `op1f_value_get`, `op1f_value_set`, `op1f_page_show`, `op1f_page_close`, `op1f_paint_box`, `op1f_paint_text`, `op1f_read`, `op1f_write`, and `op1f_log`, and requires the `op1f_level_7` capability symbol.
 
-Build it, from the top of the repository, into a file that is not there yet (the tool overwrites nothing):
+Build it from the repository root into a new output file (the tool will not overwrite existing files):
 
 ```bash
 python -I tools/pack_build.py build3 --recipe examples/dub/recipe.json --profile profiles/op1f-1.7.3.json --out out/dub.pack
 ```
 
-`python -I tools/build_all.py` builds it too, into `out/examples/`, and holds it to the size and SHA-256 kept in `packs/built.json`.
+`python -I tools/build_all.py` also builds it into `out/examples/` and verifies it against the expected size and SHA-256 in `packs/built.json`.

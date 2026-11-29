@@ -1,27 +1,27 @@
-# Level 5: a sequencer of your own, and the notes heard
+# Level 5: Custom Sequencers and Note Monitoring
 
-With level 5 your pack can add a sequencer to the unit's own list, right after the firmware's seven, without changing a single place of the firmware. You hand over a name and a few functions. The base puts the name in the list, calls you at every pulse of the clock and for every key, plays the notes you ask for, ends the ones you leave sounding, and shows your page in place of the sequencer's screen. Level 5 also lets any pack listen to every note the instrument is asked to play.
+Level 5 lets a pack register a custom sequencer in the OP-1 Field's sequencer list—immediately after the seven built-in sequencers—without patching the firmware. You provide a name and a set of callbacks; the base inserts your sequencer into the list, drives your clock and key callbacks, plays the notes you request, cleans up any hanging notes on stop, and displays your custom page in place of the sequencer screen. Level 5 also allows any pack to passively monitor every note sent to the synth or drum engine.
 
-The words of the interface are in the header `module/build_r6e_card.h`. Where this page and the header disagree, the header is right.
+The API definitions live in `module/build_r6e_card.h`. Where this document and the header disagree, the header is authoritative.
 
 ## The example: `echo`
 
-[`echo`](../examples/echo/README.md) is a sequencer that repeats what you play. Pick `echo` in the sequencer list of the synth or the drum and switch it on. Every key you play sounds, then comes back in time, each repeat a bit softer than the one before. On its page the **blue** knob sets how many repeats (0 to 7), the **second** knob how far apart they are, from a quarter note down to a thirty-second.
+[`echo`](../examples/echo/README.md) is a delay-style note repeater. Select `echo` in the synth or drum sequencer list and enable it. Each played note sounds immediately and then repeats in time, fading in velocity on each repeat. On its page, the **blue** knob sets the repeat count (`0` to `7`) and the **second** knob sets the repeat interval, from a quarter note down to a thirty-second note.
 
-`echo` takes every key and plays the note itself. So a key you hold is never cut short by an echo, and a key you play again sounds fresh. MIDI notes outside the keyboard's two octaves are echoed too. The code quoted below is `echo`'s own.
+`echo` intercepts every key and drives the instrument notes itself, so held keys are never cut off by an echo and retriggered keys start cleanly. MIDI notes outside the two-octave keyboard range are echoed as well. The code excerpts below come from `echo`.
 
 ## Asks
 
-Level 4 gave the card a list of **asks**. Level 5 defines the first two kinds:
+Level 4 added the **asks** array to the card. Level 5 defines the first two ask kinds:
 
-| Kind | In the recipe | What the ask's table is |
+| Kind | Recipe value | Struct type |
 | --- | --- | --- |
-| A sequencer | `"kind": "sequencer"` | an `Op1fSequencer` |
-| The notes heard | `"kind": "notes"` | an `Op1fNotes` |
+| Sequencer | `"kind": "sequencer"` | `Op1fSequencer` |
+| Note listener | `"kind": "notes"` | `Op1fNotes` |
 
-Every kind's table starts with the same head, `Op1fKindHead`: its size, a name, flags, and a `shown` function for a kind that has a page. Later levels add kinds in the same form, and a kind's table only ever grows at its end.
+Every ask struct begins with a common header, `Op1fKindHead`, containing its size, name, flags, and a `shown` callback for asks that have a screen. Later levels add new ask kinds following the same layout, and existing structs only ever grow at the end.
 
-You never write an ask's table by hand. The recipe lists the asks in the card, and the pack tool writes the card, the list and each table, naming your functions by their symbols. This is `echo`'s card:
+You never write ask structs by hand. List your asks in the recipe's `card` object, and the pack build tool generates the card, the asks array, and each struct, binding your callbacks by symbol name. Here is `echo`'s card:
 
 ```json
 "card": {
@@ -48,75 +48,75 @@ You never write an ask's table by hand. The recipe lists the asks in the card, a
 }
 ```
 
-A card of level 5 is 64 bytes, the same as level 4's. Its source makes `op1f_level_5` a name your pack needs, so on an older base the loader leaves your pack out and says which mark was missing.
+A level 5 card is still 64 bytes. Its generated source adds an undefined reference to `op1f_level_5`, so an older base skips the pack and logs the missing capability symbol.
 
-The pack tool refuses what the base would leave aside. The base checks again at every start anyway, and an ask that isn't in order is left aside with a line in the log. Your pack still runs, without that ask.
+The pack tool rejects invalid asks at build time. The base re-validates every ask at boot and ignores any malformed ask with a log message; the rest of your pack continues to run.
 
 ## A sequencer's name
 
-- One to fifteen characters of `a`-`z`, `0`-`9`, `-` and `_`. It's what the owner sees in the list, and what the unit saves as their choice.
-- Not one of the firmware's seven: `pattern`, `endless`, `tombola`, `finger`, `sketch`, `arpeggio`, `hold`.
-- **Where two packs ask for the same name, the earlier file keeps it**, in the order of the files' names. The later pack still runs, without that sequencer.
-- Sixteen sequencers of packs in all. The seventeenth is left aside.
+- 1 to 15 characters from `a`–`z`, `0`–`9`, `-`, and `_`. This name appears in the sequencer list and is what the firmware saves as the user's selection.
+- Cannot match any of the seven stock sequencers: `pattern`, `endless`, `tombola`, `finger`, `sketch`, `arpeggio`, `hold`.
+- **On name collisions, the pack whose filename sorts earlier wins.** The later pack still loads, without that sequencer.
+- Up to 16 pack sequencers can be registered across all packs; the 17th is ignored.
 
-The packs' sequencers come at the end of the list, after the seven, in the order of the files' names and then of each card's asks. The firmware numbers them at each start, so nothing ever saves a number. The unit saves the name. A sequencer with `"synth_only": true` isn't in the drum's list.
+Pack sequencers are appended after the seven stock sequencers, ordered by pack filename and then by ask order within each card. The firmware assigns numeric IDs dynamically at boot and persists selections by name. Setting `"synth_only": true` omits the sequencer from the drum sequencer list.
 
-The list has never been tried on a unit with more than eight rows in it.
+Note: the sequencer list has not been tested on hardware with more than eight rows.
 
 ## The five functions
 
-`tick` or `key` must be there. The other three may be null.
+You must provide at least `tick` or `key`. The other three callbacks may be `null`.
 
-| Function | When the base calls it | Thread |
+| Callback | When called | Thread |
 | --- | --- | --- |
-| `tick(now)` | At every pulse of the clock, 96 to a quarter note, while the sequencer is on, its instrument is the one the unit is on, and no sound is being loaded | The sequencer thread |
-| `key(event)` | For every key of the keyboard and every MIDI note, down and up, while the sequencer is on, before the instrument plays it | Whichever thread brings the key: the key thread, **the audio thread**, or a MIDI handler's |
-| `run(host, how)` | `OP1F_RUN_ON` when the sequencer is switched on. `OP1F_RUN_STOP` when it must stop sounding: switched off, another sequencer picked for its instrument, or the unit changing instrument | The key thread, a MIDI handler's, or the start's |
-| `octave(host, steps)` | At the pulse after an octave key, while the sequencer is on | The sequencer thread |
-| `playing(host)` | When the unit draws its "playing" mark. Not 0 shows it. With no function the mark shows | The display thread |
+| `tick(now)` | On every clock pulse (96 pulses per quarter note) while the sequencer is enabled, its instrument is active, and no patch is loading | Sequencer thread |
+| `key(event)` | For every keyboard key and MIDI note (down and up) while the sequencer is enabled, before the instrument plays it | Whichever thread delivers the key: key thread, **audio thread**, or MIDI handler thread |
+| `run(host, how)` | `OP1F_RUN_ON` when enabled; `OP1F_RUN_STOP` when the sequencer must stop sounding (disabled, another sequencer selected for that instrument, or instrument switched) | Key thread, MIDI handler thread, or startup thread |
+| `octave(host, steps)` | On the clock pulse following an octave key press while the sequencer is enabled | Sequencer thread |
+| `playing(host)` | When the UI draws the "playing" indicator; nonzero shows the indicator. If `null`, the indicator is shown | Display thread |
 
-And the head's `shown(where, how)`, for the page (below), on the display thread.
+In addition, `Op1fKindHead`'s `shown(where, how)` callback notifies you of page visibility changes (below) on the display thread.
 
-`host` is the instrument, 0 the synth and 1 the drum. Each instrument has its own chosen sequencer, as with the firmware's own. If your sequencer is chosen for both, you get calls for both, one at a time, and only the instrument the unit is on ticks.
+`host` identifies the instrument: `0` for synth, `1` for drum. Each instrument maintains its own selected sequencer, just like stock sequencers. If your sequencer is selected on both instruments, you receive callbacks for both one at a time, though only the currently active instrument ticks.
 
-**What these functions may do.** `tick`, `key`, `run` and `octave` keep to the rules of an input function: no line in the log, no waiting, nothing of the firmware's, and back quickly. `key` may run on the audio thread, and a slow `key` delays the sound. They may call `op1f_note_on`, `op1f_note_off`, `op1f_note_bend`, `op1f_seq_restart`, `op1f_mask`, `op1f_unmask` and `op1f_ms`. They count, and your frame function says what they counted.
+**Callback rules.** `tick`, `key`, `run`, and `octave` follow the same rules as an input callback: no logging, no blocking, no firmware calls, and fast returns. Because `key` may run on the audio thread, a slow `key` handler directly stalls audio. These callbacks may call `op1f_note_on`, `op1f_note_off`, `op1f_note_bend`, `op1f_seq_restart`, `op1f_mask`, `op1f_unmask`, and `op1f_ms`. Accumulate diagnostic counters in memory and log them from your frame function.
 
-`shown` and `playing` come on the display thread, outside your frame function. They note what they're told in single words and do nothing else. No painting, no text, no file, no page.
+`shown` and `playing` run on the display thread outside your frame function. Only store their state into single words—do not paint, update text, touch files, or open/close pages there.
 
-**One of them can arrive while another is halfway through**, or while your frame function is. A `key` on the audio thread can come in the middle of a `tick`. Share single words between them, or keep what they share inside a section of `op1f_mask` (below).
+**Concurrency.** Callbacks can preempt one another or your frame function—for instance, `key` on the audio thread can preempt `tick`. Communicate via single-word reads/writes or protect shared data structures with `op1f_mask` / `op1f_unmask` (below).
 
 ## What `tick` is handed
 
-| Field | What |
+| Field | Description |
 | --- | --- |
-| `bytes` | 32 at level 5. A later base may hand more, so read what you know |
-| `host` | The instrument the unit is on |
-| `pulse` | The firmware's own count of pulses, 0 to 47. It wraps, and it goes back to 0 when the tape starts or a sequencer restarts the clock |
-| `count` | The base's count of your ticks since the sequencer was switched on or last stopped, from 0. **It's never set back otherwise**, so time your notes on it |
-| `tempo` | Beats a minute in hundredths. 12000 is 120 |
-| `us` | Microseconds a pulse, at that tempo |
-| `clock` | `OP1F_CLOCK_OWN` the unit's own, `OP1F_CLOCK_TAPE` the tape's while it plays, `OP1F_CLOCK_MIDI` one from outside |
-| `jumped` | Not 0 when the firmware set its count back since the last tick |
+| `bytes` | Struct size (`32` at level 5). Newer bases may append fields, so check `bytes` before reading extensions |
+| `host` | Active instrument (`0` = synth, `1` = drum) |
+| `pulse` | Firmware pulse counter, `0` to `47`. Wraps around and resets to `0` when the tape starts or a sequencer restarts the clock |
+| `count` | Monotonic tick counter maintained by the base since the sequencer was enabled or last stopped, starting at `0`. **Never reset otherwise**—use this for note timing |
+| `tempo` | Tempo in hundredths of a BPM (`12000` = 120 BPM) |
+| `us` | Microseconds per pulse at the current tempo |
+| `clock` | Clock source: `OP1F_CLOCK_OWN` (internal), `OP1F_CLOCK_TAPE` (tape playback), or `OP1F_CLOCK_MIDI` (external MIDI clock) |
+| `jumped` | Nonzero if the firmware reset `pulse` since the previous tick |
 
-A quarter note is 96 pulses, an eighth 48, a sixteenth 24, a thirty-second 12. `echo` keeps its steps in a table of those four numbers.
+A quarter note is 96 pulses, an eighth note is 48, a sixteenth note is 24, and a thirty-second note is 12. `echo` stores its step divisions in a table of these four values.
 
 ## What `key` is handed
 
-| Field | What |
+| Field | Description |
 | --- | --- |
-| `what` | `OP1F_DOWN`, or `OP1F_UP` for a key whose down your `key` took |
-| `host` | The instrument |
-| `key` | The keyboard's key, 0 to 23 from the left. For a MIDI note, the note minus 53. **An up is matched to its down by `key`**: the octave may have moved between the two, and `note` with it |
-| `note` | The note the instrument would play for it now, octave counted, 0 to 127 |
-| `velocity` | 1 to 127 for a down, 0 for an up |
-| `shift` | Not 0 when the key went down while shift was held |
-| `from` | `OP1F_FROM_KEYS` or `OP1F_FROM_MIDI` |
+| `what` | `OP1F_DOWN`, or `OP1F_UP` for a key whose key-down was consumed by your `key` callback |
+| `host` | Instrument (`0` = synth, `1` = drum) |
+| `key` | Keyboard index (`0` to `23` from the left), or `MIDI note - 53` for MIDI input. **Match key-ups to key-downs by `key`**: an octave shift between down and up changes `note` |
+| `note` | Resulting MIDI note number (`0` to `127`) with the current octave applied |
+| `velocity` | `1` to `127` for key-down, `0` for key-up |
+| `shift` | Nonzero if shift was held when the key was pressed |
+| `from` | Input source: `OP1F_FROM_KEYS` or `OP1F_FROM_MIDI` |
 
-`key` answers not 0 to take the key. The instrument doesn't play it, and the key's up comes to `key` too. Answer 0 and the instrument plays it as usual.
+Return nonzero from `key` to consume the event: the instrument does not play it directly, and the matching key-up will be delivered to `key`. Return `0` to let the instrument play it normally.
 
-**Take the key if you want its up.** You hear a key's up only when you took its down. A down you let through belongs to the instrument: it plays the note and ends it itself when the key comes up, and your sequencer hears nothing of that up. That goes for the keyboard and for MIDI alike. A pack that answers 0 and waits for the up waits forever. So a sequencer that needs to know how long a key is held takes the key and plays the note itself, `op1f_note_on` at the down and `op1f_note_off` at the up. If you only want to hear when notes end, without taking any keys, ask for the notes heard (below).
+**Consume the key-down if you need the key-up.** Your `key` callback only receives key-up events for key-downs it consumed. A key-down you pass through (`0`) belongs to the instrument, which handles both note-on and note-off without notifying your sequencer on release. This applies to both the keyboard and MIDI. A sequencer that needs key-hold durations must consume the key and drive the note itself with `op1f_note_on` on down and `op1f_note_off` on up. If you only need to observe notes without intercepting keys, use a `notes` ask instead (below).
 
-`echo` takes every key. At a down it ends its own sounding note of that number if it has one, starts the note itself at the velocity you played, and puts the key into its queue. At the up it ends the note that down started, unless another key still holds the same note.
+`echo` consumes every key. On key-down, it stops any sounding note it already holds on that pitch, starts the new note at the played velocity, and enqueues the key for echoing. On key-up, it ends that note unless another held key still maps to the same pitch:
 
 ```cpp
 extern "C" int echo_key(const Op1fKey* e) {
@@ -140,47 +140,47 @@ extern "C" int echo_key(const Op1fKey* e) {
 }
 ```
 
-A key whose number falls outside `echo`'s list is left to the instrument, with no echo, because `echo` couldn't match its up.
+Any key index outside `echo`'s table bounds is passed through to the instrument without echoing, because `echo` cannot track its key-up.
 
-While a sequencer is on, MIDI notes outside the keyboard's two octaves are dropped, as with those of the firmware's sequencers that don't take them. With `"all_midi": true` they come to `key` too, with a `key` below 0 or above 23. `echo` asks for them because it repeats whatever is played. **Never index a table by `key` without checking its bounds first.**
+By default, while a sequencer is active, MIDI notes outside the keyboard's two-octave range are dropped (matching stock sequencers that ignore out-of-range MIDI). Setting `"all_midi": true` delivers those notes to `key` as well, with `key < 0` or `key > 23`. `echo` enables `all_midi` so it can repeat any MIDI note. **Always bounds-check `key` before indexing an array.**
 
 ## Notes out
 
-| Helper | What it does |
+| Helper | Behavior |
 | --- | --- |
-| `op1f_note_on(card, note, velocity, flags)` | A note started on the instrument the unit is on, as a key would. `note` 0 to 127, `velocity` 1 to 127 |
-| `op1f_note_off(card, note, flags)` | A note your pack started, ended |
+| `op1f_note_on(card, note, velocity, flags)` | Triggers a note on the active instrument (`note` `0`–`127`, `velocity` `1`–`127`) |
+| `op1f_note_off(card, note, flags)` | Stops a note previously started by your pack |
 
-Both send the note out over MIDI as well, on the unit's own MIDI settings, unless `flags` is `OP1F_NOTE_NO_MIDI`.
+Both helpers also transmit MIDI according to the unit's MIDI settings unless `flags` includes `OP1F_NOTE_NO_MIDI`.
 
-**From where.** Only from your `tick`, `key`, `run`, `octave` and input function, while the base is calling them, and only while the instrument the unit is on has your sequencer chosen. Never from your frame function, never from `shown` or `playing`, never from a note heard. Any other call plays nothing. The base counts it and puts the count in the log under your pack's name.
+**Allowed call sites.** Only from your `tick`, `key`, `run`, `octave`, or input callback while the base is invoking it, and only while the active instrument has your sequencer selected. Never call them from your frame function, `shown`, `playing`, or a `notes` listener. Invalid calls play nothing and increment a refusal counter logged under your pack's name.
 
-**What they answer.** 1 when the note was handed on. 0 when it wasn't: the card not in use, a note above 127, a velocity of 0 or above 127, a note your pack already has sounding (note on), a note it doesn't have sounding (note off), or a call from somewhere it may not come from. **Handed on isn't the same as heard.** The synth has six voices and a seventh note takes one of them, and while a sound is loading the instrument plays nothing.
+**Return value.** Returns `1` if the note was forwarded to the engine, or `0` if rejected (inactive card, `note > 127`, `velocity == 0` or `> 127`, note already active in your pack's list on `note_on`, note not active on `note_off`, or disallowed call site). **Forwarded does not guarantee audible sound**: the synth has six voices (a seventh note steals a voice), and no sound plays while a patch is loading.
 
-**The list the base keeps.** The base keeps a list of the notes your pack started on each instrument. That's why a second note on of a note that's still sounding is refused. **End a note before you start it again.** `echo` does this when a key goes down on a note it has sounding, and when a new repeat lands on a note another repeat still holds.
+**Note tracking.** The base tracks active notes per pack and per instrument, which is why a duplicate `op1f_note_on` for an already-sounding note is rejected. **Stop a note before retriggering it.** `echo` does this whenever a key press or scheduled repeat lands on a pitch it already holds.
 
-**What ends a note:**
+**How a note ends:**
 
-- Your own `op1f_note_off`.
-- **Every stop.** When the sequencer is switched off, another sequencer is picked, or the unit changes instrument, the base calls your `run` with `OP1F_RUN_STOP`. Once that returns, the base ends every note your pack left sounding. A note whose off you never send sounds until then.
-- The instrument itself, when a seventh note takes a voice on the synth. The note stays in the base's list, and its later off does nothing.
-- With a sustain pedal held, the instrument may let an ended note ring until the pedal comes up. For the base it has ended.
+- Your pack calls `op1f_note_off`.
+- **Any stop event.** When the sequencer is disabled, another sequencer is chosen, or the active instrument changes, the base calls `run(host, OP1F_RUN_STOP)`. After `run` returns, the base automatically sends note-offs for every note your pack left active.
+- Voice stealing on the synth when a seventh note allocates a voice. The note remains in the base's tracking list; a later `op1f_note_off` is harmless.
+- With a sustain pedal held, the engine may sustain a released note until the pedal lifts, though the base already considers it ended.
 
-**Your notes and the keys the owner holds.** The instrument ends a note by its number, whoever started it, and doesn't start a note that's already sounding. A key the instrument plays for itself isn't in the base's list, so your note off of that note would end the held key too. A pack that takes its keys, as `echo` does, has every note in the base's list, and the list keeps them apart. `echo` never ends a note it didn't start. A repeat that falls due while its note is still sounding gets 0 from `op1f_note_on`, and `echo` skips that repeat and counts it. So no echo ever cuts a held key, and the repeats still due after the key comes up play as they should. Since the key's own note is the pack's, the base ends it at a stop, even while the owner still holds the key.
+**Interaction with held keys.** The engine stops notes by pitch regardless of who triggered them and ignores note-on requests for pitches already sounding. Keys passed through to the instrument are not tracked in your pack's list, so calling `op1f_note_off` for that pitch would cut off a user-held key. Consuming all keys—as `echo` does—keeps every note in the base's tracking list so they stay cleanly separated. `echo` never stops a note it did not start; if a repeat fires while that pitch is already held, `op1f_note_on` returns `0` and `echo` skips and counts the repeat, preventing echoes from cutting off held notes while letting later repeats sound after release. Because the base owns all notes your pack started, a stop event silences them even if the key is still physically held.
 
-The octave keys don't move the notes your pack started. If you want yours to follow, end them and start them again yourself, in `octave`.
+Octave keys do not transpose notes your pack already started. If you want sounding notes to follow octave shifts, stop and restart them in your `octave` callback.
 
 ## Three more helpers
 
-| Helper | What it does |
+| Helper | Behavior |
 | --- | --- |
-| `op1f_note_bend(card, note, cents)` | One of your sounding notes moved in pitch, on the synth: `cents` hundredths of a semitone, -4800 to 4800, 0 back to the note itself. The note keeps its number, so end it as you started it. Where the instrument plays the same note for a key as well, that one moves with it. Answers 0 on the drum |
-| `op1f_seq_restart(card)` | The clock's count set back to its start, as the firmware's own sequencers do when a first key goes down. Not while a clock from outside leads. The next tick's `pulse` starts over and its `jumped` says so. `count` carries on |
-| `op1f_mask()`, `op1f_unmask(was)` | A short section in which nothing else of the unit runs. `op1f_mask` answers what you hand back to `op1f_unmask` |
+| `op1f_note_bend(card, note, cents)` | Pitch-bends one of your sounding notes on the synth (`cents` in `-4800` to `4800`; `0` returns to unbent pitch). The note retains its original note number for `op1f_note_off`. If the engine is also playing that pitch from a direct key press, both bend together. Always returns `0` on the drum |
+| `op1f_seq_restart(card)` | Resets the clock phase to step 0, matching stock sequencers on a first key press. No-op when synced to an external clock. On the next tick, `pulse` restarts and `jumped` is nonzero; `count` continues uninterrupted |
+| `op1f_mask()`, `op1f_unmask(was)` | Enters and exits a brief critical section during which no other code on the unit runs. Pass the value returned by `op1f_mask()` back to `op1f_unmask()` |
 
-`op1f_note_bend` and `op1f_seq_restart` come from the same places as the note helpers, with the same refusals.
+`op1f_note_bend` and `op1f_seq_restart` follow the same call-site rules and refusal behavior as the note helpers.
 
-**A masked section lasts a few microseconds.** Never call a helper of the base's inside one, and never wait inside one. Decide inside the section, leave it, then make the call. `echo`'s tick takes its keys in one at a time like this:
+**Keep masked sections to a few microseconds.** Never call base helpers or block inside a masked section. Read or update shared state inside the critical section, unmask, and then perform any helper calls. `echo`'s `tick` dequeues pending keys one at a time like this:
 
 ```cpp
 u32 was = op1f_mask();
@@ -190,31 +190,31 @@ op1f_unmask(was);
 if (ending) end_note(note);  // the call, after the section
 ```
 
-Never switch interrupts off yourself. `op1f_mask` holds on every thread, the audio thread among them.
+Never disable interrupts directly. `op1f_mask` synchronizes safely across all threads, including the audio thread.
 
 ## The page that stands in
 
-While your sequencer is the one chosen and the sequencer's screen is up, **your page stands in for that screen**. You don't open or close it. The base does.
+When your sequencer is selected and the user opens the sequencer screen, **your page replaces the stock sequencer screen**. The base manages opening and closing it automatically.
 
 ```cpp
 op1f_page_stand_in(&op1f_card_echo, 0, 0);    // ask 0, the base's blank page, which echo paints
 ```
 
-| Argument | What |
+| Parameter | Description |
 | --- | --- |
-| `ask` | The ask's number in your card's list, from 0 |
-| `document` | One your card made with `op1f_picture`, or 0 for the base's blank page, which your frame function paints |
+| `ask` | Zero-based index of the sequencer ask in your card's asks array |
+| `document` | A handle from `op1f_picture`, or `0` for the base's blank page (drawn by your frame function) |
 
-Call it from your frame function. It takes effect at the next frame, and the document stands until you call it again with another. It answers 1, or 0 for a card not in use, an ask with no page, a document your card didn't make, or a call from elsewhere. Until your pack calls it, the base's blank page stands in with your sequencer's name at the top in light grey.
+Call `op1f_page_stand_in` from your frame function. It takes effect on the next frame and remains in place until you call it again with a different document. It returns `1` on success, or `0` for an inactive card, an ask without a page, a document not created by your card, or a call outside the frame function. Until you call it, the base shows the blank page with your sequencer's name at the top in light grey.
 
-While your page is up:
+While your stand-in page is active:
 
-- **The frame's `page` is your card.** Paint on the frame's `canvas` when it is. The frame's `mode`, and the input's, is 7 while the sequencer's screen is up.
-- **Every key and knob goes to your input function first**, with `mine` not 0, as for any page of yours. What you let go reaches the sequencer's own handling (the sequencer key switches it on and off, the octave keys move the octave), then the firmware's keys. The keyboard keys you let go reach the instrument, and so your `key`.
-- **Mind the thread, as on any page.** The keys 13 to 53 (the keys that play notes, and shift, 38) may reach your input function on the audio thread. Every other key and every turn comes on the key thread. The input's `thread` says which ([level 4](level-4.md)).
-- A page your pack shows over it with `op1f_page_show` lies over it. When that one closes, the stand-in shows again.
+- **The frame's `page` field points to your card.** Draw onto `canvas` when `page == &your_card`. Both the frame struct's `mode` and the input struct's `mode` are `7` while the sequencer screen is open.
+- **All key and knob events reach your input function first**, with `mine` nonzero, just like any other pack page. Events you return `0` for fall through to sequencer controls (sequencer key toggles on/off, octave keys shift octave), then to stock keys, and finally keyboard keys reach the instrument (and your `key` callback).
+- **Observe thread constraints.** Keys 13–53 (the musical keyboard and shift, key 38) may arrive on the audio thread; all other keys and knob turns arrive on the key thread. Check `thread` in the input struct ([level 4](level-4.md)).
+- Any page pushed with `op1f_page_show` stacks above the stand-in page and reveals it again when closed.
 
-`echo` takes the blue and second knob's turns while its page is up, and lets everything else go:
+`echo` handles the blue and second knobs while its page is open and passes everything else through:
 
 ```cpp
 extern "C" int echo_input(const Op1fInput* e) {
@@ -227,124 +227,124 @@ extern "C" int echo_input(const Op1fInput* e) {
 }
 ```
 
-**`shown(where, how)`** is called at each frame where what it says changes, before the frame functions of that frame. From the frame where it says `OP1F_SHOWN_UP`, the frame's `page` is your card. `where` is the instrument. `how` is 0 when your page has left the screen, otherwise `OP1F_SHOWN_UP` with these bits beside it:
+**`shown(where, how)`** is called before frame functions whenever visibility state changes. Starting on the frame where `how` includes `OP1F_SHOWN_UP`, the frame's `page` field equals your card. `where` is the instrument (`0` or `1`). `how` is `0` when your page leaves the screen; otherwise it is `OP1F_SHOWN_UP` optionally combined with:
 
-| Bit | What |
+| Flag | Meaning |
 | --- | --- |
-| `OP1F_SHOWN_OFF` | The instrument's sequencer is switched off |
-| `OP1F_SHOWN_COVERED` | The unit's own SEQ OFF notice lies over your page (below) |
+| `OP1F_SHOWN_OFF` | The instrument's sequencer is currently disabled |
+| `OP1F_SHOWN_COVERED` | The stock SEQ OFF overlay is covering your page (below) |
 
-A page covered by another pack's page is told 0, and `OP1F_SHOWN_UP` again when that page closes.
+If another pack pushes a page over yours, `shown` is called with `0`, and called again with `OP1F_SHOWN_UP` when that page closes.
 
-**The octave keys**, 36 and 37, move the instrument's octave as they do for every sequencer. To see them on your page and still let them work, answer `OP1F_SEEN` for them in your input function ([level 4](level-4.md), "Watching a key"). To hear the move itself, give your sequencer an `octave` function. It's handed the steps the octave moved, and answers not 0 to have the notes of keys held on the keyboard follow now, or 0 to leave them where they are.
+**Octave keys** (keys 36 and 37) shift the instrument's octave as usual. To observe them without blocking them, return `OP1F_SEEN` in your input function ([level 4](level-4.md), "Watching a key"). To react to the shift itself, implement `octave(host, steps)`: return nonzero to transpose notes currently held on the keyboard immediately, or `0` to leave them unchanged.
 
 ## When the unit says SEQ OFF
 
-Switch the sequencer off while its screen is up and the unit shows its own SEQ OFF notice for a moment. Over the firmware's own sequencers it darkens the screen and draws the notice on top. **Over your page it looks the same**, and you have nothing to do for it.
+Disabling the sequencer while its screen is open briefly displays the stock SEQ OFF notice. On built-in sequencers, the firmware dims the screen and draws the notice on top. **The base reproduces this automatically over your page**, with no work needed on your part.
 
-While the notice is up, `shown` says `OP1F_SHOWN_COVERED` and the frame's `page` still names your card. Paint as usual. After every pack's frame function, the base darkens the whole frame, what you painted included, and draws the unit's notice over it. When the notice goes, your page is back in its own colours at the next frame.
+While the notice is visible, `shown` sets `OP1F_SHOWN_COVERED` and `page` still points to your card. Continue painting normally. After all pack frame functions finish, the base dims the entire framebuffer (including your drawing) and overlays the SEQ OFF notice. Once the notice disappears, your page renders at full brightness on the next frame.
 
-`echo` paints its page whatever `shown` says, so its dots and numbers show dimmed under the notice.
+`echo` paints its UI regardless of `shown`, so its dots and numbers remain visible dimmed beneath the notice.
 
 ## The owner's choice, kept
 
-The unit saves the chosen sequencer by its name. The base keeps the owner's choice too, in a small file of its own, `user/pf/.seq`, so the choice survives a start without your pack:
+The firmware saves the selected sequencer by name. The base also mirrors that selection in `user/pf/.seq` so it survives boots where your pack is temporarily removed:
 
-- **Your pack taken off the unit.** At the next start the firmware doesn't know the name. It says so in its log and starts `endless`. The base's file keeps your sequencer's name.
-- **Your pack back.** At the next start the base finds that the firmware fell back to `endless` and picks your sequencer again. The log says so.
-- **A choice the owner makes while your pack is away** is a choice like any other. The base keeps it, and it stands when your pack comes back.
+- **Pack removed.** On the next boot, the firmware does not recognize the saved name, logs a message, and falls back to `endless`. The base retains your sequencer's name in `user/pf/.seq`.
+- **Pack reinstalled.** On the next boot, the base sees that the firmware fell back to `endless`, restores your sequencer, and logs the restoration.
+- **User selects another sequencer while your pack is absent.** The base records the new selection and respects it when your pack returns.
 
-**The one case where your sequencer comes back without being asked**: the owner picks `endless` while your pack **and the base** are both off the unit. Nothing of the base saw that pick. When both come back, the base finds `endless` and its own file naming your sequencer, and picks yours again.
+**One edge case where your sequencer is restored unexpectedly:** if the user selects `endless` while both your pack **and the base** are uninstalled, the base cannot observe that change. When both are reinstalled, the base sees `endless` alongside your sequencer's name in `user/pf/.seq` and switches back to yours.
 
 ## Your sequencer's settings
 
-A sequencer keeps what it keeps (settings, patterns) in its own folders ([level 3](base.md#level-3-folders-files-and-text)), read in its frame function and held in words. Nothing goes into the base's files or the firmware's own settings. `echo` keeps its two values in `echo.bin`, in a folder the computer doesn't see. It reads the file at its first frame, and writes it once the values have changed and then stayed put for a second, or when its page goes, and never while the disk mode is open.
+Store sequencer settings and patterns in your pack's own folder ([level 3](base.md#level-3-folders-files-and-text)), reading them in your frame function into shared words. Never write to the base's internal files or stock firmware settings. `echo` stores its two parameters in `echo.bin` inside a hidden folder (not visible in disk mode). It reads the file on its first frame and writes it once values have changed and remained steady for one second, or when its page closes—and never while disk mode is open.
 
-If you'd rather keep a sequencer's settings with each sound or each tape, that's [level 7](level-7.md).
+To store sequencer settings per sound or per tape instead, see [level 7](level-7.md).
 
 ## The notes heard
 
-Any pack may ask to be told **every note the instrument is asked to start and to end**, whoever asks: the keyboard, MIDI, a sequencer of the firmware's or of a pack's. It's for a pack that listens, such as a recorder or a picture that moves with the notes. A pack that wants to change what's played is a sequencer, and has `key`.
+Any pack can subscribe to **every note start and end sent to the instrument**, regardless of source: keyboard, MIDI, built-in sequencers, or pack sequencers. This is designed for passive listeners such as recorders or visualizers. A pack that needs to alter or intercept notes should register a sequencer with a `key` callback instead.
 
 ```json
 "asks": [ { "kind": "notes", "name": "meter", "note": "meter_note" } ]
 ```
 
-The base calls `note(event)` for each note, before the instrument plays it, **on whatever thread asks for the note**, the audio thread among them. The rules of an input function apply. It answers nothing and changes nothing. It may not start or end a note itself.
+The base invokes `note(event)` for each note before the instrument processes it, **on whichever thread generated the note**, including the audio thread. Input-function constraints apply. The callback returns `void`, modifies nothing, and cannot call note output helpers.
 
-| Field | What |
+| Field | Description |
 | --- | --- |
 | `what` | `OP1F_NOTE_BEGINS` or `OP1F_NOTE_ENDS` |
-| `host` | The instrument the unit is on. Another number while it's on neither: the note then only goes out over MIDI |
-| `note` | 0 to 127 |
-| `velocity` | 1 to 127 for a start, 0 for an end |
-| `flags` | `OP1F_NOTE_NO_MIDI` when the note isn't sent out over MIDI as well |
+| `host` | Active instrument (`0` = synth, `1` = drum), or another value when neither is active (MIDI-only output) |
+| `note` | MIDI note number, `0` to `127` |
+| `velocity` | `1` to `127` on note start, `0` on note end |
+| `flags` | `OP1F_NOTE_NO_MIDI` if the note is not also sent out over MIDI |
 
-**What a listener isn't told.** It hears what the instrument is asked, not the sound:
+**Limitations.** A `notes` listener observes note requests sent to the engine, not actual sounding voices:
 
-- The instrument also ends notes by itself, and no call comes for those: when the unit changes instrument, when a sound is loaded, when a seventh note takes a voice.
-- An end may come twice, or for a note that never started.
-- A start comes even where the instrument then plays nothing: a note already sounding, a sound being loaded.
+- Internal engine stops produce no callbacks (switching instruments, loading a patch, or voice stealing by a seventh note).
+- Duplicate note-ends or note-ends for unstarted notes can occur.
+- Note-starts arrive even if the engine ignores them (already-sounding pitch or patch currently loading).
 
-If you keep a list of sounding notes, treat it as an upper bound and clear it when the frame's `mode` changes. Eight asks in all may hear the notes. The ninth is left aside.
+If you track active notes, treat the set as an upper bound and clear it whenever the frame's `mode` changes. Up to 8 `notes` asks are supported across all packs; a 9th is ignored.
 
 ## The lines the base writes
 
-| Line begins | What it says |
+| Log prefix | Meaning |
 | --- | --- |
-| `seq: '<name>' of '<pack>' is in the list of sequencers as number <n>` | Your sequencer's place in the list, once a start |
-| `seq: '<pack>' asks for a sequencer '<name>', which ...: left aside` | Why an ask was left aside |
-| `seq: the synth's sequencer is '<name>'` | A switch (the drum's says `the drum's`) |
-| `seq: '<name>' put back for the synth` | Your sequencer picked again after a start without it |
-| `seq: '<name>' this period:` | Through the base's quiet gate: ticks, keys (taken), notes on and off, notes the base ended at a stop, calls refused |
-| `page: '<pack>' stands in for the sequencer's screen of the synth` | Your page went up. When it no longer stands in, a line says why |
-| `page: the unit's own notice drawn over the page of '<pack>', the page darkened under it` | The SEQ OFF notice came up over your page |
-| `notes: '<name>' of '<pack>' hears the notes` | A listener, once a start |
+| `seq: '<name>' of '<pack>' is in the list of sequencers as number <n>` | Assigned sequencer index, logged once at boot |
+| `seq: '<pack>' asks for a sequencer '<name>', which ...: left aside` | Reason a sequencer ask was rejected |
+| `seq: the synth's sequencer is '<name>'` | Active sequencer changed (or `the drum's` for drum) |
+| `seq: '<name>' put back for the synth` | Sequencer restored after a boot without the pack |
+| `seq: '<name>' this period:` | Periodic summary: ticks, keys (consumed), notes on/off, notes cleaned up on stop, and refused calls |
+| `page: '<pack>' stands in for the sequencer's screen of the synth` | Stand-in page activated (closing also logs the reason) |
+| `page: the unit's own notice drawn over the page of '<pack>', the page darkened under it` | Stock SEQ OFF overlay rendered over your page |
+| `notes: '<name>' of '<pack>' hears the notes` | Note listener registered, logged once at boot |
 
-A count of refused calls that isn't 0 means your pack called a note helper from somewhere it may not, or for a note it didn't have sounding.
+A nonzero refused-call count indicates that your pack called a note helper from a disallowed context or called `op1f_note_off` for a note it did not have active.
 
 ## Limits, in one place
 
-| | |
+| Limit | Value |
 | --- | --- |
-| Sequencers of packs | 16 in all |
-| A sequencer's name | 1 to 15 characters of `a`-`z`, `0`-`9`, `-`, `_` |
-| Asks that hear the notes | 8 in all |
-| Notes in the base's list | 128 an instrument |
+| Pack sequencers | 16 total |
+| Sequencer name | 1 to 15 characters from `a`–`z`, `0`–`9`, `-`, `_` |
+| Note listener asks | 8 total |
+| Tracked notes per pack | 128 per instrument |
 | Velocity | 1 to 127 |
-| Pages that stand in | One a sequencer |
-| A masked section | A few microseconds |
+| Stand-in pages | 1 per sequencer |
+| Masked critical section | A few microseconds |
 
 ## Moving a sequencer that changes the firmware over to an ask
 
-Before level 5, a sequencer pack had to stand in the firmware's own code: at the player switch, at the two lookups between a sequencer's name and its number, at the two places that answer the sequencer's controller, at the factory catalog's read and write, and often at the list, the pick, the note functions, the key and knob posters and the frame. **A base of level 5 holds the sequencer's places itself**, and the note functions' entries with them.
+Before level 5, a sequencer pack had to patch firmware code directly: the player switch, the two name-to-ID lookups, the two controller getters, factory catalog read/write, and typically the sequencer list, selection handler, note functions, key/knob dispatchers, and frame loop. **A level 5 base owns all of those sequencer patch sites itself**, along with the note entry points.
 
-**When two packs change the same place, the loader keeps the one whose file name sorts first** and leaves the other out. The base is a pack too, `base.pack`. So a pack whose file name sorts after `base.pack` and changes one of the base's places is the one left out, with a line in the log and `1 left out` on the start screen. But a pack whose name sorts before `base.pack` (any name that starts with a digit, a capital letter or an `a`) keeps the place, and **the base is left out instead**, and with it every pack that needs the base. Nothing of open-field runs at that start. A pack that adds its sequencer through an ask changes none of those places, whatever its name. An older pack that still changes them has to come off the unit, whatever its name, or move to an ask, in five steps.
+**When two packs patch the same firmware address, the loader keeps the pack whose filename sorts first** and skips the other. The base is itself a pack (`base.pack`). Any pack sorting after `base.pack` that patches a base-owned site is skipped (logging the conflict and showing `1 left out` on the boot screen). Worse, a pack whose filename sorts *before* `base.pack` (starting with a digit, uppercase letter, or `a`) claims the patch site and **causes `base.pack` to be skipped instead**, taking down every pack that depends on the base. A pack using a level 5 sequencer ask patches none of these sites regardless of filename. Legacy sequencer packs that still patch them must either be removed or migrated to an ask:
 
-1. **Delete from your table** every entry at those places: the player switch, the name lookups, the controller's getters, the catalog's read and write, the list and the pick. Delete the entries at the two note functions, the key and knob posters and the frame loop too. The base offers each of them in another form.
-2. **Delete the code that served them**: the player built with the firmware's constructor and its copied table of functions, the controller's copy, any guard that compared the firmware's tables with copies your pack carried, the type number and list id you chose, the row you added to the catalog and the code that kept it out of the factory file. The base gives your sequencer its number at each start, and adds and removes its row itself.
-3. **Write each piece again in its new form:**
+1. **Remove those patch entries from your table**: the player switch, name lookups, controller getters, catalog read/write, list and selection hooks, note functions, key/knob dispatchers, and frame loop. The base provides clean replacements for all of them.
+2. **Delete the supporting glue code**: player construction using firmware constructors and copied vtables, controller copies, vtable comparison guards, hard-coded type IDs and list IDs, catalog row insertion, and factory-file filtering. The base assigns IDs at boot and manages catalog entries automatically.
+3. **Port each component to the level 5 API:**
 
-| Your pack did | It becomes |
+| Legacy approach | Level 5 replacement |
 | --- | --- |
-| A player's key down and key up slots | `key`: not 0 takes the key (its up comes to `key`, and you play the note), 0 lets the instrument play it (and you hear no up) |
-| The player's slot called at each step of the clock, its own counts of ticks | `tick`, with `count`, `tempo`, `us`, `clock` and `jumped` |
-| The player's start, stop and reset slots | `run`, with `OP1F_RUN_ON` and `OP1F_RUN_STOP` |
-| Reading the instrument word and the type words | `host`, handed to every call |
-| The controller's screen slot, opening your page from inside it | `op1f_page_stand_in` once, from your frame function. `shown` says when it's on the screen |
-| A marker pixel in your picture, read back from the frame buffer | `shown`, and the frame's `page` |
-| Painting into the frame buffer from a hook of your own | Your frame function paints on the frame's `canvas` while `page` is your card |
-| The controller's key and knob slots answering "not mine", hooks at the key and knob posters | Your input function, while `mine` is set: take what your page uses |
-| Taking the octave keys yourself | `OP1F_SEEN` to see them, `octave` to hear the move |
-| Calls of the firmware's note functions | `op1f_note_on` and `op1f_note_off` |
-| Hooks on the note functions, to hear the notes | An ask of the kind `notes` |
-| Your own queue of notes, drained with interrupts off | `op1f_mask` and `op1f_unmask` around what `key` and `tick` share, the note calls after the section |
-| Ending and starting a note that two chords share | The same: end it, then start it. The base refuses a second note on of a sounding note |
-| Settings kept in a stock player's memory | A folder of your own (level 3), or [level 7](level-7.md) |
-| `synth_only` in the catalog row | `"synth_only": true` in the ask |
-| The firmware's logger | `op1f_log`, from your frame function only |
+| Player key-down and key-up vtable slots | `key` callback: return nonzero to consume (receive key-up and drive notes yourself), `0` to pass through (no key-up) |
+| Player clock-step slot and custom tick counters | `tick` callback with `count`, `tempo`, `us`, `clock`, and `jumped` |
+| Player start, stop, and reset slots | `run` callback with `OP1F_RUN_ON` and `OP1F_RUN_STOP` |
+| Reading global instrument and sequencer type words | `host` parameter passed to every callback |
+| Controller screen slot opening a page directly | Call `op1f_page_stand_in` once from your frame function; track visibility via `shown` |
+| Reading back a marker pixel from the framebuffer | `shown` callback and the frame's `page` field |
+| Drawing into the framebuffer from a custom hook | Paint onto `canvas` inside your frame function while `page` equals your card |
+| Controller key/knob slots and dispatcher hooks | Input function checking `mine`; consume only the controls your page uses |
+| Intercepting octave keys manually | Return `OP1F_SEEN` to monitor them, and implement `octave` to handle shifts |
+| Direct calls to firmware note functions | `op1f_note_on` and `op1f_note_off` |
+| Hooks on firmware note functions to observe notes | A `notes` ask |
+| Custom note queue drained with interrupts disabled | Guard data shared between `key` and `tick` with `op1f_mask` / `op1f_unmask`, and call note helpers after unmasking |
+| Retriggering a note shared between chords | Same rule: call `op1f_note_off`, then `op1f_note_on` (the base rejects duplicate note-ons) |
+| Storing settings in a stock player's struct | Pack folder (level 3) or [level 7](level-7.md) |
+| `synth_only` in the catalog entry | `"synth_only": true` in the sequencer ask |
+| Firmware logger | `op1f_log`, called from your frame function only |
 
-4. **Write the recipe**: the card at level 5, the ask with your functions' symbols, and the folders you keep. The pack tool writes the card's source, as for any card ([the base](base.md), "The card").
-5. **Build and check.** Your table should now be empty, and the pack tool's `check` says the pack changes no place of the firmware and prints your ask. On the unit, your sequencer is at the end of the list, and the log says where.
+4. **Update the recipe**: set card level to 5, declare the sequencer ask with your callback symbols, and list any folders you need. Regenerate the card source with the pack tool ([the base](base.md), "The card").
+5. **Build and verify.** Your patch table should now be empty; running `check` with `tools/pack_build.py` should report zero firmware patches and display your ask. On hardware, your sequencer appears at the end of the list and its assigned index is logged at boot.
 
-A pack that also offers names to other packs keeps them. The loader's names between packs work as before.
+Any symbols your pack exports to other packs continue to work through the loader's inter-pack symbol resolution as before.

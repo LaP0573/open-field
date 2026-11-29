@@ -1,187 +1,200 @@
-# The owner's guide
+# User guide
 
-How to put open-field on your own OP-1 Field, how to add and take away a feature, how to start the unit as the original firmware, and how to go back for good.
+How to install open-field on your OP-1 Field, add and remove packs, boot into stock firmware temporarily, and restore stock firmware permanently.
 
-open-field has three parts. **The loader** is a small piece of our code that goes, once, into the firmware file of your unit: at every start it reads the pack files on the unit. **The base**, the file `base.pack`, is the shared pack every feature needs. **The packs** are the features, one file each. The install puts the loader in and `base.pack` on the unit, and nothing else; packs come after, from the install page's packs section or copied by hand.
+open-field has three components:
 
-Read the whole page before you begin. The install changes the firmware of your unit. A write that goes wrong can leave a unit unable to start, for good. Installing this will void the warranty of your device. open-field is unofficial: it is not made or supported by Teenage Engineering, and it is not affiliated with them. Whether to install it is your decision, and you do it at your own risk ([NOTICE.md](../NOTICE.md)).
+- **Loader**: a small piece of custom code patched once into your device's firmware image. On every boot, it loads `.pack` files from device storage.
+- **Base (`base.pack`)**: the shared pack required by all feature packs.
+- **Packs**: individual features packaged as `.pack` files.
+
+The initial installation installs the patched firmware and `base.pack`. Feature packs are added afterward from the install page or copied manually in disk mode.
+
+Read this entire guide before starting. Flashing firmware is risky—an interrupted or failed write can permanently brick your OP-1 Field, and installing custom firmware voids your warranty. open-field is unofficial and not affiliated with or supported by Teenage Engineering. Proceeding is your decision and at your own risk ([NOTICE.md](../NOTICE.md)).
 
 ## What you need
 
-- An OP-1 Field with the original **OS 1.7.3** and bootloader **1000.1.1**, or **1000.2.0**, with one install reported so far ([below](#a-unit-that-shows-1731)). The install page checks both and refuses any other. The start screen shows `1.7.3`, or `1.7.3+1` on a unit that is on that version. That label is the unit's version record, not the firmware file's, so it does not decide: step 5 checks your firmware file by its SHA-256 and refuses any but the original OS 1.7.3 file.
-- A USB cable that carries data, and one of these computers:
-  - **Windows** with **Chrome or Edge**. This is the way most installs so far were made.
-  - A **Mac** with **Chrome**, `python3` (it comes with Apple's command line tools) and libusb (`brew install libusb`, with Homebrew).
-  - **Linux** with `python3`, `curl`, `libusb-1.0` and a Chromium browser that has folder access. The install reported from Linux was made with Brave, with `brave://flags/#file-system-access-api` switched on.
+- An OP-1 Field running stock **OS 1.7.3** with bootloader **1000.1.1**, or **1000.2.0** (one install reported so far; see [below](#a-unit-that-shows-1731)). The installer verifies both and rejects unsupported versions. Units displaying `1.7.3` or `1.7.3+1` on boot are both accepted—step 5 verifies the SHA-256 hash of your extracted firmware image rather than trusting the version label.
+- A data-capable USB cable and one of the following computers:
+  - **Windows** with **Chrome or Edge** (most tested configuration).
+  - **macOS** with **Chrome**, `python3` (included with Apple Command Line Tools), and `libusb` (`brew install libusb`).
+  - **Linux** with `python3`, `curl`, `libusb-1.0`, and a Chromium-based browser with File System Access API enabled (the reported Linux install used Brave with `brave://flags/#file-system-access-api` enabled).
 
-  One install from a Mac and one from Linux were reported, both on open-field 0.3 with earlier forms of the helper. The base and packs of 0.25 and the helper as it is now have not been tried there, and neither has the way back.
-- A **charged** unit. A write that loses power halfway can leave nothing to start from.
-- Half an hour in which you will not be interrupted.
+  Note: only one macOS install and one Linux install have been reported, both on open-field 0.3 with earlier helper versions. Release 0.25, the current helper, and restoring stock firmware have not been tested on macOS or Linux.
+- A **charged** OP-1 Field. Losing power during a firmware flash can leave the unit unable to boot.
+- About 30 uninterrupted minutes.
 
-**If your unit is on a later OS version than 1.7.3, you cannot use this yet** (`1.7.3+1` does not count as one: [below](#a-unit-that-shows-1731)). The builder takes only the OS 1.7.3 file, which such a unit does not hold. Whether such a unit can be brought back to OS 1.7.3 is not known: do not count on it.
+**Units on a later OS version than 1.7.3 are not supported yet** (`1.7.3+1` is an exception; see [below](#a-unit-that-shows-1731)). The builder requires the OS 1.7.3 image, and it is unknown whether newer OS versions can be downgraded to 1.7.3.
 
-**If your unit is on OS 1.7.3 and you want to keep open-field, do not update the unit.** An official update writes the maker's firmware over the one with our loader in it. The unit is then on the original firmware of the new version, open-field is gone from it, and you are in the case above.
+**To keep open-field, do not install official updates.** Running an official update overwrites the patched firmware with stock firmware, removing open-field and potentially moving you to an unsupported OS version.
 
 ### A unit on OS 1.7.0
 
-open-field is for OS 1.7.3 only. Update a unit still on OS 1.7.0 first, with Teenage Engineering's own update, to OS 1.7.3 or `1.7.3+1`, and then install open-field from this page as on any unit. The update writes the maker's firmware: if the unit ran open-field for 1.7.0, the loader is gone after it, and the unit is on the original firmware of the new version.
+open-field targets OS 1.7.3 only. If your unit is still on OS 1.7.0, first update it to OS 1.7.3 or `1.7.3+1` using Teenage Engineering's official update, then install open-field as usual. (If you previously ran open-field for 1.7.0, the official update removes the old loader.)
 
-**`1.7.3+1` comes with a new bootloader, 1000.2.0.** It is more locked down than 1000.1.1 and doesn't let the unit go back to an older OS version. This page takes it, but only one install on it has been reported ([below](#a-unit-that-shows-1731)). Updating to it is at your own risk. Check which version the update gives before you run it.
+**`1.7.3+1` includes bootloader 1000.2.0**, which is more locked down than 1000.1.1 and prevents downgrading to older OS versions. The installer accepts 1000.2.0, but only one install has been reported on it ([below](#a-unit-that-shows-1731)). Check which OS version the updater offers before updating; updating to `1.7.3+1` is at your own risk.
 
-**Pack files left from OS 1.7.0.** A pack file is made for one firmware. The loader for 1.7.3 leaves out every pack file made for 1.7.0 and starts everything else; the start screen counts what it left out at the end of its line, `(4 left out)` for four such files. Nothing breaks, but those features do not run. Two ways to set it right:
-
-- After the install, connect on the install page and take the packs again from its packs section: it puts their 1.7.3 files on in place of the old files of the same name. `base.pack` is always the page's own.
-- Or delete the old files from the folder `packs` on the unit in the disk mode ([below](#taking-a-feature-away)).
+**Leftover 1.7.0 packs**: pack files are built for a specific OS version. The 1.7.3 loader skips any 1.7.0 packs and reports the count on the boot screen (e.g., `(4 left out)`). Nothing breaks, but those packs will not load. To update or clean them up:
+- Reconnect to the install page and reinstall the packs from the packs section to replace them with 1.7.3 builds (`base.pack` is updated automatically during install), or
+- Delete the old files from `packs/` in disk mode ([below](#taking-a-feature-away)).
 
 ### A unit that shows 1.7.3+1
 
-If your unit is already on `1.7.3+1`, you can use this page. A copy of that version's `os.ldr` given to the maintainer is byte for byte the original 1.7.3 file. The contributor of this part reported the same of their own copy. Yours is checked all the same: the SHA-256 check in step 5 decides, not the label on the screen.
+Units already running `1.7.3+1` can use the install page. Copies of `1.7.3+1`'s `os.ldr` inspected by both the maintainer and the contributor who added 1000.2.0 support are byte-for-byte identical to `1.7.3`. Your file is still verified by SHA-256 in step 5.
 
-Expect the label to stay through the install and the way back. Wherever this guide quotes `1.7.3` on the start screen, such a unit shows `1.7.3+1` in its place: after a good install `1.7.3+1 - open-field 0.25`, after the way back `1.7.3+1`.
+The `1.7.3+1` label comes from the device's version record and persists through installation and restoration (showing `1.7.3+1 - open-field 0.25` when installed and `1.7.3+1` when restored).
 
-`1.7.3+1` comes with bootloader **1000.2.0**. The page reads the version in step 1 and plans the write for it. Know how little that rests on:
+`1.7.3+1` ships with bootloader **1000.2.0**. Step 1 detects it and plans the write accordingly, but keep these caveats in mind:
+- Three placement constants come from a contributor's analysis of bootloader 1000.2.0; the remaining math assumes 1000.1.1 behavior. One successful write was reported on one unit (2026-11-20). The maintainer has not analyzed or tested 1000.2.0 on hardware.
+- If any constant or assumption is wrong for your unit, the flash could write to the wrong offset. On 1000.1.1, misaligned writes abort and erase the spare firmware slot ([Write](#write)); failure behavior on 1000.2.0 has not been observed.
+- Enabling the developer menu from the web page has not been reported on 1000.2.0.
+- The single reported install was on macOS with open-field 0.3 and an earlier helper. Release 0.25, the current helper, Windows + 1000.2.0, and restoring stock firmware on 1000.2.0 have not been tested.
 
-- Three of the numbers the page plans with are the contributor's reading of that bootloader. The rest of the calculation is 1000.1.1's, assumed for 1000.2.0. The contributor reported that one write with them, on one unit, landed (2026-11-20). The maintainer has not read that bootloader or tried a unit with it.
-- If those numbers, or that assumption, are wrong for your unit, the write can land in the wrong place. With 1000.1.1 such a write stops, and the stop erases the unit's spare copy of its firmware, as [Write](#write) says under the install. What 1000.2.0 does with one has not been seen.
-- The page's button that switches the developer menu on has no report on 1000.2.0.
-- The install was reported from a Mac, on open-field 0.3 with an earlier form of the helper. The base and packs of 0.25 and the helper as it is now have not been tried on 1000.2.0.
-- The way back to the original firmware has not been tried there. Windows with 1000.2.0 has not been tried at all.
-
-If that is too little for you, wait. And on a unit already on OS 1.7.3, do not update, change or write anything to get `1.7.3+1` or 1000.2.0: open-field needs neither.
+If you are not comfortable with those unknowns, wait. If your unit is already on OS 1.7.3, do not update, change or write anything to get `1.7.3+1` or bootloader 1000.2.0: open-field needs neither.
 
 ## Two rules before anything else
 
-1. **Keep the firmware file you copy off your unit.** The helper puts it into the working folder you pick in step 3 of the install, as `os-1.7.3-yours.ldr`. Put a copy somewhere safe as well, away from the computer you work on. It is your way back.
-2. **In the bootloader's menus press only the keys this guide names.** In its main menu, `3` opens the developer menu. In the developer menu you will only ever need `2` and `4`: its key `1` is a factory reset, which erases your recordings and sounds at once and asks nothing, and its key `3` resets a calibration.
+1. **Back up your stock firmware image.** During step 4, the helper saves a copy of your firmware as `os-1.7.3-yours.ldr` in your working folder. Copy it somewhere safe off your computer—it is required to restore stock firmware.
+2. **Only press the bootloader menu keys listed in this guide.** In the main bootloader menu, `3` opens the developer menu. Inside the developer menu, only ever use `2` and `4`. Key `1` immediately factory-resets the device (wiping all recordings and patches with no confirmation), and key `3` resets calibration.
 
 ## The install, once
 
-One page leads you through it, `builder/index.html`, with a small helper that does the file work on the unit's disk (the page cannot reach the unit's files by itself). Open it at [lap0573.github.io/open-field](https://lap0573.github.io/open-field/), in your computer's browser from [What you need](#what-you-need). (To serve it from your own computer instead, [builder/README.md](../builder/README.md) has the one command: the browser wants the page from a web address, not from a file.) Switch the unit on as usual, plug it in and press **connect**. On a unit with no open-field the page says so and shows one button, **install open-field**, which opens the install steps at the top of the page. In short:
+Open the install page at [lap0573.github.io/open-field](https://lap0573.github.io/open-field/) in a supported browser ([What you need](#what-you-need)). (To serve it locally instead, see [builder/README.md](../builder/README.md).) The web page works alongside a small helper script that handles file I/O on the OP-1 Field's drive.
 
-1. **Check your unit.** Switch the unit off. Hold the **COM** key and switch it on: the bootloader's menu shows. Plug in the USB cable if it is not plugged in already. On the page, press **find my OP-1**. The page reads the bootloader's version, refuses any but 1000.1.1 and 1000.2.0, and plans the write for the one it read. If you change to another OP-1 at any point, start again from step 1 with that one. If the menu does not show `3. dev menu` yet, the page's button switches the developer menu on; then switch the unit off and on again with COM held, which is needed once for a unit.
-2. **Open the unit's drive.** On the unit press `3` (the developer menu opens), then `2` (its drive mode). On Windows the unit shows as a drive named OP-1. On a Mac or Linux it need not show: the helper finds it over USB.
-3. **Pick a working folder.** The page and the helper share one folder on the computer. Make an empty folder anywhere you like, then press **choose the folder** on the page, choose it, and let the browser view and edit its files. The page writes a small mark into it (`page.json`) and keeps the folder for the rest of the install. On a later visit it offers it again.
-4. **Run the helper.** The page shows one line, for the computer it is open on. On Windows, paste it into PowerShell (press the Windows key, type `PowerShell`, press Enter). On a Mac, paste it into Terminal (press Cmd + Space, type `Terminal`, press Return). If macOS asks, allow Terminal to reach the folder; to reach the unit, the helper may end macOS's camera service, `ptpcamerad`. On Linux, paste it into a terminal. The line carries the page's mark and the folder's name: a browser never tells a page where a folder is, so the helper looks for a folder of that name with the mark in it, in its own current folder, your user or home folder, the Desktop, Documents and Downloads, and one level below each. If it finds none, or more than one, it asks you for the folder: on Windows you pick it in a window, on a Mac or Linux you give its path in the terminal. It checks the mark in the folder before anything else, so that the page and the helper never work in two different folders; if the mark is not there, it stops at once and does nothing. Then it finds the unit, copies your own firmware file off (it lies in `upgrade/firmware/blackfin/bin` on the unit), takes the unit's log files off into the same folder (the unit writes logs whenever it runs, and they would change the count of the next step), takes off the pad files an earlier install left and the files waiting in `user/pkin`, lists the unit's disk, and waits. Leave its window open.
-5. **Pick what to install.** Once the helper waits, the page checks that your file is the exact OS 1.7.3 file, builds the new one, and checks its own result against a known SHA-256. Then it works out where the write lands: the bootloader can only write the file when its working memory happens to stand at the right place, and where it stands follows from what is on the unit's disk (how many files and folders, and how large the files are). When the disk as it stands would not do, the page adds one extra file, the pad file, of the size that makes it do. The page's log, at the bottom of the page, has the numbers. Choose **the latest version of the open-field custom firmware**, or **my backup of the original firmware** for the way back ([below](#the-way-back-to-the-original-firmware)). Put a copy of `os-1.7.3-yours.ldr` from your folder somewhere safe (rule 1), and press **put the files on your OP-1**.
-6. **The helper finishes by itself.** It puts the new file on the unit as `os.ldr`, the pad file if there is one, and `base.pack`, lists the disk again and holds the listing against the page's plan row for row, and reads every file it copied back to check its SHA-256. It says `READY TO WRITE`, and the page says **Ready to write**.
+Power on your OP-1 Field normally, connect it via USB, and click **connect**. On a stock unit, the page displays an **install open-field** button that expands the installation steps:
 
-The page and the helper write nothing to the unit but `os.ldr`, the pad file and `base.pack`, and take nothing off it but your firmware file (a copy), the log files, the pad files of earlier installs and the files waiting in `user/pkin`. Nothing is sent anywhere: the page works inside your browser, on your files.
+1. **Check your unit.** Power off the OP-1 Field, then hold **COM** while powering it on to enter the bootloader menu. Connect USB if not already connected, and click **find my OP-1**. The page reads the bootloader version (accepting only 1000.1.1 and 1000.2.0) and plans the flash for that version. If you switch to a different OP-1 Field later, restart from step 1. If `3. dev menu` is not shown on the unit, click the page's button to enable it, then reboot with **COM** held (only needed once per device).
+2. **Open the unit's drive.** On the OP-1 Field, press `3` (developer menu), then `2` (drive mode). On Windows, an `OP-1` drive appears. On macOS and Linux, no mounted drive is needed—the helper accesses the unit directly over USB.
+3. **Pick a working folder.** Create an empty folder anywhere on your computer, click **choose the folder** on the page, select it, and grant the browser read/write access. The page writes a session marker (`page.json`) inside it and remembers the folder for subsequent visits.
+4. **Run the helper.** Copy the platform-specific command shown on the page and run it:
+   - **Windows**: paste into PowerShell.
+   - **macOS**: paste into Terminal. Grant folder access if prompted. The helper may terminate macOS's `ptpcamerad` process so it can claim the USB device.
+   - **Linux**: paste into a terminal.
 
-If your unit's `upgrade` folder holds another file than the original OS 1.7.3 one (it can, on a unit that once took a custom package), the page says so and asks for the original file you kept from before.
+   Because browsers don't expose full folder paths, the command passes the folder name and session ID; the helper searches your current directory, home folder, Desktop, Documents, and Downloads (and one level down) for a matching folder containing `page.json`. If it finds none or multiple matches, it prompts you for the path. Before anything else it checks that the folder holds the page's session ID, so the page and the helper never work in two different folders; if the ID is not there, it stops at once and does nothing. Then it copies your stock firmware (`upgrade/firmware/blackfin/bin/os.ldr`), moves device logs into the working folder (so logs don't skew disk layout counts), removes old pad files and pending files in `user/pkin`, snapshots the disk listing, and waits. Keep its terminal window open.
+5. **Choose what to install.** Once the helper is waiting, the page verifies your stock `os.ldr` SHA-256, builds the patched image, verifies the built image's SHA-256, and computes flash placement. Because the bootloader's write offset depends on the exact disk layout (file/folder count and sizes), the page generates a pad file of the required size if needed. Review the log at the bottom of the page if desired. Select **the latest version of the open-field custom firmware** (or **my backup of the original firmware** to restore stock), back up `os-1.7.3-yours.ldr` from your working folder (rule 1), and click **put the files on your OP-1**.
+6. **Wait for the helper to finish.** The helper copies `os.ldr`, the optional pad file, and `base.pack` to the device, re-lists the disk to confirm it matches the plan row-for-row, and verifies every written file's SHA-256. When finished, the helper prints `READY TO WRITE` and the page displays **Ready to write**.
 
-If you prefer a command line for the build alone, `node builder/build-image.mjs <your os.ldr> <the new file>` does what the page does, with the same code.
+Nothing is uploaded anywhere—all patching runs locally in your browser. The page and the helper write nothing to the unit except `os.ldr`, the pad file, and `base.pack`, and take nothing off it except a copy of your firmware file, the log files (moved into the working folder), old pad files, and staged files in `user/pkin`.
+
+If your unit's `upgrade` folder doesn't contain the stock OS 1.7.3 image (for instance, from a prior custom package), the page prompts you to provide your backed-up stock `os.ldr`.
+
+For CLI-only image building, run `node builder/build-image.mjs <your os.ldr> <output file>`.
 
 ### `base.pack`, and no other pack
 
-**`base.pack` comes with the install.** Every unit needs it: without it no pack runs. The page has its own copy beside it, checks it against a known SHA-256, and puts it into the folder `packs` inside your working folder; the helper copies it onto the unit with the new firmware file. If `packs` already holds a `base.pack` (an earlier install leaves one there), the page's takes its place; one with other bytes is first kept in the folder `replaced`, so nothing of yours is lost.
+**`base.pack` is installed automatically.** Every feature pack depends on it. The installer verifies its bundled `base.pack` by SHA-256, copies it into `<working-dir>/packs/`, and has the helper install it alongside `os.ldr`. If `<working-dir>/packs/` already contains a different `base.pack`, the old copy is archived in `replaced/` so nothing is lost.
 
-**Every other pack goes on after the install**, from the page's packs section or by hand ([adding a feature](#adding-a-feature)). The install puts no other pack on: a pack file you left in the folder `packs` stays there, and the page's log names it.
+**Other packs are installed afterward** via the packs section or manually in disk mode ([Adding a feature](#adding-a-feature)). Extra `.pack` files left in `<working-dir>/packs/` are not copied during install.
 
-The way back to the original firmware (step 5's second choice) puts no pack on.
+Restoring stock firmware (step 5's second option) installs no packs.
 
-**A pack is a program that can read and write the files on your unit: take packs only from people you trust.** Holding the help key while you switch on starts the unit with no packs ([the safe start](#the-safe-start)).
+**Packs execute native code with full access to your device's files—only install packs from people you trust.** Holding **help** while powering on boots without loading any packs ([The safe start](#the-safe-start)).
 
 ### Write
 
-1. Restart the unit in bootloader mode: switch it off with its switch, then switch it on while holding **COM**. **From here to the write, do not start the unit normally.** If you do, it writes to its disk and the plan no longer holds: go back to step 1 of the install and run the helper again.
-2. Press `3`: the developer menu opens. Press `4`, the entry `write os to boot partition`. Never `1` there: it is the factory reset.
-3. The screen reads `looking for /os.ldr` and then **stands still for up to half a minute. Do not touch the unit and do not switch it off while it is still.**
-4. When the line `firmware written ok!` shows, switch the unit off with its switch. That line by itself proves nothing: the bootloader prints it whatever happened.
-5. Switch the unit on with no key held.
+1. Reboot into the bootloader: power off the OP-1 Field, then power it on while holding **COM**. **Do not boot normally between `READY TO WRITE` and flashing.** Booting normally writes files to disk and invalidates the placement plan—if that happens, restart from step 1.
+2. Press `3` (developer menu), then `4` (`write os to boot partition`). **Never press `1`** (factory reset).
+3. The screen displays `looking for /os.ldr` and then **pauses for up to 30 seconds. Do not touch or power off the device while it is writing.**
+4. Once `firmware written ok!` appears, power off the device. Note that the bootloader prints this message unconditionally—it does not confirm success by itself.
+5. Power the device back on without holding any keys.
 
-**The proof is the start screen.** Under the version it says what runs. On a unit on `1.7.3+1` each line below begins with `1.7.3+1` in place of `1.7.3`, and that is a good write all the same: `1.7.3+1 - open-field 0.25`.
+**Check the boot screen** to verify the result (units on `1.7.3+1` display `1.7.3+1` instead of `1.7.3`):
 
-| The start screen reads | What it means |
+| Boot screen text | Meaning |
 | --- | --- |
-| `1.7.3 - open-field 0.25` | The loader is in, and `base.pack` and your feature files run. `0.25` is the release of the base |
-| `1.7.3 stock (no pack)` | The loader is in, and there is no pack file on the unit: the unit behaves exactly as before |
-| `1.7.3 stock (4 need base)` | The loader is in, and the feature files cannot run because `base.pack` is not on the unit. Copy it into `packs`: it is [`builder/base.pack`](../builder/base.pack) in this repository. On a Mac, run the install again instead: it puts it on |
-| `1.7.3` or `1.7.3+1`, and nothing behind it | The loader does not run. After the way back to the original firmware that is what you want. On a first install, the write did not take, and the unit runs its firmware of before |
+| `1.7.3 - open-field 0.25` | Loader, `base.pack`, and installed packs are active (`0.25` is the base release). |
+| `1.7.3 stock (no pack)` | Loader is active, but no packs are installed; device behaves like stock. |
+| `1.7.3 stock (4 need base)` | Loader is active, but `base.pack` is missing. Copy `builder/base.pack` into `packs/` (on macOS, rerun the install). |
+| `1.7.3` or `1.7.3+1` (nothing after) | Loader is not installed. Expected after restoring stock firmware; on a fresh install, this means the write did not take effect. |
 
-On bootloader 1000.1.1, small text in place of step 3 that names a source file and a line number (`rsi.c` and a number) means the write stopped before it touched the firmware your unit runs. On 1000.2.0 this has not been seen, so none of this paragraph is promised there. Switch off, switch on with no key, and the unit starts as before. One thing did change: the unit keeps a spare copy of its firmware, and the stop has erased that spare. So from now on there is no spare, which is one more reason for rule 1. Go back to step 1 of the install and run it again.
+On bootloader 1000.1.1, if small text showing a source filename and line number (`rsi.c` and a line number) appears instead of step 3, the write aborted before modifying the active firmware. (This has not been observed on 1000.2.0.) Power off and boot normally—your previous firmware is untouched, though the abort erases the device's backup firmware slot (another reason to keep your stock backup from rule 1). Restart from step 1 to try again.
 
-The pad file may stay on the unit; it served only this write. The next install takes it off before it counts the disk, so there is never more than one. Do not delete or add a file between the helper's `READY TO WRITE` and the write: that moves the place where the write lands.
+You can leave the pad file on disk after flashing; future installs remove it automatically before calculating placement. Never add or delete files between `READY TO WRITE` and flashing.
 
 ## Adding a feature
 
-`base.pack`, which every feature needs, is on the unit since the install. A feature is one more file.
+Once open-field and `base.pack` are installed, adding a feature means adding its `.pack` file.
 
-**A pack is a program that can read and write the files on your unit: take packs only from people you trust.** Holding the help key while you switch on starts the unit with no packs ([the safe start](#the-safe-start)).
+**Packs execute native code with full storage access—only install packs from trusted authors.** Hold **help** on boot if you ever need to bypass packs ([The safe start](#the-safe-start)).
 
-The easiest way is the install page's packs section: switch the unit on as usual, plug it in, press **connect**, press **add** on the packs you want and send the change. The unit asks on its own screen: T1 confirms, T2 cancels. A pack that isn't in the list goes on the same way: press the **+** at the end of the list, pick its file on your computer, and send. The page checks that the file is a pack made for your OS version, and puts it on under the pack's own name, in place of an older file of the same pack. On a Mac use that section: no drive of the unit shows in Finder to copy to. By hand, on a computer that shows the unit's drive:
+The easiest way to install packs (and the standard way on macOS, where Finder does not mount the OP-1 drive) is through the install page: boot normally, connect USB, click **connect**, click **add** on desired packs (or **+** to select a local `.pack` file), and send the changes. The OP-1 Field prompts on screen: press **T1** to confirm or **T2** to cancel.
 
-1. Get the pack file. Packs are not kept in this repository: the packs of the listing are offered by the install page's packs section, and each one's author publishes it. A pack that is not listed comes from wherever its author shares it.
-2. Put the unit into its disk mode, as you do to copy samples. It shows a folder `packs`.
-3. Copy the file into `packs`.
-4. Leave the disk mode and switch the unit off and on.
+To copy packs manually on Windows or Linux:
 
-The start screen reads `1.7.3 - open-field 0.25` (`1.7.3+1 - open-field 0.25` on a unit on `1.7.3+1`). It does not name the packs: each shows itself where it is used, as its author's manual says.
+1. Download the `.pack` file from the pack's author or repository (feature packs are not stored in this repository).
+2. Enter disk mode on the OP-1 Field (just as you would for transferring samples). Open the `packs/` folder.
+3. Copy the `.pack` file into `packs/`.
+4. Exit disk mode and reboot the device.
 
-You can also copy the files in the bootloader's drive mode (hold COM, switch on, `3`, `2`); the folder is then `user/pk`.
+The boot screen continues to show `1.7.3 - open-field 0.25` (it does not list individual packs). Each pack appears in the UI where its documentation describes.
 
-A file may have any name that ends in `.pack`. If a file cannot run, the start screen counts it at the end of its line, `(1 left out)`, and everything else runs.
+You can also copy packs in bootloader drive mode (**COM** + power, `3`, `2`); the corresponding path there is `user/pk/`.
 
-**A new `base.pack`** is copied over the old one in the same way, with no install; the next run of the install page also puts the page's own on. The number behind `open-field` on the start screen is the release of the base that runs.
+Pack filenames can be anything ending in `.pack`. If a pack fails to load, the boot screen appends `(1 left out)` and loads all remaining valid packs.
+
+**Updating `base.pack`**: copy the new `base.pack` over the existing one—no firmware re-flash is required. The release number after `open-field` on the boot screen reflects the active `base.pack`.
 
 ## Room for packs
 
-The loader in your firmware file decides how many pack files the unit reads. The page installs the second loader, N2. It reads up to 128 pack files and has a room of 16 MB for all of them. The first loader, N1, reads 32 and has 2 MB. N1 is still there for the way back: add `?loader=1.7.3-v1` behind the page's address. Every pack file runs under both, as it is. With 128 files the unit takes about 1.3 seconds longer to start.
+The loader determines pack count and memory limits:
 
-N2 needs base 40 or later. The page puts base 43 on with it, so a unit installed from the page has a base that fits.
+- **N2 (default)**: up to **128 pack files** and **16 MB** total pack memory. Loading 128 files adds roughly 1.3 seconds to boot time. Requires base 40 or later (the install page bundles base 43).
+- **N1 (previous)**: up to **32 pack files** and **2 MB** total pack memory. Still available for rollback via `?loader=1.7.3-v1`.
 
-**How full the room is.** When you connect, the packs section shows it above the list. A bar stands for the room, with each pack where the loader would place it. Each pack has its own colour, the same in both bars and in the list below them; the base is grey. The line above the bar says how much is used and how much is free. With changes waiting, a second bar shows the room after them: a pack going on is hatched in white, and a pack coming off is hatched in red in the first bar. If they would not fit, its line turns red: your OP-1 would refuse that change, so untick a pack or two before you send. Below the bars come each pack's room, the largest first, and the pack files, engines, drum engines and effects against what your OP-1 takes. The base takes 128 engines, 128 drum engines and 128 effects of all packs together.
+All `.pack` files work unmodified on both loaders.
 
-A pack's room is not the size of its file. It counts the pack's code and data, and the memory the loader clears for it at the start. It does not count the pictures in the file.
+**Checking memory usage**: when connected to the install page, the packs section shows a usage bar of current loader memory placement (each pack in its own colour, the same in both bars and in the list below them; the base is grey) and total used/free space. When changes are queued, a second bar previews the result: a pack being added is hatched in white, and a pack being removed is hatched in red in the first bar. If the selection won't fit, its line turns red: your OP-1 would refuse that change, so untick a pack or two before you send. Below the bars come each pack's memory, largest first, and the pack file, engine, drum engine and effect counts against device limits (the base supports up to 128 custom engines, 128 drum engines and 128 custom effects across all packs).
 
-The page counts only the files it can read: its own `base.pack`, the files of the list, and the files you pick on your computer. It finds each one on your OP-1 by its SHA-256. Any other file shows `room not known`, and the figures then say `at least`.
+Pack memory usage reflects loaded code, data, and zero-initialized RAM—not raw file size or embedded SVG artwork instructions. The page identifies installed packs by SHA-256 against the catalog, `base.pack`, and locally selected files; unrecognized files show `room not known` and totals display `at least`.
 
-**If you installed open-field before 0.24**, do the install again to get the new room: build the firmware file on the page again and write it from the bootloader's menu, the same steps as [the first time](#the-install-once), with the same warnings. This write carries the same risk as the first one. Your pack files stay on the unit, and the new base goes on with the firmware file. When you connect, the page says so at the top, with an "install again" button that opens these steps.
+**Upgrading from open-field pre-0.24**: re-run the firmware install from the install page to upgrade from N1 to N2 (the page shows an "install again" button when connected). This carries the same flashing risk as the initial install; existing packs remain on disk and the updated `base.pack` is installed automatically.
 
-**If the page refuses every change and you have more than 32 pack files**, your base is older than base 40, which counts to 32 whatever the loader. Open the disk mode and delete files in `packs` until 32 are left, or copy the new `base.pack` in there yourself. Switch the unit off and on, and the page works again.
+**If pack updates are rejected with >32 files installed**: you are running a base older than base 40 (which enforces N1's 32-file cap). Enter disk mode, delete packs down to 32 or manually replace `base.pack` with the latest version, and reboot.
 
-**Going back from N2 to N1**: open the page with `?loader=1.7.3-v1` behind its address. Before you write N1's firmware file, cut `packs` down to 32 files and 2 MB in all, `base.pack` among them. N1 takes the first 32 the folder happens to list, not by name, so with more files `base.pack` might not be one of them.
+**Downgrading from N2 to N1**: open the install page with `?loader=1.7.3-v1`. Before flashing N1, reduce `packs/` to at most 32 files and 2 MB total (including `base.pack`), because N1 loads the first 32 directory entries in filesystem order rather than alphabetically and could otherwise miss `base.pack`.
 
 ## Taking a feature away
 
-Delete its file from `packs` in the disk mode, and switch the unit off and on. On a Mac, take it off in the install page's packs section. Keep `base.pack` while any feature file is there. With no pack file left, the unit starts as the original firmware and the start screen reads `1.7.3 stock (no pack)`, or `1.7.3+1 stock (no pack)`.
+Delete its `.pack` file from `packs/` in disk mode and reboot (on macOS, remove it via the install page's packs section). Keep `base.pack` as long as any other pack is installed. If `packs/` is empty, the device boots into stock behavior and displays `1.7.3 stock (no pack)` (or `1.7.3+1 stock (no pack)`).
 
 ## A pack's folders
 
-A pack may have folders of its own, which the disk mode shows beside `packs`: the example pack `list` has one, `list`. On the unit's disk they lie in `user/pf`. A pack's folder stays there when the pack is deleted; delete it in the bootloader's drive mode if you no longer want it.
+Packs can create data folders that appear alongside `packs/` in disk mode (for example, the `list` example creates `list/`). On disk, these live under `user/pf/`. Removing a pack leaves its data folder intact; delete it via bootloader drive mode if you no longer want it.
 
 ## A pack's settings
 
-From open-field 0.14 a pack can add settings of its own to the unit's settings (hold shift and press COM, then T1). They look and turn like the unit's own.
+Since open-field 0.14, packs can register custom settings inside the device's system settings menu (**Shift + COM**, then **T1**):
 
-- In **KEYBOARD**, **SYSTEM** and **MIDI**, a pack's settings come after the unit's own lines. Pick a line with the **ochre** knob and change it with the **red** knob, as you do for the unit's own. There's room for a few lines only; what doesn't fit goes under PACKS.
-- **PACKS** is a row of its own, after the unit's six. On the right it lists the packs that have settings there or a page of their own. Pick one with the ochre knob and press the ochre knob: you get that pack's settings in the same place (ochre picks, red changes), or the pack's own page. **T1** takes you back to the list of packs. On the list, T1 leaves the settings as always.
+- **KEYBOARD**, **SYSTEM**, and **MIDI**: pack settings appear below stock entries. Select with the **ochre** encoder and adjust with the **red** encoder. Space is limited; overflow settings move to **PACKS**.
+- **PACKS**: a dedicated section below the six stock categories listing packs that provide settings or a custom settings page. Select a pack and press the **ochre** encoder to open it; press **T1** to return to the pack list, and **T1** again to exit settings.
 
-The base keeps these settings in a file of its own on the unit, `user/pf/.options`, never in the unit's own settings, and they come back at the next start. **A change made in the last second or two before you switch off is lost**, so give it a moment. A pack you delete keeps its line in that file, and its settings are still there when you put it back.
+The base stores pack settings in `user/pf/.options` (never modifying stock settings files) and restores them on boot. **A change made in the last second or two before you power off is lost**, so wait a moment before turning off the device. Deleting a pack preserves its saved settings if you reinstall it later.
 
 ## The safe start
 
-Hold the **help** key while you switch the unit on, and keep it held until the first screen shows. The unit then starts as the original firmware for this one start: no feature file is read. The start screen reads `1.7.3 stock (help key)`, or `1.7.3+1 stock (help key)`.
+Hold the **help** key while powering on until the boot screen appears. The loader skips all packs for that boot and displays `1.7.3 stock (help key)` (or `1.7.3+1 stock (help key)`).
 
-Use it when a feature file misbehaves. The disk mode still shows the folder `packs`, so you can delete or replace the file. The next start with no key held reads the feature files again. On a Mac, Finder shows no disk: with a safe start the page's packs section cannot reach the unit either, so deleting takes an MTP file program (OpenMTP, for instance; not tried with open-field), or a Windows or Linux computer.
+Use this if a buggy pack prevents normal startup. Disk mode still exposes `packs/` so you can remove or replace the offending pack, then reboot normally. Note: on macOS, Finder does not mount the OP-1 drive and the web page's pack manager cannot connect during safe boot, so removing a pack in safe boot requires an MTP client (e.g., OpenMTP—untested with open-field) or a Windows/Linux computer.
 
 ## The way back to the original firmware
 
-There are three ways, from the lightest to the most complete.
+Three options, from temporary to complete:
 
-1. **For one start**: the safe start above.
-2. **For as long as you like, with no install**: delete every file in `packs`. The unit then starts as the original firmware every time. Only the small loader is still in the firmware file, and it does nothing but look for pack files and show the folder `packs`. A Mac needs an MTP file program or another computer for this: the page never takes `base.pack` off.
-3. **Completely**: write the firmware file you kept (rule 1) back onto the unit. On the install page, press **connect**, then **reinstall or go back to the original firmware** under the table, and go through the steps as for the install; in step 5, choose **my backup of the original firmware**. Nothing is built and no pack file is copied; the helper puts your own file on the unit as `os.ldr`, and the write is the same keys. After it the unit is as it was before you began: the start screen reads `1.7.3` with nothing behind it, or `1.7.3+1` on a unit that is on that version.
+1. **Single boot**: use [The safe start](#the-safe-start) (hold **help** on power-on).
+2. **Indefinite stock behavior without flashing**: delete all files in `packs/`. Only the inert loader remains in firmware, scanning an empty folder and exposing `packs/`. (On macOS, this requires an MTP client or another computer because the web page does not remove `base.pack`.)
+3. **Complete removal**: flash your backed-up stock `os.ldr` (rule 1). On the install page, click **connect**, then **reinstall or go back to the original firmware**, and choose **my backup of the original firmware** in step 5. No patching occurs and no packs are copied; the helper places your stock `os.ldr` on the unit and you flash it using the same bootloader keys. Afterward, the boot screen shows plain `1.7.3` (or `1.7.3+1`).
 
-The third way has the same risk as the install, and it has not yet been tried on a unit that no longer starts, with bootloader 1000.2.0, or from a Mac or Linux computer. That is why rule 1 and a charged unit matter.
+Option 3 carries the same flashing risk as initial installation and has not been tested on a non-booting unit, bootloader 1000.2.0, macOS, or Linux.
 
-## If something is not as described
+## Troubleshooting
 
-- **find my OP-1 lists the unit but gets no reply.** Another tab or program is holding the unit's MIDI port, often a tab that used the OP-1 while it ran normally: a browser shares one connection between its tabs. (The install page itself gives the unit's ports back before it looks.) Close that tab or program, or close the browser and open it again; keep the unit on the bootloader's menu, and press find my OP-1 again.
-- **The page refuses your unit or your file.** Then your OS or bootloader version is not a supported one, or the file is not the original OS 1.7.3 file. Do not try to get around the refusal.
-- **The write stops with small text.** See "Write" above. On bootloader 1000.1.1 it is the common case: the firmware your unit runs is untouched, and the spare copy is erased. On 1000.2.0 it has not been seen.
-- **The unit does not start after a write.** Hold COM and switch on. The bootloader is a separate program and should still show its menu; from there, write the file you kept, by the way back above. This has not been rehearsed on a unit in that state.
-- **On a Mac or Linux the helper cannot open the unit.** Usually another program holds it. On a Mac, quit Image Capture, Photos, OpenMTP and Android File Transfer. On Linux, unmount OP-1 in the file manager and open nothing on it; if the computer itself does not let you open the unit, the helper names the udev rule to add. Then run its line again.
-- **The helper stops.** It says why in red, and it writes nothing to the unit after a stop. Run the line the page shows in step 4 (each new step 1 makes a new line): it starts over, from the disk as it finds it.
-- **A feature misbehaves.** Use the safe start, delete its file, start again.
-- **The start screen says `stock (4 need base)`.** `base.pack` is not on the unit. Copy it into `packs` (it is `builder/base.pack` in this repository) and start again. On a Mac, run the install again instead.
-- **The start screen says `(1 left out)`.** A pack file cannot run: a file damaged while it was copied, or one made for another base. The others run. The unit's log says which file and why ([methods](methods.md), "The log"). From release 0.16 the disk mode shows the logs in a folder `logs`: copy the newest. Easier still, with the install page connected: press **save logs** at the top of section 1 (it shows up when your unit can do it), and you get the logs of its last three starts in one .zip, on a Mac too. To report a problem, quote the lines that matter; never attach the log files.
+- **`find my OP-1` sees the device but gets no response.** Another browser tab or application holds the OP-1 MIDI port (browsers share MIDI connections across tabs; the install page releases its own ports before scanning). Close other tabs/apps or restart the browser, keep the device in the bootloader menu, and click **find my OP-1** again.
+- **The page rejects your unit or firmware file.** Your OS version, bootloader version, or `os.ldr` hash is unsupported. Do not try to bypass this check.
+- **Flashing aborts with small text (`rsi.c`...).** See [Write](#write). On bootloader 1000.1.1, active firmware is untouched, though the spare firmware slot is cleared. Behavior on 1000.2.0 is unknown.
+- **The device does not boot after flashing.** Hold **COM** while powering on—the bootloader is separate from the OS and should still open. From there, restore your backed-up stock `os.ldr` using option 3 above. (This recovery path has not been tested on a non-booting unit.)
+- **macOS/Linux helper cannot open the USB device.** Another program has claimed it. On macOS, quit Image Capture, Photos, OpenMTP, and Android File Transfer. On Linux, unmount the OP-1 in your file manager; if permissions fail, add the udev rule printed by the helper. Then re-run the helper command.
+- **The helper stops with an error.** Errors print in red and halt all writes. Re-run the command from step 4 (each new step 1 generates a new command) to restart cleanly.
+- **A pack misbehaves.** Boot with **help** held, delete the pack, and reboot.
+- **Boot screen shows `stock (4 need base)`.** `base.pack` is missing from `packs/`. Copy `builder/base.pack` into `packs/` (or re-run the install on macOS) and reboot.
+- **Boot screen shows `(1 left out)`.** One or more packs failed to load (e.g., corrupted copy or incompatible base version); all other packs still run. Check the device log for details ([docs/methods.md](methods.md#11-the-log)). Since open-field 0.16, disk mode exposes logs in `logs/`, or click **save logs** on the connected install page to download the last three boot logs as a `.zip` (works on macOS too). When reporting bugs, quote only the relevant lines—never attach full log files.
