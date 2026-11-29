@@ -215,7 +215,7 @@ Places are said as `synth 1` to `synth 8`, `drum 1` to `drum 8` and `the master`
 
 | | |
 | --- | --- |
-| Effect layers | Effects of packs, layers or not: 16 in all, as level 8 |
+| Effect layers | Effects of packs, layers or not: 128 in all, as level 8 |
 | LFO layers | 8 of all packs together |
 | A card | Level 8 or later for an `lfo` ask |
 | Places for an effect layer | Every synth and drum sound, and the master |

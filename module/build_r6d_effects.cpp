@@ -1,4 +1,8 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
+// Base 49: 128 effects of packs in all (OP1F_EFFECTS_MOST; 16 before), ids 15 to 142 of the unit's lists, and every table
+// safe up to 255: the rides of the instances a bit an effect in words of 32, the period's figures not on the display
+// thread's stack, a lend's effect a byte, and the start's lines of the effects past the sixteenth said in one line.
+//
 // Base 47, the base pack: base 46's effects unit, edited in place, with two parts: an effect's working memory given
 // back (below), and an LFO layer's wave (module/build_r6e_card.h, "Base 47").
 //
@@ -290,7 +294,8 @@ enum {
     RUN_BYTES = 36, FRAMES = 64, CARDS = OP1F_SLOTS_MOST, CARD_4_BYTES = OP1F_CARD_LEVEL_4_BYTES, RACK_PLACES = OP1F_RACK_PLACES,
     RACKS = 64, ASIDES_KEPT = 16, RIDE_LINES = 32, PERIOD_FRAMES = 256, RECORD_BYTES = 52, SLOTS = 8, ROW_BYTES = 48, KNOB_BYTES = 6,
     KIND_INT = 1, KIND_UINT = 2, KIND_STRING = 4, KIND_ARRAY = 6, KIND_OBJECT = 7, KIND_AT = 4, MEMBER_ROOM = 96,
-    NAMES_KIND_ENGINE = 0, NAMES_KIND_EFFECT = 2, STATE_ALIGN_LEAST = 4, CALL_SHOWN = OP1F_CALL_SHOWN
+    NAMES_KIND_ENGINE = 0, NAMES_KIND_EFFECT = 2, STATE_ALIGN_LEAST = 4, CALL_SHOWN = OP1F_CALL_SHOWN,
+    SAID_ONE_BY_ONE = 16, RIDE_WORDS = (EFFECTS + 31) / 32                   // base 49: the start's lines; a bit an effect in words of 32
 };
 static const u32 CYCLES_MOST = (u32)OP1F_EFFECT_CYCLES_MOST, CYCLES_OFF = (u32)OP1F_STAGE_CYCLES_OFF, OVER_CALLS = (u32)OP1F_STAGE_OVER_CALLS,
                  SPARE = (u32)OP1F_STAGE_CYCLES_SPARE, STATE_MOST = (u32)OP1F_EFFECT_STATE_MOST, ALIGN_MOST = (u32)OP1F_MEMORY_ALIGN_MOST;
@@ -355,7 +360,7 @@ static Effect effects[EFFECTS];
 static Op1fRackEntry entries[EFFECTS];
 
 // What the check found, said at the first frame.
-enum { WHY_ORDER = 1, WHY_NAME = 2, WHY_TAKEN = 3, WHY_RIDES = 4, WHY_COST = 5, WHY_SEVENTEENTH = 6 };
+enum { WHY_ORDER = 1, WHY_NAME = 2, WHY_TAKEN = 3, WHY_RIDES = 4, WHY_COST = 5, WHY_FULL = 6 };
 struct Aside { u32 slot, why, a, b; char name[NAME], rides[NAME]; };
 static Aside asides[ASIDES_KEPT];
 static u32 aside_count, aside_more;
@@ -413,7 +418,6 @@ enum { NONE = 0, CLEARING = 1, READY = 2, REFUSED = 3, WIPING = 4, LEAVING = 5 }
 struct Instance { int handle; void* volatile state; volatile u32 status; char whose[56]; u32 left_at; volatile u32 unreset; };
 static_assert(sizeof(Instance) == 76, "an instance as big as base 46's");
 static Instance instances[EFFECTS][2];                 // an effect's working memory for the instrument, and for the master
-static_assert((u32)EFFECTS <= 32u, "a bit an effect in a word");
 // Base 47: every block the base may hold at once, what module/build_r5_base.h counts for OP1F_MEMORY_MORE: one an effect at
 // the instrument and at the master, one a run inside a pack, one an engine.
 static_assert(2u * (u32)EFFECTS + (u32)RACKS + (u32)OP1F_ENGINES_MOST <= (u32)OP1F_MEMORY_MORE, "the base's blocks held at once");
@@ -1372,7 +1376,7 @@ static void look_through() {
                 continue;
             }
             if (candidate_count == (u32)EFFECTS) {
-                set_aside(i, WHY_SEVENTEENTH, 0, 0, t->head.name, 0);
+                set_aside(i, WHY_FULL, 0, 0, t->head.name, 0);
                 continue;
             }
             Candidate* c = &candidates[candidate_count++];
@@ -1821,7 +1825,6 @@ static const char* aside_reason(const Aside* s) {
     case WHY_NAME: return "its name is not one the lists can show";
     case WHY_TAKEN: return "its name is a stock effect's or an earlier pack's";
     case WHY_COST: return "its cost is not between 1 and 84000";
-    case WHY_SEVENTEENTH: return "it would be the seventeenth";
     default: return 0;
     }
 }
@@ -1832,15 +1835,21 @@ static void first_frame() {
         const char* pack = op1f_cards_2.slots[s->slot].card->name;
         if (s->why == WHY_ORDER) op1f_log(2, LOG_FILE, 2, "effect: '%s' of '%s' is left aside: its table is not in order (%u, %u)", s->name, pack, s->a, s->b);
         else if (s->why == WHY_RIDES) op1f_log(2, LOG_FILE, 2, "effect: '%s' of '%s' is left aside: it stands on %s, which is not one an effect can stand on", s->name, pack, s->rides);
+        else if (s->why == WHY_FULL) op1f_log(2, LOG_FILE, 2, "effect: '%s' of '%s' is left aside: the base takes %u effects of packs already", s->name, pack, (u32)EFFECTS);
         else op1f_log(2, LOG_FILE, 2, "effect: '%s' of '%s' is left aside: %s", s->name, pack, aside_reason(s));
     }
     if (aside_more) op1f_log(2, LOG_FILE, 2, "effect: %u more ask(s) left aside, not said", aside_more);
     if (list_state) op1f_log(2, LOG_FILE, 2, "effect: the unit's lists could not be read (%u): no effect is registered", list_state);
     u32 n = op1f_effects_registered;
-    for (u32 k = 0; k < n; ++k)
+    // Base 49: the first SAID_ONE_BY_ONE effects one line each, the others in one line, so that many effects do not
+    // crowd the start's first lines out of the log's file.
+    for (u32 k = 0; k < n && k < (u32)SAID_ONE_BY_ONE; ++k)
         op1f_log(3, LOG_FILE, 1, "effect: '%s' of '%s' stands on %s, entry %u of the lists, %u cycles a block declared", effects[k].name,
                  op1f_cards_2.slots[effects[k].slot].card->name, is_layer(&effects[k]) ? "the unit's own effect, a layer" : effects[k].rides, (u32)ID_FIRST + k,
                  effects[k].cycles);
+    if (n > (u32)SAID_ONE_BY_ONE)
+        op1f_log(3, LOG_FILE, 1, "effect: %u more in the unit's lists of effects, ids %u to %u, from '%s' to '%s'", n - (u32)SAID_ONE_BY_ONE,
+                 (u32)ID_FIRST + (u32)SAID_ONE_BY_ONE, (u32)ID_FIRST + n - 1u, effects[SAID_ONE_BY_ONE].name, effects[n - 1u].name);
     if (n == 0) return;
     map_all();
     for (u32 p = 0; p < (u32)PLACES; ++p) read_member(p, 0);
@@ -1919,7 +1928,7 @@ static void period() {
     if (--unit.countdown > 0) return;
     unit.countdown = PERIOD_FRAMES;
     u32 n = op1f_effects_registered;
-    u32 calls[EFFECTS], sum[EFFECTS], most[EFFECTS], over[EFFECTS];
+    static u32 calls[EFFECTS], sum[EFFECTS], most[EFFECTS], over[EFFECTS];           // base 49: not on the display thread's stack
     u32 signature = quiet_mix(quiet_start(), n);
     int activity = 0;
     for (u32 k = 0; k < n; ++k) {                                                   // read and cleared, whatever the gate says
@@ -2107,6 +2116,7 @@ enum { LENDS = RACKS, KEPT_MOST = OP1F_HOSTED_KEPT_MOST, MEMBERS_MOST = 32, KEEP
 struct Lend { u16 host; u8 which, place, effect, told, wrote, length; char text[KEPT_MOST]; };   // 8 bytes and the text
 static_assert(sizeof(Lend) == ((8u + (u32)KEPT_MOST + alignof(Lend) - 1u) & ~(u32)(alignof(Lend) - 1u)) && sizeof(Op1fKeeps) == KEEPS_BYTES,
               "a lend's 8 bytes and its text, rounded to its alignment, and level 7's table");
+static_assert((u32)EFFECTS <= 255u, "a lend's `effect`, an effect's number + 1, in a byte");   // base 49
 static Lend lends[LENDS];
 static volatile u8 rack_lent[RACKS];                   // a record's lent place + 1, 0 for none (the audio thread reads it)
 enum { AT_RESETTING = 0xff };
@@ -2353,10 +2363,11 @@ static EFFECTS_APART void give_back(Instance* in) {
 // the next ride. The display thread, after the rides are settled.
 static EFFECTS_APART void instances_leave() {
     if (&op1f_audio == 0) return;                                                   // no count of blocks: kept as before
-    u32 rides[2] = {0, 0};                                                          // a bit an effect, the instrument's and the master's
+    u32 rides[2][RIDE_WORDS];                                                       // a bit an effect, the instrument's and the master's
+    for (u32 w = 0; w < (u32)RIDE_WORDS; ++w) rides[0][w] = rides[1][w] = 0;        // base 49: in words of 32 (one up to base 48)
     for (u32 p = 0; p < (u32)PLACES; ++p) {
         const Effect* e = riding(p);
-        if (e != 0) rides[p == (u32)MASTER ? 1u : 0u] |= 1u << e->number;
+        if (e != 0) rides[p == (u32)MASTER ? 1u : 0u][e->number >> 5] |= 1u << (e->number & 31u);
     }
     u32 now = op1f_audio.count;
     u32 n = op1f_effects_registered;
@@ -2364,7 +2375,7 @@ static EFFECTS_APART void instances_leave() {
         for (u32 index = 0; index < 2u; ++index) {
             Instance* in = &instances[r][index];
             u32 status = in->status;
-            if ((rides[index] >> r) & 1u) {
+            if ((rides[index][r >> 5] >> (r & 31u)) & 1u) {
                 if (status == (u32)LEAVING) in->status = READY;
                 continue;
             }
