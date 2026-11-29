@@ -83,6 +83,7 @@ From base 33 the base grows without a new level. A part adds helpers, a kind of 
 | 47 | [An effect's working memory is given back](level-8.md#working-memory) once nothing plays the effect there, and handed out again: browsing the unit's lists no longer uses it up. The base may hold 224 blocks for the packs' effects and engines at once, where it could take 16 a session (base 46: and one an engine). Nothing for a pack to ask | none |
 | 47 | [An LFO layer's wave](layers.md#an-lfo-layers-wave-base-47): a function of the pack's, called once a block for a place that rides the layer, which moves the effect's four knob values and a pack engine's eight for that block | `op1f_wave_1` |
 | 47 | Up to 128 [drum engines](drum-engine.md#the-ask) of all packs together, each its own entry of the drum's engine list; one pack held the one drum engine before. Nothing for a pack to ask | none |
+| 48 | An engine's [own sounds](level-9.md#your-engines-own-sounds) follow the unit's check before a sound is added when a pack has replaced that check: the base asks that check instead of holding the count to 500 (100 with the classic content) less 20, which stays the rule under the unit's own check. Nothing for a pack to ask | none |
 
 A pack with a card needs no entry for the base in its recipe's `works_with`: the mark says it. Faust's four packs in [open-field-packs](https://github.com/LaP0573/open-field-packs) name only each other there (`8 tracks` and `sidechain`, `fx train` and `lfo`), for the names they offer one another.
 

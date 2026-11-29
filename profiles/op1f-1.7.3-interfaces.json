@@ -621,6 +621,12 @@
    "what": "Not 0 when the unit holds the file `content/op1.classic`. The first call looks on the disk; every call after gives back what it found.",
    "thread": "Not the audio thread. Ours: the display thread."
   },
+  "0x8d4fef04": {
+   "name": "may_add_user_sound",
+   "group": "sounds",
+   "what": "The check the unit's own save asks before one more user sound is added: 1 when one may be added, else 0. Like `user_sounds`, it stops the unit while the synth's or the drum's total is 0: our code asks for that count again right before it calls the check, and calls it only when the count is to be had. A pack may hold this place: our code holds the CRC-32 of its first eight bytes to stock's (`0x71785ad2`) and calls the check only when they differ, a pack's check.",
+   "thread": "Not the audio thread. Ours: the display thread."
+  },
   "0x8f00b564": {
    "name": "synth_drop_post",
    "group": "sounds",

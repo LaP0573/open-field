@@ -162,7 +162,7 @@ The volume is where an engine's loudness is matched to the unit's other sounds: 
 **When they're written:**
 
 - Once for each version of your pack. The base remembers, in a small file of its own, which version's sounds it wrote. A sound the owner deletes comes back only with your pack's next version, and a folder he deletes likewise.
-- **Only where the unit has room for all of them and 20 more of the owner's own.** The unit takes 500 user sounds, synth and drum together (100 on a unit set to the classic content), and refuses to save past that with "full". So the base counts first. With too little room it writes none, says so in the log, and weighs again at the next start. It's all of your sounds or none.
+- **Only where the unit has room for all of them and 20 more of the owner's own.** The unit takes 500 user sounds, synth and drum together (100 on a unit set to the classic content), and refuses to save past that with "full". So the base counts first. With too little room it writes none, says so in the log, and weighs again at the next start. It's all of your sounds or none. From base 48, when a pack has replaced the unit's own check before a sound is added (so that the unit takes more), the base asks that check instead: if it lets one more in, all your sounds go in, with no 20 kept free; if not, none.
 - Never over a file, and never into a folder of that name the base didn't make. That folder is the owner's, and your engine then shows no sounds of its own.
 - The base never takes a file off the disk.
 
@@ -241,6 +241,9 @@ Sounds are said as `synth 1` to `synth 8`. The tag is `op1f_engines`.
 | `engine: the unit holds <n> user sound(s) of the <m> it takes, synth and drum together` | The count, at each start an engine is registered |
 | `engine: '<name>' writes its <n> sound(s): the unit holds ...` | There's room, and the sounds go in |
 | `engine: '<name>' writes no sounds: the unit holds ...` | A warning: your sounds would leave fewer than 20 free. Weighed again at the next start |
+| `engine: the unit holds <n> user sound(s), synth and drum together, and the check before a sound is added is a pack's` | Base 48: the count, when a pack has replaced the unit's check |
+| `engine: '<name>' writes its <n> sound(s): ... the check before a sound is added is a pack's, which takes more` | Base 48: that check lets one more in, and the sounds go in |
+| `engine: '<name>' writes no sounds: ... the check before a sound is added is a pack's, which takes no more` | Base 48: a warning: that check refuses. Weighed again at the next start |
 | `engine: '<name>' writes no sounds: ...` | Another reason: the folder is the owner's, a sound isn't one the base can write, a file couldn't be written |
 | `engine: '<name>' wrote <n> sound(s) into synth_presets/<name>` | Done for this version. 0 when the folder already held them all |
 | `page: '<pack>' stands in for the engine's page of synth <n>, ...` | Your page went up |
