@@ -1,6 +1,6 @@
 // open-field: the room for packs, as the install page counts it. What a pack file takes of the loader's room (its
 // foot), where the loader would place a set of pack files, and what that leaves: the room's bytes, the most pack files,
-// and the engines and effects the base registers. The page counts the way the door counts before it lets a change go
+// and the engines, drum engines and effects the base registers. The page counts the way the door counts before it lets a change go
 // (module/build_r4c_door.cpp, room_needed), and the door counts the way the loader places the packs at the start
 // (module/build_m4_loader.cpp, run_new). No browser object and no Node API in this file: validate-room.mjs runs the
 // same code as the page.
@@ -23,21 +23,25 @@ export const PACK_ALIGN = 32;
 // validate-room.mjs holds both to those files.
 export const ROOM_FIRST = Object.freeze({ 1: 0x8d2f4234, 2: 0x85000000 });
 
-// How many engines and effects the base registers for all packs together: OP1F_ENGINES_MOST and OP1F_EFFECTS_MOST in
-// module/build_r6e_card.h. The door does not say them, so they are written here; validate-room.mjs holds them to the
-// header. One ask of kind OP1F_ASK_ENGINE (8) on a card is one engine, one of kind OP1F_ASK_EFFECT (7) one effect.
+// How many engines, drum engines and effects the base registers for all packs together: OP1F_ENGINES_MOST,
+// OP1F_DRUM_ENGINES_MOST and OP1F_EFFECTS_MOST in module/build_r6e_card.h. The door does not say them, so they are
+// written here; validate-room.mjs holds them to the header. One ask of kind OP1F_ASK_ENGINE (8) on a card is one engine,
+// one of kind OP1F_ASK_EFFECT (7) one effect, one of kind OP1F_ASK_DRUM_ENGINE (12) on a card of level 8 or later one
+// drum engine (the base takes that kind from level 8 on).
 // The engines: 128 from base 46, 8 before.
 export const ENGINES_MOST = 128;
+// The drum engines: 128 from base 47, 1 before.
+export const DRUM_ENGINES_MOST = 128;
 export const EFFECTS_MOST = 16;
-const ASK_EFFECT = 7, ASK_ENGINE = 8;
+const ASK_EFFECT = 7, ASK_ENGINE = 8, ASK_DRUM_ENGINE = 12, DRUM_ENGINE_LEVEL_LEAST = 8;
 const CARD_MARK = 0x44524143;                       // "CARD"
 const CARD_ASKS_AT = 56, CARD_LEVEL_4_BYTES = 64, ASKS_MOST = 16, ASK_BYTES = 12;   // the card of level 4 and later
 
 // What a pack file takes of the room, from its header (docs/packs.md, "What is in the file"):
-// { name, version, osId, link, body, lists, zeroed, foot, engines, effects }, or null for a file the loader does not
+// { name, version, osId, link, body, lists, zeroed, foot, engines, drums, effects }, or null for a file the loader does not
 // read as a pack of format 3 (the door counts no room for it). foot: the body and the larger of its lists and its zeroed
-// data, the loader's and the door's figure. engines, effects: the asks of those kinds on its card, 0 for a pack with no
-// card, null when the card does not stand where the header says.
+// data, the loader's and the door's figure. engines, drums, effects: the asks of those kinds on its card (drums: its drum
+// engines), 0 for a pack with no card, null when the card does not stand where the header says.
 export function footOf(bytes) {
   if (!(bytes instanceof Uint8Array) || bytes.length < HEADER_BYTES) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -48,13 +52,13 @@ export function footOf(bytes) {
   let name = "";                                     // the pack's name as the loader takes it: printable bytes, up to the first other
   for (let at = 40; at < 56 && bytes[at] >= 0x20 && bytes[at] < 0x7f; at++) name += String.fromCharCode(bytes[at]);
   const asks = asksOf(word, link, body, word(92));
-  return { name, version, osId, link, body, lists, zeroed, foot: body + Math.max(lists, zeroed), engines: asks.engines, effects: asks.effects };
+  return { name, version, osId, link, body, lists, zeroed, foot: body + Math.max(lists, zeroed), engines: asks.engines, drums: asks.drums, effects: asks.effects };
 }
 
-// The engines and effects a card asks for: { engines, effects }, both null when the card or its list of asks does not
-// lie in the body as it should. cardAt: where in the body the card stands (0 for none).
+// The engines, drum engines and effects a card asks for: { engines, drums, effects }, all null when the card or its list
+// of asks does not lie in the body as it should. cardAt: where in the body the card stands (0 for none).
 function asksOf(word, link, body, cardAt) {
-  const none = { engines: 0, effects: 0 }, unread = { engines: null, effects: null };
+  const none = { engines: 0, drums: 0, effects: 0 }, unread = { engines: null, drums: null, effects: null };
   if (!cardAt) return none;
   if (cardAt % 4 || cardAt + 12 > body || word(HEADER_BYTES + cardAt) !== CARD_MARK) return unread;
   const size = word(HEADER_BYTES + cardAt + 4), level = word(HEADER_BYTES + cardAt + 8);
@@ -64,13 +68,14 @@ function asksOf(word, link, body, cardAt) {
   if (!count) return none;
   const at = list - link;                            // the list's address is as linked
   if (count > ASKS_MOST || at < 0 || at % 4 || at + ASK_BYTES * count > body) return unread;
-  let engines = 0, effects = 0;
+  let engines = 0, drums = 0, effects = 0;
   for (let k = 0; k < count; k++) {
     const kind = word(HEADER_BYTES + at + ASK_BYTES * k);
     if (kind === ASK_ENGINE) engines++;
     else if (kind === ASK_EFFECT) effects++;
+    else if (kind === ASK_DRUM_ENGINE && level >= DRUM_ENGINE_LEVEL_LEAST) drums++;
   }
-  return { engines, effects };
+  return { engines, drums, effects };
 }
 
 // The room of the unit's loader, from the door's hello (door.mjs parseHello: its tail, or N1's numbers for a door that
@@ -123,17 +128,17 @@ const at32 = (next, link) => next + ((((link - next) % PACK_ALIGN) + PACK_ALIGN)
 // stays on the unit, the files of the same pack that stand by are counted too, the largest end kept: the loader takes
 // one of them when the placed file's checksum fails. A file made for another firmware (room.osId) takes no room.
 // set: withFacts's answer. room: roomOf's answer (its first address not null).
-// Answers { bytes, placed, unknown, engines, effects, asksKnown }:
+// Answers { bytes, placed, unknown, engines, drums, effects, asksKnown }:
 //   bytes     from the room's first byte to the end of the last pack: what the door holds to the room's bytes
-//   placed    [{ file, pack, version, start, foot, sent, standsBy, engines, effects }] in the loader's order, start
+//   placed    [{ file, pack, version, start, foot, sent, standsBy, engines, drums, effects }] in the loader's order, start
 //             counted from the room's first byte; a file that stands by follows the file placed for its pack
 //   unknown   the names of the files the page does not hold, left out of every figure
-//   engines, effects  the asks of the placed packs; asksKnown false when a file is not known or a card not read
+//   engines, drums, effects  the asks of the placed packs; asksKnown false when a file is not known or a card not read
 export function placeSet(set, room) {
   const taken = set.filter((e) => e.known && e.facts && (room.osId === null || room.osId === undefined || e.facts.osId === room.osId));
   const order = taken.slice().sort((a, b) => before(a.file, b.file));
   const done = new Set(), placed = [];
-  let next = room.first, end = room.first, engines = 0, effects = 0, asksKnown = set.every((e) => e.known);
+  let next = room.first, end = room.first, engines = 0, drums = 0, effects = 0, asksKnown = set.every((e) => e.known);
   for (let oi = 0; oi < order.length; oi++) {
     const e = order[oi];
     if (done.has(e)) continue;
@@ -144,7 +149,7 @@ export function placeSet(set, room) {
     let last = place + foot, after = place + word4(foot);
     placed.push(entryOf(best, place - room.first, false));
     if (best.facts.engines === null) asksKnown = false;
-    else { engines += best.facts.engines; effects += best.facts.effects; }
+    else { engines += best.facts.engines; drums += best.facts.drums; effects += best.facts.effects; }
     for (const k of same) {
       if (k === best) continue;
       const at = at32(next, k.facts.link);
@@ -157,9 +162,9 @@ export function placeSet(set, room) {
     next = after;
     for (const k of same) done.add(k);
   }
-  return { bytes: end - room.first, placed, unknown: set.filter((e) => !e.known).map((e) => e.file), engines, effects, asksKnown };
+  return { bytes: end - room.first, placed, unknown: set.filter((e) => !e.known).map((e) => e.file), engines, drums, effects, asksKnown };
 }
 
 function entryOf(e, start, standsBy) {
-  return { file: e.file, pack: e.facts.name, version: e.facts.version, start, foot: e.facts.foot, sent: e.sent, standsBy, engines: e.facts.engines, effects: e.facts.effects };
+  return { file: e.file, pack: e.facts.name, version: e.facts.version, start, foot: e.facts.foot, sent: e.sent, standsBy, engines: e.facts.engines, drums: e.facts.drums, effects: e.facts.effects };
 }

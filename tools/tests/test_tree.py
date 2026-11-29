@@ -220,6 +220,22 @@ class TheRecipes(unittest.TestCase):
         self.assertIn("ENGINES = OP1F_ENGINES_MOST,", text("module", "build_r6d_engines.cpp"))
         self.assertIn("MORE = OP1F_MEMORY_MORE,", text("module", "build_r5_memory.cpp"))
 
+    def test_every_copy_of_the_count_of_drum_engines_is_the_same(self):
+        # Since base 47: the drum engines of packs the base registers in all: the header for pack makers, the drum unit's
+        # own count, the build's check and the install page's room all say one number.
+        def one(pattern, *parts):
+            found = re.findall(pattern, text(*parts), re.M)
+            self.assertEqual(len(found), 1, "%s: %s" % ("/".join(parts), pattern))
+            return int(found[0])
+        counts = {
+            "module/build_r6e_card.h": one(r"\bOP1F_DRUM_ENGINES_MOST = (\d+)\b", "module", "build_r6e_card.h"),
+            "module/build_r21_drum.cpp": one(r"\bDRUMS = (\d+),", "module", "build_r21_drum.cpp"),
+            "tools/pack_build.py": one(r"^DRUM_ENGINES_MOST = (\d+)\b", "tools", "pack_build.py"),
+            "builder/room.mjs": one(r"^export const DRUM_ENGINES_MOST = (\d+);", "builder", "room.mjs"),
+        }
+        self.assertEqual(len(set(counts.values())), 1, counts)
+        self.assertTrue(1 <= counts["module/build_r6e_card.h"] <= 255, counts)
+
     def test_the_drum_s_pick_is_a_place_of_the_profile_with_the_synth_s_pick_s_sum(self):
         """The drum's engine pick begins with the same eight bytes as the synth's: one sum, two places, each its own room."""
         profile = load(PROFILE)
@@ -291,8 +307,14 @@ int main() {
         for name in ("dbox", "sampler", "drum sampler"):
             with self.assertRaisesRegex(ValueError, "unit's own drum engines"):
                 pb.drum_page_of_card(1, {"kind": "drum engine", "name": name, "shown": None}, [])
-        with self.assertRaisesRegex(ValueError, "twice"):
-            pb.drum_page_of_card(2, {"kind": "drum engine", "name": "chop2", "shown": None}, [ask])
+        second = pb.drum_page_of_card(2, {"kind": "drum engine", "name": "chop2", "shown": None}, [ask])     # base 47: several a card
+        self.assertEqual(second, (12, "chop2", 0, {"shown": None}, {}))
+        with self.assertRaisesRegex(ValueError, "its name is an earlier drum engine's \\(ask 1 of the card"):
+            pb.drum_page_of_card(3, {"kind": "drum engine", "name": "chop", "shown": None}, [ask, second])
+        many = [(12, "d%d" % n, 0, {"shown": None}, {}) for n in range(pb.DRUM_ENGINES_MOST)]
+        with self.assertRaisesRegex(ValueError, "the base takes %d drum engines of packs already" % pb.DRUM_ENGINES_MOST):
+            pb.drum_page_of_card(len(many) + 1, {"kind": "drum engine", "name": "one_more", "shown": None}, many)
+        self.assertEqual(pb.drum_page_of_card(len(many), {"kind": "drum engine", "name": "last", "shown": None}, many[:-1])[1], "last")
         with self.assertRaisesRegex(ValueError, "which such an ask has not"):
             pb.drum_page_of_card(1, {"kind": "drum engine", "name": "chop", "shown": None, "listed": True}, [])
         self.assertEqual(pb.DRUM_PAGE_MARK, "op1f_drum_engine_1")

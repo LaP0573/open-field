@@ -461,8 +461,9 @@ ASK_KEYS_6[7] = ASK_KEYS_6[7] + ("layer",)
 # drum's engine list that rides the drum sampler ({"kind": "drum engine", "name": ..., "shown": a function's symbol or
 # null}; OP1F_ASK_DRUM_ENGINE, its table the head, 28 bytes, flags 0): picked, the pack's page stands on T1. No new level:
 # a card with it names the mark op1f_drum_engine_1 in a word behind its level's, so that a base before 43 leaves it out.
-# One a card (one pack of all holds it: the first by file name).
+# Since base 47: up to DRUM_ENGINES_MOST of all packs together, several on one card allowed, each of a name of its own.
 DRUM_PAGE, DRUM_PAGE_LEVEL_LEAST = 12, 8                        # OP1F_ASK_DRUM_ENGINE, the level it needs
+DRUM_ENGINES_MOST = 128                                         # drum engines of packs in all, OP1F_DRUM_ENGINES_MOST: 1 before base 47
 DRUM_PAGE_MARK = "op1f_drum_engine_1"                           # the mark of a base that adds a pack's engine to the drum's list
 STOCK_DRUM_ENGINES = ("dbox", "drum", "drums", "sampler", "drum sampler", "drum_sampler", "synth")   # names the base refuses a drum engine
 KIND_WORDS_6[DRUM_PAGE] = "drum engine"
@@ -1806,7 +1807,8 @@ def lfo_of_card(number, ask, earlier):
 
 
 def drum_page_of_card(number, ask, earlier):
-    """Since base 43: the ask of a drum engine (kind OP1F_ASK_DRUM_ENGINE): (12, name, 0, {"shown"}, {})."""
+    """Since base 43: the ask of a drum engine (kind OP1F_ASK_DRUM_ENGINE): (12, name, 0, {"shown"}, {}). Since base 47 a
+    card may ask for several, each of a name of its own, DRUM_ENGINES_MOST at most."""
     name = ask.get("name")
     said = "Ask %d of the card, the drum engine %r" % (number, name)
     unknown = sorted(set(ask) - set(ASK_KEYS_6[DRUM_PAGE]))
@@ -1817,8 +1819,11 @@ def drum_page_of_card(number, ask, earlier):
         raise ValueError("%s: its name is not in order: one to fifteen characters of a-z, 0-9, ' ', '-' and '_'" % said)
     if name in STOCK_DRUM_ENGINES:
         raise ValueError("%s: the name is one of the unit's own drum engines (%s); the base refuses it" % (said, ", ".join(STOCK_DRUM_ENGINES)))
-    if any(other[0] == DRUM_PAGE for other in earlier):
-        raise ValueError("%s: the card asks for a drum engine twice; one pack holds it, once" % said)
+    for other_number, other in enumerate(earlier, 1):       # since base 47: several a card, each of its own name
+        if other[0] == DRUM_PAGE and other[1] == name:
+            raise ValueError("%s: its name is an earlier drum engine's (ask %d of the card registers it first); the base refuses it" % (said, other_number))
+    if sum(1 for other in earlier if other[0] == DRUM_PAGE) >= DRUM_ENGINES_MOST:
+        raise ValueError("%s: the base takes %d drum engines of packs already; it sets this one aside" % (said, DRUM_ENGINES_MOST))
     if not a_symbol(ask.get("shown")):
         raise ValueError("%s: its shown is the symbol of a function of the pack, or null: %r" % (said, ask["shown"]))
     return DRUM_PAGE, name, 0, {"shown": ask.get("shown")}, {}
@@ -2623,8 +2628,8 @@ def ask_tables_6(data, level, layered=None, waved=None):
 
 def drum_page_table(fields, body, size, what, earlier):
     """Since base 43: the table of a drum engine read from a pack file as linked, as the base holds it (a head of at least
-    28 bytes, its name in order and none of the unit's own, flags 0, its shown the pack's own). Answers (12, size, what, ask or None, what
-    is not in order or None)."""
+    28 bytes, its name in order and none of the unit's own, flags 0, its shown the pack's own; since base 47 several a card, of
+    names of their own, DRUM_ENGINES_MOST at most). Answers (12, size, what, ask or None, what is not in order or None)."""
     first, span = linked_at(fields, 0), fields["body_bytes"] + fields["bss_bytes"]
     table = TABLE_BYTES_6[DRUM_PAGE]
     if not what or size < table or size > ASK_BYTES_MOST or what % 4 or not (first <= what and what + table <= first + span):
@@ -2642,8 +2647,10 @@ def drum_page_table(fields, body, size, what, earlier):
         wrong = "its name is one the drum's engine list already shows"
     elif flags:
         wrong = "it has a flag this base does not know"
-    elif any(o[0] == DRUM_PAGE and o[3] is not None and o[4] is None for o in earlier):
-        wrong = "a second ask of a drum engine"
+    elif any(o[0] == DRUM_PAGE and o[3] is not None and o[4] is None and o[3][1] == name for o in earlier):     # since base 47: several a card
+        wrong = "its name is one the drum's engine list already shows"
+    elif sum(1 for o in earlier if o[0] == DRUM_PAGE and o[3] is not None and o[4] is None) >= DRUM_ENGINES_MOST:
+        wrong = "the base takes %d drum engines of packs already" % DRUM_ENGINES_MOST
     elif shown and (not first <= shown < first + span or shown & 1):
         wrong = "its shown does not lie in its pack on an even address"
     return (DRUM_PAGE, size, what, ask, wrong)

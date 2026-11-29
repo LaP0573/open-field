@@ -1993,7 +1993,7 @@ extern "C" const unsigned op1f_sample_1 OP1F_NAMED("op1f_sample_1");
 // A pack may add an engine of its own to the drum's engine list (shift and T1 in the drum's mode), as level 9 lets a
 // pack add a synth engine that rides dsynth. A drum engine rides the unit's drum sampler and makes no sound of its own:
 // the drum sampler plays on under it (the kit, its sample, the keys' points, the saving and loading of the kit stay the
-// unit's), and the engine is the pack's page on T1 and a name in the list and in the sound's file. One ask of kind
+// unit's), and the engine is the pack's page on T1 and a name in the list and in the sound's file. An ask of kind
 // OP1F_ASK_DRUM_ENGINE, on a card of level 8 or later. The owner meets it so:
 //   - the engine's name stands in the drum's engine list among the unit's own (dbox, the drum sampler), where the unit
 //     sorts it by its name, as a pack's synth engine stands in the synth's;
@@ -2009,14 +2009,23 @@ extern "C" const unsigned op1f_sample_1 OP1F_NAMED("op1f_sample_1");
 //   - the sound's file keeps the engine's name in the base's member op1f_engine, as a synth sound's does; loaded again,
 //     the sound rides the engine again. Without the pack, or on a stock unit, the same file loads as the drum sampler
 //     with its kit and its keys' points.
-// Only one pack holds the drum engine: the first card in the list's order (the packs' file names) with such an ask. The
-// ask of any other card is left aside with a line, and that pack runs without it.
+// Base 47: the base registers up to OP1F_DRUM_ENGINES_MOST drum engines of packs in all (1 before, the first card's).
+// Any card may hold one, or several on one card, each ask an engine with its own name. They are registered in the
+// list's order (the packs' file names) and each card's asks in theirs, as ids 32 to 159 of the drum's catalog; each
+// drum sound rides one of them at a time, and another one picked on it takes its place. An ask whose name the drum's
+// engine list already shows (one of the unit's own, or an engine registered before it), or one past the most, is left
+// aside with a line, and that pack runs without it. MIDI's CC 111 reaches the ids up to 127 only: the first 96.
 //
 // The kind of ask a base 43 knows beside the earlier ones, for a card of level 8 or later. A base that does not know it
 // (42 or earlier) leaves the ask aside, with its line for kinds it does not know, and uses the card.
 //   OP1F_ASK_DRUM_ENGINE  a drum engine: what `what` points at is an Op1fDrumEngine
 #define OP1F_BUILD_R21_DRUM_H
 enum { OP1F_ASK_DRUM_ENGINE = 12 };   // after OP1F_ASK_LFO (11); 9 stays proposed for files per tape
+
+// The limit:
+//   OP1F_DRUM_ENGINES_MOST  how many drum engines the packs may register in all: base 47: 128 drum engines of packs in
+//                           all, 1 before
+enum { OP1F_DRUM_ENGINES_MOST = 128 };
 
 // A drum engine: what its ask points at; its `bytes` 28 at base 43 (a later base may read more).
 //   head  level 5's head: `name` is the engine's name in the drum's engine list and in the sound's file, and what the
