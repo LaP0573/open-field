@@ -199,15 +199,18 @@ class TheRecipes(unittest.TestCase):
 
     def test_every_copy_of_the_count_of_engines_is_the_same(self):
         # The engines of packs the base registers in all: the header for pack makers, the header the engines unit reads,
-        # the memory unit's own blocks for them, the build's check and the install page's room all say one number.
+        # the base's own blocks for them (base 47: the blocks it may hold at once, less the effects' at the instrument
+        # and the master and the runs'), the build's check and the install page's room all say one number.
         def one(pattern, *parts):
             found = re.findall(pattern, text(*parts), re.M)
             self.assertEqual(len(found), 1, "%s: %s" % ("/".join(parts), pattern))
             return int(found[0])
+        effects = one(r"\bOP1F_EFFECTS_MOST = (\d+)\b", "module", "build_r6e_card.h")
+        runs = one(r"\bRACKS = (\d+),", "module", "build_r6d_effects.cpp")
         counts = {
             "module/build_r6e_card.h": one(r"\bOP1F_ENGINES_MOST = (\d+)\b", "module", "build_r6e_card.h"),
             "module/build_r6_card.h": one(r"\bOP1F_ENGINES_MOST = (\d+)\b", "module", "build_r6_card.h"),
-            "module/build_r5_memory.cpp": one(r"\bENGINES = (\d+), OWN = MORE \+ ENGINES\b", "module", "build_r5_memory.cpp"),
+            "module/build_r5_base.h": one(r"\bOP1F_MEMORY_MORE = (\d+)\b", "module", "build_r5_base.h") - 2 * effects - runs,
             "tools/pack_build.py": one(r"^ENGINE_VALUES_MOST, ENGINE_CYCLES_MOST, ENGINE_VOICE_MOST, ENGINES_MOST = \d+, \d+, 1 << 20, (\d+)\b",
                                        "tools", "pack_build.py"),
             "builder/room.mjs": one(r"^export const ENGINES_MOST = (\d+);", "builder", "room.mjs"),
@@ -215,6 +218,47 @@ class TheRecipes(unittest.TestCase):
         self.assertEqual(len(set(counts.values())), 1, counts)
         self.assertTrue(1 <= counts["module/build_r6e_card.h"] <= 255, counts)
         self.assertIn("ENGINES = OP1F_ENGINES_MOST,", text("module", "build_r6d_engines.cpp"))
+        self.assertIn("MORE = OP1F_MEMORY_MORE,", text("module", "build_r5_memory.cpp"))
+
+    def test_every_copy_of_the_count_of_effects_is_the_same(self):
+        # Since base 49: the effects of packs the base registers in all: the header for pack makers, the header the
+        # effects unit is compiled with and base 28's, the effects unit's own count and the install page's room all say
+        # one number; the base's own blocks (two an effect, one a run, one an engine) are the memory unit's count.
+        def one(pattern, *parts):
+            found = re.findall(pattern, text(*parts), re.M)
+            self.assertEqual(len(found), 1, "%s: %s" % ("/".join(parts), pattern))
+            return int(found[0])
+        counts = {
+            "module/build_r6e_card.h": one(r"\bOP1F_EFFECTS_MOST = (\d+)\b", "module", "build_r6e_card.h"),
+            "module/build_r6_card.h": one(r"\bOP1F_EFFECTS_MOST = (\d+)\b", "module", "build_r6_card.h"),
+            "module/build_r5_card.h": one(r"\bOP1F_EFFECTS_MOST = (\d+)\b", "module", "build_r5_card.h"),
+            "builder/room.mjs": one(r"^export const EFFECTS_MOST = (\d+);", "builder", "room.mjs"),
+        }
+        self.assertEqual(len(set(counts.values())), 1, counts)
+        effects = counts["module/build_r6e_card.h"]
+        self.assertTrue(1 <= effects <= 255, counts)
+        self.assertIn("EFFECTS = OP1F_EFFECTS_MOST,", text("module", "build_r6d_effects.cpp"))
+        runs = one(r"\bRACKS = (\d+),", "module", "build_r6d_effects.cpp")
+        engines = one(r"\bOP1F_ENGINES_MOST = (\d+)\b", "module", "build_r6e_card.h")
+        more = one(r"\bOP1F_MEMORY_MORE = (\d+)\b", "module", "build_r5_base.h")
+        self.assertEqual(more, 2 * effects + runs + engines, (more, effects, runs, engines))
+        self.assertIn("MORE = OP1F_MEMORY_MORE,", text("module", "build_r5_memory.cpp"))
+
+    def test_every_copy_of_the_count_of_drum_engines_is_the_same(self):
+        # Since base 47: the drum engines of packs the base registers in all: the header for pack makers, the drum unit's
+        # own count, the build's check and the install page's room all say one number.
+        def one(pattern, *parts):
+            found = re.findall(pattern, text(*parts), re.M)
+            self.assertEqual(len(found), 1, "%s: %s" % ("/".join(parts), pattern))
+            return int(found[0])
+        counts = {
+            "module/build_r6e_card.h": one(r"\bOP1F_DRUM_ENGINES_MOST = (\d+)\b", "module", "build_r6e_card.h"),
+            "module/build_r21_drum.cpp": one(r"\bDRUMS = (\d+),", "module", "build_r21_drum.cpp"),
+            "tools/pack_build.py": one(r"^DRUM_ENGINES_MOST = (\d+)\b", "tools", "pack_build.py"),
+            "builder/room.mjs": one(r"^export const DRUM_ENGINES_MOST = (\d+);", "builder", "room.mjs"),
+        }
+        self.assertEqual(len(set(counts.values())), 1, counts)
+        self.assertTrue(1 <= counts["module/build_r6e_card.h"] <= 255, counts)
 
     def test_the_drum_s_pick_is_a_place_of_the_profile_with_the_synth_s_pick_s_sum(self):
         """The drum's engine pick begins with the same eight bytes as the synth's: one sum, two places, each its own room."""
@@ -287,8 +331,14 @@ int main() {
         for name in ("dbox", "sampler", "drum sampler"):
             with self.assertRaisesRegex(ValueError, "unit's own drum engines"):
                 pb.drum_page_of_card(1, {"kind": "drum engine", "name": name, "shown": None}, [])
-        with self.assertRaisesRegex(ValueError, "twice"):
-            pb.drum_page_of_card(2, {"kind": "drum engine", "name": "chop2", "shown": None}, [ask])
+        second = pb.drum_page_of_card(2, {"kind": "drum engine", "name": "chop2", "shown": None}, [ask])     # base 47: several a card
+        self.assertEqual(second, (12, "chop2", 0, {"shown": None}, {}))
+        with self.assertRaisesRegex(ValueError, "its name is an earlier drum engine's \\(ask 1 of the card"):
+            pb.drum_page_of_card(3, {"kind": "drum engine", "name": "chop", "shown": None}, [ask, second])
+        many = [(12, "d%d" % n, 0, {"shown": None}, {}) for n in range(pb.DRUM_ENGINES_MOST)]
+        with self.assertRaisesRegex(ValueError, "the base takes %d drum engines of packs already" % pb.DRUM_ENGINES_MOST):
+            pb.drum_page_of_card(len(many) + 1, {"kind": "drum engine", "name": "one_more", "shown": None}, many)
+        self.assertEqual(pb.drum_page_of_card(len(many), {"kind": "drum engine", "name": "last", "shown": None}, many[:-1])[1], "last")
         with self.assertRaisesRegex(ValueError, "which such an ask has not"):
             pb.drum_page_of_card(1, {"kind": "drum engine", "name": "chop", "shown": None, "listed": True}, [])
         self.assertEqual(pb.DRUM_PAGE_MARK, "op1f_drum_engine_1")

@@ -54,7 +54,7 @@ The tool generates an `Op1fEffect` struct:
 | `reset` | `reset` | Clears instance memory on the display thread. May be null |
 | `params` | `count`, `params` | 1 to 4 parameters, mapped to the four knobs |
 
-**Name constraints.** The name cannot match any of the eleven built-in effects: `delay`, `grid`, `punch`, `phone`, `spring`, `mother`, `nitro`, `cwo`, `vocoder`, `terminal`, `fazer`. **If two packs register the same name, the pack whose filename sorts earlier keeps it**, and the later ask is ignored with a log message; the rest of that pack still runs. Up to 16 pack effects can be registered in total; the 17th and beyond are ignored.
+**The name.** Not one of the unit's own eleven: `delay`, `grid`, `punch`, `phone`, `spring`, `mother`, `nitro`, `cwo`, `vocoder`, `terminal`, `fazer`. **Where two packs ask for the same name, the earlier file keeps it**, in the order of the files' names, and the later ask is left aside with a line. Your pack still runs without it. 128 effects of packs in all; the 129th and later are left aside. Before base 49 it was 16.
 
 **List order and numbering.** The firmware sorts effect lists alphabetically by name, so pack effects appear interspersed with built-in ones (`crush` before `cwo`, `ping` between `phone` and `punch`). At each boot, the base assigns each pack effect an ID starting at 15 (built-in effects use lower IDs), ordered by pack filename and then ask order within each card. Any pack that persists an effect selection must store its name, never its numeric ID.
 
@@ -101,7 +101,7 @@ Each effect defines 1 to 4 parameters. Parameter 1 maps to the **blue** knob, 2 
 | `playing` | Non-zero while tape playback is running |
 | `state` | Pointer to this instance's working memory, or `0` if `state_bytes` is 0 |
 
-The block struct is valid only for the duration of the call. Never store pointers to the struct or its audio buffers.
+The block lives for the call only. Never keep it, or the buffers' addresses, or `state`: your memory is yours while the base hands it to you, in `process` and in `reset`. From base 47 it goes to another effect once nothing plays yours there.
 
 **Audio-thread rules match level 6 in full.** Do not allocate memory, access files, block, log, or call firmware functions. Avoid non-power-of-two integer division, 64-bit multiplication, and floating-point arithmetic. **Saturate every sum to full scale.** Stack usage is capped at 1 KiB (`OP1F_STAGE_STACK_MOST`), so store delay lines in `state`, never on the stack. Among base helpers, `process` may call only `op1f_memory`, `op1f_stage`, `op1f_mask`, `op1f_unmask`, and `op1f_rack_run`. To log diagnostic events, increment counters in `process` and log them from your frame function.
 
@@ -143,10 +143,12 @@ static inline int add_held(int a, int b) {
 
 `state_bytes` specifies the working memory required per instance, up to 8 MiB (`OP1F_EFFECT_STATE_MOST`). You do not need a separate memory ask; the base allocates it from the level 6 working-memory pool within its limits (starting in base 41: spare memory first, then up to 16 MiB of the firmware heap while keeping 8 MiB free; before base 41: 16 MiB total across all packs, keeping 8 MiB free):
 
-- **One allocation for the active patch** (shared across all synth and drum slots, since only one plays at a time) and **one for the master bus**, each allocated on first use.
-- **One allocation per hosted slot** when another pack runs your effect (see below), allocated on first request. Once no slot runs it, the base can recycle it for another hosted slot of the same effect, zeroing it again first.
+- **One block for the sound that plays** (every synth and drum sound shares it, since only one plays at a time), and **one for the master**, each the first time your effect plays there, and again after it was given back (below).
+- **One for each place another pack runs your effect at** (below), the first time it asks. Once no place runs it any more, the base may hand it on to the next place that asks for your effect, cleared to 0 again first.
 
-Each allocation is zeroed incrementally across display frames at 256 KiB per frame; the instance passes audio dry until zeroing finishes. Memory is never freed back to the heap. **If allocation fails**, the base logs the reason, the instance passes audio dry, and its page displays `no room`. If `state_bytes` is 0, `state` is `0`.
+Each is cleared to 0 over the frames after it's taken, a quarter of a megabyte a frame, and the place passes the sound dry until it's handed over. **When it's refused**, the log says why, that place passes the sound dry, and your page says `no room`. `state` is 0 when you asked none.
+
+**From base 47 a block is given back** once nothing rides your effect there: the sound's block once no synth or drum sound rides it, the master's once the master rides another effect, and a run's when another effect takes the run over and the memory does not fit it (a run's memory that fits is handed on, cleared again, as before). The base waits about a second and a half first (1,024 blocks of the sound), so a pick that comes straight back finds your memory as it was. After that, the next ride takes a block anew: cleared to 0, and `reset` is called before its first block, as at the first ride. So the unit's lists can be browsed for as long as the owner likes: the effects the cursor passed over give their memory back. A refusal holds until nothing rides your effect there; the next ride asks again. Before base 47 a block was kept to the end of the session, and the base had 16 of them for every pack's effects and engines together (base 46: and one an engine).
 
 ## Starting anew: `fresh` and `reset`
 
@@ -300,34 +302,37 @@ Places are formatted as `synth 1`–`synth 8`, `drum 1`–`drum 8`, and `the mas
 
 | Line prefix | Meaning |
 | --- | --- |
-| `effect: '<name>' of '<pack>' stands on <effect>, entry <n> of the lists, <c> cycles a block declared` | Effect registered in the lists (logged once per boot) |
-| `effect: '<name>' of '<pack>' is left aside: ...` | Registration rejected: invalid name, underlying effect, cycle budget, or table, or already at the 16-effect limit |
-| `effect: the knob rows of <effect>: ...` | Knob ranges of the underlying built-in effect, as held by the firmware (logged once per boot) |
-| `effect: <place> rides '<name>'` | Effect selected at `<place>`, or restored there at boot |
-| `effect: <place> rides nothing now: ...` | Effect detached: another effect was selected, a patch without it was loaded, or the firmware replaced it |
-| `effect: <place> rides '<name>', whose pack is not here: ...` | Saved patch or master bus references an uninstalled effect pack; plays dry |
-| `effect: '<name>' has <bytes> bytes for <place> at ...` | Working memory allocated for `<place>` |
-| `effect: '<name>' has no room for <place>: ...` | Working memory allocation failed and why |
-| `effect: '<name>' this period: ...` | Periodic timing summary (rate-limited): call count, peak cycles, average cycles, and overrun count |
-| `effect: '<name>' at <place> is switched off until ...: ...` | Cycle limit exceeded (single spike or overrun count in one second). Suffix is `an effect is picked there again` for a patch or master, or `it is picked there again` for a hosted slot |
-| `effect: '<name>' value <n> '<value>' stands at <v>: the knob row of <effect> has no span` | Underlying stock knob has zero span, so parameter stays fixed at `start` |
-| `effect: <place> waited <n> frames for the loaded sound's <effect>, which did not come: ...` | Warning: a patch was loaded onto a slot (for example over MIDI to a non-visible slot) and the firmware never applied it; the base reads the slot's current state |
+| `effect: '<name>' of '<pack>' stands on <effect>, entry <n> of the lists, <c> cycles a block declared` | Your effect is in the lists, once a start |
+| `effect: <k> more in the unit's lists of effects, ids <a> to <b>, from '<x>' to '<y>'` | The effects past the 16th, in one line (from base 49; the first 16 get one line each), so that many effects do not push the start's first lines out of the log's file |
+| `effect: '<name>' of '<pack>' is left aside: ...` | Why not: its name, what it stands on, its cost, its table, or that the base takes 128 effects of packs already (before base 49, that it would be the seventeenth) |
+| `effect: the knob rows of <effect>: ...` | The four knobs' ranges of the effect yours stands on, as the unit holds them, once a start |
+| `effect: <place> rides '<name>'` | Your effect was picked there, or found there at a start |
+| `effect: <place> rides nothing now: ...` | It isn't there any more: another effect was picked, a sound without it was loaded, or the unit put another effect there |
+| `effect: <place> rides '<name>', whose pack is not here: ...` | A sound or the master saved with an effect whose pack is away: it plays dry |
+| `effect: '<name>' has <bytes> bytes for <place> at ...` | Your working memory for that place |
+| `effect: '<name>' has no room for <place>: ...` | Why not: the reason of the memory unit's line before it |
+| `memory: <name> for <place> is given <bytes> bytes at ...` | The block for that place, new; `... again, a block of <n> bytes given back` when it is one given back before (base 47) |
+| `memory: <name> for <place> gives back <bytes> bytes at ...` | Nothing rides your effect there any more (base 47) |
+| `effect: '<name>' this period: ...` | Through the base's quiet gate: calls, the most cycles, the average, and calls over what you declared |
+| `effect: '<name>' at <place> is switched off until ...: ...` | The call that went too far, or how many went over in one second, against what you declared. Until `an effect is picked there again` at a sound or the master, `it is picked there again` at another pack's place |
+| `effect: '<name>' value <n> '<value>' stands at <v>: the knob row of <effect> has no span` | A knob of the effect yours stands on doesn't move, so that value stays at its `start` |
+| `effect: <place> waited <n> frames for the loaded sound's <effect>, which did not come: ...` | A warning: a sound was loaded onto a slot and the unit never applied it there (a sound sent over MIDI to a slot that isn't shown, say). The base reads the slot as it stands |
 
 ## Limits, in one place
 
 | Limit | Value |
 | --- | --- |
-| Pack effects | 16 total, numbered 15 to 30 |
-| Visibility | Built-in effect lists for every synth/drum patch and the master bus, sorted alphabetically with stock effects |
-| Name | 1 to 15 characters from `a`-`z`, `0`-`9`, space, `-`, `_`; cannot match the 11 built-in effects |
-| Underlying stock effects | `delay`, `grid`, `punch`, `phone`, `spring`, `nitro`, `cwo`, `terminal` |
-| Parameters | 1 to 4, range span at most 65,535 |
-| Declared cost | 1 to 84,000 cycles per call |
-| Disable threshold | 8 calls in 1 second exceeding both `2 × cycles` and `cycles + 20,000`, or 1 call exceeding 290,000 cycles |
-| Stack | 1 KiB per `process` call, including callees |
-| Working memory | Up to 8 MiB per instance, allocated from the level 6 pool within its limits ([level 6](level-6.md#limits-in-one-place)) |
-| Built-in slots running concurrently | 2: the active patch and the master bus (in addition to hosted slots) |
-| Hosted slots per host pack | 8 (`which` 0 to 7) |
+| Effects of packs | 128 in all, numbered 15 to 142 (16 before base 49, numbered 15 to 30) |
+| Where they show | In the unit's lists of effects, for every sound and the master, among the unit's own by name |
+| A name | 1 to 15 characters of `a`-`z`, `0`-`9`, space, `-`, `_`. None of the unit's eleven |
+| What it stands on | `delay`, `grid`, `punch`, `phone`, `spring`, `nitro`, `cwo`, `terminal` |
+| Values | 1 to 4, a range of at most 65,535 |
+| Declared cost | 1 to 84,000 cycles a call |
+| Switched off | Eight calls in one second over twice the declared cost and over the declared cost plus 20,000, or one call over 290,000 |
+| Stack | 1 KiB a call of `process`, with whatever it calls |
+| Working memory | Up to 8 MiB a place, from level 6's working memory and inside its limits ([level 6](level-6.md#limits-in-one-place)) |
+| Places that play at once | Two: the sound that plays and the master, besides those other packs run it at |
+| Your own places for other packs' effects | 8 (`which` 0 to 7) |
 
 ## How `ping` works
 

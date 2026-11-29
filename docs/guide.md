@@ -144,7 +144,7 @@ The loader determines pack count and memory limits:
 
 All `.pack` files work unmodified on both loaders.
 
-**Checking memory usage**: when connected to the install page, the packs section shows a usage bar of current loader memory placement, total used/free space, and pack/engine/effect counts against device limits (the base supports up to 128 custom engines and 16 custom effects across all packs). When changes are queued, a second bar previews the result and turns red if the selection won't fit.
+**Checking memory usage**: when connected to the install page, the packs section shows a usage bar of current loader memory placement (each pack in its own colour, the same in both bars and in the list below them; the base is grey) and total used/free space. When changes are queued, a second bar previews the result: a pack being added is hatched in white, and a pack being removed is hatched in red in the first bar. If the selection won't fit, its line turns red: your OP-1 would refuse that change, so untick a pack or two before you send. Below the bars come each pack's memory, largest first, and the pack file, engine, drum engine and effect counts against device limits (the base supports up to 128 custom engines, 128 drum engines and 128 custom effects across all packs).
 
 Pack memory usage reflects loaded code, data, and zero-initialized RAM—not raw file size or embedded SVG artwork instructions. The page identifies installed packs by SHA-256 against the catalog, `base.pack`, and locally selected files; unrecognized files show `room not known` and totals display `at least`.
 

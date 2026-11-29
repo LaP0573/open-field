@@ -1,6 +1,6 @@
 # The Base Pack
 
-**The base** (`base.pack`) is the shared pack that every other pack depends on. It lives in `user/pk` on the unit alongside other `.pack` files and provides the common API used by all packs, with no pack-specific logic: per-frame callbacks, SVG graphics, custom UI pages with key and knob input, disk folders and files, and dynamic text (levels 1–3, covered on this page), followed by canvas drawing and stacked pages (level 4), custom sequencers and note monitoring (level 5), audio insertion stages and working memory (level 6), values persisted inside stock tape and preset files (level 7), custom effects in the stock effect lists (level 8), custom synth engines in the stock engine list (level 9), and live modulated parameter values (level 10), each documented on its own page. Beyond level 10, newer features use dedicated capability marks rather than new levels: held pages and dirty-rectangle redraws (bases 33 and 36), effect and LFO layers (bases 35 and 37), dropping lifted tape clips into a custom synth engine's sample slot (base 39), expanded working memory backed by spare RAM (base 41), and a custom drum engine (base 43).
+**The base** is the shared pack every other pack relies on: the file `base.pack`, in the folder `user/pk` of the unit like any pack file. It holds the interface every pack uses, ours and yours alike, and nothing made for one pack: a call every frame, pictures, a page of its own with keys and knobs, folders and files on the unit's disk, and text on its page (levels 1 to 3, on this page), then painting and pages that stack (level 4), a sequencer of a pack's own and the notes heard (level 5), a place in the sound and working memory (level 6), values kept in the unit's own tapes and sounds (level 7), an effect of a pack's own in the unit's lists of effects (level 8), a synth engine of a pack's own in the unit's list of engines (level 9), and the value as the sound plays it (level 10), each on a page of its own. After level 10 come parts with a mark of their own instead of a level: a page that holds its picture or redraws only its changed parts (bases 33 and 36), layers, rows of a pack's own in the unit's lists of effects and LFOs (bases 35 and 37), a cut the tape has lifted, dropped into the sample of a sound that plays a pack's engine (base 39), more working memory, from the unit's spare memory (base 41), and a wave an LFO layer may carry, called once a block to move an effect's or an engine's values (base 47). This page says what it offers, how a pack asks for it, and what it does not offer yet.
 
 The base is a standard pack ([packs](packs.md)), built from `packs/base.json`. Two things make it special: **every unit running open-field requires it**, and its release string is shown on the boot screen. Without `base.pack`, no card-based pack runs and the boot screen displays `1.7.3 stock (4 need base)`.
 
@@ -69,17 +69,22 @@ Starting with base 33, new capabilities are added without incrementing the level
 
 | Base | Additions | Capability mark |
 | --- | --- | --- |
-| 33 | [Held pages](held-page.md): skips full SVG redraw on the next frame so the pack can repaint only changed areas | `op1f_hold_1` |
-| 34 | Exposes unit logs in USB disk mode under `logs` ([methods](methods.md), "The log"); requires no opt-in from packs | none |
-| 35 | [Layers](layers.md): registers a pack's effect or LFO as a row in the stock lists, riding on top of a stock effect or LFO that continues running underneath; also opens the effect list on the active custom effect's row | `op1f_layer_1` |
-| 36 | [Partial redraws on held pages](held-page.md#redrawing-only-the-parts-that-changed-base-36): lets a pack specify dirty rectangles and which SVG subtrees to redraw within them | `op1f_parts_1` |
-| 37 | [LFO layers on drum sounds](layers.md#an-lfo-layer) when opted in | none (`op1f_layer_start` handles drum slots) |
-| 38 | Re-enables effects disabled for excessive CPU time once re-selected; releases embedded effect instances when no longer active ([level 8](level-8.md)); sets `canvas` to 0 while the base's own top page is open ([level 4](level-4.md)) | none |
-| 39 | [Engine sample support](sample.md): lets a synth sound using a pack's engine receive a lifted tape clip as its sample (persisted across reboots), and allows reading any synth or drum sound's sample | `op1f_sample_1` |
-| 40 | Prepares for loader N2 (higher pack count and memory pool): reads loader metadata from N2 and exports a 128-slot card list ([below](#base-40-and-the-next-loader)). Under N1, behaves like base 39 except that non-growing changes are allowed even when `user/pk` exceeds the file limit | none |
-| 41 | [Expanded working memory](level-6.md#working-memory): allocates from spare RAM before falling back to the OS heap; raises limits to 32 MiB per allocation and 64 allocations total | `op1f_memory_2` (import only if these higher limits are required) |
-| 42 | Serves up to 128 cards from N2's extended card list ([below](#base-40-and-the-next-loader)). Under N1, behaves like base 41 | none |
-| 43 | [Custom drum engine](drum-engine.md): registers a pack's engine in the drum engine list riding the drum sampler; when selected, its page appears on T1 with first priority on keys and knobs, and the drum preset stores its name (single-pack limit) | `op1f_drum_engine_1` |
+| 33 | [A page that holds its picture](held-page.md): the unit draws nothing of the page in the next frame, and the pack repaints what changed | `op1f_hold_1` |
+| 34 | The unit's logs in the disk mode, in a folder `logs` ([methods](methods.md), "The log"). Nothing for a pack to ask | none |
+| 35 | [Layers](layers.md): an effect or an LFO kind of the pack's own as a row in the unit's own lists, riding over the unit's own effect or LFO, which plays under it as always. And for every pack's effect, the list opens on its row | `op1f_layer_1` |
+| 36 | [A held page whose changed parts are drawn again](held-page.md#redrawing-only-the-parts-that-changed-base-36): the pack names the rectangles that changed and the parts of its picture there | `op1f_parts_1` |
+| 37 | [Drum sounds ride an LFO layer](layers.md#an-lfo-layer) too, when it says so | none: `op1f_layer_start` answers for a drum's place |
+| 38 | An effect switched off for its cost plays again after a new pick, and the runs of effects inside packs are handed on once no place runs them ([level 8](level-8.md)); no canvas while the base's own top page is up ([level 4](level-4.md)) | none |
+| 39 | [A sound's sample](sample.md): a cut the tape has lifted, dropped by the unit into the sample of a synth sound that plays the pack's engine, as its sampler takes one and kept over a restart; and any synth or drum sound's sample read | `op1f_sample_1` |
+| 40 | Ready for the loader N2, which takes more pack files: the base reads that loader's numbers and offers it a second, longer list of cards ([below](#base-40-and-the-next-loader)). Under the first loader, N1, a unit runs as on base 39, but for one thing: a folder with too many pack files can still take a change that does not add files. Nothing for a pack to ask | none |
+| 41 | [More working memory](level-6.md#working-memory): the unit's spare memory first, then its heap as before; up to 32 MiB an ask and 64 asks in all | `op1f_memory_2`, for a pack that cannot do without these limits |
+| 42 | N2's longer list of cards: the base serves up to 128 of them ([below](#base-40-and-the-next-loader)). Under N1 a unit runs as on base 41. Nothing for a pack to ask | none |
+| 43 | [A drum engine](drum-engine.md): a pack's engine in the drum's engine list, riding the drum sampler; picked, its page stands on T1 with the keys and knobs offered to it first, and the drum sound's file keeps its name; from base 47 the base takes up to 128 of them from all packs | `op1f_drum_engine_1` |
+| 47 | [An effect's working memory is given back](level-8.md#working-memory) once nothing plays the effect there, and handed out again: browsing the unit's lists no longer uses it up. The base may hold 224 blocks for the packs' effects and engines at once, where it could take 16 a session (base 46: and one an engine). Nothing for a pack to ask | none |
+| 47 | [An LFO layer's wave](layers.md#an-lfo-layers-wave-base-47): a function of the pack's, called once a block for a place that rides the layer, which moves the effect's four knob values and a pack engine's eight for that block | `op1f_wave_1` |
+| 47 | Up to 128 [drum engines](drum-engine.md#the-ask) of all packs together, each its own entry of the drum's engine list; one pack held the one drum engine before. Nothing for a pack to ask | none |
+| 48 | An engine's [own sounds](level-9.md#your-engines-own-sounds) follow the unit's check before a sound is added when a pack has replaced that check: the base asks that check instead of holding the count to 500 (100 with the classic content) less 20, which stays the rule under the unit's own check. Nothing for a pack to ask | none |
+| 49 | Up to 128 [effects of packs](level-8.md#limits-in-one-place) in all, ids 15 to 142 of the unit's lists of effects (16 before, 15 to 30); the start's lines past the 16th effect are one line; the base's memory holds 448 blocks for the packs' effects and engines (224 before). A sound keeps its effect by name. A pack that reads `op1f_rack_list` reads `count`, never a number of its own. Nothing else for a pack to change | none |
 
 A pack with a card does not need to list `base` in its recipe's `works_with`—the level mark handles that dependency. The four packs in [open-field-packs](https://github.com/LaP0573/open-field-packs) (`8 tracks`, `fx train`, `lfo`, and `sidechain`) only list each other in `works_with` for symbols they exchange directly (`8 tracks` with `sidechain`, and `fx train` with `lfo`).
 
@@ -427,29 +432,29 @@ Base log lines report pack loading, runtime behavior, and performance. Each line
 
 | Tag | Prefix | What it reports |
 | --- | --- | --- |
-| `op1f_cards` | `cards:` | Cards received from the loader, each card's level and capabilities, SVG name conflicts and winner, and per-pack frame timing every 256 frames (rate-limited) |
-| `op1f_cards` | `page:` | Page opens (with mode) and closes (with reason); from base 33, held-page activity ([held pages](held-page.md#the-lines-the-base-writes)) |
-| `op1f_cards` | `input:` | Key and encoder event counts and how many each pack consumed; last key-down and key-up on screen transitions |
-| `op1f_folders` | `folders:` | Folder paths and disk-mode visibility; disk-mode directory snapshots; files uploaded or deleted by the host |
-| `op1f_folders` | `files:` | Successful writes, read/write failures, and rejected calls |
-| `op1f_text` | `text:` | Placeholder conversions and rejected text calls |
-| `op1f_cards` | `paint:` | Level 4: rejected canvas drawing calls |
-| `op1f_seq` | `seq:` | Level 5: registered sequencers, per-instrument selection, and sequencer periods |
-| `op1f_notes` | `notes:` | Level 5: packs subscribed to note events |
-| `op1f_stages` | `stage:` | Level 6: registered audio stages, CPU cost, and why any stage was skipped or disabled |
-| `op1f_memory` | `memory:` | Level 6: working memory allocations granted or refused |
-| `op1f_options` | `options:` | Level 6 (base 32+): packs with settings, values loaded, menu placement, full categories, settings file writes, and custom settings page opens |
-| `op1f_keeps` | `keeps:` | Level 7: persisted parameters written to and read from stock files |
-| `op1f_effects` | `effect:` | Level 8: registered effects, active slot assignments, memory usage, and execution timing |
-| `op1f_lfos` | `lfo:` | Base 35: registered LFO layers and active slot assignments ([layers](layers.md#the-lines-the-base-writes)) |
-| `op1f_engines` | `engine:` | Level 9: registered synth engines, active sounds, memory usage, timing, bundled presets, and user sound count |
-| `op1f_sample` | `sample:` | Base 39: sample drop requests, completed frame counts, refusals with reasons, and stock sampler drop counts ([your engine's sample](sample.md#the-lines-the-base-writes)) |
-| `op1f_sample_restore` | `sample:` | Base 39: lifted clips restored into pack-engine sounds after reboot, or why restoration was skipped |
-| `op1f_drum` | `drum:` | Base 43: registered drum engine, active drum sounds riding it, and when each ride ends ([a drum engine](drum-engine.md#the-lines-the-base-writes)) |
-| `op1f_tape_art` | `artwork` | SVGs assembled on the unit and their source byte counts |
-| | `aud` | Every 16 seconds: audio-thread CPU load, longest block duration, and blocks per second |
-| | `os heap:` | Every 16 seconds: free space at the top of the firmware heap and its low-water mark |
-| | `frame cost:` | On screen changes and periodically: frame time broken down into firmware pre-draw work, firmware rendering, and open-field frame callbacks |
+| `op1f_cards` | `cards:` | The cards the loader handed over, each card's level and what it asks for; a picture two packs carry, and which serves it; then, every 256 frames through a gate, each frame function's time |
+| `op1f_cards` | `page:` | A page opened, with the mode, and closed, with why; from base 33, a page that holds its picture ([held pages](held-page.md#the-lines-the-base-writes)) |
+| `op1f_cards` | `input:` | The keys and turns that came, and how many packs took; at each change of screen, the last key down and up |
+| `op1f_folders` | `folders:` | Each folder's place and whether it is shown; what the disk mode shows; each file the computer brings or deletes |
+| `op1f_folders` | `files:` | A write that landed, a write or read that failed, a call that was refused |
+| `op1f_text` | `text:` | A text made of a part, or refused |
+| `op1f_cards` | `paint:` | Level 4: a pack's paint calls that were refused |
+| `op1f_seq` | `seq:` | Level 5: the packs' sequencers in the unit's list, the choice of each instrument, each sequencer's period |
+| `op1f_notes` | `notes:` | Level 5: the packs that hear the notes |
+| `op1f_stages` | `stage:` | Level 6: each sound stage, its cost, and why one was left aside or switched off |
+| `op1f_memory` | `memory:` | Level 6: the working memory given, or refused |
+| `op1f_options` | `options:` | Level 6, from base 32: the packs with settings, how many values were read from the file, where each pack's settings show, a pack whose category was full, each write of the file, a pack's own settings page opened |
+| `op1f_keeps` | `keeps:` | Level 7: the values kept in the unit's files, written and read |
+| `op1f_effects` | `effect:` | Level 8: the packs' effects in the unit's lists, which place plays which, their memory and their period |
+| `op1f_lfos` | `lfo:` | Base 35: the packs' LFO layers in the unit's lists, which place rides which ([layers](layers.md#the-lines-the-base-writes)) |
+| `op1f_engines` | `engine:` | Level 9: the packs' engines in the unit's list, which sound plays which, their memory, their period, their sounds and the unit's count of user sounds |
+| `op1f_sample` | `sample:` | Base 39: each drop a pack asked for, its end with the frames put in, a refusal and why, and the count of the unit's own drops into its sampler ([your engine's sample](sample.md#the-lines-the-base-writes)) |
+| `op1f_sample_restore` | `sample:` | Base 39: after a start, each cut put back into a sound that plays a pack's engine, or why not |
+| `op1f_drum` | `drum:` | Base 43: the drum engines in the drum's engine list, which drum sound rides which, and when a ride ends ([a drum engine](drum-engine.md#the-lines-the-base-writes)) |
+| `op1f_tape_art` | `artwork` | A picture put together on the unit, and from what |
+| | `aud` | Every sixteenth second: the share of the processor the audio thread took, the longest block, and the blocks a second |
+| | `os heap:` | Every sixteenth second: how much of the firmware's own heap is free at its top, and the least it has been |
+| | `frame cost:` | When another screen is shown, and now and then: what a frame costs, split into the firmware's work before the draw, the firmware's draw and our own frame work |
 
 Sample log output from a unit running the first three examples:
 

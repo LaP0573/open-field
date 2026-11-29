@@ -55,7 +55,7 @@ The tool generates an `Op1fEngine` struct:
 
 **Name constraints.** The name cannot match any built-in engine (`amp`, `cluster`, `digital`, `dimension`, `dna`, `dr.wave`, `drwave`, `dsynth`, `fm`, `phase`, `pulse`, `string`, `vocoder`, `voltage`), nor `sampler` or `fazer`. **If two packs register the same name, the pack whose filename sorts earlier keeps it**, and the later ask is ignored with a log message. Up to 128 pack engines can be registered in total; the 129th and beyond are ignored. (Prior to base 46, the limit was 8.)
 
-**List order.** The firmware sorts the engine list alphabetically, placing pack engines alongside built-in ones. In the engine list, a pack engine's row has no presets listed under it (its presets live in the sound browser; see below). Stepping sequentially from preset to preset skips any engine row without sub-entries—including built-in `fm` and `phase` as well as pack engines—so browse the engine list by name. Once selected, the patch adopts your engine's name, just like `fm`.
+**List order.** The firmware sorts the engine list alphabetically, placing pack engines alongside built-in ones. In the engine list, a pack engine's row has no presets listed under it (its presets live in the sound browser; see below). Stepping sequentially from preset to preset skips any engine row without sub-entries—including built-in `fm` and `phase` as well as pack engines—so browse the engine list by name. Once selected, the patch adopts your engine's name, just like `fm`. Reopening the list on that patch highlights your engine's row.
 
 **Synth only.** Level 9 applies strictly to synth patches; drum patches use a different architecture. Starting in base 43, packs can add a [drum engine](drum-engine.md) to the drum engine list instead (riding on the drum sampler with a custom page rather than custom audio synthesis).
 
@@ -162,7 +162,7 @@ Use `volume` to match your engine's loudness to built-in patches: `pluck`'s pres
 **Installation rules:**
 
 - Written once per pack version. The base tracks which version's presets it wrote in a small state file. If the user deletes a preset or folder, it is only recreated when a newer version of the pack is installed.
-- **Only installed if space remains for all bundled presets plus 20 spare user slots.** The OP-1 Field holds 500 user presets total across synth and drum (100 when set to classic content) and refuses further saves with "full". The base counts existing presets first; if space is insufficient, it writes none, logs a warning, and rechecks on the next boot. Installation is all-or-nothing.
+- **Only installed if space remains for all bundled presets plus 20 spare user slots.** The OP-1 Field holds 500 user presets total across synth and drum (100 when set to classic content) and refuses further saves with "full". The base counts existing presets first; if space is insufficient, it writes none, logs a warning, and rechecks on the next boot. Installation is all-or-nothing. From base 48, when a pack has replaced the firmware's check that runs before a preset is added (so that the unit accepts more), the base asks that check instead: if it accepts one more, all bundled presets are installed, with no 20 spare slots kept; if not, none are.
 - Never overwrites existing files, and never writes into a folder of that name that the base did not create (treating it as the user's folder and skipping preset installation for that engine).
 - The base never deletes files from disk.
 
@@ -241,6 +241,9 @@ Synth slots are formatted as `synth 1`–`synth 8`. The log tag is `op1f_engines
 | `engine: the unit holds <n> user sound(s) of the <m> it takes, synth and drum together` | Current user preset count at boot when at least one engine is registered |
 | `engine: '<name>' writes its <n> sound(s): the unit holds ...` | Sufficient preset slots available; installing bundled presets |
 | `engine: '<name>' writes no sounds: the unit holds ...` | Warning: installing bundled presets would leave fewer than 20 spare slots; rechecked at next boot |
+| `engine: the unit holds <n> user sound(s), synth and drum together, and the check before a sound is added is a pack's` | Base 48: current user preset count at boot when a pack has replaced the firmware's check |
+| `engine: '<name>' writes its <n> sound(s): ... the check before a sound is added is a pack's, which takes more` | Base 48: that check accepts one more; installing bundled presets |
+| `engine: '<name>' writes no sounds: ... the check before a sound is added is a pack's, which takes no more` | Base 48: warning: that check refuses; rechecked at next boot |
 | `engine: '<name>' writes no sounds: ...` | Preset installation skipped for another reason (pre-existing user folder, invalid preset file, or write error) |
 | `engine: '<name>' wrote <n> sound(s) into synth_presets/<name>` | Preset installation complete for this pack version (`0` if all files were already present) |
 | `page: '<pack>' stands in for the engine's page of synth <n>, ...` | Engine's T1 page activated |

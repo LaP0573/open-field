@@ -2,7 +2,7 @@
 
 Levels 8 and 9 give custom effects and synth engines parameters controlled by the knobs, and `op1f_param_get` reports each knob's current setting. However, an LFO routed to a parameter modulates it block by block while the knob position stays fixed—and packs that apply offsets to firmware knob words (such as `lfo`, which adds four extra LFOs) do the same. The audio callback receives the modulated value, so a page displaying `op1f_param_get` shows a static number even while the user hears the parameter sweeping.
 
-Level 10 adds a single helper, `op1f_param_heard`, which returns the most recent parameter value actually passed to the audio callback, in your parameter units, with all LFO modulation included. Drawing this value lets your page animate LFO motion just as some built-in pages do.
+Level 10 adds a single helper, `op1f_param_heard`, which returns the most recent parameter value actually passed to the audio callback, in your parameter units, with all LFO modulation included, and from base 47 the modulation of an LFO layer's wave ([layers](layers.md#an-lfo-layers-wave-base-47)). Drawing this value lets your page animate LFO motion just as some built-in pages do.
 
 The API definitions are in `module/build_r6e_card.h`. If this document and the header disagree, the header is authoritative.
 

@@ -45,7 +45,7 @@ A pre-commit check rejects any file containing bytes from stock firmware; see [d
 **Pack developers**
 
 1. [A first pack](docs/first-pack.md): build a minimal example pack, install it, inspect its log output, and modify it.
-2. [The base](docs/base.md): API reference by level—per-frame callbacks, artwork, custom UI pages, filesystem access, text rendering, custom drawing and stacked pages, custom sequencers, audio hooks and working memory, persistent tape/patch values, custom effects, custom synth engines, live modulated parameter values, held/partial-redraw pages, effect/LFO layers, sample dropping, and drum engines.
+2. [The base](docs/base.md): API reference by level—per-frame callbacks, artwork, custom UI pages, filesystem access, text rendering, custom drawing and stacked pages, custom sequencers, audio hooks and working memory, persistent tape/patch values, custom effects, custom synth engines, live modulated parameter values, held/partial-redraw pages, effect/LFO layers, LFO layer waves, sample dropping, and drum engines.
 3. [Packs](docs/packs.md): pack file format and boot-time loader behavior.
 4. [Methods](docs/methods.md): how to locate, verify, and hook firmware addresses in your own firmware image.
 5. [Firmware interfaces](docs/firmware-interfaces.md): signatures and calling conventions for stock firmware functions called by open-field.
