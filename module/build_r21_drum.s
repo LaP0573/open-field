@@ -7,8 +7,9 @@
  *
  *   op1f_drum_pick_entry   D1, the drum's engine pick, 0x8d4eb160; R0 the catalog id picked, R1 the drum slot. With no
  *                          drum engine registered (op1f_drum_awake 0), the room at once; else op1f_drum_pick_do(id,
- *                          slot), which calls the room itself when the firmware's pick is to be made, and back to the
- *                          pick's caller.
+ *                          slot, from), which calls the room itself when the firmware's pick is to be made, and back to
+ *                          the pick's caller. `from` is RETS as it came, the pick's return: the drum unit tells the
+ *                          list's pick by it (the list calls the pick at 0x8c0b706c, so its return is 0x8c0b7074).
  *
  * The registers, as at the synth's pick (module/build_r6_engines.s, E2), whose first eight bytes are the same: the entry
  * is a function's first instruction, reached by a call of compiled code (the drum's engine list and MIDI): R0 to R2 are
@@ -35,8 +36,9 @@ op1f_drum_pick_entry:
     [--SP] = R0;
     [--SP] = R1;
     [--SP] = R2;
+    R2 = RETS;                              /* from: the pick's return, the caller's own */
     SP += -12;
-    CALL op1f_drum_pick_do;                 /* (id, slot), as they came: it calls the room itself */
+    CALL op1f_drum_pick_do;                 /* (id, slot, from), id and slot as they came: it calls the room itself */
     SP += 12;
     R2 = [SP++];
     R1 = [SP++];
