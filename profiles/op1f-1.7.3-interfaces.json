@@ -661,7 +661,7 @@
    "name": "drum_kit_id",
    "group": "sounds",
    "what": "For drum slot `slot` (0 to 7): the id the drum's sound list (shift and T1 in the drum's mode) opens its cursor on for that sound, the id the list hands the drum's pick when that row is picked: a kit of the drum sampler (0 or below) or a type of the catalog's `drum_types`. It writes 1 into the byte it is given when the sound was found among the list's rows, and 0, with the answer 0, when it was not. The list asks it as it opens.",
-   "thread": "Ours: the key thread, inside the drum's pick, as the list asks it."
+   "thread": "Ours: the key thread, inside the drum's pick when the list made it (the pick's return 0x8c0b7074), before any other pick of that slot while the list shows; never on a pick by MIDI."
   },
   "0x8f014848": {
    "name": "drum_holder",

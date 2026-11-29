@@ -30,7 +30,8 @@
 //       previews, behind them: the sound ends with its own kit, as a pick of any of the engines promises
 //   the kit a drum sound has: the id of the last kit picked there (the list's or MIDI's), taken as the sound's own kit
 //       while the list is closed (a frame that shows another screen than the list); with none picked since the start,
-//       the firmware's own answer for the sound, the one the list opens on, asked at the list's first preview
+//       the firmware's own answer for the sound, the one the list opens on, asked at the list's first preview, on the
+//       list's own pick only (told by the pick's return) and before any other pick of that slot while the list shows
 //   a frame (the display thread, op1f_drum_frame, from the cards unit): the lines; the base's member op1f_engine of a
 //       drum sound written or taken away (through the values unit, as for a synth sound) after a pick; a drum sound
 //       loaded, or the store read at the start, read back into its ride
@@ -42,10 +43,13 @@
 //       0 and below, a kit of the drum sampler; it hands the work to the background worker and returns. The worker
 //       takes the work in the order it was handed over
 //   the drum's sound list calls the pick with the id of each row its cursor stops on, from the key thread; closing it
-//       picks nothing. Its screen is 45, the id in [0x848d2540] while it shows
+//       picks nothing. Its screen is 45, the id in [0x848d2540] while it shows. The pick has two callers: the list's,
+//       at 0x8c0b706c (its return 0x8c0b7074), and MIDI's path; the entry hands the return on, and only the list's
+//       pick asks the sound's kit id below
 //   the sound's kit id (0x8d4f7ba2) takes the drum slot and a byte to write: the id the list opens its cursor on for
 //       that sound (a kit, 0 or below, or a type of `drum_types`), and 1 in the byte when the sound was found there, 0
-//       and the id 0 when not. The list calls it on the key thread as it opens; so does our code, at a pick
+//       and the id 0 when not. The list calls it on the key thread as it opens; so does our code, inside the list's
+//       own pick, on the key thread
 //   the drum's engine list is made from `drum_types` of the catalog (and the drum sampler's kits), as the synth's is
 //       from `synth_types`: a row the base adds there shows as the base's rows for synth engines show
 //   a drum slot's engine type, a word a slot at 0x11904734 (9 the drum sampler, 10 dbox)
@@ -113,6 +117,7 @@ enum {
     GRACE_FRAMES = 150,                // frames after a pick of an engine, or after a load kept, in which a load keeps the ride
     LIST_SCREEN = 45                   // the drum's sound list (shift and T1 in the drum's mode)
 };
+enum : u32 { LIST_RETURN = 0x8c0b7074u };  // the return of the list's call of the pick (at 0x8c0b706c): the list's pick
 static_assert(sizeof(Op1fKindHead) == HEAD_BYTES, "level 5's head, 28 bytes");
 static_assert(DRUMS >= 1 && DRUMS <= 255 && CARDS <= 256 && OP1F_ASKS_MOST <= 256, "an engine's number, a card's slot and an ask are bytes");
 #ifdef OP1F_BUILD_R21_DRUM_H
@@ -184,6 +189,7 @@ static volatile u32 loads[SLOTS];                      // the sounds loaded onto
 static volatile u32 kit_now[SLOTS];                    // the kit (its id, 0 or below) picked last on each slot, KIT_UNKNOWN or KIT_NONE
 static volatile u32 kit_kept[SLOTS];                   // the sound's own kit: kit_now, copied at every frame the list is closed
 static volatile u32 previewed;                         // a bit a drum slot: the list loaded a kit there since it was last closed or an engine picked
+static volatile u32 asked;                             // a bit a drum slot: a pick of it handed on while the list shows, since it was last closed
 static volatile u32 restored;                          // a bit a drum slot: its own kit asked again after the list's previews (for a line)
 static volatile u32 unknown;                           // a bit a drum slot: an engine picked after previews, its own kit not known (for a line)
 static volatile u32 looked_up;                         // a bit a drum slot: its own kit taken from the firmware's answer (for a line)
@@ -380,14 +386,16 @@ extern "C" int op1f_drum_row_is(const void* row) {
 
 // ---------------------------------------------------------------- D1: a pick in the drum's engine list, or by MIDI
 
-extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot) OP1F_NAMED("op1f_drum_pick_do");
-extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot) {
+// `from` is the pick's return, as the entry found it (module/build_r21_drum.s): LIST_RETURN for the list's pick.
+extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot, unsigned from) OP1F_NAMED("op1f_drum_pick_do");
+extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot, unsigned from) {
     u32 mask, n = drum_count;
     if (slot >= (u32)SLOTS || n == 0) {
         ROOM_PICK(id, slot);
         return;
     }
     u32 bit = 1u << slot;
+    u32 list = RD32(CURRENT_SCREEN) == (u32)LIST_SCREEN;
     if (id >= (u32)ID_FIRST && id - (u32)ID_FIRST < n) {                           // any of the engines registered
         u32 e = id - (u32)ID_FIRST, again = KIT_UNKNOWN;
         MASK_OFF(mask);
@@ -405,6 +413,7 @@ extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot) {
                     kit_now[slot] = own;
                     restored_id[slot] = own;
                     restored |= bit;
+                    if (list) asked |= bit;
                 } else {
                     unknown |= bit;                                                 // not known: the list's last kit stays
                 }
@@ -418,25 +427,27 @@ extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot) {
         return;                                                                     // the drum sampler plays on: no pick of the firmware's
     }
     if ((int)id <= 0) {                                                             // a kit of the drum sampler
-        u32 list = RD32(CURRENT_SCREEN) == (u32)LIST_SCREEN;
-        if (list && kit_kept[slot] == KIT_UNKNOWN && (previewed & bit) == 0) {
-            u8 found = 0;                                                           // none picked since the start: the firmware's answer,
-            int was = STOCK_DRUM_KIT_ID(slot, &found);                              // the one the list opened on (before this pick's load)
-            if (found && was <= 0) {
-                kit_kept[slot] = (u32)was;
-                kit_now[slot] = (u32)was;
-                looked_up |= bit;
-            }
-        }
+        // None picked since the start: the firmware's answer, the one the list opened on, asked only on the list's own
+        // pick (its return LIST_RETURN, the key thread) and only before any pick of that slot was handed on while the
+        // list shows (the answer is the sound as it was, before this pick's load). Otherwise the kit stays unknown.
+        u8 found = 0;
+        int was = 0;
+        if (list && from == (u32)LIST_RETURN && kit_kept[slot] == KIT_UNKNOWN && (asked & bit) == 0)
+            was = STOCK_DRUM_KIT_ID(slot, &found);
         MASK_OFF(mask);
+        if (found && was <= 0 && kit_kept[slot] == KIT_UNKNOWN) {
+            kit_kept[slot] = (u32)was;
+            looked_up |= bit;
+        }
         kit_now[slot] = id;
-        if (list) previewed |= bit;                                                 // the list's preview: the sound's own kit stays as it was
+        if (list) { previewed |= bit; asked |= bit; }                               // the list's preview: the sound's own kit stays as it was
         else { kit_kept[slot] = id; previewed &= ~bit; }                           // by MIDI: the sound's own kit at once
         MASK_ON(mask);
     } else {
         MASK_OFF(mask);
         kit_now[slot] = KIT_NONE;                                                   // an engine of the unit's: no kit
-        if (RD32(CURRENT_SCREEN) != (u32)LIST_SCREEN) { kit_kept[slot] = KIT_NONE; previewed &= ~bit; }
+        if (list) asked |= bit;
+        else { kit_kept[slot] = KIT_NONE; previewed &= ~bit; }
         MASK_ON(mask);
     }
     if ((rides & bit) != 0) {                                                       // any other pick ends the ride: the list's
@@ -594,6 +605,7 @@ extern "C" void op1f_drum_frame() {
         MASK_OFF(mask);
         for (u32 s = 0; s < (u32)SLOTS; ++s) kit_kept[s] = kit_now[s];
         previewed = 0;
+        asked = 0;
         MASK_ON(mask);
     }
     u32 r = refused;
