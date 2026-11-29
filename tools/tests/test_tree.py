@@ -220,6 +220,30 @@ class TheRecipes(unittest.TestCase):
         self.assertIn("ENGINES = OP1F_ENGINES_MOST,", text("module", "build_r6d_engines.cpp"))
         self.assertIn("MORE = OP1F_MEMORY_MORE,", text("module", "build_r5_memory.cpp"))
 
+    def test_every_copy_of_the_count_of_effects_is_the_same(self):
+        # Since base 49: the effects of packs the base registers in all: the header for pack makers, the header the
+        # effects unit is compiled with and base 28's, the effects unit's own count and the install page's room all say
+        # one number; the base's own blocks (two an effect, one a run, one an engine) are the memory unit's count.
+        def one(pattern, *parts):
+            found = re.findall(pattern, text(*parts), re.M)
+            self.assertEqual(len(found), 1, "%s: %s" % ("/".join(parts), pattern))
+            return int(found[0])
+        counts = {
+            "module/build_r6e_card.h": one(r"\bOP1F_EFFECTS_MOST = (\d+)\b", "module", "build_r6e_card.h"),
+            "module/build_r6_card.h": one(r"\bOP1F_EFFECTS_MOST = (\d+)\b", "module", "build_r6_card.h"),
+            "module/build_r5_card.h": one(r"\bOP1F_EFFECTS_MOST = (\d+)\b", "module", "build_r5_card.h"),
+            "builder/room.mjs": one(r"^export const EFFECTS_MOST = (\d+);", "builder", "room.mjs"),
+        }
+        self.assertEqual(len(set(counts.values())), 1, counts)
+        effects = counts["module/build_r6e_card.h"]
+        self.assertTrue(1 <= effects <= 255, counts)
+        self.assertIn("EFFECTS = OP1F_EFFECTS_MOST,", text("module", "build_r6d_effects.cpp"))
+        runs = one(r"\bRACKS = (\d+),", "module", "build_r6d_effects.cpp")
+        engines = one(r"\bOP1F_ENGINES_MOST = (\d+)\b", "module", "build_r6e_card.h")
+        more = one(r"\bOP1F_MEMORY_MORE = (\d+)\b", "module", "build_r5_base.h")
+        self.assertEqual(more, 2 * effects + runs + engines, (more, effects, runs, engines))
+        self.assertIn("MORE = OP1F_MEMORY_MORE,", text("module", "build_r5_memory.cpp"))
+
     def test_every_copy_of_the_count_of_drum_engines_is_the_same(self):
         # Since base 47: the drum engines of packs the base registers in all: the header for pack makers, the drum unit's
         # own count, the build's check and the install page's room all say one number.

@@ -32,7 +32,8 @@ export const ROOM_FIRST = Object.freeze({ 1: 0x8d2f4234, 2: 0x85000000 });
 export const ENGINES_MOST = 128;
 // The drum engines: 128 from base 47, 1 before.
 export const DRUM_ENGINES_MOST = 128;
-export const EFFECTS_MOST = 16;
+// The effects: 128 from base 49, 16 before.
+export const EFFECTS_MOST = 128;
 const ASK_EFFECT = 7, ASK_ENGINE = 8, ASK_DRUM_ENGINE = 12, DRUM_ENGINE_LEVEL_LEAST = 8;
 const CARD_MARK = 0x44524143;                       // "CARD"
 const CARD_ASKS_AT = 56, CARD_LEVEL_4_BYTES = 64, ASKS_MOST = 16, ASK_BYTES = 12;   // the card of level 4 and later

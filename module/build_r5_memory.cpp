@@ -13,18 +13,18 @@
 //   - op1f_memory_more hands out first the FREE block with the least room that holds the ask on its alignment, cleared
 //     again over the frames as a new block is, under that record's handle; only when none holds it does it take a new
 //     block, inside the same limits as before (the heap's bytes counted once, when the block is first taken);
-//   - the base may hold MORE blocks of its own at once (OP1F_MEMORY_MORE, 224): what the units that ask can hold together
-//     (module/build_r5_base.h). With the table full and every FREE block too small, the FREE record with the least room
-//     takes a new block, and its old one is left behind, with a line (the spare memory's pointer only moves forward, and
-//     the base gives the heap nothing back);
+//   - the base may hold MORE blocks of its own at once (OP1F_MEMORY_MORE, 448 from base 49, 224 in bases 47 and 48): what the
+//     units that ask can hold together (module/build_r5_base.h). With the table full and every FREE block too small,
+//     the FREE record with the least room takes a new block, and its old one is left behind, with a line (the spare
+//     memory's pointer only moves forward, and the base gives the heap nothing back);
 //   - a refusal's reason is kept for the unit that asked (op1f_memory_refusal), so that its line says the same.
 // A pack's asks are as before.
 //
 // Base 41 (step R19): the memory comes first from the unit's spare memory, then from the heap as before (below), and the
 // limits are wider: one ask at most BYTES_MOST (32 MiB), MOST asks of the packs (64), MORE of the base's own (16 a
-// session up to base 45, 144 (16 + one an engine) in base 46, 224 held at once from base 47), at most HEAP_MOST (16 MiB)
-// of all asks together from the heap. Base 40 gave 16 MiB for one ask and for all asks together, and 16 asks. The mark
-// op1f_memory_2 says so to the packs.
+// session up to base 45, 144 (16 + one an engine) in base 46, 224 held at once in bases 47 and 48, 448 from base 49, for 128
+// effects of packs), at most HEAP_MOST (16 MiB) of all asks together from the heap. Base 40 gave 16 MiB for one ask and
+// for all asks together, and 16 asks. The mark op1f_memory_2 says so to the packs.
 //
 // Any pack may ask, through its card, for a block of working memory (OP1F_ASK_MEMORY, its table an Op1fMemory,
 // module/build_r5_card.h). The spare memory is two stretches, in their order (SPARE_FROM, SPARE_TO); each has a pointer
@@ -118,14 +118,14 @@ enum { MOST = 64, MORE = OP1F_MEMORY_MORE, RECORDS = MOST + MORE, CARDS = OP1F_S
 //   SPARE_BYTES  the spare memory, both stretches (OP1F_MEMORY_SPARE)
 //   MOST, MORE   how many asks the packs may make (OP1F_MEMORIES_MOST), and how many blocks the base may hold for its
 //                own at once (16 asks a session up to base 45; base 46: 144 asks a session, 16 + one an engine of the
-//                packs, in one pool; base 47: 224 held, OP1F_MEMORY_MORE)
+//                packs, in one pool; bases 47 and 48: 224 held, OP1F_MEMORY_MORE; base 49: 448, for 128 effects of packs)
 static const u32 BYTES_MOST = 32u << 20, HEAP_MOST = 16u << 20, EARLY_MOST = (u32)OP1F_MEMORY_MOST, SPARE_BYTES = 100401152u;
 static const u32 KEPT = (u32)OP1F_MEMORY_KEPT, ALIGN_MOST = (u32)OP1F_MEMORY_ALIGN_MOST;
 static const u32 BASES = 0xffffffffu;                  // the slot of a record of the base's own: no card's
 static_assert(sizeof(Op1fMemory) == TABLE_BYTES, "a memory's table is 36 bytes at level 6");
 static_assert(EARLY_MOST == (16u << 20) && BYTES_MOST >= EARLY_MOST && (u32)MOST >= (u32)OP1F_MEMORIES_MOST && (u32)MORE >= 16u,
               "base 41 gives every ask base 40 gave");
-static_assert((u32)MORE == 224u, "the count the refusal's line names");
+static_assert((u32)MORE == 448u, "the count the refusal's line names");                    // 224 in bases 47 and 48
 
 // The spare memory: the room our base hands out first for working memory, 95.75 MiB in OS 1.7.0 and in 1.7.3 alike
 // (base 41). Two stretches, in this order, written as 64 KiB block numbers (the port to 1.7.3 stops on a word that
@@ -145,7 +145,7 @@ static const char HEAP_KEPT[] = "no room for it in the spare memory, and less th
 static const char HEAP_NONE[] = "no room for it in the spare memory, and the heap has no such room";
 // Base 47: the base's own asks' other two (op1f_memory_more answers OP1F_FAILED).
 static const char NOT_IN_ORDER_ASK[] = "its alignment or its size is not in order";
-static const char ALL_HELD[] = "the base holds 224 blocks of its own already";
+static const char ALL_HELD[] = "the base holds 448 blocks of its own already";         // MORE's (224 in bases 47 and 48)
 
 // Base 41: the mark of a base with these limits. A pack that counts on 32 MiB an ask or more than 16 asks names it, and
 // an older base's loader then leaves the pack out with the name in its line.
