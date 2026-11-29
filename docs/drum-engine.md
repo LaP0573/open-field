@@ -2,7 +2,7 @@
 
 At [level 9](level-9.md), a pack adds a synth engine that rides the stock `dsynth`. From base 43 onward, a pack can also add an entry to the **drum** engine list (Shift+T1 in drum mode, alongside the stock drum sampler and `dbox`). A drum engine rides the stock **drum sampler** and produces no audio of its own: underneath, the drum sampler runs normally with its kit, sample buffer, and slice points, and the firmware saves and loads the kit as usual. Your pack provides the engine name in the list and in saved sound files, plus a custom T1 page that receives key and knob events first. This fits packs that edit or manipulate drum kits — for example, slicing a kit's sample across keys.
 
-This is not a level. The level stays 10. Base 43 adds one kind of ask, `OP1F_ASK_DRUM_ENGINE` (12), on a card of level 8 or later, and a mark, `op1f_drum_engine_1` ([below](#the-mark)). From base 47 the base takes up to 128 drum engines of all packs together ([below](#the-ask)); before, one.
+This does not increment the card level, which remains 10. Base 43 adds one ask kind, `OP1F_ASK_DRUM_ENGINE` (12), valid on cards of level 8 or later, and the marker symbol `op1f_drum_engine_1` ([below](#the-mark)). From base 47 the base accepts up to 128 drum engines across all packs ([below](#the-ask)); before, one.
 
 The API declarations are in `module/build_r6e_card.h`, under "Base 43: a drum engine". If this document and the header disagree, the header is authoritative.
 
@@ -18,9 +18,9 @@ The API declarations are in `module/build_r6e_card.h`, under "Base 43: a drum en
 - **Saved files**: the sound file records your engine name in the base's `op1f_engine` field, just like a synth sound riding a pack engine ([level 9](level-9.md)). Reloading the file restores the ride. Without your pack — or on stock firmware — the same file loads as the drum sampler with its kit and slice points intact, because all stock fields remain untouched.
 - **`shown(where, how)`**: notified when your page enters or leaves the screen. `where` is the drum slot (`OP1F_PLACE_DRUM + slot`, `8`–`15`); `how` is `OP1F_SHOWN_UP` when shown and `0` when hidden.
 
-Each of the eight drum sounds rides one engine or none. Picking it on one drum sound changes no other. Picking another pack's drum engine on a sound that rides one moves the ride, and T1 shows that engine's page.
+Each of the eight drum slots rides one engine or none, independently; selecting your engine on one drum slot does not affect the others. Selecting another pack's drum engine on a slot that already rides one moves the ride, and T1 shows that engine's page.
 
-MIDI's drum engine pick (CC 111) carries 7 bits, so it reaches entries up to 127 only; the list reaches all.
+MIDI drum engine selection (CC 111) carries 7 bits, so it reaches only entries up to 127; the on-screen list reaches all of them.
 
 ## The ask
 
@@ -33,9 +33,9 @@ In a recipe, declare the ask as `{"kind": "drum engine", "name": "chop", "shown"
 
 The descriptor is level 5's 28-byte header: `name` must be 1–15 characters from `a`–`z`, `0`–`9`, space, `-`, and `_`, excluding reserved stock names (`dbox`, `drum`, `drums`, `sampler`, `drum sampler`, `drum_sampler`, `synth`) and any name already present in the drum list; `flags` is `0`; `shown` is your callback or `0`. It references no firmware addresses.
 
-**Up to 128 of them.** From base 47 the base takes up to 128 drum engines of all packs together (before, one). Each is its own row of the drum's engine list, entries 32 to 159. The order is the packs by file name, then each card's asks in order. The first 128 are taken; the others are left aside, and those packs run without them. The log says so: a line each for the first 16 left aside, then one line that counts the rest ([below](#the-lines-the-base-writes)).
+**Up to 128 drum engines.** From base 47 the base accepts up to 128 drum engines across all packs (before, one). Each gets its own row in the drum engine list, entries 32 to 159, in load order: packs by filename, then each card's asks in order. The first 128 are registered; the rest are skipped, and those packs load without them. The log has a line for each of the first 16 skipped, then one line counting the rest ([below](#the-lines-the-base-writes)).
 
-A card may ask for several drum engines, each with its own name. Two of one name on one card: the pack tool refuses it. A name the list already shows (the unit's own, or an earlier pack's drum engine) is left aside with a line. Ask for a drum engine only if your pack needs it.
+A card may request several drum engines, each with its own name. The pack tool rejects two with the same name on one card. A name already in the list (a stock engine, or an earlier pack's drum engine) is skipped with a log message. Only request this ask if your pack needs it.
 
 ## Beside the other pages
 
@@ -49,16 +49,16 @@ A pack with a drum engine ask references `op1f_drum_engine_1` (constant `1`) so 
 
 | Line | Meaning |
 | --- | --- |
-| `drum: '<name>' of '<pack>' rides the drum sampler, entry <n> of the drum's engine list` | Your engine is in the list, once a start; one line each for the first 16 engines |
-| `drum: <k> more ride the drum sampler, entries <a> to <b> of the drum's engine list, from '<x>' to '<y>': not said one by one` | The other engines in the list |
-| `drum: the drum engine of '<pack>' (its ask <n>) is left aside: <why>` | Your engine is not in the list: its name is one the list shows or cannot show, the base takes 128 drum engines of packs already, or the unit's catalog has no list of drum engines or no row for `dbox`; one line each for the first 16 |
-| `drum: <k> more drum engine ask(s) left aside, not said` | The other asks left aside |
-| `drum: '<name>' picked on drum <n>, which plays another engine: pick the drum sampler there first` | Picked on a drum sound that plays `dbox`; nothing changed |
-| `drum: drum <n> rides '<name>'` | That drum sound rides your engine now (picked, or loaded from a file that names it) |
-| `drum: drum <n> plays the drum sampler's own page again` | The ride on that drum sound ended |
-| `drum: drum <n> keeps '<name>' over the kit loaded just after the pick` | The list loaded a kit of the drum sampler as it closed (within about 2.5 s of your pick); the ride stays, and your engine's name goes into that kit's sound |
-| `cards: '<pack>' asks for a drum engine (its ask <n>) that is left aside: its table is not a head` | The ask points at nothing, or at fewer than 28 bytes |
-| `page: '<pack>' stands in for the drum engine's page of drum <n>, its document at 0x...` | Your page went up |
+| `drum: '<name>' of '<pack>' rides the drum sampler, entry <n> of the drum's engine list` | Drum engine registered in the list (logged once per boot; one line each for the first 16 engines) |
+| `drum: <k> more ride the drum sampler, entries <a> to <b> of the drum's engine list, from '<x>' to '<y>': not said one by one` | Summary line for the other registered drum engines |
+| `drum: the drum engine of '<pack>' (its ask <n>) is left aside: <why>` | Registration skipped: invalid or conflicting name, the base already holds 128 pack drum engines, or the catalog is missing its drum engine list or `dbox` entry (one line each for the first 16) |
+| `drum: <k> more drum engine ask(s) left aside, not said` | Summary line for the other skipped asks |
+| `drum: '<name>' picked on drum <n>, which plays another engine: pick the drum sampler there first` | Selected on a slot running `dbox`; nothing changed |
+| `drum: drum <n> rides '<name>'` | Drum slot is now riding your engine (via selection or preset load) |
+| `drum: drum <n> plays the drum sampler's own page again` | Ride ended on that drum slot |
+| `drum: drum <n> keeps '<name>' over the kit loaded just after the pick` | A drum sampler kit loaded as the list closed (within ~2.5 s of selection); the ride persists and your engine name is written into that kit's sound |
+| `cards: '<pack>' asks for a drum engine (its ask <n>) that is left aside: its table is not a head` | Ask descriptor pointer is null or smaller than 28 bytes |
+| `page: '<pack>' stands in for the drum engine's page of drum <n>, its document at 0x...` | Your custom page was displayed |
 
 The `drum:` lines originate from `../src/main/op1f_drum.cpp` in the log. The four pick/ride messages (picked on another engine, rides, plays the drum sampler's own page again, and keeps over the kit) are rate-limited to 32 log lines combined per boot.
 

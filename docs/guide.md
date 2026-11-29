@@ -50,7 +50,7 @@ The `1.7.3+1` label comes from the device's version record and persists through 
 - Enabling the developer menu from the web page has not been reported on 1000.2.0.
 - The single reported install was on macOS with open-field 0.3 and an earlier helper. Release 0.25, the current helper, Windows + 1000.2.0, and restoring stock firmware on 1000.2.0 have not been tested.
 
-If you are not comfortable with those unknowns, wait. If your unit is already on `1.7.3` with bootloader 1000.1.1, do not update to `1.7.3+1`—open-field does not need it.
+If you are not comfortable with those unknowns, wait. If your unit is already on OS 1.7.3, do not update, change or write anything to get `1.7.3+1` or bootloader 1000.2.0: open-field needs neither.
 
 ## Two rules before anything else
 
@@ -71,11 +71,11 @@ Power on your OP-1 Field normally, connect it via USB, and click **connect**. On
    - **macOS**: paste into Terminal. Grant folder access if prompted. The helper may terminate macOS's `ptpcamerad` process so it can claim the USB device.
    - **Linux**: paste into a terminal.
 
-   Because browsers don't expose full folder paths, the command passes the folder name and session ID; the helper searches your current directory, home folder, Desktop, Documents, and Downloads (and one level down) for a matching folder containing `page.json`. If it finds none or multiple matches, it prompts you for the path. It verifies the session ID before proceeding, then copies your stock firmware (`upgrade/firmware/blackfin/bin/os.ldr`), moves device logs into the working folder (so logs don't skew disk layout counts), removes old pad files and pending files in `user/pkin`, snapshots the disk listing, and waits. Keep its terminal window open.
+   Because browsers don't expose full folder paths, the command passes the folder name and session ID; the helper searches your current directory, home folder, Desktop, Documents, and Downloads (and one level down) for a matching folder containing `page.json`. If it finds none or multiple matches, it prompts you for the path. Before anything else it checks that the folder holds the page's session ID, so the page and the helper never work in two different folders; if the ID is not there, it stops at once and does nothing. Then it copies your stock firmware (`upgrade/firmware/blackfin/bin/os.ldr`), moves device logs into the working folder (so logs don't skew disk layout counts), removes old pad files and pending files in `user/pkin`, snapshots the disk listing, and waits. Keep its terminal window open.
 5. **Choose what to install.** Once the helper is waiting, the page verifies your stock `os.ldr` SHA-256, builds the patched image, verifies the built image's SHA-256, and computes flash placement. Because the bootloader's write offset depends on the exact disk layout (file/folder count and sizes), the page generates a pad file of the required size if needed. Review the log at the bottom of the page if desired. Select **the latest version of the open-field custom firmware** (or **my backup of the original firmware** to restore stock), back up `os-1.7.3-yours.ldr` from your working folder (rule 1), and click **put the files on your OP-1**.
 6. **Wait for the helper to finish.** The helper copies `os.ldr`, the optional pad file, and `base.pack` to the device, re-lists the disk to confirm it matches the plan row-for-row, and verifies every written file's SHA-256. When finished, the helper prints `READY TO WRITE` and the page displays **Ready to write**.
 
-Nothing is uploaded anywhere—all patching runs locally in your browser. The helper only writes `os.ldr`, the pad file, and `base.pack`, and only removes old logs, old pad files, and staged files in `user/pkin`.
+Nothing is uploaded anywhere—all patching runs locally in your browser. The page and the helper write nothing to the unit except `os.ldr`, the pad file, and `base.pack`, and take nothing off it except a copy of your firmware file, the log files (moved into the working folder), old pad files, and staged files in `user/pkin`.
 
 If your unit's `upgrade` folder doesn't contain the stock OS 1.7.3 image (for instance, from a prior custom package), the page prompts you to provide your backed-up stock `os.ldr`.
 
@@ -169,7 +169,7 @@ Since open-field 0.14, packs can register custom settings inside the device's sy
 - **KEYBOARD**, **SYSTEM**, and **MIDI**: pack settings appear below stock entries. Select with the **ochre** encoder and adjust with the **red** encoder. Space is limited; overflow settings move to **PACKS**.
 - **PACKS**: a dedicated section below the six stock categories listing packs that provide settings or a custom settings page. Select a pack and press the **ochre** encoder to open it; press **T1** to return to the pack list, and **T1** again to exit settings.
 
-The base stores pack settings in `user/pf/.options` (never modifying stock settings files) and restores them on boot. **Changes made within 1–2 seconds of powering off may not flush to disk**, so wait a moment before turning off the device. Deleting a pack preserves its saved settings if you reinstall it later.
+The base stores pack settings in `user/pf/.options` (never modifying stock settings files) and restores them on boot. **A change made in the last second or two before you power off is lost**, so wait a moment before turning off the device. Deleting a pack preserves its saved settings if you reinstall it later.
 
 ## The safe start
 
