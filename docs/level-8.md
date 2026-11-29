@@ -54,7 +54,7 @@ The table the tool writes is an `Op1fEffect`:
 | `reset` | `reset` | Clears your memory for a place, on the display thread. May be null |
 | `params` | `count`, `params` | One to four values, one on each knob |
 
-**The name.** Not one of the unit's own eleven: `delay`, `grid`, `punch`, `phone`, `spring`, `mother`, `nitro`, `cwo`, `vocoder`, `terminal`, `fazer`. **Where two packs ask for the same name, the earlier file keeps it**, in the order of the files' names, and the later ask is left aside with a line. Your pack still runs without it. Sixteen effects of packs in all. The seventeenth is left aside.
+**The name.** Not one of the unit's own eleven: `delay`, `grid`, `punch`, `phone`, `spring`, `mother`, `nitro`, `cwo`, `vocoder`, `terminal`, `fazer`. **Where two packs ask for the same name, the earlier file keeps it**, in the order of the files' names, and the later ask is left aside with a line. Your pack still runs without it. 128 effects of packs in all; the 129th and later are left aside. Before base 49 it was 16.
 
 **Where it shows.** The unit sorts its lists of effects by name, so yours stands among the unit's own where its name falls, not at the end: `crush` before `cwo`, `ping` between `phone` and `punch`. The base gives each effect a number from 15 up (the unit's own are below), in the order of the files' names and then of each card's asks, at every start. So a pack that keeps a choice of effect keeps its name, never its number.
 
@@ -303,7 +303,8 @@ Places are said as `synth 1` to `synth 8`, `drum 1` to `drum 8` and `the master`
 | Line begins | What it says |
 | --- | --- |
 | `effect: '<name>' of '<pack>' stands on <effect>, entry <n> of the lists, <c> cycles a block declared` | Your effect is in the lists, once a start |
-| `effect: '<name>' of '<pack>' is left aside: ...` | Why not: its name, what it stands on, its cost, its table, or that it would be the seventeenth |
+| `effect: <k> more in the unit's lists of effects, ids <a> to <b>, from '<x>' to '<y>'` | The effects past the 16th, in one line (from base 49; the first 16 get one line each), so that many effects do not push the start's first lines out of the log's file |
+| `effect: '<name>' of '<pack>' is left aside: ...` | Why not: its name, what it stands on, its cost, its table, or that the base takes 128 effects of packs already (before base 49, that it would be the seventeenth) |
 | `effect: the knob rows of <effect>: ...` | The four knobs' ranges of the effect yours stands on, as the unit holds them, once a start |
 | `effect: <place> rides '<name>'` | Your effect was picked there, or found there at a start |
 | `effect: <place> rides nothing now: ...` | It isn't there any more: another effect was picked, a sound without it was loaded, or the unit put another effect there |
@@ -321,7 +322,7 @@ Places are said as `synth 1` to `synth 8`, `drum 1` to `drum 8` and `the master`
 
 | | |
 | --- | --- |
-| Effects of packs | 16 in all, numbered 15 to 30 |
+| Effects of packs | 128 in all, numbered 15 to 142 (16 before base 49, numbered 15 to 30) |
 | Where they show | In the unit's lists of effects, for every sound and the master, among the unit's own by name |
 | A name | 1 to 15 characters of `a`-`z`, `0`-`9`, space, `-`, `_`. None of the unit's eleven |
 | What it stands on | `delay`, `grid`, `punch`, `phone`, `spring`, `nitro`, `cwo`, `terminal` |
