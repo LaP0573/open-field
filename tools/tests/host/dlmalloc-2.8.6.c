@@ -1,4 +1,4 @@
-/* Copied unchanged but for this line from Emscripten's system/lib/dlmalloc.c: Doug Lea's dlmalloc 2.8.6 (public domain, CC0), with Emscripten's own additions under __EMSCRIPTEN__ (Emscripten's MIT license), which a build for the PC leaves out. For tools/tests/test_heap.py (THIRD-PARTY.md). */
+/* Copied unchanged but for this line from Emscripten's system/lib/dlmalloc.c: Doug Lea's dlmalloc 2.8.6 (public domain, CC0), with Emscripten's changes (Emscripten's MIT license, tools/tests/host/emscripten.LICENSE): most under __EMSCRIPTEN__, which a build for the PC leaves out, a few built with it. For tools/tests/test_heap.py (THIRD-PARTY.md). */
 
 /* XXX Emscripten XXX */
 #if __EMSCRIPTEN__
