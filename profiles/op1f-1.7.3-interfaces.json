@@ -794,6 +794,36 @@
    "group": "unit",
    "what": "Asks for a restart and comes back at once: `delay_ms` later the unit shuts down and starts again; `delay_ms` is taken in sixteen bits. It writes a line into the log. `code` picks what starts next: our code hands 20, and the unit comes back into the OS.",
    "thread": "Ours: the main task when it handles a SysEx message, the display thread."
+  },
+  "0x8c058c4c": {
+   "name": "heap_malloc",
+   "group": "memory",
+   "what": "A block of `bytes` from the OS heap whose state is `state` (the word at `0x080226ec`; the byte at `0x080226f0` is 1 once the heap is made), or 0 when the heap has no room. The caller holds the heap's lock (the word at `0x080226e8`, taken with `lock_take`). Our code calls it only at the place where the firmware calls it, inside its own allocation, so the lock is held.",
+   "thread": "Whichever task asked the OS heap for memory, with the heap's lock held."
+  },
+  "0x8c05968a": {
+   "name": "heap_memalign",
+   "group": "memory",
+   "what": "As `heap_malloc`, for a block whose address is a multiple of `alignment` (a power of two). 0 when the heap has no room.",
+   "thread": "As `heap_malloc`."
+  },
+  "0x8c05904e": {
+   "name": "heap_chunk_free",
+   "group": "memory",
+   "what": "Gives a block back to the OS heap whose state is `state`, with the heap's lock held. The heap is Doug Lea's dlmalloc 2.8.6 (public domain); our code also hands it memory of its own reserve, laid out as a chunk with a fence behind it as that source's free takes one, after lowering the state's least address to it.",
+   "thread": "As `heap_malloc`."
+  },
+  "0x8c04fdc4": {
+   "name": "lock_take",
+   "group": "memory",
+   "what": "Takes a lock of the firmware. `ticks` -1 waits as long as it takes. The OS heap's lock is not recursive: never take it on a task that holds it, which is every task inside the heap's own allocation.",
+   "thread": "Not the audio thread. Ours: the display thread, to read the OS heap's free memory."
+  },
+  "0x8c050090": {
+   "name": "lock_give",
+   "group": "memory",
+   "what": "Gives back a lock taken with `lock_take`: `(lock, 0, 0, 0)`.",
+   "thread": "As `lock_take`."
   }
  }
 }

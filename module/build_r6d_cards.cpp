@@ -3855,6 +3855,14 @@ extern "C" void op1f_cards_frame() {
     }
 }
 
+// The next frames of a held page drawn whole (three, by the hold's rule), for a notice the heap unit
+// (module/build_r31_heap.cpp) draws over the frame, at its end, so that a held picture does not keep it. From any
+// thread: a change of the base's counted (hold_changed), as base 33's frame call reads it.
+extern "C" void op1f_cards_redraw_whole() OP1F_NAMED("op1f_cards_redraw_whole");
+extern "C" void op1f_cards_redraw_whole() {
+    hold_changed();
+}
+
 // ---------------------------------------------------------------- pictures
 
 // A name against a directory's entry, whose name ends inside its 24 bytes.
