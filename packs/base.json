@@ -26,6 +26,7 @@
     "module/build_r5_stages.cpp",
     "module/build_r4_stages.s",
     "module/build_r5_memory.cpp",
+    "module/build_r31_heap.cpp",
     "module/build_r6d_effects.cpp",
     "module/build_r5_effects.s",
     "module/build_r11_lfos.cpp",

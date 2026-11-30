@@ -453,7 +453,8 @@ Base log lines report pack loading, runtime behavior, and performance. Each line
 | `op1f_drum` | `drum:` | Base 43: registered drum engines, which drum sounds ride which, and when each ride ends ([a drum engine](drum-engine.md#the-lines-the-base-writes)) |
 | `op1f_tape_art` | `artwork` | SVGs assembled on the unit and their source byte counts |
 | | `aud` | Every 16 seconds: audio-thread CPU load, longest block duration, and blocks per second |
-| | `os heap:` | Every 16 seconds: free space at the top of the firmware heap and its low-water mark |
+| | `os heap:` | Every 16 seconds: free space at the top of the firmware heap and its low-water mark, then its real free memory (all free pieces together, how many, the largest) and how much of the base's reserve was given to it |
+| `op1f_heap` | `os heap topped up:` | When the firmware heap ran out of room and the base gave it a step of its 32 MiB reserve: the step, the request it was for, the total given, and the free memory after it. The screen shows LOW MEMORY at its top left for 5 seconds. When the reserve cannot hold a request, the unit stops with `op1_heap_malloc error` as it does without open-field |
 | | `frame cost:` | On screen changes and periodically: frame time broken down into firmware pre-draw work, firmware rendering, and open-field frame callbacks |
 
 Sample log output from a unit running the first three examples:

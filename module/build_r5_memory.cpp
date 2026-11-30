@@ -4,6 +4,9 @@
 // start for the base's own use, by the same machinery and inside the same limits (op1f_memory_more, op1f_memory_block,
 // module/build_r5_base.h): the effects unit asks it for an effect's working memory at a place.
 //
+// The OS heap's top-up (module/build_r31_heap.cpp): the spare memory's second stretch ends at block 0x8a00, 31.75 MiB,
+// 63.75 MiB in all (95.75 MiB up to base 49): the 32 MiB above it are the reserve of that top-up, which no pack is given.
+//
 // Base 47: the base's own blocks are given back and handed out again. Up to base 46 the base could ask 16 blocks of its
 // own a session (base 46: and one an engine of the packs, 144 in one pool) and kept each to the end, so browsing pack
 // effects in the unit's lists used them up and every pack effect after the last block played dry until a restart
@@ -119,7 +122,7 @@ enum { MOST = 64, MORE = OP1F_MEMORY_MORE, RECORDS = MOST + MORE, CARDS = OP1F_S
 //   MOST, MORE   how many asks the packs may make (OP1F_MEMORIES_MOST), and how many blocks the base may hold for its
 //                own at once (16 asks a session up to base 45; base 46: 144 asks a session, 16 + one an engine of the
 //                packs, in one pool; bases 47 and 48: 224 held, OP1F_MEMORY_MORE; base 49: 448, for 128 effects of packs)
-static const u32 BYTES_MOST = 32u << 20, HEAP_MOST = 16u << 20, EARLY_MOST = (u32)OP1F_MEMORY_MOST, SPARE_BYTES = 100401152u;
+static const u32 BYTES_MOST = 32u << 20, HEAP_MOST = 16u << 20, EARLY_MOST = (u32)OP1F_MEMORY_MOST, SPARE_BYTES = 66846720u;
 static const u32 KEPT = (u32)OP1F_MEMORY_KEPT, ALIGN_MOST = (u32)OP1F_MEMORY_ALIGN_MOST;
 static const u32 BASES = 0xffffffffu;                  // the slot of a record of the base's own: no card's
 static_assert(sizeof(Op1fMemory) == TABLE_BYTES, "a memory's table is 36 bytes at level 6");
@@ -127,14 +130,15 @@ static_assert(EARLY_MOST == (16u << 20) && BYTES_MOST >= EARLY_MOST && (u32)MOST
               "base 41 gives every ask base 40 gave");
 static_assert((u32)MORE == 448u, "the count the refusal's line names");                    // 224 in bases 47 and 48
 
-// The spare memory: the room our base hands out first for working memory, 95.75 MiB in OS 1.7.0 and in 1.7.3 alike
-// (base 41). Two stretches, in this order, written as 64 KiB block numbers (the port to 1.7.3 stops on a word that
+// The spare memory: the room our base hands out first for working memory, 63.75 MiB (95.75 MiB from base 41 to base
+// 49). Two stretches, in this order, written as 64 KiB block numbers (the port to 1.7.3 stops on a word that
 // looks like one of the firmware's addresses): 32 MiB from block
-// 0x8600 to block 0x8800, then 63.75 MiB from block 0x8804 to block 0x8c00.
+// 0x8600 to block 0x8800, then 31.75 MiB from block 0x8804 to block 0x8a00 (to block 0x8c00 up to base 49: the 32 MiB
+// from block 0x8a00 are now the reserve of the OS heap's top-up, module/build_r31_heap.cpp).
 static constexpr u32 SPARE_FROM[STRETCHES] = { 0x8600u << 16, 0x8804u << 16 };
-static constexpr u32 SPARE_TO[STRETCHES] = { 0x8800u << 16, 0x8c00u << 16 };
+static constexpr u32 SPARE_TO[STRETCHES] = { 0x8800u << 16, 0x8a00u << 16 };
 static_assert(SPARE_TO[0] - SPARE_FROM[0] == 32u << 20 && SPARE_FROM[1] - SPARE_TO[0] == 256u << 10 &&
-              SPARE_TO[0] - SPARE_FROM[0] + (SPARE_TO[1] - SPARE_FROM[1]) == SPARE_BYTES, "the spare memory: 32 MiB, a gap of 256 KiB, 63.75 MiB");
+              SPARE_TO[0] - SPARE_FROM[0] + (SPARE_TO[1] - SPARE_FROM[1]) == SPARE_BYTES, "the spare memory: 32 MiB, a gap of 256 KiB, 31.75 MiB");
 
 static const char LOG_FILE[] = "../src/main/op1f_memory.cpp";
 

@@ -2,13 +2,14 @@
 
 ## Reused code
 
-open-field reuses MIT-licensed code from two projects. Their license files are included alongside the code.
+open-field reuses MIT-licensed code from two projects, whose license files are included alongside the code, and one public-domain file for a test on the computer.
 
 | Project | Reused components | Location in this repo | License |
 | --- | --- | --- | --- |
 | **Ferret**, by Bag of Waffles (https://github.com/bagofwaffles/ferret) | USB MIDI bootloader protocol for toggling the developer menu (via open-xy's adaptation) | `builder/ferret.mjs` | `builder/ferret.LICENSE` |
 | **open-xy**, by the Open-XY contributors (https://github.com/etcetc000/open-xy) | `.ldr` firmware image parser/writer ported to JavaScript, plus Blackfin compiler flags | `builder/ldr.mjs`, parts of `builder/patch.mjs`, compiler flags in `tools/module_build.py` | `builder/open-xy.LICENSE` |
 | **open-xy**, by the Open-XY contributors (https://github.com/etcetc000/open-xy) | USB MTP transport over libusb for the macOS/Linux helper (ported from `tooling/usbmtp.py` at commit `f10f6bd`) and its mock device test harness (from `tests/test_usbmtp.py` at the same commit) | `builder/open-field-helper.py` ("The unit over USB" section), `tools/tests/test_linux_helper_usb.py` | `builder/open-xy.LICENSE` |
+| **dlmalloc 2.8.6**, by Doug Lea (https://gee.cs.oswego.edu/dl/html/malloc.html), as Emscripten ships it (`system/lib/dlmalloc.c`, https://github.com/emscripten-core/emscripten) | The memory allocator the OS heap test runs the base's heap unit against: the firmware's OS heap is a dlmalloc 2.8.6 space | `tools/tests/host/dlmalloc-2.8.6.c` (built only for `tools/tests/test_heap.py`, never into a pack) | Public domain (CC0), as its header says; Emscripten's additions in it, under `__EMSCRIPTEN__`, are under Emscripten's MIT license and are left out of the test's build |
 
 The build tools also depend on—without vendoring—`tooling/formats.py` and the Blackfin compiler toolchain provided by open-xy. See [docs/build.md](docs/build.md) for setup instructions.
 

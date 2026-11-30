@@ -77,6 +77,8 @@ op1f_boot_table:
     .long 0x00080014, 0x8f00b7b0, op1f_sample_sd_stub, 0xd0f0e34c, op1f_sample_sd_room    /* A jump to our stub. A drop a pack asked for (op1f_sample_drop) is done by ours, in the unit's turn; every other, the unit's own drop key's among them, goes on in the firmware's function through a trampoline. */
     .long 0x00080014, 0x8d4eb160, op1f_drum_pick_entry, 0x8e2c6a48, op1f_drum_pick_room    /* A jump to ours, which puts a pack's drum engine on a drum sound that plays the drum sampler (the sound stays as it is) or takes it off, and lets the firmware's function run (through a trampoline) for every other pick. */
     .long 0x00080014, 0x8f00ba38, op1f_sample_dd_stub, 0xd0f0e34c, op1f_sample_dd_room    /* A jump to our stub. A drop a pack asked for into a drum sound that rides its drum engine (op1f_sample_drop) is done by ours, in the unit's turn; every other, the drum page's own drop key's among them, goes on in the firmware's function through a trampoline. */
+    .long 0x00000012, 0x8d4e42ce, op1f_heap_malloc_call, 0x83e86e30, 0    /* A call to ours, which makes the firmware's call itself and, when it answers 0, hands the heap a step of the base's reserve and asks again, so that the unit does not stop for want of memory while the reserve lasts. */
+    .long 0x00000012, 0x8d4e4352, op1f_heap_memalign_call, 0xc17ff94c, 0    /* A call to ours, which makes the firmware's call itself and, when it answers 0, hands the heap a step of the base's reserve and asks again, so that the unit does not stop for want of memory while the reserve lasts. */
 .size op1f_boot_table, .-op1f_boot_table
 .global op1f_boot_table_end
 .type op1f_boot_table_end, STT_OBJECT
