@@ -1,16 +1,16 @@
 // The OS heap: its real free memory in the base's `os heap:` line, and a top-up from a reserve when it has no room
 // (OS 1.7.3+0). A unit of its own.
 //
-// Where it meets the firmware. The OS heap, the one every `new` and malloc of the OS comes from, is one space of Doug
-// Lea's dlmalloc 2.8.6 (public domain; built with MSPACES, no footers, no locks of its own, one segment that never
-// grows). How that was found: the log lines `op1_heap_malloc error` and `op1_heap_memalign error` lead to the firmware's
-// two wrappers, op1_heap_malloc (0x8d4e42a4) and op1_heap_memalign (0x8d4e4324); each takes the heap's lock, calls the
-// internal function, gives the lock back, and writes that line and stops the unit when the answer is 0. The internal
-// functions were matched to dlmalloc 2.8.6's mspace_malloc, mspace_memalign and mspace_free by their arguments and by
-// the fields they read in the state, and tools/bfin_callers.py shows that nothing else outside the allocator calls the
-// internal malloc or memalign: every way into the heap passes one of the two places below. The state's fields this
-// unit reads are those of dlmalloc 2.8.6's malloc_state on a 32-bit target (the offsets below); a step of the reserve
-// is handed over as the chunk that source's free takes.
+// Where it meets the firmware. What this unit relies on: the OS heap's state and chunks are those of Doug Lea's
+// dlmalloc 2.8.6 (public domain) as an mspace on a 32-bit target, without footers or a lock field, in one segment; at
+// the two places below the heap's lock is already held, and an answer of 0 there ends in the firmware's own stop with
+// the log line `op1_heap_malloc error` or `op1_heap_memalign error`. How that was found: those two log lines lead to
+// the two functions op1_heap_malloc (0x8d4e42a4) and op1_heap_memalign (0x8d4e4324); the functions they call were
+// matched to dlmalloc 2.8.6's mspace_malloc, mspace_memalign and mspace_free by their arguments and by the fields they
+// read in the state; tools/bfin_callers.py finds no other caller of those two outside the allocator. A request that
+// reaches them from inside the allocator itself (a realloc or a calloc, should the firmware use one) is not topped up
+// and stops as before. The state's fields this unit reads are those of dlmalloc 2.8.6's malloc_state (the offsets
+// below); a step of the reserve is handed over as the chunk that source's free takes.
 //
 //   0x8c058c4c  void* malloc(state, bytes)                  the internal malloc; 0 when there is no room
 //   0x8c05968a  void* memalign(state, alignment, bytes)     the internal memalign; 0 when there is no room
@@ -45,7 +45,7 @@
 // it.
 //
 // The real free memory (op1f_heap_line, the `os heap:` line, at once; module/build_r2_measure.cpp calls it every 16th
-// second as its line 13, and the cards unit may call it after it gives memory back): the top chunk, the designated
+// second as its line 13): the top chunk, the designated
 // victim and every chunk of the small bins (by smallmap) and of the tree bins (by treemap), the count of free pieces and
 // the largest, under the heap's own lock (taken, the bins walked, given back). At most VISITS_MOST chunks are visited;
 // every pointer is held 8-aligned and inside the heap's segment (state + 0x1c0 its base, + 0x1c4 its size) or inside the
