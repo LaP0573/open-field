@@ -752,13 +752,24 @@ class ThePagesOnAHost(unittest.TestCase):
                 self.assertNotRegex(value, r"^(/|[a-z][a-z0-9+.-]*:)", "%s: url(%s)" % (name, value))
             self.assertNotRegex(content, r"<link\b[^>]*\brel\s*=\s*[\"']?(stylesheet|preload|modulepreload|import)", name)
 
+    LIKES = re.compile(r'^export const LIKES = "([^"\\]*)";$', re.M)
+    LIKES_SITE = re.compile(r"https://([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+workers\.dev")
+    LIKES_DEPLOYED = "https://open-field-likes.likes-deploy.workers.dev"       # open-field's own counter (likes/)
+
+    def likes_site(self):
+        """catalog.mjs's LIKES, the like counter's address: "" until the counter is deployed."""
+        found = self.LIKES.findall(text(self.served, "catalog.mjs"))
+        self.assertEqual(len(found), 1, "catalog.mjs says its LIKES once, as a plain string")
+        return found[0]
+
     def test_the_one_load_from_another_site_is_a_listed_pack_at_its_commit(self):
         """The page downloads a pack the owner ticks from its author's repository, at the commit the listing names
         (raw.githubusercontent.com, which answers any page), and holds it to the entry's size and SHA-256 before it is
         used (docs/catalog.md); a followed entry's file comes from the head of its branch on the same site, once, when
-        the page opens, and is held to its entry there. That is its only load from another site: one fetch of a built
-        address, in catalog.mjs's download, of rawLink's address, which begins with the one absolute address the
-        page's code holds."""
+        the page opens, and is held to its entry there. That is its only load of a file from another site: one fetch of
+        a built address, in catalog.mjs's download, of rawLink's address, which begins with the one absolute address
+        the page's code holds besides the like counter's. The like counter (LIKES) is the one other site, asked for
+        counts and sent likes by the one other fetch, next test."""
         built, addresses = [], []
         for name, content in self.page_files().items():
             code = "\n".join(self.SCRIPT.findall(content)) if name.endswith(".html") else content
@@ -767,9 +778,12 @@ class ThePagesOnAHost(unittest.TestCase):
                 if found.group(1) not in "\"'`":                                      # a literal is held to ./ above
                     built.append((name, code[found.start():found.start() + 19]))
             addresses += [(name, value) for value in re.findall(r"[\"'`]((?:https?:)?//[^\"'`]*)", code)]
-        self.assertEqual(built, [("catalog.mjs", "fetch(url, options)")])
-        self.assertEqual(addresses, [("catalog.mjs", "https://raw.githubusercontent.com/")])
+        self.assertEqual(built, [("catalog.mjs", "fetch(url, options)")] * 2)
+        likes = self.likes_site()
+        self.assertEqual(addresses, [("catalog.mjs", "https://raw.githubusercontent.com/")] + ([("catalog.mjs", likes)] if likes else []))
         catalog = text(self.served, "catalog.mjs")
+        self.assertEqual(re.findall(r"(?m)^.*\bfetch\(url, options\);$", catalog),
+                         ["const fetchRaw = (url, options) => fetch(url, options);", "const fetchCounter = (url, options) => fetch(url, options);"])
         for said in ('export const RAW = "https://raw.githubusercontent.com/"',
                      'return RAW + found[1] + "/" + found[2] + "/" + entry.commit + "/"',
                      'return RAW + found[1] + "/" + found[2] + "/refs/heads/" + branchOf(entry) + "/"',
@@ -778,6 +792,40 @@ class ThePagesOnAHost(unittest.TestCase):
                      "if (bytes.length !== entry.bytes) throw",
                      "if (digest !== entry.sha256) throw"):
             self.assertIn(said, catalog)
+
+    def test_the_one_other_site_is_the_like_counter_s(self):
+        """The page's likes come from open-field's like counter (likes/): its address is catalog.mjs's LIKES, empty
+        (no likes, nothing asked) or open-field's deployed counter and no other, a Cloudflare Worker's site over https,
+        ending in .workers.dev, with no path; a change that points it elsewhere fails here. On a page served from this
+        computer alone, ?likes=http://localhost:<port> may stand in for it. The page asks it two things, by the one
+        other built fetch: its /counts and a /like."""
+        likes = self.likes_site()
+        self.assertIn(likes, ("", self.LIKES_DEPLOYED), "LIKES is open-field's deployed like counter or empty")
+        if likes:
+            self.assertRegex(likes, r"^%s$" % self.LIKES_SITE.pattern, "LIKES is an https workers.dev site with no path")
+        catalog = text(self.served, "catalog.mjs")
+        for said in (r'const LIKES_SITE = /^https:\/\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+workers\.dev$/;',
+                     r'const LIKES_HERE = /^http:\/\/(localhost|127\.0\.0\.1)(:[0-9]{1,5})?$/;',
+                     # the stand-in on this computer's page alone, LIKES itself only when it is a workers.dev site
+                     '  if (hostname === "localhost" || hostname === "127.0.0.1") {\n'
+                     '    const asked = new URLSearchParams(search || "").get("likes");\n'
+                     '    if (asked !== null) return LIKES_HERE.test(asked) ? asked : "";\n  }\n'
+                     '  return typeof set === "string" && LIKES_SITE.test(set) ? set : "";\n',
+                     # every request held to those two forms, without a cookie or a redirect
+                     'const counterOk = (address) => typeof address === "string" && (LIKES_SITE.test(address) || LIKES_HERE.test(address));',
+                     "  if (!counterOk(address)) throw new Error(",
+                     'answer = await get(address + path, { ...options, credentials: "omit", redirect: "error", signal: stop.signal });'):
+            self.assertIn(said, catalog)
+        self.assertEqual(self.LIKES_SITE.pattern, r"https://([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+workers\.dev")   # the same as the page's
+        # the counter's fetch is only the default of its two requests, each of one path
+        self.assertEqual(len(re.findall(r"\bfetchCounter\b", catalog)), 3)
+        self.assertEqual(re.findall(r"\bget = fetchCounter\b", catalog), ["get = fetchCounter"] * 2)
+        self.assertEqual(re.findall(r"\baskCounter\(([^,]*), ([^,]*),", catalog), [("address", "path"), ("address", '"/counts"'), ("address", '"/like"')])
+        # and the page asks it only at the address likesAddress gives it, from its own location
+        page = "\n".join(self.SCRIPT.findall(text(self.served, "index.html")))
+        self.assertEqual(page.count("const LIKES_AT = likesAddress(location.hostname, location.search);"), 1)
+        self.assertEqual(sorted(set(re.findall(r"\b(?:likeCounts|sendLike)\(([^,)]*)", page))), ["LIKES_AT"])
+        self.assertNotRegex(page, r"\b(?:askCounter|fetchCounter|counterOk)\b")
 
     def test_every_file_the_page_fetches_by_name_is_beside_it(self):
         manifest = load(self.served, "loader.json")

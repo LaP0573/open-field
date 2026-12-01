@@ -195,6 +195,14 @@
     border-top: 1px solid var(--line); font-size: 12px; color: var(--mid); min-height: 41px; flex-wrap: wrap; }
   .tile .ft .who { color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tile .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  /* a pack's like (the like counter, catalog.mjs's LIKES): a round button the size of the footer's others, its heart large,
+     grey until hovered, in ink with a full heart once this browser liked it */
+  .tile .like { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 15px;
+    border: 1px solid var(--mid); background: transparent; font: 500 13px var(--sans); color: var(--mid); cursor: pointer;
+    white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tile .like .h { font-size: 19px; line-height: 1; }
+  .tile .like:hover, .tile .like:focus-visible, .tile .like.on { border-color: var(--ink); color: var(--ink); }
+  .tile .like[aria-busy="true"] { cursor: progress; }
   .st { display: inline-flex; align-items: center; font: 11px var(--mono); color: var(--ink); }
   .act { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 13px; border-radius: 15px; border: 1px solid var(--ink);
     font: 500 12px var(--sans); color: var(--ink); background: transparent; white-space: nowrap; cursor: pointer; }
@@ -1401,7 +1409,8 @@
   import * as P from "./packs-live.mjs";
   import * as R from "./room.mjs";
   import { readListing, knownVersions, fileName, download, pictureOf, pictureLink, downloadPicture, checkPickedFile,
-    listedWords, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince } from "./catalog.mjs";
+    listedWords, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince,
+    LIKES_NOTE, likesAddress, likeCounts, sendLike, readLiked, likeAfter, likeWords, topLiked } from "./catalog.mjs";
 
   const $ = (id) => document.getElementById(id);
   const FW = window.openFieldFirmware;               // the firmware this page is for, from the install's own script
@@ -1415,6 +1424,15 @@
   const NEW_TAB = Symbol("new");
   const SEEN_KEY = "open-field-seen-" + FW;          // with its firmware, as the page's other keys
   let query = "", visitMarks = new Map(), visitBefore;
+  // likes: the like counter the page asks (catalog.mjs's likesAddress, "" for none); its counts once they came (null:
+  // none, so no like buttons and no "top" tab); the packs this browser liked, kept with the firmware as the page's other
+  // keys; the likes on their way, and the words of a counter's last answer for a button's title, by id
+  const LIKES_AT = likesAddress(location.hostname, location.search);
+  const LIKED_KEY = "open-field-liked-" + FW;
+  const TOP_TAB = Symbol("top");
+  let likesNow = null;
+  const likedHere = (() => { try { return readLiked(store() ? store().getItem(LIKED_KEY) : null); } catch (e) { return new Set(); } })();
+  const likeBusy = new Set(), likeNotes = new Map();
   // the pack files picked on this computer with the + tile, each checkPickedFile's answer with its bytes as `data`: they
   // belong to the computer, not to the unit, so they stay through a connect, a disconnect and a change that didn't go
   let picked = [];
@@ -1737,25 +1755,10 @@
     // the listing's own numbers
     const offered = listing ? listing.offered.size : 0;
     $("offerCount").textContent = offered ? offered + " to pick from" : "none listed yet";
-    const live = !!(unit && rowsNow && client.protocol >= 3);
+    const live = liveNow();
     if (live && !resolved) resolved = P.resolve(rowsNow, choices, listing, base, picked);
     if (!live) resolved = null;
-    // the filters: all, the newest, each category, and what is on your OP-1, then the search at the row's end (kept as it
-    // is, so that typing in it goes on); each tab counts the listing's packs, whatever the search
-    const fl = $("filters"), find = $("packFind");
-    for (const c of [...fl.children]) if (c !== find) c.remove();
-    find.classList.toggle("hidden", !listing);
-    if (listing) {
-      const button = (on, label, count, press) => { const b = el("button", on ? "on" : "", label); b.type = "button"; b.append(el("sup", "", String(count))); b.addEventListener("click", press); fl.insertBefore(b, find); };
-      const add = (key, label, count) => button(key === filter, label, count, () => { filter = key; render(); });
-      const latest = newest(listing.offered.values());
-      if (filter === NEW_TAB && !latest.length) filter = "all";
-      add("all", "all", offered);
-      if (latest.length) add(NEW_TAB, "new", latest.length);
-      // a tab counts every pack it shows: a pack is drawn under its first category, but found under each it names
-      for (const c of listing.categories) add(c.key, c.label, [...listing.offered.values()].filter((e) => e.categories.includes(c.key)).length);
-      if (live) button(onlyMine, "on my OP-1", rowsNow.listed.filter((r) => r.unit).length, () => { onlyMine = !onlyMine; render(); });
-    }
+    renderFilters(live);
     const fig = live ? roomFigures() : null;
     renderBase(live);
     renderTiles(live);
@@ -1766,6 +1769,29 @@
     if (!leaving && live && !["asks", "back", "install"].includes(document.body.dataset.moment)) setMoment(momentFor());
     logsLink();
     $("listingNote").textContent = !listing ? "The listing of packs isn't beside this page, so there's nothing to pick from here." : listing.otherFirmware ? listing.otherFirmware + " pack(s) of the listing are for another OS version and aren't shown." : "";
+  }
+
+  function liveNow() { return !!(unit && rowsNow && client.protocol >= 3); }
+
+  // the filters: all, the newest, the most liked, each category, and what is on your OP-1, then the search at the row's
+  // end (kept as it is, so that typing in it goes on); each tab counts the listing's packs, whatever the search
+  function renderFilters(live) {
+    const fl = $("filters"), find = $("packFind");
+    for (const c of [...fl.children]) if (c !== find) c.remove();
+    find.classList.toggle("hidden", !listing);
+    if (!listing) return;
+    const button = (on, label, count, press) => { const b = el("button", on ? "on" : "", label); b.type = "button"; b.append(el("sup", "", String(count))); b.addEventListener("click", press); fl.insertBefore(b, find); };
+    const add = (key, label, count) => button(key === filter, label, count, () => { filter = key; render(); });
+    const latest = newest(listing.offered.values());
+    const top = likesNow ? topLiked(listing.offered.values(), likesNow) : [];
+    if (filter === NEW_TAB && !latest.length) filter = "all";
+    if (filter === TOP_TAB && !top.length) filter = "all";
+    add("all", "all", listing.offered.size);
+    if (latest.length) add(NEW_TAB, "new", latest.length);
+    if (top.length) add(TOP_TAB, "top", top.length);
+    // a tab counts every pack it shows: a pack is drawn under its first category, but found under each it names
+    for (const c of listing.categories) add(c.key, c.label, [...listing.offered.values()].filter((e) => e.categories.includes(c.key)).length);
+    if (live) button(onlyMine, "on my OP-1", rowsNow.listed.filter((r) => r.unit).length, () => { onlyMine = !onlyMine; render(); });
   }
 
   function renderBase(live) {
@@ -1787,11 +1813,14 @@
     g.replaceChildren();
     if (!listing) return;
     const rowsByKey = new Map(live ? rowsNow.listed.map((r) => [r.key, r]) : []);
-    // each pack keeps its number in the listing's order, whichever tab shows it; the "new" tab shows the newest first
+    // each pack keeps its number in the listing's order, whichever tab shows it; the "new" tab shows the newest first,
+    // the "top" tab the most liked first
     const all = listing.categories.flatMap((category) => category.entries.map((entry) => ({ entry, category })));
     all.forEach((x, i) => { x.n = i + 1; });
-    const onNew = filter === NEW_TAB;
-    const tab = onNew ? newest(all.map((x) => x.entry)).map((e) => all.find((x) => x.entry === e)) : all.filter((x) => filter === "all" || x.entry.categories.includes(filter));
+    const onNew = filter === NEW_TAB, onTop = filter === TOP_TAB && !!likesNow;
+    const of = (entries) => entries.map((e) => all.find((x) => x.entry === e));
+    const tab = onNew ? of(newest(all.map((x) => x.entry))) : onTop ? of(topLiked(all.map((x) => x.entry), likesNow))
+      : all.filter((x) => filter === "all" || x.entry.categories.includes(filter));
     const words = searchWords(query);
     let shown = 0;
     for (const { entry, category, n } of tab) {
@@ -1805,7 +1834,7 @@
       const num = el("span", "", String(n).padStart(2, "0"));
       const since = visitMarks.get(entry.id);       // "new" or "updated" since the last visit, in the page's colour for news
       if (since) { const m = el("b", "fresh", since); m.title = since === "new" ? "new since your last visit" : "a new version since your last visit"; num.append(m); }
-      hd.append(num, el("span", "", onNew ? listedWords(entry.listed) : category.label));
+      hd.append(num, onTop ? likesLabel(entry.id) : el("span", "", onNew ? listedWords(entry.listed) : category.label));
       const h3 = el("h3", "", entry.id), p = el("p", "", entry.description);
       const meta = el("div", "meta");
       const ver = "v" + entry.version;   // the listing's file; the version on the unit is in the state line above
@@ -1814,6 +1843,7 @@
       const ft = el("div", "ft");
       const who = el("span", "who", "by " + entry.author);
       const acts = el("span", "acts");
+      if (likesNow) acts.append(likeButton(entry.id));
       if (live && r && v) {
         const lockWhy = v.locked ? v.why : "";
         if (v.picked) acts.append(pickedAct(v));
@@ -1866,6 +1896,63 @@
 
   // The one button of a row whose place a picked file takes: nothing to press there, the picked file's own tile has it.
   function pickedAct(v) { return act(v.action === P.ACTION.picked ? "your file goes in ↑" : "same as your file ✓", v.action === P.ACTION.picked ? "q" : "on", null, true, v.why); }
+
+  // ---------- likes: a listed pack's heart, and its count on the "top" tab ----------
+
+  function likeButton(id) {
+    const b = el("button", "like");
+    b.type = "button";
+    b.dataset.like = id;
+    paintLike(b, id);
+    b.addEventListener("click", () => like(id));
+    return b;
+  }
+  function likesLabel(id) {
+    const s = el("span", "likes", likeWords(likesNow.get(id) || 0, true));
+    s.dataset.like = id;
+    return s;
+  }
+  function paintLike(b, id) {
+    const liked = likedHere.has(id), n = likesNow.get(id) || 0;
+    const [heart, count] = likeWords(n, liked).split(" ");     // the heart drawn large, the count beside it
+    b.replaceChildren(el("span", "h", heart), ...(count ? [el("span", "n", count)] : []));
+    b.classList.toggle("on", liked);
+    b.setAttribute("aria-pressed", String(liked));
+    b.setAttribute("aria-label", (liked ? "liked " : "like ") + id + ", " + n + (n === 1 ? " like" : " likes"));
+    b.setAttribute("aria-busy", String(likeBusy.has(id)));
+    b.title = [liked ? "You liked this pack: click again to take your like back." : "Like this pack.", likeNotes.get(id), LIKES_NOTE].filter(Boolean).join("\n");
+  }
+  // every button and count of a pack shown now, drawn again from what the page holds
+  function paintLikes(id) {
+    for (const b of document.querySelectorAll("#grid button.like")) if (b.dataset.like === id) paintLike(b, id);
+    for (const s of document.querySelectorAll("#grid .hd .likes")) if (s.dataset.like === id) s.textContent = likeWords(likesNow.get(id) || 0, true);
+  }
+  function keepLiked() { try { if (store()) store().setItem(LIKED_KEY, JSON.stringify([...likedHere])); } catch (e) {} }
+
+  // A click: the button changes at once and the like (or its taking back) goes to the counter; its answer then sets the
+  // count, and the liked state where the counter says what it holds (likeAfter). With no answer the button goes back.
+  // The tiles stay where they are, on the "top" tab too: only the tabs are drawn again.
+  async function like(id) {
+    if (!likesNow || likeBusy.has(id)) return;
+    const before = { liked: likedHere.has(id), count: likesNow.get(id) || 0 };
+    const on = !before.liked;
+    const hold = (s) => { if (s.liked) likedHere.add(id); else likedHere.delete(id); likesNow.set(id, s.count); };
+    likeBusy.add(id);
+    likeNotes.delete(id);
+    hold({ liked: on, count: Math.max(0, before.count + (on ? 1 : -1)) });
+    paintLikes(id);
+    let after;
+    try { after = likeAfter(before, on, await sendLike(LIKES_AT, id, on)); }
+    catch (e) { after = { ...before, note: "Your like could not be " + (on ? "sent" : "taken back") + ": the like counter " + e.message + "." }; }
+    likeBusy.delete(id);
+    hold(after);
+    if (after.note) likeNotes.set(id, after.note);
+    keepLiked();
+    paintLikes(id);
+    const onTop = filter === TOP_TAB;
+    renderFilters(liveNow());
+    if (onTop && filter !== TOP_TAB) render();     // the last like taken back on the "top" tab: it is gone, all is shown
+  }
 
   // A file picked on the computer, as a tile: what its header says, where it goes on the unit, and its button to leave it out again.
   function pickedTile(p, live) {
@@ -2336,6 +2423,9 @@
   };
   if (window.openFieldFiles) begin(window.openFieldFiles);
   else window.addEventListener("open-field-files", (e) => begin(e.detail), { once: true });
+  // the counts of likes, once, when the page has a like counter: without them (no answer, one out of form) the page
+  // shows no likes and says why in its log
+  if (LIKES_AT) likeCounts(LIKES_AT).then((counts) => { likesNow = counts; render(); }, (e) => say("no likes on the packs: the like counter " + e.message));
   render();
 </script>
 
