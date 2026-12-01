@@ -47,6 +47,11 @@ u32 op1f_frame_counter;
 extern "C" void __attribute__((weak)) op1f_cost_frame_in() asm("op1f_cost_frame_in");
 extern "C" void __attribute__((weak)) op1f_cost_frame_out() asm("op1f_cost_frame_out");
 extern "C" void op1f_cards_frame() asm("op1f_cards_frame");                                // Step M1 (M3's cards unit): the frame functions of the packs that carry a card, and the base's clock
+// The heap unit (module/build_r31_heap.cpp): the `os heap:` line, line 13, with the OS heap's real free memory; and, once a
+// frame after the cards' frame work, a top-up's line and its notice, and the least top seen. Weak, so that a base without
+// that unit links as before but for line 13.
+extern "C" void __attribute__((weak)) op1f_heap_line() asm("op1f_heap_line");
+extern "C" void __attribute__((weak)) op1f_heap_frame(u16* fb) asm("op1f_heap_frame");
 
 typedef void (*LogFn)(int level, const char* file, int line, const char* format, ...);
 typedef void (*DrawCharFn)(u16* framebuffer, int character);
@@ -61,11 +66,7 @@ typedef u32 (*HeapFreeFn)(int heap_index);
 // 0x080226f0 says so). In the state: +0xc the size of the top chunk (what is free at the space's end), +0x18 that
 // chunk's address, +0x1b0 the space's size: stock's getter 0x8c05967a reads the size there, which places the fields
 // before it as dlmalloc's malloc_state has them [the two others inferred from that until a read-out shows them].
-// Read here, written by nobody of ours.
-#define OS_HEAP_MADE (*(volatile const unsigned char*)0x080226f0u)
-#define OS_HEAP_STATE (*(volatile const u32*)0x080226ecu)
-#define OS_HEAP_WORD(offset) (*(volatile const u32*)(OS_HEAP_STATE + (offset)))
-enum { OS_HEAP_TOP_SIZE = 0xc, OS_HEAP_TOP = 0x18, OS_HEAP_SIZE = 0x1b0 };
+// Read by the heap unit (module/build_r31_heap.cpp), no longer here.
 #define CURSOR_X (*(volatile int*)0x840148b0u)
 #define CURSOR_Y (*(volatile int*)0x840148b4u)
 #define CORE_CLOCK_OVERRIDE (*(volatile const int*)0x8491bd38u)   // -1 = use the default below
@@ -87,7 +88,6 @@ static struct {
     u32 blocks_per_second;
     u32 heap0_kib;
     u32 heap1_kib;
-    u32 os_top_least;                 // J5i: the least the OS heap's top chunk was at any frame, in bytes
     u32 baseline[DDR_MEGABYTES];      // sample sums at the first frame
     u32 changed[DDR_MEGABYTES / 32];  // bit per MiB whose sample differs from the baseline
     char line1[48];
@@ -204,10 +204,7 @@ static void end_of_window(u32 now, u32 elapsed) {
         STOCK_LOG(3, LOG_FILE, 3, "ddr MiB changed since frame 1, bit per MiB from 0x80000000: %08x %08x %08x %08x %08x %08x %08x %08x",
                   state.changed[0], state.changed[1], state.changed[2], state.changed[3],
                   state.changed[4], state.changed[5], state.changed[6], state.changed[7]);
-        if (OS_HEAP_MADE)                                            // J5i: the heap every new of the OS comes from, and how near its end it has been
-            STOCK_LOG(3, LOG_FILE, 13, "os heap: %u KiB in all, %u KiB free at its top, the least seen %u KiB; state at %08x, top chunk at %08x",
-                      OS_HEAP_WORD(OS_HEAP_SIZE) >> 10, OS_HEAP_WORD(OS_HEAP_TOP_SIZE) >> 10, state.os_top_least >> 10,
-                      OS_HEAP_STATE, OS_HEAP_WORD(OS_HEAP_TOP));
+        if (&op1f_heap_line != 0) op1f_heap_line();                  // J5i: the heap every new of the OS comes from, how near its end it has been, its real free memory
     }
 }
 
@@ -226,17 +223,13 @@ extern "C" void op1f_on_frame(u16* fb) {
         for (u32 mb = 0; mb < DDR_MEGABYTES; ++mb) state.baseline[mb] = sample_sum(mb);
         *put_text(state.line1, "cfw measuring") = 0;
         state.line2[0] = 0;
-        state.os_top_least = 0xffffffffu;
         STOCK_LOG(3, LOG_FILE, 1, "m2 measure alive: core clock override %d (default %u), audio blocks before frame 1: %u",
                   CORE_CLOCK_OVERRIDE, CORE_CLOCK_DEFAULT, op1f_audio.count);
-    }
-    if (OS_HEAP_MADE) {                              // J5i: one word read a frame; a dip between two frames is not seen
-        u32 top = OS_HEAP_WORD(OS_HEAP_TOP_SIZE);
-        if (top < state.os_top_least) state.os_top_least = top;
     }
     u32 elapsed = now - state.window_start;
     if (elapsed >= CORE_CLOCK_DEFAULT) end_of_window(now, elapsed);
     op1f_cards_frame();                                           // Step M1: each card's frame function, in the order of the packs' file names
+    if (&op1f_heap_frame != 0) op1f_heap_frame(fb);               // after it, so that the heap's notice lies over everything
     if (SHOW_MEASUREMENT_TEXT) {                     // Build E3: off; the numbers stay in the log every 16th second
         draw_text(fb, 236, 2, state.line1);
         draw_text(fb, 236, 18, state.line2);

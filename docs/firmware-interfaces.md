@@ -17,7 +17,7 @@ typedef int (*FileSizeFn)(const char* path);
 
 **The threads.** *The main thread* runs the start-up. *The display thread* draws a frame some sixty times a second; the shared part calls our frame functions from it. *The key thread* hands key presses and knob turns to the mode that is shown. *The audio thread* makes the sound, a block of 64 samples at a time, and must never wait: no log line, no file, no memory asked for there. Where the last column says "ours", it names the threads our code calls the function on today; that it is safe on another thread has not been shown.
 
-There are 123 functions bound in the sources. 122 are described below, by subject. The other 1 are listed at the end with their type and the files that bind them: their words are still to be written.
+There are 128 functions bound in the sources. 127 are described below, by subject. The other 1 are listed at the end with their type and the files that bind them: their words are still to be written.
 
 ## The log
 
@@ -88,6 +88,11 @@ Our code has no library of its own: no `malloc`, no `memcpy`, no division by a v
 | `0x8fcc51fc` | `u32 heap_free(int heap_index)` | How many bytes of such a heap are not in use, by the heap's number. | Ours: the display thread. |
 | `0x8d4e63bc` | `void* new(u32 bytes)` | A block of `bytes` from the firmware's heap: the C++ `new` of the firmware. As `alloc`, it never gives back 0: with no room the firmware writes an error into the log and stops. Give the block back with `free` at `0x8d4e63cc`. | Not the audio thread. Ours: the main thread at the start, the disk mode's thread. |
 | `0x8d4e63cc` | `void free(void* memory)` | Gives back a block of the firmware's heap: one from `new`, or the text of a firmware text object that holds sixteen characters or more. | Ours: the disk mode's thread. |
+| `0x8c058c4c` | `void* heap_malloc(u32 state, u32 bytes)` | A block of `bytes` from the OS heap whose state is `state` (the word at `0x080226ec`; the byte at `0x080226f0` is 1 once the heap is made), or 0 when the heap has no room. The caller holds the heap's lock (the word at `0x080226e8`, taken with `lock_take`). Our code calls it only at the place where the firmware calls it, inside its own allocation, so the lock is held. | Whichever task asked the OS heap for memory, with the heap's lock held. |
+| `0x8c05968a` | `void* heap_memalign(u32 state, u32 alignment, u32 bytes)` | As `heap_malloc`, for a block whose address is a multiple of `alignment` (a power of two). 0 when the heap has no room. | As `heap_malloc`. |
+| `0x8c05904e` | `void heap_chunk_free(u32 state, void* memory)` | Gives a block back to the OS heap whose state is `state`, with the heap's lock held. The heap is Doug Lea's dlmalloc 2.8.6 (public domain); our code also hands it memory of its own reserve, laid out as a chunk with a fence behind it as that source's free takes one, after lowering the state's least address to it. | As `heap_malloc`. |
+| `0x8c04fdc4` | `int lock_take(u32 lock, int ticks)` | Takes a lock of the firmware. `ticks` -1 waits as long as it takes. The OS heap's lock is not recursive: never take it on a task that holds it, which is every task inside the heap's own allocation. | Not the audio thread. Ours: the display thread, to read the OS heap's free memory. |
+| `0x8c050090` | `int lock_give(u32 lock, const void* item, int ticks, int position)` | Gives back a lock taken with `lock_take`: `(lock, 0, 0, 0)`. | As `lock_take`. |
 
 ## Screens, pictures and texts
 

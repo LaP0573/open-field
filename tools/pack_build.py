@@ -161,8 +161,9 @@ keys of 36 bytes, a name in 32 and its files: 1 synth, 2 drum, 4 tape; the keys 
 card names op1f_level_6 or op1f_level_7. What a base would leave aside is refused: a kind of a later level, a key such
 an ask has not, a point or a cost or a size or an alignment out of range, a stage that names no memory ask of its card,
 more than sixteen stages or memory asks, stages whose costs come to more than 174000 cycles a block (a stage at the
-instrument counted twice: it is called for the synth and for the drum), memory asks of more than 117,178,368 bytes
-together (since R19, base 41: its 95.75 MiB of spare memory and the 16 MiB it takes of the heap; 16 MiB before), two
+instrument counted twice: it is called for the synth and for the drum), memory asks of more than 83,623,936 bytes
+together (its 63.75 MiB of spare memory and the 16 MiB it takes of the heap; 117,178,368 with the 95.75 MiB of bases
+41 to 49; 16 MiB before base 41), two
 asks of places or of keeps, a name of a picture that is not plain or does not end in .svg, a name twice, a key named
 twice or with no file, and (since R4b, base.pack 26, the first base of level 7) a key that is a name the unit's own
 preset, slots or tape files hold at their top (name, type, fx_type, mixer_params, original_folder and the rest of
@@ -354,11 +355,12 @@ STAGE_LISTENS = 1                                                # a stage's fla
 STAGE_CYCLES_MOST, STAGE_CYCLES_ALL, STAGES_MOST = 116000, 174000, 16
 MEMORY_ALIGN_MOST, MEMORIES_MOST = 4096, 16
 # since R19 (base 41): one ask may have 32 MiB (16 MiB before), and a card's asks together the base's spare memory
-# (95.75 MiB, handed out first) and the 16 MiB it takes of the heap at most. A card holds sixteen asks: the count
+# (63.75 MiB, handed out first; 95.75 MiB in bases 41 to 49, before the base kept 32 MiB of it for the OS heap's top-up)
+# and the 16 MiB it takes of the heap at most. A card holds sixteen asks: the count
 # stays that (base 41 takes 64 memory asks of all packs together).
 MEMORY_MOST = 32 << 20
-MEMORY_SPARE, MEMORY_HEAP_MOST = 100401152, 16 << 20                 # 95.75 MiB; the heap's part
-MEMORY_ALL_MOST = MEMORY_SPARE + MEMORY_HEAP_MOST                    # 117,178,368 bytes
+MEMORY_SPARE, MEMORY_HEAP_MOST = 66846720, 16 << 20                  # 63.75 MiB; the heap's part
+MEMORY_ALL_MOST = MEMORY_SPARE + MEMORY_HEAP_MOST                    # 83,623,936 bytes
 PLACES_MOST, PLACE_NAME = 256, 24
 KEEP_FILES = {"synth": 1, "drum": 2, "tape": 4}
 KEEP_WORDS = {1: "synth sounds", 2: "drum sounds", 4: "tapes"}
