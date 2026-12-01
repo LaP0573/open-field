@@ -1,0 +1,34 @@
+{
+  "id": "XYZ",
+  "author": "ha1dcre",
+  "status": "listed",
+  "categories": [
+    "sequencing"
+  ],
+  "description": "Eight-track pattern sequencer with scenes, per-track sounds, step commands, and Tape routing.",
+  "repository": "https://github.com/ha1dcre/xyz-field",
+  "commit": "2b5f24ac9f10e2e6f45b9b5c98d04ea103feaa54",
+  "path": "XYZ.pack",
+  "sha256": "d5a9d44dbf7d4501845a20e67401901808b15fe474d86ba8fac42528ec81c6b1",
+  "bytes": 111604,
+  "version": 14,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 8,
+  "folders": [
+    {
+      "name": "XYZ",
+      "place": "patterntracks"
+    },
+    {
+      "name": "XYZ Samples",
+      "place": "xyz-samples"
+    }
+  ],
+  "picture": {
+    "path": "images/pack-icon.png",
+    "sha256": "adeb23c05a4477f139361015f3bf4597a8587a3535abc9e7a181329cd75e8f54",
+    "bytes": 13596
+  }
+}
