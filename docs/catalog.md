@@ -150,7 +150,7 @@ During GitHub Pages deployment (`.github/workflows/pages.yml`), `catalog/` is me
 - **Branch-tracking entries**: fetched once on page load from `https://raw.githubusercontent.com/<owner>/<repo>/refs/heads/<branch>/<path>` and validated against the rules in [Following a branch](#following-a-branch). The validated bytes are reused on install without a second fetch. Entries that fail validation are hidden and logged.
 - **Memory calculation**: the page also downloads listed packs currently installed on the device (matched by SHA-256) to inspect their memory footprint (branch-tracking packs reuse their already-fetched bytes).
 
-These `raw.githubusercontent.com` fetches are the page's only external requests (enforced by `tools/tests/test_tree.py`, `ThePagesOnAHost`).
+These `raw.githubusercontent.com` fetches are the page's only external requests for packs (enforced by `tools/tests/test_tree.py`, `ThePagesOnAHost`). The one other site the page talks to is the like counter (`LIKES` in `builder/catalog.mjs`, [likes/README.md](../likes/README.md)): it reads the like counts on load and sends a pack's id when a visitor presses its like button. Its counts give the "top" tab, the ten packs with the most likes.
 
 Feature packs are transferred over USB MIDI from the packs section after open-field is installed, requiring on-device T1 confirmation ([docs/guide.md](guide.md#adding-a-feature)).
 

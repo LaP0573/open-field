@@ -128,7 +128,7 @@ node builder/build-image.mjs --loader 1.7.3-v1 <your os.ldr> <output file>
 
 Web MIDI and the File System Access API require HTTPS or `localhost`. `.github/workflows/pages.yml` deploys `builder/` to GitHub Pages after CI checks pass on `main`:
 
-- **Static directory only**: deploys `builder/` along with `packs.json` generated from `catalog/` via `tools/catalog_check.py --join`. The page loads only relative local files, plus listed pack binaries/thumbnails from `raw.githubusercontent.com` (verified by size and SHA-256). `tools/tests/test_tree.py` (`ThePagesOnAHost`) enforces this restriction.
+- **Static directory only**: deploys `builder/` along with `packs.json` generated from `catalog/` via `tools/catalog_check.py --join`. The page loads only relative local files, plus listed pack binaries/thumbnails from `raw.githubusercontent.com` (verified by size and SHA-256), plus the pack likes from the like counter named by `LIKES` in `builder/catalog.mjs` (an `https://….workers.dev` address; [likes/README.md](../likes/README.md)): the counts, and a pack's id when a visitor presses its like button. `tools/tests/test_tree.py` (`ThePagesOnAHost`) enforces this restriction.
 - **MIME types**: `.mjs` files must be served with a JavaScript MIME type.
 - **Helper scripts**: `open-field-helper.ps1` and `open-field-helper.py` are fetched over HTTP(S) from the page's own origin URL.
 - **Binary integrity**: `base.pack` and loader `.bin` files must be served unmodified; the page rejects SHA-256 mismatches.

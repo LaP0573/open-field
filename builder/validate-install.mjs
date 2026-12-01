@@ -26,7 +26,8 @@ import {
 } from "./install.mjs";
 import { analyzeListing, fileTnodes, placement, recommendPad, mountEndFor, plainBuffer, bootloaderVersion, SEEN_RESTS } from "./placement.mjs";
 import { RAW, NOTICE, readListing, rawLink, fileName, withNeeds, neededBy, download, knownVersions, packFacts, checkFollowed, resolveFollowed, pictureOf, pictureLink, downloadPicture, checkPickedFile,
-  listedDate, listedWords, NEWEST, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince } from "./catalog.mjs";
+  listedDate, listedWords, NEWEST, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince,
+  LIKES, LIKES_NOTE, TOP, likesAddress, readCounts, topLiked, likeWords, readLiked, readLikeAnswer, likeAfter, likeCounts, sendLike } from "./catalog.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const IMAGE_BYTES = 2104908;      // the size of image N1's firmware file for OS 1.7.3, the page's own until 2026-11-26 (v1's output; v2's, image N2, is 2103304; image M4's for 1.7.0 was 2096140, image L5's 2217628 until 2026-11-18)
@@ -623,6 +624,101 @@ async function selfChecks() {
   const notWaiting = memoryFolder({ [NAMES.helper]: JSON.stringify({ run: "x", state: "ready" }) });
   await prepare(notWaiting, { ...BL, build: async () => ({ image: fakeImage }) }).then(() => check("a helper that does not wait gets no plan", false),
     (e) => check("a helper that does not wait gets no plan", /not waiting/.test(e.message), e.message));
+
+  await likesChecks();
+}
+
+// The likes of the packs (catalog.mjs, the like counter of likes/): the counter's address, its answers read, the "top"
+// tab's order, a button's words and its state after an answer, and the two requests, on a counter of the test's own.
+async function likesChecks() {
+  const site = "https://open-field-likes.someone.workers.dev";
+  check("the page's like counter is open-field's deployed one or none, and with none set there are no likes",
+    ["https://open-field-likes.likes-deploy.workers.dev", ""].includes(LIKES) && likesAddress("lap0573.github.io", "") === LIKES &&
+    (LIKES === "" || /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(LIKES)) && likesAddress("lap0573.github.io", "", "") === "", LIKES);
+  check("the like counter is LIKES when it is a workers.dev site's address over https, with no path",
+    likesAddress("lap0573.github.io", "", site) === site && likesAddress("localhost", "", site) === site &&
+    ["http://open-field-likes.someone.workers.dev", site + "/", site + "/likes", "https://workers.dev", "https://evil.example/.workers.dev",
+      "https://a.workers.dev.evil.example", "https://A.workers.dev", "https://a.workers.dev:8443", "", null].every((set) => likesAddress("lap0573.github.io", "", set) === ""));
+  check("on a page served from this computer, ?likes=http://localhost:<port> stands in for it",
+    likesAddress("localhost", "?likes=http://localhost:8787") === "http://localhost:8787" && likesAddress("127.0.0.1", "?loader=1.7.3-v2&likes=http://127.0.0.1:8787") === "http://127.0.0.1:8787" &&
+    likesAddress("localhost", "?likes=http://localhost:8787", site) === "http://localhost:8787");
+  check("never elsewhere, and nothing but a counter on this computer",
+    likesAddress("lap0573.github.io", "?likes=http://localhost:8787", "") === "" && likesAddress("lap0573.github.io", "?likes=http://localhost:8787", site) === site &&
+    ["https://evil.example", "http://localhost:8787/x", "http://localhost.evil.example:8787", "http://192.168.1.2:8787", "", "javascript:alert(1)"]
+      .every((asked) => likesAddress("localhost", "?likes=" + encodeURIComponent(asked), site) === ""));
+
+  check("the counts: each pack's whole number of likes", [...readCounts({ counts: { one: 3, "fx train": 0, two: 12 } })].join("|") === "one,3|fx train,0|two,12" &&
+    readCounts({ counts: {} }).size === 0);
+  for (const [what, data] of [["no answer", null], ["a list", []], ["no counts", {}], ["counts that are a list", { counts: [1] }], ["counts that are null", { counts: null }],
+    ["counts that are a number", { counts: 3 }], ["a count below 0", { counts: { one: -1 } }], ["a count not whole", { counts: { one: 1.5 } }],
+    ["a count as text", { counts: { one: "3" } }], ["a count past the whole numbers a page can hold", { counts: { one: 2 ** 53 } }], ["a count of nothing", { counts: { one: null } }],
+    ["an empty id", { counts: { "": 1 } }]]) {
+    throws("counts out of form are refused: " + what, () => readCounts(data), /^not \{"counts"|^the count of /);
+  }
+
+  const packs = [{ id: "a", listed: "2026-11-01" }, { id: "B", listed: "2026-11-20" }, { id: "c", listed: "2026-11-20" }, { id: "d" }, { id: "e", listed: "2026-10-01" },
+    { id: "f", listed: "2026-11-02" }, { id: "g" }, { id: "h", listed: "2026-11-03" }, { id: "i", listed: "2026-11-04" }, { id: "j", listed: "2026-11-05" },
+    { id: "k", listed: "2026-11-06" }, { id: "l", listed: "2026-11-07" }, { id: "none", listed: "2026-12-01" }];
+  const counts = new Map([["a", 5], ["B", 3], ["c", 3], ["d", 3], ["e", 3], ["f", 1], ["g", 1], ["h", 1], ["i", 1], ["j", 1], ["k", 1], ["l", 1], ["none", 0], ["unlisted", 50]]);
+  check("the top tab: the ten with the most likes, most first, a tie by the later day, a pack with no day after those with one, then by id",
+    TOP === 10 && topLiked(packs, counts).map((e) => e.id).join() === "a,B,c,e,d,l,k,j,i,h", topLiked(packs, counts).map((e) => e.id).join());
+  check("the top tab: no pack without a like, none from the counts alone, none without counts",
+    topLiked(packs, counts, 20).map((e) => e.id).join() === "a,B,c,e,d,l,k,j,i,h,f,g" && topLiked(packs, new Map()).length === 0 && topLiked(packs, null).length === 0);
+
+  check("a like button: the heart and the count, a full heart when liked here, the heart alone for none",
+    likeWords(12, false) === "♡ 12" && likeWords(13, true) === "♥︎ 13" && likeWords(0, false) === "♡" && likeWords(0, true) === "♥︎");
+  check("its title says what the counter keeps", LIKES_NOTE === "Likes are counted by open-field's like counter, which keeps a scrambled code of your network's address, never the address.");
+  check("the packs liked here: a list of ids as kept, nothing for anything else", [...readLiked('["one","fx train",3,""]')].join("|") === "one|fx train" &&
+    [null, "", "x[", "{}", '"one"'].every((text) => readLiked(text).size === 0));
+
+  check("a like's answer: counted, or not with its reason, with the counter's count",
+    JSON.stringify(readLikeAnswer({ id: "one", count: 4, counted: true }, "one")) === '{"count":4,"counted":true,"why":""}' &&
+    JSON.stringify(readLikeAnswer({ id: "one", count: 4, counted: false, why: "already liked" }, "one")) === '{"count":4,"counted":false,"why":"already liked"}' &&
+    JSON.stringify(readLikeAnswer({ id: "one", counted: false, why: "the listing cannot be read just now" }, "one")) === '{"count":null,"counted":false,"why":"the listing cannot be read just now"}' &&
+    JSON.stringify(readLikeAnswer({ counted: false, why: "origin not allowed" }, "one")) === '{"count":null,"counted":false,"why":"origin not allowed"}');
+  check("an answer that is not one is none: another pack's, no counted, a count out of form, counted with no count",
+    [null, [], "x", {}, { id: "two", count: 1, counted: true }, { id: "one", count: 1 }, { id: "one", count: -1, counted: true }, { id: "one", count: "1", counted: false },
+      { id: "one", count: 1.5, counted: true }, { id: "one", counted: true }, { id: "one", count: 1, counted: "yes" }].every((data) => readLikeAnswer(data, "one") === null));
+  const was = { liked: false, count: 7 }, had = { liked: true, count: 8 };
+  const after = (before, on, data) => JSON.stringify(likeAfter(before, on, readLikeAnswer(data, "one")));
+  check("counted: liked as asked, the counter's count, no note", after(was, true, { id: "one", count: 8, counted: true }) === '{"liked":true,"count":8,"note":""}' &&
+    after(had, false, { id: "one", count: 7, counted: true }) === '{"liked":false,"count":7,"note":""}');
+  check("already counted from this network: liked, with the counter's count and its reason in words",
+    after(was, true, { id: "one", count: 9, counted: false, why: "already liked" }) === '{"liked":true,"count":9,"note":"Your network\'s like of it was already counted."}');
+  check("no like from this network to take back: not liked", after(had, false, { id: "one", count: 6, counted: false, why: "not liked" }) ===
+    '{"liked":false,"count":6,"note":"The like counter had no like of it from your network to take back."}');
+  check("too many this hour: as before, with the counter's count",
+    after(was, true, { id: "one", count: 7, counted: false, why: "too many likes and unlikes from this network this hour" }) ===
+    '{"liked":false,"count":7,"note":"Too many likes from your network this hour: try again later."}');
+  check("a reason without a count: as before, the reason in words", after(had, false, { id: "one", counted: false, why: "the listing cannot be read just now" }) ===
+    '{"liked":true,"count":8,"note":"The like counter can\'t read the list of packs just now: try again later."}');
+  check("a reason the page does not know: said as the counter says it", JSON.parse(after(was, true, { counted: false, why: "storage error" })).note === "The like counter didn't count it: storage error.");
+  check("an answer the page cannot read: as before", after(was, true, { count: "x" }) === '{"liked":false,"count":7,"note":"The like counter\'s answer could not be read: nothing changed."}');
+
+  // the requests, on a counter of the test's own: what is asked, with no cookie and no redirect, and what comes back
+  const asked = [];
+  const counter = (status, body) => async (url, options) => { asked.push({ url, options }); return { ok: status >= 200 && status < 300, status, json: async () => (typeof body === "string" ? JSON.parse(body) : body) }; };
+  const got = await likeCounts(site, counter(200, { counts: { one: 2 } }));
+  check("the counts are asked of the counter's /counts, not of the browser's cache, with no cookie and no redirect", got.get("one") === 2 && asked[0].url === site + "/counts" &&
+    asked[0].options.method === "GET" && asked[0].options.cache === "no-cache" && asked[0].options.credentials === "omit" && asked[0].options.redirect === "error" && asked[0].options.signal instanceof AbortSignal, JSON.stringify(asked[0]));
+  const refused = async (what, run, words) => { try { await run(); check(what, false, "no error"); } catch (e) { check(what, words.test(e.message), e.message); } };
+  await refused("counts answered with an error status are refused", () => likeCounts(site, counter(500, { counts: {} })), /^answered 500$/);
+  await refused("counts that are no JSON are refused", () => likeCounts(site, counter(200, "<html>")), /^answered 200, not in JSON$/);
+  await refused("counts out of form are refused", () => likeCounts(site, counter(200, { counts: { one: -2 } })), /^gave counts out of form \(the count of "one"/);
+  await refused("a counter that cannot be reached", () => likeCounts(site, async () => { throw new TypeError("Failed to fetch"); }), /^could not be reached$/);
+  const silent = (url, options) => new Promise((resolve, reject) => options.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+  await refused("a counter that does not answer in time", () => likeCounts(site, silent, 30), /^gave no answer in 0\.03 s$/);
+  const before = asked.length;
+  await refused("no request to an address that is not a like counter's", () => likeCounts("https://evil.example", counter(200, { counts: {} })), /^is not at a like counter's address$/);
+  check("and nothing was asked of it", asked.length === before);
+  const liked = await sendLike("http://localhost:8787", "fx train", true, counter(200, { id: "fx train", count: 3, counted: true }));
+  const sent = asked[asked.length - 1];
+  check("a like is sent to the counter's /like as JSON, with no cookie and no redirect", JSON.stringify(liked) === '{"count":3,"counted":true,"why":""}' &&
+    sent.url === "http://localhost:8787/like" && sent.options.method === "POST" && sent.options.headers["Content-Type"] === "application/json" &&
+    sent.options.body === '{"id":"fx train","on":true}' && sent.options.credentials === "omit" && sent.options.redirect === "error", JSON.stringify(sent));
+  check("an answer of the counter's refusals is read whatever its status", JSON.stringify(await sendLike(site, "one", false,
+    counter(429, { id: "one", count: 5, counted: false, why: "too many likes and unlikes from this network this hour" }))) === '{"count":5,"counted":false,"why":"too many likes and unlikes from this network this hour"}');
+  check("an answer for another pack is none", (await sendLike(site, "one", true, counter(200, { id: "two", count: 1, counted: true }))) === null);
 }
 
 // The page's own base.pack, as the page loads it: base-pack.json and the file it names, beside this file.
