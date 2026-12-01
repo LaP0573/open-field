@@ -1,0 +1,25 @@
+{
+  "id": "veffeq",
+  "author": "galfaroth",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "A four-band EQ (low shelf, two peaks, high shelf) with its curve on the page, in the unit's lists of effects.",
+  "repository": "https://github.com/galfaroth/open-field-veff",
+  "commit": "19f45702110f7a7db04e0e77e895b2c7b4a0c285",
+  "path": "veffeq.pack",
+  "sha256": "52a57f2fa165eb33451d4778207b4a062e0ee60e4efeb81625200ed6ff98dd42",
+  "bytes": 26322,
+  "version": 2,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": [],
+  "picture": {
+    "path": "thumbs/veffeq.png",
+    "sha256": "6f780c9b69f9e589a331f888e6273ba59f318a7eac8568c0cffd06ed7e65d939",
+    "bytes": 1388
+  }
+}
