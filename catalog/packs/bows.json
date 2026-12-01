@@ -7,7 +7,7 @@
   ],
   "description": "Bowed string section synth. Requires the separate bows.msb sample bank from the slowp1 GitHub release.",
   "repository": "https://github.com/slowmagic222/slowp1",
-  "commit": "555873e50d1a9e626ce8a4ef281a76697bd46087",
+  "commit": "b044eb46b52352ee0223dfc6325f71b283b5b3bc",
   "path": "bows.pack",
   "sha256": "2708f0874b720858e7ac2c82333a357c023a9dbcca0020ee9fd9efca187952db",
   "bytes": 51301,
@@ -21,5 +21,10 @@
       "name": "bows",
       "place": "bows"
     }
-  ]
+  ],
+  "picture": {
+    "path": "thumbs/bows.png",
+    "sha256": "d510798725c15041c71304c4e0750dbc18ae2714c62677dd56284a03ee01f83d",
+    "bytes": 33716
+  }
 }
