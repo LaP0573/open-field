@@ -17,7 +17,9 @@ pack file named after a device Windows keeps (con, aux, nul, com1 and the like: 
 computer), and any other file are refused. The listing was one file,
 catalog/packs.json, before 2026-11-25: that file is refused with words of its own, and only a listing before a change
 (`--before`) may still be one. With `--join`, the joined listing is written into one file when the folder is in order,
-and nothing else is checked: the install page reads that file beside it, as packs.json.
+and nothing else is checked: the install page reads that file beside it, as packs.json. That file also holds, as
+`listed`, the date each listed pack was first listed, read from the history of the git repository the folder lies in
+(`listed_dates`); with no history to read, a shallow one or git failing, it holds none, and the join says why.
 
 An entry names a pack file that lies in its author's own repository, at one commit, with the file's SHA-256; nothing
 of a pack is copied into this repository, but base.pack. An entry is `reserved` (its id and its folders held, no file
@@ -66,7 +68,8 @@ level of the base above the one the listed base offers; no folder that the entry
 its release and the base's version it needs are held as a pinned file's are (the page does not hold the version: it
 puts the listed base on the unit with every pack).
 
-A listing joined into one holds its about, its categories and its packs, and nothing else. Every entry is held by the same rules,
+A listing joined into one holds its about, its categories and its packs, and nothing else but, written by `--join`,
+the dates of listing: ids of its listed entries, each with a date YYYY-MM-DD. Every entry is held by the same rules,
 whoever its author. The author `open-field` is the base's and the examples', which lie in this repository: an entry
 that names a repository is listed under its maker's own name, never under this project's.
 
@@ -85,12 +88,14 @@ its branch reaches owners unread. It answers 0 when the folder and every entry a
 """
 
 import argparse
+import datetime
 import hashlib
 import importlib.util
 import json
 import os
 import re
 import struct
+import subprocess
 import sys
 import urllib.parse
 import urllib.request
@@ -129,6 +134,8 @@ FOLLOWING = ("listed", "retired")                               # the statuses t
 PICTURE = "picture"                                             # a listed entry's thumbnail, beside its pack
 KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE))
 TOP_KEYS = {"about", "categories", "packs"}                     # a listing's keys, every one, and no other
+LISTED = "listed"                                               # and a joined file's, written by --join: {id: the date it was first listed}
+DATE_FORM = re.compile(r"\d{4}-\d{2}-\d{2}")
 KEPT = {"fx": "fx train", "lfo": "lfo"}                         # a folder's name: the id of the one entry that may ask for it, whoever its author
 KEPT_WHY = "kept for the pack %r: the base showed it itself up to version 20, and from 21 it is that pack's folder"
 PROJECT = "open-field"                                          # the author of the base and the examples, and of no pack in a repository
@@ -438,11 +445,38 @@ def base_version(packs, out_of_form=(), firmware=None):
                 and (firmware is None or entry.get("firmware", firmware) == firmware)), default=0)
 
 
+def date_in_form(text):
+    """A day as YYYY-MM-DD, and one the calendar has."""
+    if not (isinstance(text, str) and DATE_FORM.fullmatch(text)):
+        return False
+    try:
+        datetime.date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
+def listed_faults(dates, packs):
+    """What is not in order with a joined listing's dates of listing (`listed`), as texts: an object whose keys are ids
+    of its listed entries, each with the date YYYY-MM-DD that entry was first listed. A listed entry may have none."""
+    if not isinstance(dates, dict):
+        return ["its %s is not an object of ids and dates" % LISTED]
+    listed = {entry["id"] for entry in packs if isinstance(entry, dict) and entry.get("status") == "listed" and isinstance(entry.get("id"), str)}
+    faults = []
+    for name, date in dates.items():
+        if name not in listed:
+            faults.append("its %s names %s, which is no listed entry's id" % (LISTED, json.dumps(name, ensure_ascii=False)))
+        if not date_in_form(date):
+            faults.append("its %s gives %s a date that is not a day YYYY-MM-DD" % (LISTED, json.dumps(name, ensure_ascii=False)))
+    return faults
+
+
 def listing_faults(listing, known_firmwares):
     """What is not in order with the listing: (faults of the whole, {index of an entry: its faults})."""
     whole, each = [], {}
-    if not isinstance(listing, dict) or set(listing) != TOP_KEYS:
-        return ["the listing is not an object with %s, and nothing else" % ", ".join(sorted(TOP_KEYS))], each
+    if not isinstance(listing, dict) or not TOP_KEYS <= set(listing) <= TOP_KEYS | {LISTED}:
+        return ["the listing is not an object with %s, and nothing else but, joined into one, %s"
+                % (", ".join(sorted(TOP_KEYS)), LISTED)], each
     if not plain(listing["about"], 2000):
         whole.append("its about is not one line of plain characters")
     categories = listing["categories"]
@@ -453,6 +487,8 @@ def listing_faults(listing, known_firmwares):
     packs = listing["packs"]
     if not isinstance(packs, list):
         return whole + ["its packs are not a list"], each
+    if LISTED in listing:
+        whole += listed_faults(listing[LISTED], packs)
     for number, entry in enumerate(packs):
         faults = entry_faults(entry, categories, known_firmwares)
         if faults:
@@ -892,6 +928,115 @@ def joined_text(listing):
     return json.dumps(listing, indent=2, ensure_ascii=False) + "\n"
 
 
+class NoHistory(Exception):
+    """Why the dates of listing cannot be read from git."""
+
+
+# What would point git at another repository than the one the folder lies in (a hook's, say): left out of its calls.
+REPOSITORY_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                  "GIT_COMMON_DIR", "GIT_NAMESPACE")
+
+
+def git_says(git, where, words, given=None):
+    """What git answers in the folder `where`, as bytes; NoHistory when it cannot be run or answers otherwise than 0."""
+    env = {key: value for key, value in os.environ.items() if key not in REPOSITORY_ENV}
+    try:
+        done = subprocess.run([git, "--literal-pathspecs", "-C", where] + list(words), input=given, capture_output=True,
+                              env=env, timeout=60)
+    except FileNotFoundError:
+        raise NoHistory("git is not at hand") from None
+    except (OSError, subprocess.SubprocessError) as problem:
+        raise NoHistory("git could not be run: %s" % problem) from None
+    if done.returncode:
+        said = done.stderr.decode("utf-8", "replace").strip().splitlines()
+        raise NoHistory("git %s answered %d%s" % (words[0], done.returncode, ": " + said[-1] if said else ""))
+    return done.stdout
+
+
+def listed_ids(data, old_form):
+    """The ids of the entries with the status listed in a file of the listing's folder as it stood at a commit: the
+    listing as one file of before 2026-11-25 (`old_form`; its packs a list of entries, or a map of them) or one pack's
+    file. A file that cannot be read gives none."""
+    try:
+        value = json.loads(data.decode("utf-8"))
+    except (AttributeError, ValueError):                        # no file (None), or not JSON in UTF-8
+        return []
+    if not isinstance(value, dict):
+        return []
+    if old_form:
+        packs = value.get("packs")
+        entries = packs.items() if isinstance(packs, dict) else enumerate(packs) if isinstance(packs, list) else ()
+    else:
+        entries = [(None, value)]
+    named = [(entry.get("id", key), entry) for key, entry in entries if isinstance(entry, dict)]
+    return [name for name, entry in named if isinstance(name, str) and entry.get("status") == "listed"]
+
+
+def listed_dates(folder, git="git"):
+    """The date each pack was first listed, read from the history of the git repository the listing's folder lies in:
+    ({id: "YYYY-MM-DD"}, None), or (None, why there are none). An id's date is the committer's date, in UTC, of the
+    first commit of HEAD's first-parent history in which an entry of that id has the status listed, in the listing of
+    either form: packs.json before 2026-11-25, packs/<id>.json since. Only the commits that changed the folder are
+    walked, and only the files each changed are read, all in one go. A shallow history, a folder no commit holds, or
+    git failing or missing gives none."""
+    try:
+        said = git_says(git, folder, ["rev-parse", "--is-shallow-repository", "--show-toplevel", "--show-prefix"])
+        shallow, top, prefix = said.decode("utf-8").split("\n")[:3]
+        if shallow != "false":
+            raise NoHistory("the history is shallow: a checkout of the whole history has them (fetch-depth: 0)")
+        log = git_says(git, top, ["log", "--first-parent", "--reverse", "--diff-merges=first-parent", "--no-renames", "--raw",
+                                  "--no-abbrev", "-z", "--no-color", "--no-show-signature", "--format=%x01%H %ct", "HEAD",
+                                  "--", prefix or "."])
+        old, one = prefix + OLD, prefix + PACKS + "/"
+        commits = []                                            # [(its date, [(old form, the blob of a file it changed)])]
+        for chunk in log.split(b"\x01")[1:]:
+            head, _, rest = chunk.partition(b"\0")
+            stamp = int(head.split()[1])
+            fields = rest.lstrip(b"\n").split(b"\0")
+            files = []
+            for meta, path in zip(fields[0::2], fields[1::2]):  # :<old mode> <new mode> <old blob> <new blob> <status>, its path
+                _old_mode, new_mode, _old_blob, blob, status = meta.decode("ascii").lstrip(":").split()
+                path = path.decode("utf-8", "surrogateescape")
+                if status[:1] == "D" or not new_mode.startswith("100"):
+                    continue
+                if path == old or (path.startswith(one) and path.endswith(".json") and "/" not in path[len(one):]):
+                    files.append((path == old, blob))
+            day = datetime.datetime.fromtimestamp(stamp, datetime.timezone.utc).date().isoformat()
+            commits.append((day, files))
+        if not commits:
+            raise NoHistory("no commit of HEAD's history holds the folder %s" % (prefix or "at the repository's top"))
+        wanted = sorted({blob for _day, files in commits for _old_form, blob in files})
+        out = git_says(git, top, ["cat-file", "--batch"], given="".join(blob + "\n" for blob in wanted).encode("ascii")) if wanted else b""
+        blobs, at = {}, 0
+        for blob in wanted:                                     # <blob> blob <size>, its bytes; or <blob> missing
+            end = out.index(b"\n", at)
+            head = out[at:end].split()
+            if head[-1] == b"missing":
+                at = end + 1
+                continue
+            size = int(head[2])
+            blobs[blob] = out[end + 1:end + 1 + size]
+            at = end + 1 + size + 1
+        dates = {}
+        for day, files in commits:
+            for old_form, blob in files:
+                for name in listed_ids(blobs.get(blob), old_form):
+                    dates.setdefault(name, day)
+        return dates, None
+    except NoHistory as why:
+        return None, str(why)
+    except (ValueError, IndexError, UnicodeDecodeError) as problem:
+        return None, "git's answer could not be read: %s" % problem
+
+
+def with_dates(listing, dates):
+    """The listing with its dates of listing (`listed`): its listed entries' ids, in its order, each with the date that
+    `dates` gives it; an entry the history does not list has none."""
+    packs = listing.get("packs") if isinstance(listing.get("packs"), list) else []
+    named = [entry["id"] for entry in packs if isinstance(entry, dict) and entry.get("status") == "listed" and isinstance(entry.get("id"), str)]
+    return dict(listing, **{LISTED: {name: dates[name] for name in named if name in dates}})
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Check the listing of packs, the folder catalog/.")
     parser.add_argument("--catalog", default=CATALOG, help="the listing: its folder, or a listing joined into one file (default: catalog/)")
@@ -913,6 +1058,15 @@ def main(argv=None):
                 print("REFUSED: the listing: %s" % fault)
             print("REFUSED: nothing written to %s" % args.join)
             return 1
+        dated = ""
+        if os.path.isdir(args.catalog):                         # a file is written as it was read
+            dates, why = listed_dates(args.catalog)
+            if dates is None:
+                print("the dates of first listing are left out: %s" % why)
+            else:
+                listing = with_dates(listing, dates)
+                listed = sum(1 for entry in listing["packs"] if isinstance(entry, dict) and entry.get("status") == "listed")
+                dated = ", %d of its %d listed dated from git's history" % (len(listing[LISTED]), listed)
         try:
             with open(args.join, "w", encoding="utf-8", newline="\n") as f:
                 f.write(joined_text(listing))
@@ -920,7 +1074,7 @@ def main(argv=None):
             print("REFUSED: the listing cannot be written: %s" % problem)
             return 1
         packs = listing.get("packs") if isinstance(listing, dict) else None
-        print("the listing joined into %s: %d entries" % (args.join, len(packs) if isinstance(packs, list) else 0))
+        print("the listing joined into %s: %d entries%s" % (args.join, len(packs) if isinstance(packs, list) else 0, dated))
         return 0
     try:
         before, earlier = read_listing(args.before, old_form=True) if args.before else (None, [])

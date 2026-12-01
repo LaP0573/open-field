@@ -3,7 +3,7 @@
   "author": "Slow-Magic",
   "status": "listed",
   "categories": [
-    "tools"
+    "synths"
   ],
   "description": "Electric piano synth. Requires the separate roads.msb sample bank from the slowp1 GitHub release.",
   "repository": "https://github.com/slowmagic222/slowp1",

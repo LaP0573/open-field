@@ -25,7 +25,8 @@ import {
   prepare, readHelper, packNames, checkFolder, sha256,
 } from "./install.mjs";
 import { analyzeListing, fileTnodes, placement, recommendPad, mountEndFor, plainBuffer, bootloaderVersion, SEEN_RESTS } from "./placement.mjs";
-import { RAW, NOTICE, readListing, rawLink, fileName, withNeeds, neededBy, download, knownVersions, packFacts, checkFollowed, resolveFollowed, pictureOf, pictureLink, downloadPicture, checkPickedFile } from "./catalog.mjs";
+import { RAW, NOTICE, readListing, rawLink, fileName, withNeeds, neededBy, download, knownVersions, packFacts, checkFollowed, resolveFollowed, pictureOf, pictureLink, downloadPicture, checkPickedFile,
+  listedDate, listedWords, NEWEST, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince } from "./catalog.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const IMAGE_BYTES = 2104908;      // the size of image N1's firmware file for OS 1.7.3, the page's own until 2026-11-26 (v1's output; v2's, image N2, is 2103304; image M4's for 1.7.0 was 2096140, image L5's 2217628 until 2026-11-18)
@@ -339,6 +340,42 @@ async function selfChecks() {
     RAW === "https://raw.githubusercontent.com/");
   check("a pack's file takes its id as its name", fileName(entry("fx train")) === "fx train.pack");
   throws("a malformed listing is refused", () => readListing({ packs: {} }, "1.7.3"), /not in form/);
+
+  // browsing the listing: the day each pack was listed, the "new" tab, the search, and the marks since a last visit
+  check("a listing without days: no entry has one", [...seen.offered.values()].every((e) => !("listed" in e)));
+  check("the listing's labels are kept for every category", seen.labels.get("tools") === "tools" && seen.labels.get("examples") === "examples");
+  const dated = readListing({ ...data, listed: { one: "2026-11-28", two: "2026-02-30", faust: "28 Nov", needy: 20261128, old: "2026-11-01" } }, "1.7.3");
+  check("a listing's day is carried onto its offered entry", dated.offered.get("one").listed === "2026-11-28");
+  check("a day that is not a day of the calendar, or not in form, is left out", ["two", "faust", "needy"].every((id) => !("listed" in dated.offered.get(id))),
+    ["two", "faust", "needy"].map((id) => dated.offered.get(id).listed).join());
+  check("an entry's own day is not taken, and the listing's data is left as it was", !("listed" in readListing({ ...data, packs: [entry("one", { listed: "2026-01-01" })] }, "1.7.3").offered.get("one")) &&
+    data.packs.every((e) => !("listed" in e)));
+  check("a listing whose days are not a map is read as one without", [...readListing({ ...data, listed: ["2026-11-28"] }, "1.7.3").offered.values()].every((e) => !("listed" in e)));
+  check("a day of the listing is a day of the calendar", listedDate("2026-11-28") === "2026-11-28" && listedDate("2024-02-29") === "2024-02-29" &&
+    [null, undefined, 5, "", "2026-02-29", "2026-13-01", "2026-00-10", "2026-11-31", "2026-1-01", "2026-11-28T00:00", " 2026-11-28"].every((t) => listedDate(t) === null));
+  check("a tile says its day as 'listed 28 Nov'", listedWords("2026-11-28") === "listed 28 Nov" && listedWords("2027-03-05") === "listed 5 Mar" && listedWords("soon") === "");
+  const days = ["2026-11-01", "2026-11-03", "2026-11-03", "2026-11-02", "2026-10-30", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-07", "2026-11-08", "2026-11-09", "2026-10-01"];
+  const byDay = days.map((d, n) => ({ id: ["b", "A", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"][n], listed: d })).concat([{ id: "undated" }, { id: "bad", listed: "2026-02-30" }]);
+  check("the new tab: the ten listed last, newest first, a day's own by id whatever its capitals, none without a day",
+    NEWEST === 10 && newest(byDay).map((e) => e.id).join() === "k,j,i,h,g,f,A,c,d,b", newest(byDay).map((e) => e.id).join());
+  check("the new tab: fewer than ten when fewer have a day, none when none has", newest(byDay, 3).map((e) => e.id).join() === "k,j,i" && newest([{ id: "x" }]).length === 0);
+  check("a search's words: in small letters, split at spaces, none for an empty box", searchWords("  Drum  KIT\t") .join() === "drum,kit" && searchWords("").length === 0 && searchWords(null).length === 0);
+  const fx = { id: "fx train", description: "Effects in a row.", author: "Faust", categories: ["k1", "k2"] }, fxLabels = new Map([["k1", "tools"], ["k2", "sound shaping"]]);
+  check("a search finds the id, the description, the author and the categories' labels, whatever the capitals",
+    ["TRAIN", "row", "faust", "Tools", "shaping"].every((q) => matchesSearch(fx, searchWords(q), fxLabels)));
+  check("a search of several words wants each of them", matchesSearch(fx, searchWords("faust train"), fxLabels) && !matchesSearch(fx, searchWords("faust drum"), fxLabels));
+  check("a search does not look at a category's key, and no words is every pack", !matchesSearch(fx, searchWords("k1"), fxLabels) && matchesSearch(fx, [], fxLabels));
+  check("what the last visit kept: an object, or nothing", readSeen(null) === null && readSeen("") === null && readSeen("x{") === null && readSeen("[1]") === null &&
+    readSeen("3") === null && JSON.stringify(readSeen('{"one":1}')) === '{"one":1}');
+  const later = readListing({ ...data, packs: [entry("one", { version: 2 }), entry("two"), entry("three", { version: 4 }), entry("four", { version: 3 })] }, "1.7.3");
+  const kept = { one: 1, two: 1, four: 5, gone: 7 };
+  const marks = marksSince(later, kept);
+  check("since the last visit: a pack it did not show is new, one at a higher version updated, others unmarked",
+    marks.get("three") === "new" && marks.get("one") === "updated" && !marks.has("two") && !marks.has("four") && !marks.has("gone") && marks.size === 2, JSON.stringify([...marks]));
+  check("a first visit marks nothing", marksSince(later, null).size === 0 && marksSince(later, readSeen(null)).size === 0);
+  check("a kept version out of form marks nothing", marksSince(later, { one: "1", two: 1, three: 4, four: 3 }).size === 0);
+  check("what is kept for the next visit: each pack offered now at its version, what was kept before for the others",
+    JSON.stringify(seenNow(later, kept)) === '{"one":2,"two":1,"four":3,"gone":7,"three":4}' && JSON.stringify(seenNow(later, null)) === '{"one":2,"two":1,"three":4,"four":3}', JSON.stringify(seenNow(later, kept)));
   const fileBytes = new Uint8Array(100).fill(21), good = entry("one", { sha256: await sha256(fileBytes) });
   const answer = (bytes, status = 200) => async (url, options) => { answer.asked = { url, options }; return { ok: status === 200, status, arrayBuffer: async () => bytes.buffer.slice(0) }; };
   const got = await download(good, answer(fileBytes));
