@@ -294,9 +294,9 @@ The loader appends a status suffix to the stock OS version text on the boot scre
 
 | Boot screen text | Meaning |
 | --- | --- |
-| `1.7.3 - open-field 0.25` | Packs loaded with no errors (`0.25` is the base release string) |
-| `1.7.3 - open-field 0.25 (1 left out)` | One pack file was skipped (check the log for the reason) |
-| `1.7.3 - open-field 0.25 (1 needs foo)` | One pack was skipped because required pack `foo` is absent from `user/pk` |
+| `1.7.3 - open-field 0.33` | Packs loaded with no errors (`0.33` stands for the base's release string) |
+| `1.7.3 - open-field 0.33 (1 left out)` | One pack file was skipped (check the log for the reason) |
+| `1.7.3 - open-field 0.33 (1 needs foo)` | One pack was skipped because required pack `foo` is absent from `user/pk` |
 | `1.7.3 - open-field` | Packs loaded, but none exported a release string (`base.pack` is not running) |
 | `1.7.3 stock (no pack)` | No `.pack` files found; running stock firmware |
 | `1.7.3 stock (4 need base)` | Four packs are present, none running because `base.pack` is missing |

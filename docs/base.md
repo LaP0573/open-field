@@ -1,18 +1,18 @@
 # The Base Pack
 
-**The base** (`base.pack`) is the shared pack that every other pack depends on. It lives in `user/pk` on the unit alongside other `.pack` files and provides the common API used by all packs, with no pack-specific logic: per-frame callbacks, SVG graphics, custom UI pages with key and knob input, disk folders and files, and dynamic text (levels 1–3, covered on this page), followed by canvas drawing and stacked pages (level 4), custom sequencers and note monitoring (level 5), audio insertion stages and working memory (level 6), values persisted inside stock tape and preset files (level 7), custom effects in the stock effect lists (level 8), custom synth engines in the stock engine list (level 9), and live modulated parameter values (level 10), each documented on its own page. Beyond level 10, newer features use dedicated capability marks rather than new levels: held pages and dirty-rectangle redraws (bases 33 and 36), effect and LFO layers (bases 35 and 37), dropping lifted tape clips into a custom synth engine's sample slot (base 39), expanded working memory backed by spare RAM (base 41), a custom drum engine (base 43), and LFO layer waves, called once per audio block to modulate an effect's or an engine's parameters (base 47).
+**The base** (`base.pack`) is the shared pack that every other pack depends on. It lives in `user/pk` on the unit alongside other `.pack` files and provides the common API used by all packs, with no pack-specific logic: per-frame callbacks, SVG graphics, custom UI pages with key and knob input, disk folders and files, and dynamic text (levels 1–3, covered on this page), followed by canvas drawing and stacked pages (level 4), custom sequencers and note monitoring (level 5), audio insertion stages and working memory (level 6), values persisted inside stock tape and preset files (level 7), custom effects in the stock effect lists (level 8), custom synth engines in the stock engine list (level 9), and live modulated parameter values (level 10), each documented on its own page. Beyond level 10, newer features use dedicated capability marks rather than new levels: held pages and dirty-rectangle redraws (bases 33 and 36), effect and LFO layers (bases 35 and 37), dropping lifted tape clips into a custom synth engine's sample slot (base 39), expanded working memory backed by spare RAM (base 41), a custom drum engine (base 43), LFO layer waves, called once per audio block to modulate an effect's or an engine's parameters (base 47), and a note-on that starts the note at a pitch (base 51).
 
 The base is a standard pack ([packs](packs.md)), built from `packs/base.json`. Two things make it special: **every unit running open-field requires it**, and its release string is shown on the boot screen. Without `base.pack`, no card-based pack runs and the boot screen displays `1.7.3 stock (4 need base)`.
 
 | | |
 | --- | --- |
 | Name | `base` |
-| Version | 43 |
-| Release | `0.25` (the boot screen shows `1.7.3 - open-field 0.25`) |
+| Version | The released one is in [`builder/base-pack.json`](../builder/base-pack.json) |
+| Release | In the same file; the boot screen shows it after `open-field`, for example `1.7.3 - open-field 0.33` |
 | Level | 10 (exports `op1f_level_1` through `op1f_level_10`) |
 | Interface number | 3 |
 | On the start screen | Not listed by name; its release string is shown instead |
-| Firmware patches | 66 ([the change list](changes.md), "The base, `base.pack`") |
+| Firmware patches | Counted and listed in [the change list](changes.md), "The base, `base.pack`" |
 
 Because the base is a pack file, upgrading it only requires copying a new `base.pack` into `user/pk`—no firmware reinstall is needed. The **loader**, our small resident component inside the firmware image, only reads, relocates, links, and patches pack files. It hands pack descriptors to the base and knows nothing about the base API itself.
 
