@@ -1,0 +1,30 @@
+{
+  "id": "fourloop",
+  "author": "Slow-Magic",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "4loop is a master effect with four independently controlled loopers.",
+  "repository": "https://github.com/slowmagic222/slowp1",
+  "commit": "f4e05eb49b8171559e0d24cf7d961e1ace7559cd",
+  "path": "4loop.pack",
+  "sha256": "d7e22bf3e97a60757f741eb2d48993faf8b19e64d3a3ee5b2b09b7ad143519be",
+  "bytes": 58288,
+  "version": 5,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 8,
+  "folders": [
+    {
+      "name": "4loop",
+      "place": "4loop"
+    }
+  ],
+  "picture": {
+    "path": "thumbs/fourloop.png",
+    "sha256": "f79d4922cb2026250d2d5f03335b8acfd3a55812f83e904582c5c1c62cc25886",
+    "bytes": 50673
+  }
+}

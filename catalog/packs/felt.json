@@ -1,0 +1,30 @@
+{
+  "id": "felt",
+  "author": "Slow-Magic",
+  "status": "listed",
+  "categories": [
+    "tools"
+  ],
+  "description": "Soft felt piano synth. Requires the separate felt.msb sample bank from the slowp1 GitHub release.",
+  "repository": "https://github.com/slowmagic222/slowp1",
+  "commit": "f4e05eb49b8171559e0d24cf7d961e1ace7559cd",
+  "path": "felt.pack",
+  "sha256": "c542a76f1dd4f8668760a8cf00c810b4dad698b4fbbd367b0e9b7179c7581c07",
+  "bytes": 64385,
+  "version": 23,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": [
+    {
+      "name": "felt",
+      "place": "felt"
+    }
+  ],
+  "picture": {
+    "path": "thumbs/felt.png",
+    "sha256": "c7e278a1d0bbac21468a0867eea185de361c76728f937b46dd4b1d176dde7f36",
+    "bytes": 61325
+  }
+}
