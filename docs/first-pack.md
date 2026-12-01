@@ -86,7 +86,7 @@ All base helpers, types, and thread rules are declared in `module/build_r6e_card
 
 Alternatively (and required on macOS), connect on the install page's packs section, click **+**, pick `out/examples/wink.pack`, and send the update—the device prompts for T1 confirmation and reboots automatically.
 
-The boot screen still reads `1.7.3 - open-field 0.25`. Press the metronome button to open the tempo screen: a small red dot blinks near the top (0.5 s on, 0.5 s off).
+The boot screen reads the same as before, `1.7.3 - open-field` and your base's release: packs are not listed there. Press the metronome button to open the tempo screen: a small red dot blinks near the top (0.5 s on, 0.5 s off).
 
 If `base.pack` is missing, the boot screen counts `wink` as skipped and the log reports `nobody offers the name it needs, op1f_level_1`.
 

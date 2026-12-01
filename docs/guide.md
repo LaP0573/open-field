@@ -20,7 +20,7 @@ Read this entire guide before starting. Flashing firmware is risky—an interrup
   - **macOS** with **Chrome**, `python3` (included with Apple Command Line Tools), and `libusb` (`brew install libusb`).
   - **Linux** with `python3`, `curl`, `libusb-1.0`, and a Chromium-based browser with File System Access API enabled (the reported Linux install used Brave with `brave://flags/#file-system-access-api` enabled).
 
-  Note: only one macOS install and one Linux install have been reported, both on open-field 0.3 with earlier helper versions. Release 0.25, the current helper, and restoring stock firmware have not been tested on macOS or Linux.
+  Note: only one macOS install and one Linux install have been reported, both on open-field 0.3 with earlier helper versions. Later releases, the current helper, and restoring stock firmware have not been tested on macOS or Linux.
 - A **charged** OP-1 Field. Losing power during a firmware flash can leave the unit unable to boot.
 - About 30 uninterrupted minutes.
 
@@ -42,13 +42,13 @@ open-field targets OS 1.7.3 only. If your unit is still on OS 1.7.0, first updat
 
 Units already running `1.7.3+1` can use the install page. Copies of `1.7.3+1`'s `os.ldr` inspected by both the maintainer and the contributor who added 1000.2.0 support are byte-for-byte identical to `1.7.3`. Your file is still verified by SHA-256 in step 5.
 
-The `1.7.3+1` label comes from the device's version record and persists through installation and restoration (showing `1.7.3+1 - open-field 0.25` when installed and `1.7.3+1` when restored).
+The `1.7.3+1` label comes from the device's version record and persists through installation and restoration (showing, for example, `1.7.3+1 - open-field 0.33` when installed and `1.7.3+1` when restored).
 
 `1.7.3+1` ships with bootloader **1000.2.0**. Step 1 detects it and plans the write accordingly, but keep these caveats in mind:
 - Three placement constants come from a contributor's analysis of bootloader 1000.2.0; the remaining math assumes 1000.1.1 behavior. One successful write was reported on one unit (2026-11-20). The maintainer has not analyzed or tested 1000.2.0 on hardware.
 - If any constant or assumption is wrong for your unit, the flash could write to the wrong offset. On 1000.1.1, misaligned writes abort and erase the spare firmware slot ([Write](#write)); failure behavior on 1000.2.0 has not been observed.
 - Enabling the developer menu from the web page has not been reported on 1000.2.0.
-- The single reported install was on macOS with open-field 0.3 and an earlier helper. Release 0.25, the current helper, Windows + 1000.2.0, and restoring stock firmware on 1000.2.0 have not been tested.
+- The single reported install was on macOS with open-field 0.3 and an earlier helper. Later releases, the current helper, Windows + 1000.2.0, and restoring stock firmware on 1000.2.0 have not been tested.
 
 If you are not comfortable with those unknowns, wait. If your unit is already on OS 1.7.3, do not update, change or write anything to get `1.7.3+1` or bootloader 1000.2.0: open-field needs neither.
 
@@ -103,7 +103,7 @@ Restoring stock firmware (step 5's second option) installs no packs.
 
 | Boot screen text | Meaning |
 | --- | --- |
-| `1.7.3 - open-field 0.25` | Loader, `base.pack`, and installed packs are active (`0.25` is the base release). |
+| `1.7.3 - open-field 0.33` | Loader, `base.pack`, and installed packs are active. The number is the release of your `base.pack`, so a newer one shows its own. |
 | `1.7.3 stock (no pack)` | Loader is active, but no packs are installed; device behaves like stock. |
 | `1.7.3 stock (4 need base)` | Loader is active, but `base.pack` is missing. Copy `builder/base.pack` into `packs/` (on macOS, rerun the install). |
 | `1.7.3` or `1.7.3+1` (nothing after) | Loader is not installed. Expected after restoring stock firmware; on a fresh install, this means the write did not take effect. |
@@ -127,7 +127,7 @@ To copy packs manually on Windows or Linux:
 3. Copy the `.pack` file into `packs/`.
 4. Exit disk mode and reboot the device.
 
-The boot screen continues to show `1.7.3 - open-field 0.25` (it does not list individual packs). Each pack appears in the UI where its documentation describes.
+The boot screen still shows `1.7.3 - open-field` and the release number (it does not list individual packs). Each pack appears in the UI where its documentation describes.
 
 You can also copy packs in bootloader drive mode (**COM** + power, `3`, `2`); the corresponding path there is `user/pk/`.
 
@@ -139,7 +139,7 @@ Pack filenames can be anything ending in `.pack`. If a pack fails to load, the b
 
 The loader determines pack count and memory limits:
 
-- **N2 (default)**: up to **128 pack files** and **16 MB** total pack memory. Loading 128 files adds roughly 1.3 seconds to boot time. Requires base 40 or later (the install page bundles base 43).
+- **N2 (default)**: up to **128 pack files** and **16 MB** total pack memory. Loading 128 files adds roughly 1.3 seconds to boot time. Requires base 40 or later (the install page always puts on the latest base).
 - **N1 (previous)**: up to **32 pack files** and **2 MB** total pack memory. Still available for rollback via `?loader=1.7.3-v1`.
 
 All `.pack` files work unmodified on both loaders.
