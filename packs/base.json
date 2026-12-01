@@ -52,6 +52,8 @@
     "module/build_m1_log.s",
     "module/build_m1_base_needs.s",
     "module/build_r18_loader_2.s",
+    "module/build_r22_device_cplb.cpp",
+    "module/build_r22_device_cplb.s",
     "module/build_r6d_base_release.s",
     "module/build_r6d_base_table.s"
   ],
