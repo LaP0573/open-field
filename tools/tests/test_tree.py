@@ -323,7 +323,7 @@ int main() {
         self.assertIn("STOCK_DRUM_MARK(slot)", source)
 
     def test_the_base_offers_a_note_that_begins_at_a_pitch(self):
-        """Base 50: op1f_note_on_at and its mark are offered, declared in the header and said on level 5's page."""
+        """Base 51: op1f_note_on_at and its mark are offered, declared in the header and said on level 5's page."""
         exports = load("packs", "base.json")["exports"]
         self.assertIn("op1f_note_on_at", exports)
         self.assertIn("op1f_note_at_1", exports)

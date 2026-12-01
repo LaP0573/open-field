@@ -1431,7 +1431,7 @@ extern "C" int op1f_note_off(const Op1fCard* card, unsigned note, unsigned flags
 // is not on the synth, a note this pack has not sounding, or a call from elsewhere.
 extern "C" int op1f_note_bend(const Op1fCard* card, unsigned note, int cents) OP1F_NAMED("op1f_note_bend");
 
-// Level 5, from base 50. A note begun at a pitch: op1f_note_on with the note's pitch handed over, `cents` from its own
+// Level 5, from base 51. A note begun at a pitch: op1f_note_on with the note's pitch handed over, `cents` from its own
 // pitch as op1f_note_bend takes them (-4800 to 4800, beyond: the nearer of the two). The pitch goes to the unit's
 // note-on with the note, rather than behind it as a bend, which a note that did not get a free voice can lose. 0 hands
 // over the note's own pitch from the table. The same checks, list, counts and answers as op1f_note_on; on the drum it
