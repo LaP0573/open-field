@@ -166,7 +166,8 @@ typedef LabelBox (*LabelBoundsFn)(void* label);                                 
 #define MASK_ON(mask) ((void)(mask))
 #define DOOR_APART
 #else
-#define STOCK_LOG ((LogFn)0x8c053a20u)
+extern "C" void op1f_log(int level, const char* file, int line, const char* format, ...) asm("op1f_log");
+#define STOCK_LOG op1f_log                             // R32: the log's room (module/build_r32_logroom.cpp) before the firmware's logger
 #define STOCK_MIDI_OUT ((MidiOutFn)0x8d4e5cb8u)
 #define STOCK_RESTART ((RestartFn)0x8c0df868u)
 #define STOCK_FILE_OPEN ((FileOpenFn)0x8fc8a9d8u)

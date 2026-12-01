@@ -86,7 +86,8 @@ typedef void (*AddFn)(void* owner, void* controller);
 #ifdef OP1F_HOST
 #include "mock_options_r8.h"
 #else
-#define STOCK_LOG ((LogFn)0x8c053a20u)
+extern "C" void op1f_log(int level, const char* file, int line, const char* format, ...) asm("op1f_log");
+#define STOCK_LOG op1f_log                             // R32: the log's room (module/build_r32_logroom.cpp) before the firmware's logger
 #define STOCK_FILE_SIZE ((FileSizeFn)0x8c051f9cu)
 #define STOCK_OPEN ((OpenFn)0x8fcba988u)
 #define STOCK_READ ((ReadFn)0x8fcba954u)

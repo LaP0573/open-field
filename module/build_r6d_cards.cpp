@@ -517,7 +517,7 @@
 //   that handles keys, and for the keys of the keyboard maybe on the audio thread: they write no line, they wait
 //   for nothing, and they share single words with the display thread. What they count is said by the frame's lines.
 //
-//   The helpers. op1f_log (module/build_m1_log.s), op1f_ms, op1f_screen, op1f_node, op1f_show, op1f_move as M1's
+//   The helpers. op1f_log (module/build_r32_logroom.cpp), op1f_ms, op1f_screen, op1f_node, op1f_show, op1f_move as M1's
 //   unit has them, and level 2's op1f_page_open and op1f_page_close. Each wraps a call or a fact our own units have
 //   used on the unit since H2 and I2:
 //     the registry 0x8fc261fc() answers the table of 86 screens by their numbers (0x84c96580), 0 for a number no
@@ -570,7 +570,8 @@ static inline u32 stack_here() { return (u32)_AddressOfReturnAddress(); }   // M
 #define MASK_ON(mask) ((void)(mask))
 extern "C" { u32 op1f_hold_screen; u32 op1f_fill_left; }    // R9 (base 33): the stub's two words (module/build_r6d_popups.s), which no stub keeps on the PC
 #else
-#define STOCK_LOG ((LogFn)0x8c053a20u)
+extern "C" void op1f_log(int level, const char* file, int line, const char* format, ...) asm("op1f_log");
+#define STOCK_LOG op1f_log                             // R32: the log's room (module/build_r32_logroom.cpp) before the firmware's logger
 #define STOCK_SCREENS ((ScreensFn)0x8fc261fcu)
 #define STOCK_FIND_NODE ((FindNodeFn)0x8fc25cc0u)
 #define STOCK_APPLY_MATRIX ((ApplyMatrixFn)0x8c03dbbeu)

@@ -228,6 +228,8 @@ Example log line:
    1.089.800: I trampolines[1]: trampolines: the draw of the version text came through its trampoline 1 time(s), and this is call 1 through the second; the rooms' sums are 6dc09fde and 096568b4
 ```
 
+**How lines reach the file.** The firmware keeps its log in a 64 KiB ring in memory and writes the ring into the file from its background worker, the low-priority task that does its file jobs, only when that task has no other job waiting. At a start its first write comes about 10 s in, after the drum kits load. What is logged beyond 64 KiB before a write is lost in whole laps: the file then begins halfway through a line, several seconds in, without the loader's lines. The base holds its own and the packs' lines while the ring is nearly full and writes them, in order, as soon as it has room (one `log: ... held ...` line says so). The loader's and the firmware's own lines are not held. How it was found: the yaffs write's caller in the logger's path, and an emulator build that printed every write into `logs/`.
+
 Format: uptime since power-on (`seconds.milliseconds.microseconds`), severity (`I` info, `W` warning, `E` error), tag (source filename stem) and line number, followed by the message.
 
 Workflow for diagnosing logs:

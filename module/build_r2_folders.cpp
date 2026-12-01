@@ -109,7 +109,8 @@ typedef int (*RenameFn)(const char* from, const char* to);                   // 
 #include "mock_files_r3.h"                             // the PC's stand-ins: the logger, a model of the disk and of the disk mode's tree, the word read
 #define BARRIER() ((void)0)                            // the PC's run is one thread
 #else
-#define STOCK_LOG ((LogFn)0x8c053a20u)
+extern "C" void op1f_log(int level, const char* file, int line, const char* format, ...) asm("op1f_log");
+#define STOCK_LOG op1f_log                             // R32: the log's room (module/build_r32_logroom.cpp) before the firmware's logger
 #define STOCK_MAKE_FOLDER ((MakeFolderFn)0x8fcaeb10u)
 #define STOCK_ADD_FILE ((AddFileFn)0x8fcaed68u)
 #define STOCK_HEAP_ALLOC ((HeapAllocFn)0x8d4e63bcu)

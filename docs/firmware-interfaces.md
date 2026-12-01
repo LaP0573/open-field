@@ -17,7 +17,7 @@ typedef int (*FileSizeFn)(const char* path);
 
 **The threads.** *The main thread* runs the start-up. *The display thread* draws a frame some sixty times a second; the shared part calls our frame functions from it. *The key thread* hands key presses and knob turns to the mode that is shown. *The audio thread* makes the sound, a block of 64 samples at a time, and must never wait: no log line, no file, no memory asked for there. Where the last column says "ours", it names the threads our code calls the function on today; that it is safe on another thread has not been shown.
 
-There are 128 functions bound in the sources. 127 are described below, by subject. The other 1 are listed at the end with their type and the files that bind them: their words are still to be written.
+There are 129 functions bound in the sources. 128 are described below, by subject. The other 1 are listed at the end with their type and the files that bind them: their words are still to be written.
 
 ## The log
 
@@ -26,6 +26,7 @@ The unit writes a log into the folder `logs` of its disk. [Methods](methods.md) 
 | Address | The call | What the caller hands over and gets back | Called from |
 | --- | --- | --- | --- |
 | `0x8c053a20` | `void log(int level, const char* file, int line, const char* format, ...)` | Writes one line into the unit's log. `level`: 3 for a line of information, 2 for a warning, 1 for an error. `file`: a text in the form of a source path; the log shows what stands between its last slash and its dot as the line's tag, so `op1f/mypack.cpp` gives the tag `mypack`. A text without a slash and a dot gives a line with no tag. `line`: a number shown in brackets behind the tag. `format` and the values behind it: as `printf` takes them. A line is cut at about 260 characters, the time and the tag counted. | Any thread but the audio thread: keep a count there and print it from a frame function. Ours: the main thread at the start, the display thread, the key thread, the tape's background thread. |
+| `0x8c061118` | `int log_format(char* out, u32 size, const char* format, __builtin_va_list arguments)` | Puts a text together as the logger does: `(buffer, size, format, arguments)`, the arguments as a `va_list` from `__builtin_va_start`; writes at most `size` bytes with the closing zero and answers the length of the text. The logger itself calls it for every line. | Any thread but the audio thread. Ours: the threads that log (the display thread, the key thread). |
 | `0x8c053a50` | `void assert(const char* message)` | Writes `message` into the log, then stops the unit for good: it never comes back. Our code puts an endless loop after it all the same. | Ours: the main thread at the start. |
 
 ## Files on the unit's disk

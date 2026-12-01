@@ -76,7 +76,8 @@ typedef LabelBox (*LabelBoundsFn)(void* label);                            // 0x
 #ifdef OP1F_HOST
 #include "mock_files_r1.h"                             // the PC's stand-ins: the logger, a model of the documents, their parts and the labels
 #else
-#define STOCK_LOG ((LogFn)0x8c053a20u)
+extern "C" void op1f_log(int level, const char* file, int line, const char* format, ...) asm("op1f_log");
+#define STOCK_LOG op1f_log                             // R32: the log's room (module/build_r32_logroom.cpp) before the firmware's logger
 #define STOCK_FIND_NODE ((FindNodeFn)0x8fc25cc0u)
 #define STOCK_LABEL_FROM_NODE ((LabelFromNodeFn)0x8fc25abcu)
 #define STOCK_LABEL_TEXT ((LabelTextFn)0x8fc3aa3cu)

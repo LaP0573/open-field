@@ -69,6 +69,12 @@
    "what": "Writes one line into the unit's log. `level`: 3 for a line of information, 2 for a warning, 1 for an error. `file`: a text in the form of a source path; the log shows what stands between its last slash and its dot as the line's tag, so `op1f/mypack.cpp` gives the tag `mypack`. A text without a slash and a dot gives a line with no tag. `line`: a number shown in brackets behind the tag. `format` and the values behind it: as `printf` takes them. A line is cut at about 260 characters, the time and the tag counted.",
    "thread": "Any thread but the audio thread: keep a count there and print it from a frame function. Ours: the main thread at the start, the display thread, the key thread, the tape's background thread."
   },
+  "0x8c061118": {
+   "name": "log_format",
+   "group": "log",
+   "what": "Puts a text together as the logger does: `(buffer, size, format, arguments)`, the arguments as a `va_list` from `__builtin_va_start`; writes at most `size` bytes with the closing zero and answers the length of the text. The logger itself calls it for every line.",
+   "thread": "Any thread but the audio thread. Ours: the threads that log (the display thread, the key thread)."
+  },
   "0x8c051f9c": {
    "name": "file_size",
    "group": "files",

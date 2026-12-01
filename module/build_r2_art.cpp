@@ -170,7 +170,8 @@ typedef int (*FileReadFn)(void* buffer, int size, int count, int descriptor);   
 typedef int (*FileCloseFn)(int descriptor);                                 // 0x8fc8a994
 typedef int (*FileSeekFn)(int descriptor, u32 offset_low, u32 offset_high, int from);   // 0x8c0a3630: the new place's low word; from 0 is the file's start
 
-#define STOCK_LOG ((LogFn)0x8c053a20u)
+extern "C" void op1f_log(int level, const char* file, int line, const char* format, ...) asm("op1f_log");
+#define STOCK_LOG op1f_log                             // R32: the log's room (module/build_r32_logroom.cpp) before the firmware's logger
 #define STOCK_ALLOC ((AllocFn)0x8fcc7560u)
 #define STOCK_FREE ((FreeFn)0x8fcc6c30u)
 #define STOCK_PARSE_SVG ((ParseFn)0x8c040298u)

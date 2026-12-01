@@ -223,7 +223,7 @@ Calling any base helper adds an imported symbol to the pack, which the loader re
 
 | Helper | Description | Allowed threads |
 | --- | --- | --- |
-| `op1f_log(level, file, line, format, ...)` | Writes a line to the unit log. `level`: `1` error, `2` warning, `3` info. The tag is extracted from `file` between the last `/` and `.` | Frame callback only (never an input callback) |
+| `op1f_log(level, file, line, format, ...)` | Writes a line to the unit log. `level`: `1` error, `2` warning, `3` info. The tag is extracted from `file` between the last `/` and `.`. While the firmware's log ring is nearly full (the first seconds of a start), the line is held by the base and written in order as soon as there is room ([methods](methods.md), "The log") | Frame callback only (never an input callback) |
 | `op1f_ms()` | Milliseconds since the base's first frame | Any thread |
 | `op1f_screen(number)` | Returns the SVG document for stock screen `1`–`85`, or `0` if not yet initialized (retry on a later frame) | Display thread |
 | `op1f_node(document, name)` | Finds an element in `document` by its `id`, or returns `0` | Display thread |

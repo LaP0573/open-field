@@ -90,7 +90,8 @@ typedef int (*CountFn)();
 // STOCK_CLOSE, STOCK_USER_SOUNDS, SYNTH_TOTAL (the counter's word), MASK_OFF, MASK_ON, BARRIER, and the engines unit's
 // two answers.
 #else
-#define STOCK_LOG ((LogFn)0x8c053a20u)                         // log(level, file, line, fmt, ...)
+extern "C" void op1f_log(int level, const char* file, int line, const char* format, ...) asm("op1f_log");
+#define STOCK_LOG op1f_log                             // R32: the log's room (module/build_r32_logroom.cpp) before the firmware's logger
 #define STOCK_DIR_OPEN ((DirOpenFn)0x8c051e28u)                // 0 when the folder cannot be opened
 #define STOCK_DIR_NEXT ((DirNextFn)0x8c0a4bd0u)                // an entry, its name at +11; 0 at the end
 #define STOCK_DIR_CLOSE ((DirCloseFn)0x8c0a57d4u)
