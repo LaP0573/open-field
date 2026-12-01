@@ -3,7 +3,7 @@
   "author": "hooligan333",
   "status": "listed",
   "categories": [
-    "library"
+    "synths"
   ],
   "description": "A synth engine: plucked strings in courses. Oud, saz, qanun, kora, bouzouki and lute, with eight sounds.",
   "repository": "https://github.com/hooligan333/open-field-oud-maqam",

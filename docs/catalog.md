@@ -138,7 +138,7 @@ The ten card-based examples (`wink`, `yoyo`, `list`, `sketch`, `echo`, `dub`, `c
 
 ## On the install page
 
-During GitHub Pages deployment (`.github/workflows/pages.yml`), `catalog/` is merged into a single `packs.json` alongside `index.html`. The install page displays:
+During GitHub Pages deployment (`.github/workflows/pages.yml`), `catalog/` is merged into a single `packs.json` alongside `index.html`. That file also carries a `listed` map from each listed pack's `id` to the date it was first listed, read from `main`'s git history; the page's "new" tab uses it to show the newest packs. The install page displays:
 
 - `base.pack` (always installed; not toggleable).
 - All `listed` entries matching the unit's firmware, grouped under their first category with description, author, version, dependencies, size, and selection toggle.

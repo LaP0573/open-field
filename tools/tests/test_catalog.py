@@ -8,15 +8,18 @@ maker, with no compiler, and the downloads are answered from memory. Two tests n
 the entries whose files this repository builds (the base and the examples; a listed pack's file is built in its own
 repository) held to those files (tools/build_all.py, which needs the toolchain: docs/build.md), in
 out/packs/ and out/examples/, or in the folders named by the environment's OPEN_FIELD_PACKS, parted by the system's
-path separator; and two listings merged at once, which needs git 2.38 or later.
+path separator; and two listings merged at once, which needs git 2.38 or later. The dates of listing, read from a
+small repository's history, need git 2.31 or later.
 """
 
 import copy
+import datetime
 import hashlib
 import importlib.util
 import io
 import json
 import os
+import pathlib
 import re
 import shutil
 import stat
@@ -27,6 +30,7 @@ import tempfile
 import unittest
 import zlib
 from contextlib import redirect_stdout
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -1216,6 +1220,42 @@ class TheFolder(unittest.TestCase):
                 f.write(check.joined_text(joined))
             self.assertEqual(check.read_listing(path), (joined, []))
 
+    def test_the_dates_of_listing_are_a_joined_file_s_and_never_listing_json_s(self):
+        """A joined file may hold `listed`: ids of its listed entries, each with a day. listing.json never holds it,
+        nor a pack's file."""
+        dated = listing(entry_for(pack("alpha")), reserved("bravo"))
+        said, in_order = run(dict(dated, listed={"alpha": "2026-11-18"}))
+        self.assertTrue(in_order, said)
+        self.assertTrue(run(dict(dated, listed={}))[1])
+        for dates, fault in (({"bravo": "2026-11-18"}, 'its listed names "bravo", which is no listed entry\'s id'),
+                             ({"alpha": "2026-13-01"}, 'its listed gives "alpha" a date that is not a day YYYY-MM-DD'),
+                             ({"alpha": "18 November"}, 'its listed gives "alpha" a date that is not a day YYYY-MM-DD'),
+                             (["alpha"], "its listed is not an object of ids and dates")):
+            with self.subTest(dates=dates):
+                said, in_order = run(dict(dated, listed=dates))
+                self.assertFalse(in_order, said)
+                self.assertIn("REFUSED: the listing: " + fault, said)
+        files = files_of(dated)
+        shared = dict(json.loads(files[check.SHARED]), listed={"alpha": "2026-11-18"})
+        faults = check.join(dict(files, **{check.SHARED: check.joined_text(shared).encode("utf-8")}))[1]
+        self.assertEqual(faults, ["catalog/listing.json holds keys other than about and categories: listed"])
+        joined = check.join(files)[0]
+        self.assertNotIn(check.LISTED, joined)
+        said, in_order = run(listing(dict(entry_for(pack("alpha")), listed="2026-11-18")))
+        self.assertIn("REFUSED: alpha: it has keys the listing does not know: listed", said)
+
+    def test_the_listed_ids_of_a_file_of_either_form(self):
+        """The ids listed in packs.json of before 2026-11-25, its packs a list or a map, and in one pack's file."""
+        entries = [entry_for(pack("alpha")), reserved("bravo"), dict(entry_for(pack("gone")), status="retired")]
+        as_list = check.joined_text(listing(*entries)).encode("utf-8")
+        as_map = json.dumps({"packs": {entry["id"]: {k: v for k, v in entry.items() if k != "id"} for entry in entries}}).encode("utf-8")
+        self.assertEqual(check.listed_ids(as_list, True), ["alpha"])
+        self.assertEqual(check.listed_ids(as_map, True), ["alpha"])
+        self.assertEqual(check.listed_ids(check.joined_text(entries[0]).encode("utf-8"), False), ["alpha"])
+        self.assertEqual(check.listed_ids(check.joined_text(entries[1]).encode("utf-8"), False), [])
+        for unreadable in (None, b"{", b"[]", "é".encode("latin-1"), b'{"packs": 3}'):
+            self.assertEqual(check.listed_ids(unreadable, True), [])
+
 
 class TheCommand(unittest.TestCase):
     def main(self, *argv):
@@ -1257,7 +1297,9 @@ class TheCommand(unittest.TestCase):
             catalog, out = os.path.join(folder, "catalog"), os.path.join(folder, "packs.json")
             write_files(catalog, files_of(the_listing))
             answer, said = self.main("--catalog", catalog, "--join", out)
-            self.assertEqual((answer, said), (0, "the listing joined into %s: 3 entries\n" % out))
+            self.assertEqual(answer, 0, said)                                   # a folder no commit holds: no dates, and why
+            self.assertRegex(said, r"\Athe dates of first listing are left out: [^\n]+\nthe listing joined into %s: 3 entries\n\Z"
+                             % re.escape(out))
             with open(out, encoding="utf-8", newline="") as f:
                 written = f.read()
             self.assertEqual(written, check.joined_text(dict(the_listing, packs=[the_listing["packs"][n] for n in (0, 2, 1)])))
@@ -1384,6 +1426,124 @@ class TwoListingsAtOnce(unittest.TestCase):
     def test_the_same_two_entries_at_the_end_of_one_file_clash(self):
         self.assertEqual(self.clashed.returncode, 1, self.clashed.stdout + self.clashed.stderr)
         self.assertIn(b"CONFLICT (content): Merge conflict in packs.json", self.clashed.stdout)
+
+
+def committed_at(text):
+    """A date and time with its offset, as git fast-import takes a committer's: <seconds> <+hhmm>."""
+    when = datetime.datetime.fromisoformat(text)
+    minutes = int(when.utcoffset().total_seconds()) // 60
+    return b"%d %s%02d%02d" % (int(when.timestamp()), b"-" if minutes < 0 else b"+", abs(minutes) // 60, abs(minutes) % 60)
+
+
+class TheDatesOfListing(unittest.TestCase):
+    """--join writes beside the packs the date each listed pack was first listed (check.listed_dates): the committer's
+    date, in UTC, of the first commit of HEAD's first-parent history in which its entry is listed, in the listing of
+    either form, packs.json before 2026-11-25 and one file a pack since. All in one small git repository of its own,
+    made once by git fast-import, and a shallow clone of it, with no network."""
+
+    NAME, EMAIL = "open-field tests", "tests@example.invalid"
+    ALPHA, GONE, DELTA = entry_for(pack("alpha")), entry_for(pack("gone")), entry_for(pack("delta"))
+    BRAVO, CHARLIE = entry_for(pack("bravo")), entry_for(pack("charlie"))
+
+    @classmethod
+    def git(cls, *words, given=None, where=None):
+        made = subprocess.run([cls.git_path] + list(words), input=given, capture_output=True, cwd=where or cls.folder, timeout=60)
+        assert made.returncode == 0, made.stderr
+        return made.stdout
+
+    @classmethod
+    def setUpClass(cls):
+        cls.git_path = shutil.which("git")
+        if not cls.git_path:
+            raise unittest.SkipTest("git is needed")
+        cls.folder = tempfile.mkdtemp(prefix="open-field-dates-")
+        cls.addClassCleanup(removed, cls.folder)
+        empty = os.path.join(cls.folder, "config")
+        open(empty, "wb").close()
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}   # no repository of a hook's
+        env.update(GIT_CONFIG_GLOBAL=empty, GIT_CONFIG_NOSYSTEM="1",    # and none of this computer's settings, for the check's calls too,
+                   GIT_CEILING_DIRECTORIES=os.path.dirname(cls.folder))  # nor a repository the temporary folder lies in
+        patched = mock.patch.dict(os.environ, env, clear=True)
+        patched.start()
+        cls.addClassCleanup(patched.stop)
+        version = re.search(rb"(\d+)\.(\d+)", cls.git("version"))
+        if not version or (int(version.group(1)), int(version.group(2))) < (2, 31):
+            raise unittest.SkipTest("git log --diff-merges needs git 2.31 or later")
+
+        def text(value):
+            return check.joined_text(value).encode("utf-8")
+        old_form = {"catalog/" + path: data for path, data in files_of(listing(cls.ALPHA, cls.BRAVO, reserved("charlie"), cls.GONE)).items()}
+        commits = (    # (mark, branch, committed, its first parent, the one it merges, the files it writes, or deletes with None)
+            (1, "main", "2026-11-18T21:50:00+00:00", None, None,
+             {"catalog/packs.json": text(listing(cls.ALPHA, reserved("bravo"), cls.GONE)),
+              "packs/stray.json": text(dict(cls.ALPHA, id="stray"))}),                        # outside the listing's folder
+            (2, "main", "2026-11-21T00:30:00+01:00", 1, None,                                   # the 20th in UTC
+             {"catalog/packs.json": text(listing(cls.ALPHA, cls.BRAVO, cls.GONE))}),
+            (3, "main", "2026-11-25T15:07:12+01:00", 2, None, dict(old_form, **{"catalog/packs.json": None})),
+            (4, "main", "2026-11-27T09:00:00+00:00", 3, None,
+             {"catalog/packs/charlie.json": text(cls.CHARLIE), "catalog/packs/gone.json": text(dict(cls.GONE, status="retired"))}),
+            (5, "side", "2026-11-28T09:00:00+00:00", 4, None, {"catalog/packs/delta.json": text(cls.DELTA)}),
+            (6, "main", "2026-11-30T09:00:00+00:00", 4, 5, {"catalog/packs/delta.json": text(cls.DELTA)}))
+        stream = b""
+        for mark, branch, committed, parent, merged, files in commits:
+            stream += b"commit refs/heads/%s\nmark :%d\ncommitter %s <%s> %s\ndata 1\n%d\n" % (
+                branch.encode(), mark, cls.NAME.encode(), cls.EMAIL.encode(), committed_at(committed), mark)
+            stream += (b"from :%d\n" % parent if parent else b"") + (b"merge :%d\n" % merged if merged else b"")
+            for path, data in files.items():
+                if data is None:
+                    stream += b"D %s\n" % json.dumps(path).encode()
+                else:
+                    stream += b"M 100644 inline %s\ndata %d\n%s\n" % (json.dumps(path).encode(), len(data), data)
+        cls.git("init", "-q", "--initial-branch=main", "repository")
+        cls.repository = os.path.join(cls.folder, "repository")
+        cls.git("fast-import", "--quiet", given=stream, where=cls.repository)
+        cls.git("reset", "-q", "--hard", where=cls.repository)
+        cls.git("clone", "-q", "--depth", "1", pathlib.Path(cls.repository).as_uri(), "shallow")
+        cls.catalog = os.path.join(cls.repository, "catalog")
+
+    def join(self, catalog):
+        out = os.path.join(tempfile.mkdtemp(dir=self.folder), "packs.json")
+        said = io.StringIO()
+        with redirect_stdout(said):
+            answer = check.main(["--catalog", catalog, "--join", out])
+        with open(out, encoding="utf-8") as f:
+            return answer, said.getvalue(), json.load(f)
+
+    def test_each_pack_s_date_is_the_first_commit_that_lists_it(self):
+        """alpha and gone listed in the first commit; bravo reserved first, listed by a commit of the 21st at +01:00,
+        the 20th in UTC; the folder moved to one file a pack with no date changed; charlie reserved there and listed
+        later; delta listed on a side branch and dated by the merge into main. Nothing outside the folder is read."""
+        self.assertEqual(check.listed_dates(self.catalog), ({"alpha": "2026-11-18", "gone": "2026-11-18", "bravo": "2026-11-20",
+                                                             "charlie": "2026-11-27", "delta": "2026-11-30"}, None))
+
+    def test_the_joined_file_dates_its_listed_entries_alone_and_its_check_takes_them(self):
+        answer, said, joined = self.join(self.catalog)                  # gone is retired, base reserved: no date
+        self.assertEqual(answer, 0, said)
+        self.assertTrue(said.endswith(": 6 entries, 4 of its 4 listed dated from git's history\n"), said)
+        self.assertEqual(list(joined), ["about", "categories", "packs", check.LISTED])
+        self.assertEqual(joined[check.LISTED], {"alpha": "2026-11-18", "bravo": "2026-11-20", "charlie": "2026-11-27", "delta": "2026-11-30"})
+        self.assertEqual(dict(joined, **{check.LISTED: {}}), check.with_dates(check.join(check.read_folder(self.catalog))[0], {}))
+        lines, in_order = check.check(joined, FIRMWARES)
+        self.assertTrue(in_order, "\n".join(lines))
+
+    def test_with_no_history_there_are_no_dates_and_the_join_says_why(self):
+        shallow = os.path.join(self.folder, "shallow", "catalog")
+        untracked = os.path.join(self.repository, "elsewhere")
+        write_files(untracked, files_of(listing(self.ALPHA)))
+        for catalog, git, why in ((shallow, "git", "the history is shallow"),
+                                  (untracked, "git", "no commit of HEAD's history holds the folder elsewhere/"),
+                                  (self.catalog, os.path.join(self.folder, "no-git"), "git is not at hand"),
+                                  (self.folder, "git", "git rev-parse answered ")):
+            with self.subTest(why=why):
+                dates, said = check.listed_dates(catalog, git)
+                self.assertIsNone(dates)
+                self.assertTrue(said.startswith(why), said)
+        answer, said, joined = self.join(shallow)
+        self.assertEqual(answer, 0, said)
+        self.assertTrue(said.startswith("the dates of first listing are left out: the history is shallow"), said)
+        self.assertEqual(len(said.splitlines()), 2, said)
+        self.assertNotIn(check.LISTED, joined)
+        self.assertEqual([entry["id"] for entry in joined["packs"]], ["alpha", "base", "bravo", "charlie", "delta", "gone"])
 
 
 def built_folders():

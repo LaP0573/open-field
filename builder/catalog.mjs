@@ -75,15 +75,18 @@ export function rawLink(entry) {
 export const fileName = (entry) => entry.id + ".pack";
 
 // What the page offers from a listing, for the unit's firmware (the loader's manifest names it, "1.7.3"):
-// {base, offered: Map id -> entry, categories: [{key, label, entries}], otherFirmware, problems}. Every author's
-// entry is read alike: the page sets no pack apart by who made it.
+// {base, offered: Map id -> entry, categories: [{key, label, entries}], labels: Map key -> label, otherFirmware,
+// problems}. Every author's entry is read alike: the page sets no pack apart by who made it.
 // Only `listed` entries are offered, each once, under its first category; `bundled` base.pack is shown apart, as it
 // goes on every unit. An entry the page cannot use (a field out of form) is left out and named in `problems`. A
 // followed entry is offered once resolveFollowed has taken its file; one it has not is left out and named.
+// The day each pack was listed, where the listing's `listed` ({id: "YYYY-MM-DD"}) gives one that is a day of the
+// calendar, is the offered entry's `listed`; an entry has no `listed` of its own. A listing without them is read alike.
 export function readListing(data, firmware) {
   if (!data || typeof data !== "object" || !Array.isArray(data.packs) || !data.categories || typeof data.categories !== "object") {
     throw new Error("the listing of packs is not in form");
   }
+  const dates = data.listed && typeof data.listed === "object" && !Array.isArray(data.listed) ? data.listed : {};
   const offered = new Map(), heldBack = new Set();
   const problems = [];
   let base = null, otherFirmware = 0;
@@ -101,11 +104,77 @@ export function readListing(data, firmware) {
     if (entry.firmware !== firmware) { otherFirmware++; continue; }
     // a followed file left out still holds its id: no later entry of the same name takes its place
     if (waiting) { heldBack.add(entry.id.toLowerCase()); problems.push(followedSaid(entry) + " was not read and checked when the page opened, left out"); continue; }
-    offered.set(entry.id, entry);
+    const { listed: _own, ...shown } = entry;                 // the day comes from the listing's map alone
+    const day = Object.prototype.hasOwnProperty.call(dates, entry.id) ? listedDate(dates[entry.id]) : null;
+    offered.set(entry.id, day ? { ...shown, listed: day } : shown);
   }
   const categories = Object.entries(data.categories).map(([key, label]) => ({ key, label: String(label), entries: [] }));
   for (const entry of offered.values()) categories.find((c) => c.key === entry.categories[0]).entries.push(entry);
-  return { base, offered, categories: categories.filter((c) => c.entries.length), otherFirmware, problems };
+  const labels = new Map(categories.map((c) => [c.key, c.label]));
+  return { base, offered, categories: categories.filter((c) => c.entries.length), labels, otherFirmware, problems };
+}
+
+// ---- browsing the listing: the day a pack was listed, the newest, a search, and what changed since a last visit ----
+
+// A day of the listing, "YYYY-MM-DD" and a day of the calendar, as it is; anything else null.
+export function listedDate(text) {
+  const m = typeof text === "string" ? /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(text) : null;
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])], t = new Date(Date.UTC(y, mo - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d ? text : null;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// A day of the listing as a tile says it: "listed 28 Nov"; "" for none.
+export function listedWords(day) {
+  return listedDate(day) ? "listed " + Number(day.slice(8)) + " " + MONTHS[Number(day.slice(5, 7)) - 1] : "";
+}
+
+export const NEWEST = 10;          // the packs the "new" tab shows
+// The entries listed last, among those with a day: newest first, a day's own by id; `count` of them at most.
+export function newest(entries, count = NEWEST) {
+  const id = (e) => e.id.toLowerCase();
+  return [...entries].filter((e) => e && listedDate(e.listed)).sort((a, b) =>
+    a.listed !== b.listed ? (a.listed < b.listed ? 1 : -1) : id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0).slice(0, count);
+}
+
+// The words of a search as typed: in small letters, split at spaces; none for an empty box.
+export function searchWords(query) {
+  return String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+// Whether an offered entry answers a search: every word is found, whatever its capitals, in the pack's id, its
+// description, its author or the label of one of its categories (`labels`, readListing's). No words: every pack does.
+export function matchesSearch(entry, words, labels) {
+  if (!words.length) return true;
+  const text = [entry.id, entry.description, entry.author, ...(entry.categories ?? []).map((c) => (labels && labels.get(c)) ?? "")].join("\n").toLowerCase();
+  return words.every((w) => text.includes(w));
+}
+
+// What the page keeps of the packs it showed, between visits: {id: version}. Read from what was kept: an object, or
+// null when nothing was kept (a first visit) or what was kept cannot be read.
+export function readSeen(text) {
+  let kept;
+  try { kept = JSON.parse(text); } catch (e) { return null; }
+  return kept && typeof kept === "object" && !Array.isArray(kept) ? kept : null;
+}
+
+// What to keep for the next visit: what was kept before, each pack offered now at its version now (a pack left out of
+// this visit's listing, a followed file that did not come say, keeps its own).
+export function seenNow(listing, before) {
+  return Object.fromEntries([...Object.entries(before ?? {}), ...[...listing.offered].map(([id, entry]) => [id, entry.version])]);
+}
+
+// The marks of a visit: Map id -> "new" (a pack the last visit did not show) or "updated" (one it showed at a lower
+// version). A first visit (`before` null) marks none.
+export function marksSince(listing, before) {
+  const marks = new Map();
+  if (!before) return marks;
+  for (const [id, entry] of listing.offered) {
+    if (!Object.prototype.hasOwnProperty.call(before, id)) marks.set(id, "new");
+    else if (Number.isInteger(before[id]) && entry.version > before[id]) marks.set(id, "updated");
+  }
+  return marks;
 }
 
 // The packs a pack cannot run without, besides base.pack (which goes on every unit), as ids: {ids, missing}.

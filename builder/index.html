@@ -147,7 +147,15 @@
   .filters button { background: none; border: 0; border-bottom: 1px solid transparent; padding: 2px 0; font: inherit; color: var(--mid); cursor: pointer; }
   .filters button.on { color: var(--ink); border-bottom-color: var(--ink); }
   .filters button sup { font: 10px var(--mono); margin-left: 3px; }
-  .filters .sp { margin-left: auto; }
+  /* the search, at the row's end: a line to write on, the × to clear it */
+  .filters .find { margin-left: auto; display: inline-flex; align-items: center; border-bottom: 1px solid var(--line); }
+  .filters .find:focus-within { border-bottom-color: var(--ink); }
+  .filters .find input { -webkit-appearance: none; appearance: none; width: 150px; min-width: 0; background: none; border: 0; border-radius: 0; padding: 2px 0;
+    font: inherit; color: var(--ink); outline: none; }
+  .filters .find input::placeholder { color: var(--mid); opacity: 1; }
+  .filters .find input::-webkit-search-cancel-button, .filters .find input::-webkit-search-decoration { -webkit-appearance: none; display: none; }
+  .filters .find button { padding: 2px 0 2px 8px; line-height: 1; }
+  .filters .find button:hover { color: var(--ink); }
   .pic { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .pic .fb { fill: var(--blue); stroke: none; } .pic .fo { fill: var(--ochre); stroke: none; } .pic .fr { fill: var(--red); stroke: none; }
   .pic .fi { fill: var(--ink); stroke: none; } .pic .fp { fill: var(--paper); }
@@ -168,6 +176,8 @@
   .tile:hover { background: var(--white); }
   .tile:hover .pic .fp { fill: var(--white); }
   .tile .hd { display: flex; justify-content: space-between; align-items: center; font: 11px var(--mono); color: var(--mid); }
+  .tile .hd .fresh { margin-left: 8px; font-weight: 400; color: var(--ochre); }
+  .grid .none { grid-column: 1 / -1; margin: 0; padding: 14px 18px; border-right: 1px solid var(--ink); border-bottom: 1px solid var(--ink); font-size: 13px; color: var(--mid); }
   .tile svg.pic, .tile img.pic { width: 150px; height: 120px; margin: 12px auto 10px; display: block; }
   .tile img.pic { object-fit: contain; }
   /* a pack's own picture is drawn for the light page: the dark page flips its tones and keeps its hues (the drawings
@@ -315,7 +325,8 @@
     .sec-h .aside { margin-left: 0; width: 100%; }
     .now h3 { font-size: 28px; }
     .filters { gap: 4px 16px; }
-    .filters .sp { margin-left: 0; width: 100%; }
+    .filters .find { margin-left: 0; width: 100%; }
+    .filters .find input { flex: 1; width: auto; }
     .install-h h3 { font-size: 28px; }
   }
   @media (max-width: 560px) {
@@ -684,7 +695,7 @@
           <span class="aside" data-m="connect found other back asks install">new features, one file each · <span id="offerCount">none listed yet</span></span>
           <span class="aside" data-m="ours update loader packs"><span><span class="dot" style="--c:var(--blue)"></span>on your OP-1</span><span><span class="dot" style="--c:var(--ochre)"></span>update out</span><span><span class="dot" style="--c:var(--grey)"></span>not on it</span><span><span class="dot" style="--c:var(--red)"></span>coming off</span></span>
         </div>
-        <div class="filters" id="filters"></div>
+        <div class="filters" id="filters"><span class="find hidden" id="packFind"><input type="search" id="packFindText" placeholder="search" aria-label="search the packs" autocomplete="off" spellcheck="false"><button type="button" class="hidden" id="packFindClear" aria-label="clear the search" title="clear the search">×</button></span></div>
         <div class="room hidden" id="roomBox" data-m="ours update loader packs"></div>
 
         <div class="base" id="baseRow">
@@ -1389,7 +1400,8 @@
   import * as D from "./door.mjs";
   import * as P from "./packs-live.mjs";
   import * as R from "./room.mjs";
-  import { readListing, knownVersions, fileName, download, pictureOf, pictureLink, downloadPicture, checkPickedFile } from "./catalog.mjs";
+  import { readListing, knownVersions, fileName, download, pictureOf, pictureLink, downloadPicture, checkPickedFile,
+    listedWords, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince } from "./catalog.mjs";
 
   const $ = (id) => document.getElementById(id);
   const FW = window.openFieldFirmware;               // the firmware this page is for, from the install's own script
@@ -1398,6 +1410,11 @@
   let files = null, listing = null, known = new Map(), base = null;
   let unit = null, rowsNow = null, choices = null, resolved = null, filter = "all", onlyMine = false;
   let lastCounts = null;
+  // the packs section's browsing: the "new" tab (a key no category can have), the search as typed, and the marks of
+  // this visit (catalog.mjs's marksSince: id -> "new" or "updated"), against what the last visit kept (read once a load)
+  const NEW_TAB = Symbol("new");
+  const SEEN_KEY = "open-field-seen-" + FW;          // with its firmware, as the page's other keys
+  let query = "", visitMarks = new Map(), visitBefore;
   // the pack files picked on this computer with the + tile, each checkPickedFile's answer with its bytes as `data`: they
   // belong to the computer, not to the unit, so they stay through a connect, a disconnect and a change that didn't go
   let picked = [];
@@ -1519,6 +1536,12 @@
     listing = null; known = new Map(); base = null;
     if (f && f.listingData && f.manifest) {
       try { listing = readListing(f.listingData, FW); known = knownVersions(f.listingData, FW); } catch (e) { listing = null; }
+    }
+    // the packs new or updated since the last visit, marked for this whole visit; what this one showed, kept for the next
+    if (listing) {
+      if (visitBefore === undefined) { try { visitBefore = readSeen(store() ? store().getItem(SEEN_KEY) : null); } catch (e) { visitBefore = null; } }
+      visitMarks = marksSince(listing, visitBefore);
+      try { if (store()) store().setItem(SEEN_KEY, JSON.stringify(seenNow(listing, visitBefore))); } catch (e) {}
     }
     if (f && f.basePack) base = { sha256: f.basePack.sha256, size: f.basePack.bytes.length, version: f.basePack.version, release: f.basePack.release };
     if (f && f.basePack) footFrom(f.basePack.sha256, f.basePack.bytes);
@@ -1717,14 +1740,21 @@
     const live = !!(unit && rowsNow && client.protocol >= 3);
     if (live && !resolved) resolved = P.resolve(rowsNow, choices, listing, base, picked);
     if (!live) resolved = null;
-    // the filters: all, each category, and what is on your OP-1
-    const fl = $("filters");
-    fl.replaceChildren();
+    // the filters: all, the newest, each category, and what is on your OP-1, then the search at the row's end (kept as it
+    // is, so that typing in it goes on); each tab counts the listing's packs, whatever the search
+    const fl = $("filters"), find = $("packFind");
+    for (const c of [...fl.children]) if (c !== find) c.remove();
+    find.classList.toggle("hidden", !listing);
     if (listing) {
-      const add = (key, label, count) => { const b = el("button", key === filter ? "on" : "", label); b.type = "button"; const sup = el("sup", "", String(count)); b.append(sup); b.addEventListener("click", () => { filter = key; render(); }); fl.append(b); };
+      const button = (on, label, count, press) => { const b = el("button", on ? "on" : "", label); b.type = "button"; b.append(el("sup", "", String(count))); b.addEventListener("click", press); fl.insertBefore(b, find); };
+      const add = (key, label, count) => button(key === filter, label, count, () => { filter = key; render(); });
+      const latest = newest(listing.offered.values());
+      if (filter === NEW_TAB && !latest.length) filter = "all";
       add("all", "all", offered);
-      for (const c of listing.categories) add(c.key, c.label, c.entries.length);
-      if (live) { const b = el("button", "sp" + (onlyMine ? " on" : ""), "only what's on my OP-1"); b.type = "button"; b.addEventListener("click", () => { onlyMine = !onlyMine; render(); }); fl.append(b); }
+      if (latest.length) add(NEW_TAB, "new", latest.length);
+      // a tab counts every pack it shows: a pack is drawn under its first category, but found under each it names
+      for (const c of listing.categories) add(c.key, c.label, [...listing.offered.values()].filter((e) => e.categories.includes(c.key)).length);
+      if (live) button(onlyMine, "on my OP-1", rowsNow.listed.filter((r) => r.unit).length, () => { onlyMine = !onlyMine; render(); });
     }
     const fig = live ? roomFigures() : null;
     renderBase(live);
@@ -1756,65 +1786,73 @@
     const g = $("grid");
     g.replaceChildren();
     if (!listing) return;
-    let n = 0;
     const rowsByKey = new Map(live ? rowsNow.listed.map((r) => [r.key, r]) : []);
-    for (const category of listing.categories) {
-      for (const entry of category.entries) {
-        n++;
-        if (filter !== "all" && !entry.categories.includes(filter)) continue;
-        const key = fileName(entry).toLowerCase();
-        const r = rowsByKey.get(key), v = live && resolved ? resolved.view.get(key) : null;
-        if (live && onlyMine && !(r && r.unit)) continue;
-        const t = el("article", "tile");
-        const hd = el("div", "hd");
-        hd.append(el("span", "", String(n).padStart(2, "0")), el("span", "", category.label));
-        const h3 = el("h3", "", entry.id), p = el("p", "", entry.description);
-        const meta = el("div", "meta");
-        const ver = "v" + entry.version;   // the listing's file; the version on the unit is in the state line above
-        const src = Object.assign(el("a", "src", "docs + source ↗"), { href: entry.repository, target: "_blank", rel: "noopener" });
-        meta.append(el("span", "", ver + " · " + kb(entry.bytes)), src);
-        const ft = el("div", "ft");
-        const who = el("span", "who", "by " + entry.author);
-        const acts = el("span", "acts");
-        if (live && r && v) {
-          const lockWhy = v.locked ? v.why : "";
-          if (v.picked) acts.append(pickedAct(v));
-          else if (r.unit) {
-            if (v.action === P.ACTION.remove) acts.append(act("coming off −", "rm", () => choose(() => choices.ticked.add(key)), v.locked, lockWhy));
-            else acts.append(act("on your OP-1 ✓", "on", () => choose(() => { choices.ticked.delete(key); choices.updates.delete(key); }), v.locked, lockWhy || "untick to take it off"));
-            if (P.updateOffered(r) && v.action !== P.ACTION.remove) {
-              const queued = v.action === P.ACTION.update;
-              // named by what it does: up to a newer version, back to an older one, or the list's own file of the same version
-              const back = r.unitVersion !== null && r.unitVersion !== undefined && r.unitVersion > entry.version;
-              const same = r.unitVersion === null || r.unitVersion === undefined || r.unitVersion === entry.version;
-              const arrow = back ? " ↓" : same ? "" : " ↑";
-              const label = queued ? "v" + entry.version + " queued" + arrow : back ? "go back to v" + entry.version + arrow : same ? "use the list's v" + entry.version : "update to v" + entry.version + arrow;
-              acts.append(act(label, queued ? "q" : "up",
-                () => choose(() => { if (choices.updates.has(key)) choices.updates.delete(key); else choices.updates.add(key); }), v.locked && queued, lockWhy));
-            }
-          } else {
-            acts.append(v.ticked ? act("added ✓", "q", () => choose(() => choices.ticked.delete(key)), v.locked, lockWhy) : act("add +", "", () => choose(() => choices.ticked.add(key)), v.locked, lockWhy));
+    // each pack keeps its number in the listing's order, whichever tab shows it; the "new" tab shows the newest first
+    const all = listing.categories.flatMap((category) => category.entries.map((entry) => ({ entry, category })));
+    all.forEach((x, i) => { x.n = i + 1; });
+    const onNew = filter === NEW_TAB;
+    const tab = onNew ? newest(all.map((x) => x.entry)).map((e) => all.find((x) => x.entry === e)) : all.filter((x) => filter === "all" || x.entry.categories.includes(filter));
+    const words = searchWords(query);
+    let shown = 0;
+    for (const { entry, category, n } of tab) {
+      if (!matchesSearch(entry, words, listing.labels)) continue;
+      const key = fileName(entry).toLowerCase();
+      const r = rowsByKey.get(key), v = live && resolved ? resolved.view.get(key) : null;
+      if (live && onlyMine && !(r && r.unit)) continue;
+      shown++;
+      const t = el("article", "tile");
+      const hd = el("div", "hd");
+      const num = el("span", "", String(n).padStart(2, "0"));
+      const since = visitMarks.get(entry.id);       // "new" or "updated" since the last visit, in the page's colour for news
+      if (since) { const m = el("b", "fresh", since); m.title = since === "new" ? "new since your last visit" : "a new version since your last visit"; num.append(m); }
+      hd.append(num, el("span", "", onNew ? listedWords(entry.listed) : category.label));
+      const h3 = el("h3", "", entry.id), p = el("p", "", entry.description);
+      const meta = el("div", "meta");
+      const ver = "v" + entry.version;   // the listing's file; the version on the unit is in the state line above
+      const src = Object.assign(el("a", "src", "docs + source ↗"), { href: entry.repository, target: "_blank", rel: "noopener" });
+      meta.append(el("span", "", ver + " · " + kb(entry.bytes)), src);
+      const ft = el("div", "ft");
+      const who = el("span", "who", "by " + entry.author);
+      const acts = el("span", "acts");
+      if (live && r && v) {
+        const lockWhy = v.locked ? v.why : "";
+        if (v.picked) acts.append(pickedAct(v));
+        else if (r.unit) {
+          if (v.action === P.ACTION.remove) acts.append(act("coming off −", "rm", () => choose(() => choices.ticked.add(key)), v.locked, lockWhy));
+          else acts.append(act("on your OP-1 ✓", "on", () => choose(() => { choices.ticked.delete(key); choices.updates.delete(key); }), v.locked, lockWhy || "untick to take it off"));
+          if (P.updateOffered(r) && v.action !== P.ACTION.remove) {
+            const queued = v.action === P.ACTION.update;
+            // named by what it does: up to a newer version, back to an older one, or the list's own file of the same version
+            const back = r.unitVersion !== null && r.unitVersion !== undefined && r.unitVersion > entry.version;
+            const same = r.unitVersion === null || r.unitVersion === undefined || r.unitVersion === entry.version;
+            const arrow = back ? " ↓" : same ? "" : " ↑";
+            const label = queued ? "v" + entry.version + " queued" + arrow : back ? "go back to v" + entry.version + arrow : same ? "use the list's v" + entry.version : "update to v" + entry.version + arrow;
+            acts.append(act(label, queued ? "q" : "up",
+              () => choose(() => { if (choices.updates.has(key)) choices.updates.delete(key); else choices.updates.add(key); }), v.locked && queued, lockWhy));
           }
+        } else {
+          acts.append(v.ticked ? act("added ✓", "q", () => choose(() => choices.ticked.delete(key)), v.locked, lockWhy) : act("add +", "", () => choose(() => choices.ticked.add(key)), v.locked, lockWhy));
         }
-        ft.append(who, acts);
-        t.append(hd, picFor(entry), h3, p);
-        if (live && r) {
-          const st = el("span", "st");
-          st.append(Object.assign(el("span", "dot"), { style: "--c:var(--" + P.stateColour(r, v) + ")" }), document.createTextNode(P.stateWords(r, v)));
-          t.append(st);
-          if (r.state === P.STATE.different) t.append(el("div", "why", r.unit && r.unit.hashError ? "Your OP-1 couldn't read it back." : "Not the listing's v" + entry.version + ". A test build or a friend's, maybe."));
-          if (v && v.locked && v.why) t.append(el("div", "why", v.why));
-        }
-        t.append(meta);
-        if (entry.followed) {   // a file taken from its author's branch when the page opened: every author's alike
-          const mark = el("div", "why", "latest from " + entry.author + "'s " + entry.follow);
-          mark.title = "This file comes straight from " + entry.author + "'s branch " + entry.follow + " as it stands today: its new versions reach this page without a review.";
-          t.append(mark);
-        }
-        t.append(ft);
-        g.append(t);
       }
+      ft.append(who, acts);
+      t.append(hd, picFor(entry), h3, p);
+      if (live && r) {
+        const st = el("span", "st");
+        st.append(Object.assign(el("span", "dot"), { style: "--c:var(--" + P.stateColour(r, v) + ")" }), document.createTextNode(P.stateWords(r, v)));
+        t.append(st);
+        if (r.state === P.STATE.different) t.append(el("div", "why", r.unit && r.unit.hashError ? "Your OP-1 couldn't read it back." : "Not the listing's v" + entry.version + ". A test build or a friend's, maybe."));
+        if (v && v.locked && v.why) t.append(el("div", "why", v.why));
+      }
+      t.append(meta);
+      if (entry.followed) {   // a file taken from its author's branch when the page opened: every author's alike
+        const mark = el("div", "why", "latest from " + entry.author + "'s " + entry.follow);
+        mark.title = "This file comes straight from " + entry.author + "'s branch " + entry.follow + " as it stands today: its new versions reach this page without a review.";
+        t.append(mark);
+      }
+      t.append(ft);
+      g.append(t);
     }
+    if (words.length && !shown) g.append(el("p", "none", "no pack matches"));
     for (const p of picked) g.append(pickedTile(p, live));
     // the + tile: the computer's own file picker, for pack files the list doesn't have
     const yours = el("article", "tile yours");
@@ -2282,6 +2320,13 @@
   }
   $("lookAgain2").addEventListener("click", () => { const rec = D.loadRecord(store(), FW); if (rec && D.recordPending(rec)) backCheck(rec); else guarded(connectNow); });
   $("afterForget").addEventListener("click", () => { D.forgetRecord(store(), FW); $("afterBox").classList.add("hidden"); });
+
+  // the search of the packs: the tiles follow it as it is typed; the × or Escape clears it
+  const findText = $("packFindText"), findClear = $("packFindClear");
+  const search = (text) => { query = text; findClear.classList.toggle("hidden", !text); render(); };
+  findText.addEventListener("input", () => search(findText.value));
+  findText.addEventListener("keydown", (e) => { if (e.key === "Escape" && findText.value) { e.preventDefault(); findText.value = ""; search(""); } });
+  findClear.addEventListener("click", () => { findText.value = ""; search(""); findText.focus(); });
 
   // the files, once the install's script has them; and a record of a change not checked yet: the page has come back after the restart
   const begin = (f) => {
