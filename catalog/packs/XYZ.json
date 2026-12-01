@@ -1,0 +1,34 @@
+{
+  "id": "XYZ",
+  "author": "ha1dcre",
+  "status": "listed",
+  "categories": [
+    "sequencing"
+  ],
+  "description": "Eight-track sequencer with scenes, scale and drum-pad rolls, live and captured sounds, solo, and Tape recording.",
+  "repository": "https://github.com/ha1dcre/xyz-field",
+  "commit": "9e4ca48a7193f74952518b90b0131a17f561cb88",
+  "path": "XYZ.pack",
+  "sha256": "33f9181a60bec542cf69f9a0db7d3a3822952dfe78872494f4f7df0da5ca5db1",
+  "bytes": 133624,
+  "version": 24,
+  "firmware": "1.7.3",
+  "places": 1,
+  "needs": [],
+  "level": 8,
+  "folders": [
+    {
+      "name": "XYZ",
+      "place": "patterntracks"
+    },
+    {
+      "name": "XYZ Samples",
+      "place": "xyz-samples"
+    }
+  ],
+  "picture": {
+    "path": "images/pack-icon.png",
+    "sha256": "adeb23c05a4477f139361015f3bf4597a8587a3535abc9e7a181329cd75e8f54",
+    "bytes": 13596
+  }
+}
