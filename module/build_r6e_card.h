@@ -1431,6 +1431,18 @@ extern "C" int op1f_note_off(const Op1fCard* card, unsigned note, unsigned flags
 // is not on the synth, a note this pack has not sounding, or a call from elsewhere.
 extern "C" int op1f_note_bend(const Op1fCard* card, unsigned note, int cents) OP1F_NAMED("op1f_note_bend");
 
+// Level 5, from base 51. A note begun at a pitch: op1f_note_on with the note's pitch handed over, `cents` from its own
+// pitch as op1f_note_bend takes them (-4800 to 4800, beyond: the nearer of the two). The pitch goes to the unit's
+// note-on with the note, rather than behind it as a bend, which a note that did not get a free voice can lose. 0 hands
+// over the note's own pitch from the table. The same checks, list, counts and answers as op1f_note_on; on the drum it
+// answers 0 and plays nothing. The note keeps its number: end it with op1f_note_off; op1f_note_bend moves it as any
+// other. Under an older base a pack that calls it is left out ("nobody offers the name it needs").
+extern "C" int op1f_note_on_at(const Op1fCard* card, unsigned note, unsigned velocity, unsigned flags, int cents) OP1F_NAMED("op1f_note_on_at");
+
+// The mark of a base that offers op1f_note_on_at (a constant 1), for a pack that would rather need the part by its
+// mark, as the other parts after level 10 are needed. The call is a needed name by itself.
+extern "C" const unsigned op1f_note_at_1 OP1F_NAMED("op1f_note_at_1");
+
 // Level 5. The clock's count set back to its start, as the firmware's own sequencers do when a first key goes down,
 // where the firmware allows it (not while a clock from outside leads). From the same calls as op1f_note_on, with the
 // same refusals. Answers 1 when it was set back, 0 when not. The next tick's `pulse` starts again and its `jumped`

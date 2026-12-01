@@ -56,8 +56,9 @@
 //   kind byte at +4: 4 a string, 6 an array, 7 an object), and a value made here is destroyed here
 //   a name handed to the name lookup is the firmware's string object: its length at +0x14, its room at +0x18, its
 //   text at +4 when the room is under 16, else behind the pointer at +4
-//   the note functions take (note, velocity, 0, 0, 0, 0, no MIDI) and (note, 64, 0, 0, 0, no MIDI); a note above 127
-//   is never handed on
+//   the note functions take (note, velocity, 0, pitch, 0, 0, no MIDI) and (note, 64, 0, 0, 0, no MIDI); a note above
+//   127 is never handed on. The pitch is 0 for the note's own from the table, as op1f_note_on hands it; any other is
+//   a pitch word as the bend's, kept with the note however it gets its voice (op1f_note_on_at)
 //   the bend takes a note and a pitch word: the note's own pitch from the firmware's table of pitches, moved here by
 //   cents with the firmware's table of ratios (index 1,200 is the ratio 1)
 //
@@ -958,11 +959,16 @@ static int playing_for(const Op1fCard* card, u32* host) {
     return n;
 }
 
-extern "C" int op1f_note_on(const Op1fCard* card, unsigned note, unsigned velocity, unsigned flags) {
+extern "C" u32 op1f_seq_pitch(u32 note, int cents) OP1F_NAMED("op1f_seq_pitch");
+
+// A note begun, for op1f_note_on and op1f_note_on_at: with `at`, on the synth only (as the bend), its pitch handed to
+// the firmware's note-on with it, the word op1f_note_bend would make for `cents` (at 0 cents the table's own word).
+static int begin(const Op1fCard* card, u32 note, u32 velocity, u32 flags, int cents, int at) {
     if (note > 127u || velocity == 0 || velocity > 127u) return 0;
     u32 host;
     int n = playing_for(card, &host);
-    if (n < 0) return 0;
+    if (n < 0 || (at && host != 0u)) return 0;
+    u32 pitch = at ? op1f_seq_pitch(note, cents) : 0u;
     u32 word = note >> 5, bit = 1u << (note & 31u), mask, stopped, quiet = flags & (u32)OP1F_NOTE_NO_MIDI;
     MASK_OFF(mask);
     // Still the instrument and the sequencer checked, and the firmware not changing the instrument; nor sounding.
@@ -975,7 +981,7 @@ extern "C" int op1f_note_on(const Op1fCard* card, unsigned note, unsigned veloci
     else quiet_notes[host][word] = quiet_notes[host][word] & ~bit;
     stopped = stops[host];
     MASK_ON(mask);
-    STOCK_NOTE_ON((int)note, (int)velocity, 0, 0, 0, 0, (int)quiet);
+    STOCK_NOTE_ON((int)note, (int)velocity, 0, (int)pitch, 0, 0, (int)quiet);
     ++counts[n][C_ONS];
     MASK_OFF(mask);
     int ended = stops[host] != stopped;                 // a stop came meanwhile: what it ended may have begun after it
@@ -989,6 +995,10 @@ extern "C" int op1f_note_on(const Op1fCard* card, unsigned note, unsigned veloci
         ++counts[n][C_ENDED];
     }
     return 1;
+}
+
+extern "C" int op1f_note_on(const Op1fCard* card, unsigned note, unsigned velocity, unsigned flags) {
+    return begin(card, note, velocity, flags, 0, 0);
 }
 
 extern "C" int op1f_note_off(const Op1fCard* card, unsigned note, unsigned flags) {
@@ -1022,7 +1032,6 @@ static u32 fraction(u32 a, u32 b) {
 
 // A note's pitch word moved by `cents`, -4800 to 4800: whole octaves by shifts (held below 2^31), the rest through the
 // upper half of the table of ratios.
-extern "C" u32 op1f_seq_pitch(u32 note, int cents) OP1F_NAMED("op1f_seq_pitch");
 extern "C" u32 op1f_seq_pitch(u32 note, int cents) {
     if (cents > (int)CENTS_MOST) cents = CENTS_MOST;
     if (cents < -(int)CENTS_MOST) cents = -(int)CENTS_MOST;
@@ -1047,6 +1056,14 @@ extern "C" int op1f_note_bend(const Op1fCard* card, unsigned note, int cents) {
     STOCK_BEND((int)note, (int)op1f_seq_pitch(note, cents));
     return 1;
 }
+
+// A note begun at a pitch: op1f_note_on with its pitch handed over (module/build_r6e_card.h).
+extern "C" int op1f_note_on_at(const Op1fCard* card, unsigned note, unsigned velocity, unsigned flags, int cents) OP1F_NAMED("op1f_note_on_at");
+extern "C" int op1f_note_on_at(const Op1fCard* card, unsigned note, unsigned velocity, unsigned flags, int cents) {
+    return begin(card, note, velocity, flags, cents, 1);
+}
+extern "C" const unsigned op1f_note_at_1 OP1F_NAMED("op1f_note_at_1");
+const unsigned op1f_note_at_1 = 1;
 
 extern "C" int op1f_seq_restart(const Op1fCard* card) {
     u32 host;

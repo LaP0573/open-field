@@ -322,6 +322,18 @@ int main() {
         self.assertIn("ticket.mark = 1", source)
         self.assertIn("STOCK_DRUM_MARK(slot)", source)
 
+    def test_the_base_offers_a_note_that_begins_at_a_pitch(self):
+        """Base 51: op1f_note_on_at and its mark are offered, declared in the header and said on level 5's page."""
+        exports = load("packs", "base.json")["exports"]
+        self.assertIn("op1f_note_on_at", exports)
+        self.assertIn("op1f_note_at_1", exports)
+        self.assertIn('int op1f_note_on_at(const Op1fCard* card, unsigned note, unsigned velocity, unsigned flags, int cents)', text("module", "build_r6e_card.h"))
+        self.assertIn("op1f_note_on_at", text("docs", "level-5.md"))
+        source = text("module", "build_r6_seq.cpp")
+        self.assertIn("STOCK_NOTE_ON((int)note, (int)velocity, 0, (int)pitch, 0, 0, (int)quiet);", source)
+        self.assertIn("u32 pitch = at ? op1f_seq_pitch(note, cents) : 0u;", source)
+        self.assertIn("const unsigned op1f_note_at_1 = 1;", source)
+
     def test_a_drum_engine_s_ask_is_read_from_a_recipe_as_the_base_holds_it(self):
         pb = tool("pack_build")
         ask = pb.drum_page_of_card(1, {"kind": "drum engine", "name": "chop", "shown": "chop_shown"}, [])
