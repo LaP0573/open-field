@@ -513,6 +513,12 @@
    "what": "The number of the screen of a synth engine's type. For a type that has no screen it writes a line into the log and gives back 86.",
    "thread": "Ours: the display thread."
   },
+  "0x8fc2757c": {
+   "name": "drum_screen",
+   "group": "screens",
+   "what": "The number of the screen of a drum engine's type, the one T1 shows in the drum's mode. For a type that has no screen it writes a line into the log and gives back 86.",
+   "thread": "Ours: the display thread."
+  },
   "0x8c0dd2cc": {
    "name": "draw_char",
    "group": "screens",
@@ -615,6 +621,12 @@
    "what": "Not 0 when the unit holds the file `content/op1.classic`. The first call looks on the disk; every call after gives back what it found.",
    "thread": "Not the audio thread. Ours: the display thread."
   },
+  "0x8d4fef04": {
+   "name": "may_add_user_sound",
+   "group": "sounds",
+   "what": "The check the unit's own save asks before one more user sound is added: 1 when one may be added, else 0. Like `user_sounds`, it stops the unit while the synth's or the drum's total is 0: our code asks for that count again right before it calls the check, and calls it only when the count is to be had. A pack may hold this place: our code holds the CRC-32 of its first eight bytes to stock's (`0x71785ad2`) and calls the check only when they differ, a pack's check.",
+   "thread": "Not the audio thread. Ours: the display thread."
+  },
   "0x8f00b564": {
    "name": "synth_drop_post",
    "group": "sounds",
@@ -639,6 +651,30 @@
    "what": "Marks the sample of synth slot `slot` (0 to 7) to be kept over a restart, as the unit keeps its sampler's: in the file `user/audio/synth/synth_N.raw` of its disk, N the slot from 0, the sample from its 16th byte on. The unit puts that file back at the start only into a sound that plays its sampler; for a sound that plays a pack's engine the base reads it back itself. After it our code calls method 6 of the slot's record with the record: the records are 52 bytes a slot from `0x080235dc`, a record's first word is its table of functions, and method 6 is the table's +0x18.",
    "thread": "Ours: the main task, in the unit's clipboard work."
   },
+  "0x8f00c4e0": {
+   "name": "drum_post",
+   "group": "sounds",
+   "what": "The drum sampler page's own post of a drop for drum slot `slot` (0 to 7): when the unit's queue of clipboard work is empty it puts the drum's drop job there (request 10) and waits a tick at a time until the queue has taken it; with work waiting it posts nothing. The drop key on the drum sampler's page is its only caller.",
+   "thread": "Ours: the key thread, inside a card's input function, as the drum page's own key."
+  },
+  "0x8d4f7ba2": {
+   "name": "drum_kit_id",
+   "group": "sounds",
+   "what": "For drum slot `slot` (0 to 7): the id the drum's sound list (shift and T1 in the drum's mode) opens its cursor on for that sound, the id the list hands the drum's pick when that row is picked: a kit of the drum sampler (0 or below) or a type of the catalog's `drum_types`. It writes 1 into the byte it is given when the sound was found among the list's rows, and 0, with the answer 0, when it was not. The list asks it as it opens.",
+   "thread": "Ours: the key thread, inside the drum's pick when the list made it (the pick's return 0x8c0b7074), before any other pick of that slot while the list shows; never on a pick by MIDI."
+  },
+  "0x8f014848": {
+   "name": "drum_holder",
+   "group": "sounds",
+   "what": "The holder of drum slot `slot` (0 to 7): its word in the table at `0x0802f0ac`. The holder's first word is the slot's object, as for a synth slot's (`synth_holder`).",
+   "thread": "Ours: the main task, in the unit's clipboard work."
+  },
+  "0x8d4eb68a": {
+   "name": "drum_mark",
+   "group": "sounds",
+   "what": "Marks drum slot `slot` (0 to 7) changed, as the drum's own drop does after its import, so that the unit keeps the drum sampler's new sample as it keeps its own.",
+   "thread": "Ours: the main task, in the unit's clipboard work."
+  },
   "0x8f007d68": {
    "name": "note_record",
    "group": "notes",
@@ -648,7 +684,7 @@
   "0x8f008388": {
    "name": "note_on",
    "group": "notes",
-   "what": "Begins `note` at `velocity` on the instrument the unit is on, as a key does, and sends it out over MIDI. A `velocity` of -1 is taken as 127. A note above 127 stops the unit. `octave` counts on the drum only. `target` is where the MIDI goes, 0 for the unit's own settings; with `no_midi` not 0 nothing is sent. Our code hands 0 for `third`, `fourth`, `octave` and `target`.",
+   "what": "Begins `note` at `velocity` on the instrument the unit is on, as a key does, and sends it out over MIDI. A `velocity` of -1 is taken as 127. A note above 127 stops the unit. `octave` counts on the drum only. `target` is where the MIDI goes, 0 for the unit's own settings; with `no_midi` not 0 nothing is sent. `fourth` is 0 for the note's own pitch from the table, or a pitch word as `bend` takes it, which the note begins at. Our code hands 0 for `third`, `octave` and `target`, and 0 for `fourth` except from `op1f_note_on_at`, on the synth only.",
    "thread": "Ours: from a pack's sequencer calls: the sequencer thread, the key thread, the audio thread, a MIDI handler's thread."
   },
   "0x8f008518": {
@@ -758,6 +794,36 @@
    "group": "unit",
    "what": "Asks for a restart and comes back at once: `delay_ms` later the unit shuts down and starts again; `delay_ms` is taken in sixteen bits. It writes a line into the log. `code` picks what starts next: our code hands 20, and the unit comes back into the OS.",
    "thread": "Ours: the main task when it handles a SysEx message, the display thread."
+  },
+  "0x8c058c4c": {
+   "name": "heap_malloc",
+   "group": "memory",
+   "what": "A block of `bytes` from the OS heap whose state is `state` (the word at `0x080226ec`; the byte at `0x080226f0` is 1 once the heap is made), or 0 when the heap has no room. The caller holds the heap's lock (the word at `0x080226e8`, taken with `lock_take`). Our code calls it only at the place where the firmware calls it, inside its own allocation, so the lock is held.",
+   "thread": "Whichever task asked the OS heap for memory, with the heap's lock held."
+  },
+  "0x8c05968a": {
+   "name": "heap_memalign",
+   "group": "memory",
+   "what": "As `heap_malloc`, for a block whose address is a multiple of `alignment` (a power of two). 0 when the heap has no room.",
+   "thread": "As `heap_malloc`."
+  },
+  "0x8c05904e": {
+   "name": "heap_chunk_free",
+   "group": "memory",
+   "what": "Gives a block back to the OS heap whose state is `state`, with the heap's lock held. The heap is Doug Lea's dlmalloc 2.8.6 (public domain); our code also hands it memory of its own reserve, laid out as a chunk with a fence behind it as that source's free takes one, after lowering the state's least address to it.",
+   "thread": "As `heap_malloc`."
+  },
+  "0x8c04fdc4": {
+   "name": "lock_take",
+   "group": "memory",
+   "what": "Takes a lock of the firmware. `ticks` -1 waits as long as it takes. The OS heap's lock is not recursive: never take it on a task that holds it, which is every task inside the heap's own allocation.",
+   "thread": "Not the audio thread. Ours: the display thread, to read the OS heap's free memory."
+  },
+  "0x8c050090": {
+   "name": "lock_give",
+   "group": "memory",
+   "what": "Gives back a lock taken with `lock_take`: `(lock, 0, 0, 0)`.",
+   "thread": "As `lock_take`."
   }
  }
 }

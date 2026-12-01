@@ -1,4 +1,8 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
+// Base 46: 128 engines of packs in all (OP1F_ENGINES_MOST; 8 before), and every table safe up to 255: a ride's mark of an
+// engine that is away above every ride, the period's figures in each engine's record (not on the display thread's
+// stack), two lines of the store an engine, an engine whose sounds are done for the start passed by at a frame in one
+// byte, one engine's sounds checked a frame, and the start's lines of the engines past the sixteenth said in one line.
 // Step R6d, base 30, the release's base: the engines unit's sibling. A sibling of base 29's engines unit,
 // which stays as it was: everything of it is here as it was, its stubs are still module/build_r6_engines.s, and these
 // are added or changed:
@@ -13,6 +17,15 @@
 //   a sound loaded onto a slot: its member is read once the slot's build has come (while `settling` holds it), so that
 //       a ride is never let go on the type word of the sound that was there before (base 29's review, F-1)
 //   the lines count synth sounds from 1, as every other unit and the checklists do (base 29's review, F-2)
+// Base 47: an LFO layer's wave (module/build_r11_lfos.cpp) may move a pack engine's values for one block.
+// op1f_engines_wave_in hands the wave a synth slot's values, op1f_engines_wave_out keeps what it added to each, and
+// the next block's render adds that, held to the engine's range: a move plays one block late, and level 10's heard
+// values are the moved ones. With no wave registered the render tests one word and does as base 46's.
+// Base 48: the firmware's check before a user sound is added (the one its save asks) may be a pack's. The base holds
+// the check's first eight bytes to stock's by their CRC-32, as its table holds a site's: while they are stock's, an
+// engine's sounds are weighed by the limits above as before (500, 100 with the classic content, 20 left free); once a
+// pack holds the check, the base asks the check itself when it weighs the room, after the firmware's count was to be
+// had: 1 gives room to all of the engine's missing sounds, 0 none, and the lines say the check is a pack's.
 // What base 29's unit said follows and holds.
 //
 // Step R6, the base pack of level 9: synth engines (OS 1.7.0+0). A unit of its own, new at R6.
@@ -65,9 +78,11 @@
 // line but from the display thread; nothing waits; nothing is divided by a number that is not a power of two (the
 // module links no runtime) and nothing is multiplied in 64 bits. With no engine pack and no sound naming one, nothing of
 // this unit runs on the audio thread, and the frame tests one word. Compiled for the PC as it is, with OP1F_HOST
-// defined: the stand-ins come in through a header of the PC's own (for tests this tree does not hold).
+// defined: the stand-ins come in through a header of the PC's own (base 48: tools/tests/host/mock_engines_r6d.h, for
+// the room of the engines' sounds, tools/tests/test_engines_room.py; the unit's other tests this tree does not hold).
 
 #include "build_r6d_base.h"                             // R6d: level 9's names, and level 10's
+#include "build_r17_sample.h"                           // base 48: op1f_sample_crc8, the CRC-32 of eight bytes as the base's table holds a site's
 #ifdef __GNUC__
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"     // the gate's half for the power popup: this unit is handed no frame to see it by
@@ -82,6 +97,7 @@ typedef unsigned short u16;
 typedef unsigned char u8;
 
 typedef void (*PickFn)(u32 id, u32 slot);
+typedef u32 (*CursorFn)(u32 slot, u8* found);         // the engine list's cursor: the catalog id of a slot's engine
 typedef void (*KnobSetFn)(u32 record, const u32* words);
 typedef u32 (*ScreenOfFn)(u32 type);
 typedef const void* (*JsonMemberFn)(const void* value, const char* key);
@@ -105,6 +121,7 @@ typedef void (*CloseFn)(int handle);
 typedef int (*RenameFn)(const char* from, const char* to);
 typedef int (*CountFn)();                              // R6d
 typedef u32 (*ClassicFn)();
+typedef u32 (*MayAddFn)();                             // base 48
 
 // The room of the pick's entry (module/build_r6_engines.s): the firmware's pick as it always was. The factory's room is
 // the stub's alone.
@@ -131,6 +148,7 @@ static inline u32 cycles_now() {
 }
 #define STOCK_KNOB_SET ((KnobSetFn)0x8d4f689cu)
 #define STOCK_ENGINE_SCREEN ((ScreenOfFn)0x8fc274acu)
+#define STOCK_ENGINE_CURSOR ((CursorFn)0x8d4f7b82u)       // (slot, the byte it sets when the catalog holds the slot's type)
 #define STOCK_JSON_MEMBER ((JsonMemberFn)0x8c084f74u)
 #define STOCK_JSON_SIZE ((JsonSizeFn)0x8c084c22u)
 #define STOCK_JSON_ELEMENT ((JsonElementFn)0x8c084ee0u)
@@ -156,6 +174,10 @@ static inline u32 cycles_now() {
 // (the same caller takes 100 sounds then, else 500), a byte the firmware keeps once it has looked.
 #define STOCK_USER_SOUNDS ((CountFn)0x8d4fee88u)
 #define STOCK_CLASSIC ((ClassicFn)0x8fca2220u)
+// Base 48: the firmware's check before a user sound is added, the one its save asks: 1 when one more may be added,
+// else 0. Called only once the count above was to be had (both totals not 0), and only while a pack holds it (its
+// first eight bytes, at MAY_ADD_ENTRY, are not stock's): the firmware's own check is never called.
+#define STOCK_MAY_ADD ((MayAddFn)0x8d4fef04u)
 #define ROOM_PICK ((PickFn)(void*)op1f_engine_pick_room)
 #define ENGINES_APART __attribute__((noinline))
 #endif
@@ -180,20 +202,34 @@ enum : u32 {
     SYNTH_TOTAL = 0x08023a84u,          // R6d: the synth's presets counted, factory and user; 0 before the first count
     DRUM_TOTAL = 0x08023a88u,           // the drum's
     SYNTH_COUNTING = 0x08023aacu,       // a byte, not 0 while the firmware counts the synth's presets (its counter's +0x14)
-    DRUM_COUNTING = 0x08023ac4u         // the drum's
+    DRUM_COUNTING = 0x08023ac4u,        // the drum's
+    MAY_ADD_ENTRY = 0x8d4fef04u         // base 48: the check before a user sound is added (STOCK_MAY_ADD): its first eight bytes are read
 };
+
+// Base 48: the CRC-32 (op1f_sample_crc8) of the first eight bytes of the check before a user sound is added as the
+// firmware holds them (OS 1.7.3). The base holds the checksum, not the bytes, which are the firmware's own; any other
+// checksum there is a pack's change of the check.
+static const u32 MAY_ADD_STOCK_CRC = 0x71785ad2u;
 
 enum {
     ENGINES = OP1F_ENGINES_MOST, VALUES = OP1F_ENGINE_VALUES_MOST, SLOTS = 8, VOICES = 6, TABLE_WORDS = 11, ID_FIRST = 32,
     DSYNTH = 12, NAME = OP1F_KIND_NAME, SOUND_NAME = 24, TABLE_BYTES = 284, BLOCK_BYTES = 52, FRAMES = 128, RATE = 88200,
-    CARDS = OP1F_CARDS_MOST, CARD_4_BYTES = OP1F_CARD_LEVEL_4_BYTES, ROW_BYTES = 64, KNOB_BYTES = 8, RECORD_BYTES = 52,
+    CARDS = OP1F_SLOTS_MOST, CARD_4_BYTES = OP1F_CARD_LEVEL_4_BYTES, ROW_BYTES = 64, KNOB_BYTES = 8, RECORD_BYTES = 52,
     KIND_INT = 1, KIND_UINT = 2, KIND_STRING = 4, KIND_ARRAY = 6, KIND_OBJECT = 7, KIND_AT = 4, MEMBER_ROOM = 64,
-    ASIDES_KEPT = 16, RIDE_LINES = 32, PERIOD_FRAMES = 256, ALIGN_LEAST = 4, CALL_SHOWN = OP1F_CALL_SHOWN,
-    RIDE_AWAY = 0x80, STORE_MOST = 2048, STORE_LINES = 16, SOUND_ROOM = OP1F_ENGINE_SOUND_MOST + 64, PATH = 96, SOUNDS = OP1F_ENGINE_SOUNDS_MOST,
+    ASIDES_KEPT = 16, SAID_ONE_BY_ONE = 16, RIDE_LINES = 32, PERIOD_FRAMES = 256, ALIGN_LEAST = 4, CALL_SHOWN = OP1F_CALL_SHOWN,
+    RIDE_AWAY = 0x10000, SOUND_ROOM = OP1F_ENGINE_SOUND_MOST + 64, PATH = 96, SOUNDS = OP1F_ENGINE_SOUNDS_MOST,
     DEPTH_MOST = 4, WRITTEN_SAID = 32,
     USER_MOST = 500, USER_CLASSIC = 100, USER_FREE = 20,  // R6d: the firmware's limits of user sounds; what stays free for the owner's saves
-    ROOM_GIVEN = 1, ROOM_REFUSED = 2, HEARD_TRIES = 4
+    ROOM_GIVEN = 1, ROOM_REFUSED = 2, HEARD_TRIES = 4,
+    // Base 46: the store keeps two lines an engine (the registered ones and those of packs that are away), 16 at 8
+    // engines as before; a line is at most 8 digits, " 1 ", a name and its end, and the store at least base 45's 2,048 bytes.
+    STORE_LINES = 2 * ENGINES, LINE_MOST = 8 + 3 + (NAME - 1) + 1,
+    STORE_MOST = STORE_LINES * LINE_MOST > 2048 ? STORE_LINES * LINE_MOST : 2048,
+    TEXT_ROOM = SOUND_ROOM > STORE_MOST + 1 ? SOUND_ROOM : STORE_MOST + 1
 };
+// Base 46: up to 255 engines (128 from base 46, 8 before). A ride is an engine's number + 1, below RIDE_AWAY; a catalog id
+// is ID_FIRST + the number, a word in the catalog's rows.
+static_assert((u32)ENGINES >= 1u && (u32)ENGINES <= 255u && (u32)RIDE_AWAY > (u32)ENGINES, "a ride of every engine below RIDE_AWAY");
 static const u32 CYCLES_MOST = (u32)OP1F_ENGINE_CYCLES_MOST, CYCLES_OFF = (u32)OP1F_ENGINE_OFF, OVER_CALLS = (u32)OP1F_STAGE_OVER_CALLS,
                  SPARE = (u32)OP1F_STAGE_CYCLES_SPARE, VOICE_MOST = (u32)OP1F_ENGINE_VOICE_MOST, ALIGN_MOST = (u32)OP1F_MEMORY_ALIGN_MOST,
                  MEMORY_MOST = (u32)OP1F_MEMORY_MOST, BYTES_MOST = (u32)OP1F_ASK_BYTES_MOST, SOUND_MOST = (u32)OP1F_ENGINE_SOUND_MOST;
@@ -247,9 +283,31 @@ struct Heard {
 };
 static Heard heard[SLOTS];
 
+// Base 47: a wave's move of a synth slot's values (an LFO layer's wave, module/build_r11_lfos.cpp). The audio
+// thread's alone. `wave_in` holds the values the slot's last render worked out before any move, `wave_in_tick` the
+// synth's block it was in + 1 (0: none yet). `wave_handed` is what op1f_engines_wave_in handed the wave, `wave_count`
+// how many, `wave_handed_ride` the ride they are of. op1f_engines_wave_out keeps what the wave added to each value as
+// `wave_offset` (the difference as an unsigned word, 0 for a value left as handed; bit i of `wave_down` set when it
+// takes away), `wave_ride` the ride it moved, `wave_moved` the tick + 1 of the render the wave followed. The next
+// render adds the offsets when its tick is that one, while the slot rides that ride: a wave not called is dropped at
+// once. Keyed on renders, not on the call's tick, so the move holds whether the wave is called before or after the
+// block is counted (with fx train its wagon may run after the stage stub).
+static int wave_in[SLOTS][VALUES];
+static u32 wave_in_tick[SLOTS];
+static int wave_handed[SLOTS][VALUES];
+static u32 wave_count[SLOTS], wave_handed_ride[SLOTS];
+static u32 wave_offset[SLOTS][VALUES];
+static u32 wave_down[SLOTS], wave_ride[SLOTS], wave_moved[SLOTS];
+
+// The waves registered, 0 where the LFO unit or the effects unit's block count is not linked.
+static inline u32 waves() {
+    return &op1f_lfos_waves != 0 && &op1f_effects_wave_ticks != 0 ? op1f_lfos_waves : 0;
+}
+
 // ---- from the cards unit ----
 
-extern "C" Op1fCards op1f_cards OP1F_NAMED("op1f_cards");
+// R20 (base 42): the cards unit's list is op1f_cards_2 (module/build_r3_base.h), up to OP1F_SLOTS_MOST slots,
+// read past op1f_cards_lists (or a name of the cards unit's that calls it).
 // The card's slot + 1 while the base calls that card's frame function on the caller's stack, else 0.
 extern "C" u32 op1f_cards_calling() OP1F_NAMED("op1f_cards_calling");
 
@@ -272,7 +330,7 @@ enum { NONE = 0, CLEARING = 1, READY = 2, REFUSED = 3 };
 struct Engine {
     const Op1fEngine* table;
     u32 number;                                        // its place in the registry: its id less 32
-    u32 slot, ask, version;                            // the card's slot in op1f_cards, the ask's number in its list, the pack's version
+    u32 slot, ask, version;                            // the card's slot in op1f_cards_2, the ask's number in its list, the pack's version
     u32 flags, cycles, count, voice_bytes, voice_align, stride;
     char name[NAME];
     char value_names[VALUES][NAME];
@@ -285,13 +343,14 @@ struct Engine {
     volatile u32 memory;                               // NONE, CLEARING, READY, REFUSED
     u8* volatile state;                                // voice 0's memory; voice v's is `stride` x v further
     volatile u32 renders, sum, most, over;             // this period's: the audio thread writes, the display thread reads and clears masked
+    u32 period_renders, period_sum, period_most, period_over;   // base 46: the period's figures as the frame took them, the display thread's alone
     Budget budget;
     u32 sounds_checked;                                // 1 its sounds may be written, 2 one of them is not one the base can write
 };
 static Engine engines[ENGINES];
 
 // What the check found, said at the first frame.
-enum { WHY_ORDER = 1, WHY_NAME = 2, WHY_TAKEN = 3, WHY_COST = 4, WHY_NINTH = 5, WHY_NO_DSYNTH = 6 };
+enum { WHY_ORDER = 1, WHY_NAME = 2, WHY_TAKEN = 3, WHY_COST = 4, WHY_FULL = 5, WHY_NO_DSYNTH = 6 };
 struct Aside { u32 slot, why, a, b; char name[NAME]; };
 static Aside asides[ASIDES_KEPT];
 static u32 aside_count, aside_more;
@@ -496,6 +555,25 @@ static void silence(int* out, u32 words) {
     for (u32 k = 0; k < words; ++k) out[k] = 0;
 }
 
+// Base 47, the audio thread, while waves are registered: the render's values as base 46 works them out, kept
+// unmoved for op1f_engines_wave_in, then the last block's move added, held to the engine's range.
+static void wave_render(const Engine* e, u32 slot, u32 ride, const u32* words, int* values) {
+    u32 tick = op1f_effects_wave_ticks[0];
+    u32 moved = wave_moved[slot] != 0 && wave_moved[slot] == tick && wave_ride[slot] == ride;
+    u32 down = wave_down[slot];
+    for (u32 i = 0; i < e->count; ++i) {
+        int v = value_of(e, i, words[i]);
+        wave_in[slot][i] = v;
+        u32 o = wave_offset[slot][i];
+        if (moved && o != 0 && v >= e->low[i] && v <= e->high[i]) {
+            if (down & (1u << i)) v = (u32)v - (u32)e->low[i] < 0u - o ? e->low[i] : (int)((u32)v + o);
+            else v = (u32)e->high[i] - (u32)v < o ? e->high[i] : (int)((u32)v + o);
+        }
+        values[i] = v;
+    }
+    wave_in_tick[slot] = tick + 1u;
+}
+
 // +0x8, the audio thread: (the object, the voice's out, the eight knob words of the block, the LFOs applied).
 static u32 voice_render(Voice* self, int* out, const u32* words) {
     u32 slot = self->slot & 7u;
@@ -512,10 +590,15 @@ static u32 voice_render(Voice* self, int* out, const u32* words) {
     u32 seq = h->seq + 1u;
     h->seq = seq;                                                                   // odd: being written
     h->ride = ride;
-    for (u32 i = 0; i < e->count; ++i) {
-        int v = value_of(e, i, words[i]);
-        values[i] = v;
-        h->values[i] = v;
+    if (waves() != 0) {                                                             // Base 47: the last block's move
+        wave_render(e, slot, ride, words, values);
+        for (u32 i = 0; i < e->count; ++i) h->values[i] = values[i];
+    } else {
+        for (u32 i = 0; i < e->count; ++i) {
+            int v = value_of(e, i, words[i]);
+            values[i] = v;
+            h->values[i] = v;
+        }
     }
     h->stamp = cycles_now();
     h->live = 1;
@@ -548,6 +631,55 @@ static u32 voice_render(Voice* self, int* out, const u32* words) {
     e->table->render(&block);
     account(e, began, cycles_now() - began);
     return 0;
+}
+
+// base 47, the audio thread, from the LFO unit's op1f_lfos_wave_run: a synth slot's engine part of a wave's
+// block. Handed only when the slot rides a registered engine that is not switched off and has its memory: its count,
+// its ranges, and its values as this block's render worked them out, or, with no render yet this block, as the slot's
+// knob words give them. Else the count is 0. The unit's own engines and the envelope are never handed.
+extern "C" void op1f_engines_wave_in(unsigned slot, Op1fWaveBlock* b) {
+    if (slot >= (u32)SLOTS) {
+        b->engine_count = 0;
+        return;
+    }
+    u32 ride = rides[slot];
+    const Engine* e = engine_of_ride(ride);
+    if (e == 0 || e->budget.off || e->memory != (u32)READY) {
+        wave_count[slot] = 0;
+        b->engine_count = 0;
+        return;
+    }
+    u32 n = e->count > (u32)VALUES ? (u32)VALUES : e->count;
+    u32 rendered = wave_in_tick[slot] == b->blocks + 1u && heard[slot].ride == ride;
+    for (u32 i = 0; i < n; ++i) {
+        int v = rendered ? wave_in[slot][i] : value_of(e, i, RD32(slot_words(slot) + 4u * i));
+        wave_handed[slot][i] = v;
+        b->engine_values[i] = v;
+        b->engine_low[i] = e->low[i];
+        b->engine_high[i] = e->high[i];
+    }
+    wave_count[slot] = n;
+    wave_handed_ride[slot] = ride;
+    b->engine_count = n;
+}
+
+// base 47, the audio thread, after the wave: what it added to each value handed, for the next block's render.
+// A value left as handed adds 0.
+extern "C" void op1f_engines_wave_out(unsigned slot, const Op1fWaveBlock* b) {
+    if (slot >= (u32)SLOTS) return;
+    u32 n = wave_count[slot], down = 0;
+    for (u32 i = 0; i < (u32)VALUES; ++i) {
+        u32 o = 0;
+        if (i < n) {
+            int was = wave_handed[slot][i], now = b->engine_values[i];
+            o = (u32)now - (u32)was;
+            if (now < was) down |= 1u << i;
+        }
+        wave_offset[slot][i] = o;
+    }
+    wave_down[slot] = down;
+    wave_ride[slot] = n != 0 ? wave_handed_ride[slot] : 0u;
+    wave_moved[slot] = wave_in_tick[slot];                                          // the render this call followed
 }
 
 // +0xc and +0x14: a note begins or is let go on the voice (the note's thread, or the audio thread inside its block).
@@ -683,6 +815,22 @@ extern "C" void op1f_engine_pick_do(unsigned id, unsigned slot) {
         MASK_ON(mask);
     }
     ROOM_PICK(id, slot);
+}
+
+// ---------------------------------------------------------------- the engine list's cursor
+
+// The opening of the engine list of a synth sound (shift + T1) asks where the cursor stands: the catalog id of the
+// slot's engine type, the row of the list that holds that id (an id no row holds: the first row). A sound that rides a
+// pack's engine is dsynth to the firmware, so the list opened on dsynth's row. Its call (0x8c0d625e) comes here: the
+// firmware's answer, then, while the slot rides a registered engine and its type word still reads dsynth, that
+// engine's id, the id of its row. The key thread; `rides` is read as one word.
+extern "C" u32 op1f_engine_cursor_at(u32 slot, u8* found) OP1F_NAMED("op1f_engine_cursor_at");
+extern "C" u32 op1f_engine_cursor_at(u32 slot, u8* found) {
+    u32 id = STOCK_ENGINE_CURSOR(slot, found);
+    if (slot >= (u32)SLOTS) return id;
+    u32 r = rides[slot], n = op1f_engines_registered;
+    if (r == 0 || r > n || slot_type(slot) != (u32)DSYNTH) return id;              // no ride, an engine away, or no longer dsynth
+    return (u32)ID_FIRST + r - 1u;
 }
 
 // ---------------------------------------------------------------- a sound put on a slot (F4)
@@ -830,10 +978,11 @@ static u32 check(const Op1fAsk* ask, const Op1fCardSlot* slot, u32* a, u32* b) {
 
 // The asks of kind OP1F_ASK_ENGINE of the cards the base uses, in the list's order and each card's, held to their form.
 static void look_through() {
-    u32 seen = op1f_cards.count > (u32)CARDS ? (u32)CARDS : op1f_cards.count;
+    op1f_cards_lists();                                                             // R20 (base 42)
+    u32 seen = op1f_cards_2.count > (u32)CARDS ? (u32)CARDS : op1f_cards_2.count;
     for (u32 i = 0; i < seen; ++i) {
         if (op1f_cards_verdict(i) != 0) continue;                                   // a card the base does not use
-        const Op1fCardSlot* slot = &op1f_cards.slots[i];
+        const Op1fCardSlot* slot = &op1f_cards_2.slots[i];
         const Op1fCard* card = slot->card;
         if (card->bytes < (u32)CARD_4_BYTES || card->level < 9u || card->asks == 0) continue;
         u32 asks = card->ask_count > (u32)OP1F_ASKS_MOST ? (u32)OP1F_ASKS_MOST : card->ask_count;
@@ -864,7 +1013,7 @@ static void look_through() {
                 continue;
             }
             if (candidate_count == (u32)ENGINES) {
-                set_aside(i, WHY_NINTH, 0, 0, t->head.name);
+                set_aside(i, WHY_FULL, 0, 0, t->head.name);
                 continue;
             }
             Candidate* c = &candidates[candidate_count++];
@@ -910,7 +1059,7 @@ static void enrol(const void* list) {
             set_aside(candidates[c].slot, WHY_TAKEN, 0, 0, t->head.name);
             continue;
         }
-        const Op1fCard* card = op1f_cards.slots[candidates[c].slot].card;
+        const Op1fCard* card = op1f_cards_2.slots[candidates[c].slot].card;
         Engine* e = &engines[n];
         e->table = t;
         e->number = n;
@@ -1139,7 +1288,6 @@ static const char* aside_reason(const Aside* s) {
     case WHY_NAME: return "its name is not one the engine list can show";
     case WHY_TAKEN: return "its name is a stock engine's or an earlier pack's";
     case WHY_COST: return "its cost is not between 1 and 40000";
-    case WHY_NINTH: return "it would be the ninth";
     case WHY_NO_DSYNTH: return "the unit's catalog holds no row for dsynth";
     default: return 0;
     }
@@ -1184,8 +1332,7 @@ static void give_memory(Engine* e) {
     e->handle = op1f_memory_more((u32)VOICES * e->stride, e->voice_align, whose);
     if (e->handle <= 0) {
         e->memory = REFUSED;
-        op1f_log(1, LOG_FILE, 10, "engine: '%s' has no room for its six voices: %s", e->name,
-                 e->handle == OP1F_TOO_LARGE ? "the packs would take more than 16 MiB" : "the heap has no such room, or less than 8 MiB would stay free");
+        op1f_log(1, LOG_FILE, 10, "engine: '%s' has no room for its six voices: %s", e->name, op1f_memory_refusal());   // base 47: the memory unit's reason
         return;
     }
     e->memory = CLEARING;
@@ -1198,7 +1345,8 @@ static void poll_memory(Engine* e) {
     e->state = (u8*)block;
     BARRIER();                                                                      // the memory before the word that hands it over
     e->memory = READY;
-    op1f_log(3, LOG_FILE, 9, "engine: '%s' has %u bytes for its six voices at 0x%08x", e->name, (u32)VOICES * e->stride, (u32)block);
+    if (e->number < (u32)SAID_ONE_BY_ONE)                                           // base 46: the memory unit's own line names every one
+        op1f_log(3, LOG_FILE, 9, "engine: '%s' has %u bytes for its six voices at 0x%08x", e->name, (u32)VOICES * e->stride, (u32)block);
 }
 
 static void store_read();
@@ -1225,12 +1373,23 @@ static int user_sounds(u32* count, u32* most) {
     return 1;
 }
 
-// The count said once a start, at the first frame it is to be had.
+// Base 48: 1 when a pack holds the firmware's check before a user sound is added: the check's first eight bytes are
+// not stock's, by their CRC-32. Read each time it is asked: a few bytes, no call.
+static int check_is_a_pack_s() {
+    u8 head[8];
+    for (u32 i = 0; i < 8u; ++i) head[i] = RD8(MAY_ADD_ENTRY + i);
+    return op1f_sample_crc8(head) != MAY_ADD_STOCK_CRC ? 1 : 0;
+}
+
+// The count said once a start, at the first frame it is to be had; base 48: with a pack's check, the most the unit
+// takes is that check's, not said.
 static void say_count() {
     u32 count = 0, most = 0;
     if (!user_sounds(&count, &most)) return;
     unit.count_said = 1;
-    op1f_log(3, LOG_FILE, 20, "engine: the unit holds %u user sound(s) of the %u it takes, synth and drum together", count, most);
+    if (check_is_a_pack_s())
+        op1f_log(3, LOG_FILE, 23, "engine: the unit holds %u user sound(s), synth and drum together, and the check before a sound is added is a pack's", count);
+    else op1f_log(3, LOG_FILE, 20, "engine: the unit holds %u user sound(s) of the %u it takes, synth and drum together", count, most);
 }
 
 // R6d: a heard value too old to be heard, its `live` cleared (the display thread; a mask only when one is to be).
@@ -1250,8 +1409,9 @@ static void heard_expire() {
 static void first_frame() {
     for (u32 i = 0; i < aside_count; ++i) {
         const Aside* s = &asides[i];
-        const char* pack = op1f_cards.slots[s->slot].card->name;
+        const char* pack = op1f_cards_2.slots[s->slot].card->name;
         if (s->why == WHY_ORDER) op1f_log(2, LOG_FILE, 2, "engine: '%s' of '%s' is left aside: its table is not in order (%u, %u)", s->name, pack, s->a, s->b);
+        else if (s->why == WHY_FULL) op1f_log(2, LOG_FILE, 2, "engine: '%s' of '%s' is left aside: the base takes %u engines of packs already", s->name, pack, (u32)ENGINES);
         else op1f_log(2, LOG_FILE, 2, "engine: '%s' of '%s' is left aside: %s", s->name, pack, aside_reason(s));
     }
     if (aside_more) op1f_log(2, LOG_FILE, 2, "engine: %u more ask(s) left aside, not said", aside_more);
@@ -1273,11 +1433,16 @@ static void first_frame() {
         return;
     }
     op1f_engines_awake = 1;
-    for (u32 k = 0; k < n; ++k) {
+    // Base 46: the first SAID_ONE_BY_ONE engines one line each, the others in one line, so that many engines do not
+    // crowd the start's first lines out of the log's file.
+    for (u32 k = 0; k < n && k < (u32)SAID_ONE_BY_ONE; ++k) {
         Engine* e = &engines[k];
         op1f_log(3, LOG_FILE, 11, "engine: '%s' of '%s' rides dsynth, entry %u of the engine list, %u cycles a voice declared, %u bytes a voice", e->name,
-                 op1f_cards.slots[e->slot].card->name, (u32)ID_FIRST + k, e->cycles, e->voice_bytes);
+                 op1f_cards_2.slots[e->slot].card->name, (u32)ID_FIRST + k, e->cycles, e->voice_bytes);
     }
+    if (n > (u32)SAID_ONE_BY_ONE)
+        op1f_log(3, LOG_FILE, 11, "engine: %u more ride dsynth, entries %u to %u of the engine list, from '%s' to '%s': not said one by one",
+                 n - (u32)SAID_ONE_BY_ONE, (u32)ID_FIRST + (u32)SAID_ONE_BY_ONE, (u32)ID_FIRST + n - 1u, engines[SAID_ONE_BY_ONE].name, engines[n - 1u].name);
     if (n) map_all();
     if (n) say_count();                                                             // R6d: the room for the engines' sounds
     for (u32 k = 0; k < n; ++k) give_memory(&engines[k]);
@@ -1332,33 +1497,33 @@ static void period() {
     if (--unit.countdown > 0) return;
     unit.countdown = PERIOD_FRAMES;
     u32 n = op1f_engines_registered;
-    u32 renders[ENGINES], sum[ENGINES], most[ENGINES], over[ENGINES];
     u32 signature = quiet_mix(quiet_start(), n);
     int activity = 0;
     for (u32 k = 0; k < n; ++k) {                                                   // read and cleared, whatever the gate says
-        Engine* e = &engines[k];
+        Engine* e = &engines[k];                                                    // base 46: taken into its record, not onto the stack
         u32 mask;
         MASK_OFF(mask);
-        renders[k] = e->renders;
-        sum[k] = e->sum;
-        most[k] = e->most;
-        over[k] = e->over;
+        e->period_renders = e->renders;
+        e->period_sum = e->sum;
+        e->period_most = e->most;
+        e->period_over = e->over;
         e->renders = 0;
         e->sum = 0;
         e->most = 0;
         e->over = 0;
         MASK_ON(mask);
-        signature = quiet_mix(signature, renders[k] != 0 ? 1u : 0u);
-        signature = quiet_mix(signature, over[k] != 0 ? 1u : 0u);
+        signature = quiet_mix(signature, e->period_renders != 0 ? 1u : 0u);
+        signature = quiet_mix(signature, e->period_over != 0 ? 1u : 0u);
         signature = quiet_mix(signature, e->budget.off);
-        if (over[k] != 0) activity = 1;
+        if (e->period_over != 0) activity = 1;
     }
     for (u32 s = 0; s < (u32)SLOTS; ++s) signature = quiet_mix(signature, rides[s]);
     if (!quiet_period(&unit.gate, signature, activity)) return;
     for (u32 k = 0; k < n; ++k) {
-        if (renders[k] == 0) continue;
-        op1f_log(3, LOG_FILE, 14, "engine: '%s' this period: %u render(s), %u cycles at most, %u on average, %u over", engines[k].name, renders[k], most[k],
-                 divided(sum[k], renders[k]), over[k]);
+        const Engine* e = &engines[k];
+        if (e->period_renders == 0) continue;
+        op1f_log(3, LOG_FILE, 14, "engine: '%s' this period: %u render(s), %u cycles at most, %u on average, %u over", e->name, e->period_renders, e->period_most,
+                 divided(e->period_sum, e->period_renders), e->period_over);
     }
 }
 
@@ -1588,7 +1753,7 @@ extern "C" int op1f_engines_riding(unsigned card_slot, unsigned ask, unsigned* b
 
 // R17 (base 39): synth slot `slot`'s ride, for the sample unit (module/build_r17_sample.cpp), which names it weakly.
 // Answers 0 when the slot rides no registered engine (nothing, an engine whose pack is away, or no such slot); else 1
-// with `card` the card's slot in op1f_cards and `ask` the ask's number in its list, or 2 with them written while a sound
+// with `card` the card's slot in op1f_cards_2 and `ask` the ask's number in its list, or 2 with them written while a sound
 // loaded onto the slot is not told yet (its assign seen and not yet said at a frame, or its member still to be read
 // once its build has come: the ride may change at a frame). `loads` (not 0): the sounds loaded onto the slot since the
 // start. From any thread: single words read in one masked instant, nothing called.
@@ -1623,8 +1788,9 @@ static Kept kept[STORE_LINES];
 static u32 kept_count;
 static u32 store_dirty;
 // One buffer for the store's text and a sound's: both the display thread's, used one after the other, never at once.
-static char file_text[SOUND_ROOM];
-static_assert((u32)SOUND_ROOM >= (u32)STORE_MOST + 1u, "the buffer holds the store's text and its ending zero");
+static char file_text[TEXT_ROOM];
+static_assert((u32)TEXT_ROOM >= (u32)STORE_MOST + 1u && (u32)TEXT_ROOM >= (u32)SOUND_ROOM, "the buffer holds the store's text and its ending zero, and a sound's");
+static_assert((u32)STORE_MOST >= (u32)STORE_LINES * (u32)LINE_MOST, "the store holds every line at its longest");
 
 static int hex_digit(char c, u32* d) {
     if (c >= '0' && c <= '9') { *d = (u32)(c - '0'); return 1; }
@@ -1975,8 +2141,8 @@ static u32 sounds_next;                                // the engine whose sound
 static u32 room[ENGINES];                              // R6d: 0 not weighed this start, ROOM_GIVEN, ROOM_REFUSED
 static u32 room_taken;                                 // the sounds given room this start: the firmware counts them from the next
 static u32 sounds_written[ENGINES];                    // this start's, an engine
-static u32 owners_said;                                // a bit an engine: its "not one the base made" line was said
 static u32 sound_failures[ENGINES];
+static u8 settled[ENGINES];                            // base 46: 1 when nothing more of the engine's sounds is done this start, so that a frame passes it by
 
 // R6d: the sounds of an engine's list that its folder does not hold (all of them where it has no folder).
 static u32 missing_sounds(const Engine* e, int there) {
@@ -1995,12 +2161,31 @@ static u32 missing_sounds(const Engine* e, int there) {
 // R6d: whether an engine's missing sounds may be written this start, weighed once: all of them when the unit's user
 // sounds (the firmware's count, with those given room earlier this start) and these leave USER_FREE free for the
 // owner's own saves, else none; a line either way (none where nothing is missing: the version is then recorded). 0
-// while the count is not to be had.
+// while the count is not to be had. Base 48: while a pack holds the firmware's check before a user sound is added, the
+// base no longer knows the most the unit takes: it asks that check, once the count was to be had, and its answer gives
+// room to all the missing sounds (1) or to none (0), with no margin of the base's own. The check is asked once for all
+// of them, at the count before the base's own sounds of this start: a pack's check that keeps a limit of its own may be
+// passed by those few. The count is asked again right before the check (the disk was read since): a pack's check may
+// ask the count itself, which stops the unit while the firmware counts again.
 static int weigh_room(u32 k, int there) {
     Engine* e = &engines[k];
     u32 count = 0, most = 0;
     if (!user_sounds(&count, &most)) return 0;
     u32 missing = missing_sounds(e, there), held = count + room_taken;
+    if (missing != 0 && check_is_a_pack_s()) {
+        if (!user_sounds(&count, &most)) return 0;                                  // a count began since: a later frame
+        if (STOCK_MAY_ADD() != 0) {
+            room[k] = ROOM_GIVEN;
+            room_taken += missing;
+            op1f_log(3, LOG_FILE, 24, "engine: '%s' writes its %u sound(s): the unit holds %u user sound(s), and the check before a sound is added is a pack's, which takes more",
+                     e->name, missing, held);
+        } else {
+            room[k] = ROOM_REFUSED;
+            op1f_log(2, LOG_FILE, 25, "engine: '%s' writes no sounds: the unit holds %u user sound(s), and the check before a sound is added is a pack's, which takes no more",
+                     e->name, held);
+        }
+        return 1;
+    }
     if (missing == 0 || held + missing + (u32)USER_FREE <= most) {
         room[k] = ROOM_GIVEN;
         room_taken += missing;
@@ -2028,19 +2213,25 @@ static void sounds_frame() {
         u32 k = sounds_next;
         sounds_next = sounds_next + 1u >= n ? 0u : sounds_next + 1u;
         Engine* e = &engines[k];
-        if (e->table->sounds == 0 || sound_failures[k] >= 3u) continue;
-        check_sounds(e);
-        if (e->sounds_checked != 1u) continue;
+        if (settled[k]) continue;
+        // Base 46: what holds for the rest of the start is marked once, so that a frame of many engines looks at each in a
+        // byte: no sounds, three failures, a sound the base cannot write, no line in the store, this version's sounds all
+        // written, no room this start.
+        if (e->table->sounds == 0 || sound_failures[k] >= 3u || room[k] == (u32)ROOM_REFUSED) { settled[k] = 1; continue; }
+        if (e->sounds_checked == 0) {                                               // base 46: one engine's sounds checked a frame
+            check_sounds(e);
+            if (e->sounds_checked != 1u) settled[k] = 1;
+            return;
+        }
+        if (e->sounds_checked != 1u) { settled[k] = 1; continue; }
         Kept* st = kept_of(e->name);
-        if (st == 0 || st->version == e->version) continue;
+        if (st == 0 || st->version == e->version) { settled[k] = 1; continue; }
         char folder[PATH];
         folder_path(folder, e, 0);
         int there = STOCK_IS_FOLDER(folder);
         if (there && !st->made) {                                                   // a folder of the owner's: never touched
-            if ((owners_said & (1u << k)) == 0) {
-                owners_said |= 1u << k;
-                op1f_log(2, LOG_FILE, 17, "engine: '%s' writes no sounds: the folder synth_presets/%s is not one the base made", e->name, e->name);
-            }
+            settled[k] = 1;                                                         // base 46: said once, then passed by for the start
+            op1f_log(2, LOG_FILE, 17, "engine: '%s' writes no sounds: the folder synth_presets/%s is not one the base made", e->name, e->name);
             continue;
         }
         if (room[k] == 0) {                                                         // R6d: the room weighed first, once a start, a frame of its own

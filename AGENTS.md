@@ -1,39 +1,41 @@
 # Instructions for coding assistants
 
-You are working in the repository of open-field: extra features for the OP-1 Field, added to the firmware that is on an owner's own unit. Read [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md) first. This file is the short form of what they ask, plus what an assistant in particular must know. What the person you work for tells you comes before this file, except for the rules marked **never**.
+You are working in the `open-field` repository: custom firmware extensions for the OP-1 Field, patched onto the firmware image from a user's own device. Read [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md) first. Direct instructions from the user take precedence over this file, except for rules marked **never**.
 
-## First, which task is this?
+## Identify the task first
 
-- **Using open-field on a unit**: [docs/guide.md](docs/guide.md). Nothing in this repository has to change.
-- **Writing a pack** (a feature): start with [docs/first-pack.md](docs/first-pack.md), then [docs/base.md](docs/base.md), [docs/packs.md](docs/packs.md) and [docs/methods.md](docs/methods.md). Prefer a pack that asks the base for what it needs through a card and names no address of the firmware: the examples `examples/wink/`, `examples/yoyo/`, `examples/list/`, `examples/sketch/`, `examples/echo/`, `examples/dub/`, `examples/crush/`, `examples/ping/`, `examples/pluck/` and `examples/fold/` are the models, one or two for each level of the base. A pack that has to stand in the firmware's own code carries a table of changes: `examples/trampolines/` is that model. Do not change the loader or the base to make a pack work: that is a change of its own (below). For more to learn the interface from, read [open-field-packs](https://github.com/LaP0573/open-field-packs): `8 tracks`, `fx train`, `lfo` and `sidechain`, real packs on cards and much larger than the examples, with their sources and a build that uses this repository's tools and headers. A pack is offered to owners through [the listing](docs/catalog.md): a pull request that adds the pack's own file, `catalog/packs/<id>.json` (or, for a new version, changes it), and nothing else, checked by `tools/catalog_check.py`.
-- **Changing `8 tracks`, `fx train`, `lfo` or `sidechain`**: they are not here. Their sources, recipes and profiles are in [open-field-packs](https://github.com/LaP0573/open-field-packs), whose BUILDING.md says what to run, and the change is a pull request there. Their entries, each a file of its own under `catalog/packs/`, follow that repository's `main`: once the change is merged there, the install page offers the new file by itself.
-- **Changing the base**, the shared pack `base.pack`: it is a pack like any other. Its recipe is `packs/base.json`: give it a new `version`, build, and the new file is copied onto a unit with no install. The install page puts the base on every unit it installs, from `builder/base.pack`: `python -I tools/build_all.py --out <a new folder> --update` writes that file and `builder/base-pack.json` with the rest, and the change says whether it ran on a unit. Keep every field and every name the levels of the card have, with its meaning: packs by other people rely on them. [docs/base.md](docs/base.md), "A change to the base", has the rest.
-- **Changing the loader**, our small piece inside the firmware file: the change needs a new file for the builder and a new install on every unit. Say so before you start, and follow "A change to the loader" in [docs/build.md](docs/build.md). Its steps end in a new loader's file under a new version name and its manifest, both in `builder/`. Never write over a version that is there. And never make a version the one the builder's page offers by itself (the option `--current` of `builder/write-manifest.mjs`): that is the maintainer's step, after a try on a unit.
-- **Changing a page or a tool**: go ahead; run the checks below.
+- **Using open-field on a device**: see [docs/guide.md](docs/guide.md). No repository changes are needed.
+- **Writing a pack**: start with [docs/first-pack.md](docs/first-pack.md), then [docs/base.md](docs/base.md), [docs/packs.md](docs/packs.md), and [docs/methods.md](docs/methods.md). Prefer card-based packs that use the base API without referencing firmware addresses. Use the examples in `examples/wink/`, `examples/yoyo/`, `examples/list/`, `examples/sketch/`, `examples/echo/`, `examples/dub/`, `examples/crush/`, `examples/ping/`, `examples/pluck/`, and `examples/fold/` as templates (one or two per base level). For packs that must patch stock firmware directly, use `examples/trampolines/` as a template. Do not modify the loader or base just to make a pack work—treat base/loader changes as separate tasks (below). For larger real-world card-based packs, see [open-field-packs](https://github.com/LaP0573/open-field-packs) (`8 tracks`, `fx train`, `lfo`, `sidechain`), which builds against this repository's tools and headers. To list a pack on the install page, open a PR that only adds or updates `catalog/packs/<id>.json`, validated with `tools/catalog_check.py` ([docs/catalog.md](docs/catalog.md)).
+- **Changing `8 tracks`, `fx train`, `lfo`, or `sidechain`**: those packs live in [open-field-packs](https://github.com/LaP0573/open-field-packs), not here. Follow that repository's `BUILDING.md` and submit PRs there. Their entries under `catalog/packs/` track that repo's `main` branch automatically.
+- **Changing the base (`base.pack`)**: modify only its source files (`packs/base.json` and the files it lists). Do not bump `version` or `release` in `packs/base.json` or its generated sources, and do not modify `builder/base.pack`, `builder/base-pack.json`, `catalog/packs/base.json`, or the `base.pack` entry in `packs/built.json`. Those are release files managed exclusively by the maintainer in a dedicated release PR after hardware testing. `build_all.py` will report `ahead` for `base.pack`, which is expected; CI rejects fork PRs that touch release files. To test base changes on hardware, copy `out/packs/base.pack` onto a device (no firmware flash needed) and report whether you tested it. Preserve backward compatibility for all existing card fields and symbols; see [docs/base.md](docs/base.md), "A change to the base".
+- **Changing the loader**: loader changes require building a new versioned loader binary and manifest, and require users to re-flash their devices. Call this out before starting, and follow [docs/build.md](docs/build.md#a-change-to-the-loader). Write the new binary and manifest under a new version name in `builder/`. Never overwrite an existing published version, and never pass `--current` to `builder/write-manifest.mjs` (promoting a loader version to default is a maintainer-only step after hardware testing).
+- **Changing docs, tools, or web pages**: proceed normally and run the verification commands below.
 
 ## The three rules
 
-1. **Never put anything of the firmware into this repository.** No firmware file or part of one, no copy of a unit's storage, no log of a unit, no listing of the firmware's code, no bytes of it written as hex or as data, no picture, font or sound of the device. Not in a source, not in a comment, not in a test, not in a commit message.
-2. **Everything here is for OS 1.7.3**, the original (`1.7.3+0`). An address, a length and a checksum belong to that one firmware file. The release for OS 1.7.0 is in the history (commit `b6501e4`); do not mix the two.
-3. **Say what was tried.** A build that passes says nothing about a unit. When you report, say what was built, what was run on a unit, and what was not. Never present a build or a test on a computer as proof that a unit works.
+1. **Never put anything of the firmware into this repository.** No firmware image or fragment, no storage dump, no device log, no disassembly listing, no firmware bytes written as hex or data, and no device images, fonts, or sounds—not in source files, comments, tests, or commit messages.
+2. **Everything here targets OS 1.7.3** (the original `1.7.3+0` image). All addresses, lengths, and checksums belong to that firmware image. The OS 1.7.0 release is in git history (commit `b6501e4`); do not mix the two.
+3. **Report what was actually tested.** A passing build does not prove hardware compatibility. Always state what was built, what was tested on an OP-1 Field, and what was not tested. Never present a computer build or unit test as proof that the device works.
 
 ## Writing about the firmware
 
-This rule decides what a comment, a page or a commit message may say.
+Follow these rules for comments, documentation, and commit messages:
 
-- **Say what our code needs where it meets the firmware**: where a function stands, what it takes and gives back, what it expects of code put in its place, the form of a file our code reads or writes, the list of places that are changed.
-- **Say how a thing is found**: the method. [docs/methods.md](docs/methods.md) is the page for that, and the place to add a method you worked out.
-- **Do not write up how a part of the firmware works inside** when no code here calls it, hooks it or replaces it. If you read the firmware to understand something, keep to what the change needs and leave the rest out.
-- **Use your own words.** Never quote an instruction of the firmware beside its address. "The load of the selected track's number" is right; the instruction itself is not.
-- Quoting what the device shows on its screen or writes into its log is fine.
+- **Document the interface boundary**: function addresses, signatures, calling conventions, what hook code must preserve, file formats our code reads or writes, and the list of patched sites.
+- **Document methodology**: explain how to discover and verify addresses. Add new reverse-engineering techniques to [docs/methods.md](docs/methods.md).
+- **Do not document unrelated firmware internals**: if no code here calls, hooks, or replaces a subsystem, leave its internal implementation out.
+- **Use your own words.** Never quote firmware disassembly instructions next to an address. Write "loads the selected track index" rather than quoting the assembly instruction.
+- Quoting UI text shown on the device screen or messages printed to the device log is fine.
 
-When you read the firmware with the tools in `tools/`, what they print is the firmware's own code. Keep it in your working memory or in a file **outside the repository**. Do not paste it into a file here, into a comment, or into a description of a change.
+The inspection tools in `tools/` output stock firmware code and data. Keep their output in memory or in temporary files **outside the repository**. Never paste tool output into repo files, comments, or PR descriptions.
 
 ## Where the firmware lives
 
-The person's own firmware file, the records made from it, their unit's pictures and logs live **outside this checkout**. They tell you where: the environment's `OPEN_FIELD_STOCK` names the firmware file, and the clone's settings `openfield.stock` and `openfield.display` name the records and the pictures ([docs/checking.md](docs/checking.md)). If you need one and do not have it, ask. Never copy such a file into the checkout, not even into an ignored folder, and never add one to a commit.
+The user's stock firmware image, dumped records, display assets, and device logs live **outside the repository**. Their locations are configured via the `OPEN_FIELD_STOCK` environment variable and the git config keys `openfield.stock` and `openfield.display` ([docs/checking.md](docs/checking.md)). If you need one and it isn't configured, ask. Never copy any of these files into the repository—not even into gitignored directories—and never commit them.
 
-## Run these before you say a change is done
+## Verification commands
+
+Run these before reporting a task complete:
 
 ```bash
 python -I tools/build_all.py
@@ -47,59 +49,63 @@ python -I -m unittest discover -s tools/tests
 node builder/validate-devmode.mjs
 ```
 
-The first builds everything into `out/` and compares each file with the size and SHA-256 kept in `packs/built.json`. The folder `out/` has to be new or empty: delete it before you build again, or name another folder with `--out`. For a change that is not meant to change what a pack does, every line must read `the same`. For one that is, give the pack a new `version` in its recipe and renew the kept values with `python -I tools/build_all.py --out <a new folder> --update`. Do not edit `packs/built.json` by hand, and never change a kept value to make a failing build pass.
+`build_all.py` builds everything into `out/` and verifies sizes and SHA-256 hashes against `packs/built.json`. Because `out/` must be new or empty, remove it before rebuilding or specify another directory with `--out`.
 
-The build needs the toolchain ([docs/build.md](docs/build.md)). If it is not there, say that the change was not built; do not guess at the result.
+- For non-functional changes, every output must report `the same` (or `ahead` for `base.pack` when base sources are ahead of the last release).
+- For intentional changes to packs or examples (other than `base.pack`), bump `version` in the recipe and refresh `packs/built.json` with `python -I tools/build_all.py --out <new-dir> --update`.
+- Do not edit `packs/built.json` by hand, and never update recorded hashes just to silence an unexpected mismatch.
 
-The check for anything of the firmware runs by itself before every commit, when the person has set it up ([docs/checking.md](docs/checking.md)). It refuses the commit when it finds something. **Never** get around it: do not pass `--no-verify`, do not change the hook, and do not reword a finding away. Remove what it found. Without the person's firmware at hand, the part that needs none still works:
+Building requires the Blackfin toolchain ([docs/build.md](docs/build.md)). If it is not installed, explicitly report that the build was not run rather than guessing.
+
+When configured ([docs/checking.md](docs/checking.md)), the pre-commit hook checks every commit for firmware material and blocks commits with findings. **Never** bypass it (`--no-verify`), weaken the hook, or try to reword around a finding—remove the offending content. Even without a stock firmware image, run the format-only check:
 
 ```bash
 python -I tools/publish_check.py --forms-only docs examples module packs profiles tools
 ```
 
-## Files that are made, not written
+## Generated files (do not edit by hand)
 
-Change the source, then run the tool. Never edit these by hand.
+Edit the source file, then regenerate with the corresponding tool:
 
-| File | Made from | By |
+| Generated file | Source | Command |
 | --- | --- | --- |
-| The tables, `module/*_table.s` and `examples/*/*_table.s` | The profile beside them | `python -I tools/table_build.py --profile <profile> --all` |
-| `docs/changes.md` | `profiles/op1f-1.7.3.json` | `python -I tools/change_list.py --profile profiles/op1f-1.7.3.json` |
-| `docs/firmware-interfaces.md` | The sources and `profiles/op1f-1.7.3-interfaces.json` | `python -I tools/interfaces.py` |
-| A pack's directory of pictures, `module/*_pictures.s` and `examples/*/*_pictures.s` | The pack's recipe | `python -I tools/pack_build.py pictures --recipe <recipe> --out <file>` |
-| A pack's card, `examples/*/*_card.s` | The pack's recipe | `tools/pack_build.py card`, as [docs/base.md](docs/base.md) says under "The card" |
-| The base's release, `module/build_r6d_base_release.s` | `packs/base.json` | `tools/pack_build.py release` |
-| `packs/built.json` | A build | `python -I tools/build_all.py --out <a new folder> --update` |
-| A loader's file in `builder/` and the manifest that names it (`builder/loader.json`, or one kept beside it under its version's name) | A build, and the person's own firmware file for one number | `builder/write-manifest.mjs`, as [docs/build.md](docs/build.md) says under "A change to the loader" |
+| Patch tables (`module/*_table.s`, `examples/*/*_table.s`) | Adjacent profile JSON | `python -I tools/table_build.py --profile <profile> --all` |
+| `docs/changes.md` | `profiles/op1f-1.7.3-n2.json` | `python -I tools/change_list.py --profile profiles/op1f-1.7.3-n2.json` |
+| `docs/firmware-interfaces.md` | Source bindings and `profiles/op1f-1.7.3-interfaces.json` | `python -I tools/interfaces.py` |
+| Pack artwork directories (`module/*_pictures.s`, `examples/*/*_pictures.s`) | Pack recipe | `python -I tools/pack_build.py pictures --recipe <recipe> --out <file>` |
+| Pack cards (`examples/*/*_card.s`) | Pack recipe | `python -I tools/pack_build.py card --recipe <recipe> --out <file>` ([docs/base.md](docs/base.md)) |
+| Base release string (`module/build_r6d_base_release.s`) | `packs/base.json` | `python -I tools/pack_build.py release --recipe packs/base.json --out module/build_r6d_base_release.s` |
+| `packs/built.json` | Build output | `python -I tools/build_all.py --out <new-dir> --update` (base release entries and `builder/base.pack` / `builder/base-pack.json` / `catalog/packs/base.json` are updated only during a maintainer base release; see [docs/build.md](docs/build.md)) |
+| Versioned loader binaries and manifests in `builder/` | Build output + stock `os.ldr` | `node builder/write-manifest.mjs ...` ([docs/build.md](docs/build.md#a-change-to-the-loader)) |
 
-## A new place in the firmware
+## Adding a new firmware patch site
 
-1. Find it and read around it with the tools of [docs/methods.md](docs/methods.md), in the person's own firmware file.
-2. Work out its checksum with `tools/place_sum.py`. The tool prints the lines for the profile. The firmware's bytes never go into the profile.
-3. Write, in your own words, what stands there and what our function does there.
-4. In the description of the change, say how you know what stands there.
+1. Locate and inspect the site in the user's stock firmware image using the tools in [docs/methods.md](docs/methods.md).
+2. Compute its CRC-32 checksum with `tools/place_sum.py`, which outputs the JSON lines for the profile. Never copy raw firmware bytes into the profile.
+3. Describe in your own words what is at that address and what your hook does there.
+4. Explain in the PR description how you verified what is at that address.
 
-A wrong address does no harm on a unit as long as its checksum is right for OS 1.7.3: the loader leaves a pack out when a place is not what the checksum says. A wrong *type* for a function you call is a crash. Read a caller before you bind a function.
+An incorrect address won't execute on hardware as long as the OS 1.7.3 checksum is valid—the loader skips any pack whose patch site checksum fails to match. However, calling a firmware function with the wrong signature will crash the device. Always inspect callers before binding a function.
 
-## Code that runs on the unit
+## Constraints for on-device code
 
-- No library: no `malloc`, `memcpy` or `printf`, no division by a variable, no object with a constructor that runs at the start.
-- On the audio thread: no log line, no file, no memory asked for, nothing that can wait. A card's input function may run there: it counts, and its frame function says it.
-- A frame function comes back quickly, every time: the display waits for it. Files and text are the frame function's alone, and a file is never written while the disk mode is open (`disk` in the frame).
-- Hand-written assembly: every call gets twelve free bytes on the stack and keeps `RETS`. `tools/stub_calls.py` checks it.
-- A pack never writes into the firmware's code. Every change is an entry of its table.
-- A picture is never copied from the device. A pack carries instructions, and the unit puts the picture together from its own files ([docs/base.md](docs/base.md)).
+- **Freestanding C++**: no standard library (`malloc`, `memcpy`, `printf`), no variable integer division, and no global/static C++ constructors.
+- **Audio thread safety**: no logging, file I/O, allocations, or blocking operations. A card's `input` callback can run on the audio/key path—keep it minimal (set flags/counters and handle I/O or logging in the frame callback).
+- **Frame callback**: must return promptly every frame because the display waits on it. Restrict file I/O and text operations to the frame callback, and never write files while disk mode is active (`disk` flag in `Op1fFrame`).
+- **Hand-written Blackfin assembly**: reserve 12 bytes of outgoing argument space on the stack before every `CALL` and preserve `RETS`. Validate with `tools/stub_calls.py`.
+- **No self-modifying firmware writes**: packs never patch firmware code at runtime directly; every patch must be declared in the pack's patch table.
+- **No copied device artwork**: packs ship declarative patch instructions so the device constructs modified SVGs from its own built-in assets at runtime ([docs/base.md](docs/base.md)).
 
 ## Never
 
-- **Never add a firmware file**, a record of one, a log or a picture of the device to the repository, and never write the firmware's bytes into a file.
-- **Never push, publish or open a pull request** unless the person asked for exactly that.
-- **Never touch a bootloader**: do not build, change or write one, and do not suggest a step that does.
-- **Never change a unit without its owner.** You do not copy a file to a unit, start an install or press a key on one. The owner does, after you have said what the step does and what it risks. In the bootloader's developer menu only the keys the guide names are pressed: one of the others erases the unit's recordings and asks nothing.
-- **Never use or ask for the maker's keys**, and never get around a check of the device.
-- **Never weaken a check to make something pass**: not the check before a commit, not a kept SHA-256, not a test.
-- **Never put a person's name, address or the identifiers of their unit** (a serial number, a Bluetooth address, a path of their computer) into a file or a commit.
+- **Never add a firmware file**, record dump, device log, or device image to the repository, and never write raw firmware bytes into any file.
+- **Never push, publish, or open a pull request** unless explicitly asked to do so.
+- **Never touch a bootloader**: never build, modify, or flash one, and never suggest steps that do.
+- **Never change a unit without its owner.** Do not copy files onto a device, start a flash, or press keys on hardware yourself. Explain what the step does and its risks so the owner performs it. In the bootloader's developer menu, only press the keys listed in the guide—other keys trigger an immediate, unconfirmed factory reset or calibration reset.
+- **Never use or ask for Teenage Engineering's signing keys**, and never bypass device security checks.
+- **Never weaken a check to make it pass**: not the pre-commit hook, not a recorded SHA-256, and not a unit test.
+- **Never commit personal information or device identifiers** (names, addresses, serial numbers, Bluetooth addresses, or local machine paths).
 
-## How to write here
+## Documentation style
 
-Plain words, short sentences, one idea in each. Explain a term the first time it is used. Say what a thing is and what to do, not how the work went: a page describes the present state, and the history is in git. Give a command as a block that can be run as it stands.
+Write clear, direct technical English. Define project-specific terms (like `pack`, `base`, `card`, or `ask`) the first time they appear. Document current behavior and concrete steps rather than development history (history belongs in git). Provide runnable commands in fenced code blocks.

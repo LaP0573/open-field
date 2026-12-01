@@ -128,7 +128,10 @@ class TheProfile(unittest.TestCase):
         self.assertEqual(sorted(kinds), ["call", "imm32"])
 
     def test_the_change_list_is_what_the_profile_gives(self):
-        self.assertEqual(text("docs", "changes.md"), tool("change_list").render(self.profile))
+        """The change list is made from the profile of the loader the install page offers by itself, which build.json
+        names under change_list (v2's); the tree's profile when it names none."""
+        named = load("build.json").get("change_list", PROFILE)
+        self.assertEqual(text("docs", "changes.md"), tool("change_list").render(load(*named.split("/"))))
 
     def test_the_change_list_names_every_place(self):
         page = text("docs", "changes.md")
@@ -147,10 +150,10 @@ class TheRecipes(unittest.TestCase):
                 self.assertTrue(os.path.isfile(os.path.join(ROOT, *picture["file"].split("/"))), picture["file"])
 
     def test_every_source_is_built_into_something(self):
-        """Every source in module/ is one a recipe or the loader names, or one such a source includes (a unit compiled
+        """Every source in module/ is one a recipe or a loader names, or one such a source includes (a unit compiled
         twice, once as it is and once inside another with a switch defined, as the train's page is for lfo)."""
         plan = load("build.json")
-        used = set(plan["loader"]["sources"])
+        used = set(plan["loader"]["sources"]) | set(plan.get("loader_2", {}).get("sources", ()))     # the builder's second loader, v2, too
         for name in plan["packs"]:
             used.update(load("packs", name + ".json")["sources"])
         for path in list(used):
@@ -182,6 +185,176 @@ class TheRecipes(unittest.TestCase):
         for mark in ["op1f_cards"] + ["op1f_level_%d" % level for level in range(1, 11)]:
             self.assertIn(mark, base["exports"])
         self.assertFalse(base["named"])                         # the start screen shows its release, not its name
+
+    def test_the_drum_engine_is_a_kind_of_its_own_and_the_base_offers_its_mark(self):
+        header = text("module", "build_r6e_card.h")
+        kinds = [int(n) for n in re.findall(r"OP1F_ASK_[A-Z_]+ = (\d+)", header)]
+        self.assertIn("OP1F_ASK_DRUM_ENGINE = 12", header)
+        self.assertNotIn("OP1F_ASK_DRUM_PAGE", header)                  # kind 12 is the drum engine
+        self.assertEqual(len(kinds), len(set(kinds)), "no two kinds of ask share a number")
+        exports = load("packs", "base.json")["exports"]
+        self.assertIn("op1f_drum_engine_1", exports)
+        self.assertNotIn("op1f_drum_page_1", exports)
+        self.assertIn("docs/drum-engine.md", pages())
+
+    def test_every_copy_of_the_count_of_engines_is_the_same(self):
+        # The engines of packs the base registers in all: the header for pack makers, the header the engines unit reads,
+        # the base's own blocks for them (base 47: the blocks it may hold at once, less the effects' at the instrument
+        # and the master and the runs'), the build's check and the install page's room all say one number.
+        def one(pattern, *parts):
+            found = re.findall(pattern, text(*parts), re.M)
+            self.assertEqual(len(found), 1, "%s: %s" % ("/".join(parts), pattern))
+            return int(found[0])
+        effects = one(r"\bOP1F_EFFECTS_MOST = (\d+)\b", "module", "build_r6e_card.h")
+        runs = one(r"\bRACKS = (\d+),", "module", "build_r6d_effects.cpp")
+        counts = {
+            "module/build_r6e_card.h": one(r"\bOP1F_ENGINES_MOST = (\d+)\b", "module", "build_r6e_card.h"),
+            "module/build_r6_card.h": one(r"\bOP1F_ENGINES_MOST = (\d+)\b", "module", "build_r6_card.h"),
+            "module/build_r5_base.h": one(r"\bOP1F_MEMORY_MORE = (\d+)\b", "module", "build_r5_base.h") - 2 * effects - runs,
+            "tools/pack_build.py": one(r"^ENGINE_VALUES_MOST, ENGINE_CYCLES_MOST, ENGINE_VOICE_MOST, ENGINES_MOST = \d+, \d+, 1 << 20, (\d+)\b",
+                                       "tools", "pack_build.py"),
+            "builder/room.mjs": one(r"^export const ENGINES_MOST = (\d+);", "builder", "room.mjs"),
+        }
+        self.assertEqual(len(set(counts.values())), 1, counts)
+        self.assertTrue(1 <= counts["module/build_r6e_card.h"] <= 255, counts)
+        self.assertIn("ENGINES = OP1F_ENGINES_MOST,", text("module", "build_r6d_engines.cpp"))
+        self.assertIn("MORE = OP1F_MEMORY_MORE,", text("module", "build_r5_memory.cpp"))
+
+    def test_every_copy_of_the_count_of_effects_is_the_same(self):
+        # Since base 49: the effects of packs the base registers in all: the header for pack makers, the header the
+        # effects unit is compiled with and base 28's, the effects unit's own count and the install page's room all say
+        # one number; the base's own blocks (two an effect, one a run, one an engine) are the memory unit's count.
+        def one(pattern, *parts):
+            found = re.findall(pattern, text(*parts), re.M)
+            self.assertEqual(len(found), 1, "%s: %s" % ("/".join(parts), pattern))
+            return int(found[0])
+        counts = {
+            "module/build_r6e_card.h": one(r"\bOP1F_EFFECTS_MOST = (\d+)\b", "module", "build_r6e_card.h"),
+            "module/build_r6_card.h": one(r"\bOP1F_EFFECTS_MOST = (\d+)\b", "module", "build_r6_card.h"),
+            "module/build_r5_card.h": one(r"\bOP1F_EFFECTS_MOST = (\d+)\b", "module", "build_r5_card.h"),
+            "builder/room.mjs": one(r"^export const EFFECTS_MOST = (\d+);", "builder", "room.mjs"),
+        }
+        self.assertEqual(len(set(counts.values())), 1, counts)
+        effects = counts["module/build_r6e_card.h"]
+        self.assertTrue(1 <= effects <= 255, counts)
+        self.assertIn("EFFECTS = OP1F_EFFECTS_MOST,", text("module", "build_r6d_effects.cpp"))
+        runs = one(r"\bRACKS = (\d+),", "module", "build_r6d_effects.cpp")
+        engines = one(r"\bOP1F_ENGINES_MOST = (\d+)\b", "module", "build_r6e_card.h")
+        more = one(r"\bOP1F_MEMORY_MORE = (\d+)\b", "module", "build_r5_base.h")
+        self.assertEqual(more, 2 * effects + runs + engines, (more, effects, runs, engines))
+        self.assertIn("MORE = OP1F_MEMORY_MORE,", text("module", "build_r5_memory.cpp"))
+
+    def test_every_copy_of_the_count_of_drum_engines_is_the_same(self):
+        # Since base 47: the drum engines of packs the base registers in all: the header for pack makers, the drum unit's
+        # own count, the build's check and the install page's room all say one number.
+        def one(pattern, *parts):
+            found = re.findall(pattern, text(*parts), re.M)
+            self.assertEqual(len(found), 1, "%s: %s" % ("/".join(parts), pattern))
+            return int(found[0])
+        counts = {
+            "module/build_r6e_card.h": one(r"\bOP1F_DRUM_ENGINES_MOST = (\d+)\b", "module", "build_r6e_card.h"),
+            "module/build_r21_drum.cpp": one(r"\bDRUMS = (\d+),", "module", "build_r21_drum.cpp"),
+            "tools/pack_build.py": one(r"^DRUM_ENGINES_MOST = (\d+)\b", "tools", "pack_build.py"),
+            "builder/room.mjs": one(r"^export const DRUM_ENGINES_MOST = (\d+);", "builder", "room.mjs"),
+        }
+        self.assertEqual(len(set(counts.values())), 1, counts)
+        self.assertTrue(1 <= counts["module/build_r6e_card.h"] <= 255, counts)
+
+    def test_the_drum_s_pick_is_a_place_of_the_profile_with_the_synth_s_pick_s_sum(self):
+        """The drum's engine pick begins with the same eight bytes as the synth's: one sum, two places, each its own room."""
+        profile = load(PROFILE)
+        sums = {p["address"]: p for p in profile["patches"]}
+        self.assertEqual(sums["0x8d4eb160"]["sum"], sums["0x8d4eb3e8"]["sum"])
+        self.assertEqual(sums["0x8d4eb160"]["length"], 8)
+        entries = {e["address"]: e for t in profile["tables"] for e in t["entries"]}
+        self.assertEqual(entries["0x8d4eb160"]["target"], "op1f_drum_pick_entry")
+        self.assertEqual(entries["0x8d4eb160"]["room"], "op1f_drum_pick_room")
+        self.assertEqual(entries["0x8d4eb160"]["copies"], 8)
+        self.assertIn("module/build_r21_drum.s", load("packs", "base.json")["sources"])
+        self.assertIn("module/build_r21_drum.cpp", load("packs", "base.json")["sources"])
+
+    def test_the_drum_s_drop_job_is_a_place_with_the_synth_s_drop_job_s_sum(self):
+        """Base 43: DD, the head of the drum's drop job, begins with the same eight bytes as SD, the synth's."""
+        profile = load(PROFILE)
+        sums = {p["address"]: p for p in profile["patches"]}
+        self.assertEqual(sums["0x8f00ba38"]["sum"], sums["0x8f00b7b0"]["sum"])
+        entries = {e["address"]: e for t in profile["tables"] for e in t["entries"]}
+        self.assertEqual((entries["0x8f00ba38"]["target"], entries["0x8f00ba38"]["room"], entries["0x8f00ba38"]["copies"]),
+                         ("op1f_sample_dd_stub", "op1f_sample_dd_room", 8))
+
+    @unittest.skipUnless(shutil.which("c++"), "a C++ compiler on the computer")
+    def test_the_drop_s_checks_take_a_drum_place_that_rides_and_its_pool(self):
+        """module/build_r17_sample.h compiled on the computer: base 43 takes a drum place riding the drum engine, holds
+        it to the drum's pool, and still refuses a drum place where `drums` is 0 (base 39's answer)."""
+        source = r'''
+#include <cstdio>
+#include "build_r17_sample.h"
+int main() {
+    unsigned tracks[1] = {0};
+    Op1fSampleScene s = {};
+    s.turn = 0; s.keyed = 1; s.place = 9; s.engine = 1; s.ride = OP1F_SAMPLE_RIDES; s.queue_read = s.queue_write = 3;
+    s.tracks = tracks; s.tracks_end = tracks + 1; s.data = s.pool = 0x8d518598u + 0x35d540u; s.capacity = 882000; s.stereo = 1;
+    s.length = 800000; s.drums = 1;
+    int a = (int)op1f_sample_check(&s);
+    s.length = 882001; s.capacity = 900000; int b = (int)op1f_sample_check(&s);
+    s.length = 800000; s.capacity = 882000; s.drums = 0; int c = (int)op1f_sample_check(&s);
+    s.drums = 1; s.ride = OP1F_SAMPLE_RIDES_NOT; int d = (int)op1f_sample_check(&s);
+    s.ride = OP1F_SAMPLE_RIDES; s.place = 2; s.length = 300000; int e = (int)op1f_sample_check(&s);
+    std::printf("%d %d %d %d %d\n", a, b, c, d, e);
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "t.cpp")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(source)
+            exe = os.path.join(folder, "t")
+            subprocess.run(["c++", "-std=c++11", "-I", os.path.join(ROOT, "module"), "-o", exe, path], check=True)
+            out = subprocess.run([exe], check=True, capture_output=True, text=True).stdout.split()
+        self.assertEqual(out, ["0", "15", "4", "7", "15"])          # passed; too large; base 39; not riding; a synth pool's bound
+
+    def test_the_base_offers_the_drum_mark_for_a_sample_a_pack_wrote(self):
+        """Base 43: op1f_sample_changed is offered, declared in the header and said on the drum engine's page."""
+        self.assertIn("op1f_sample_changed", load("packs", "base.json")["exports"])
+        self.assertIn('int op1f_sample_changed(const Op1fCard* card, unsigned ask, unsigned place)', text("module", "build_r6e_card.h"))
+        self.assertIn("op1f_sample_changed", text("docs", "drum-engine.md"))
+        source = text("module", "build_r17_sample.cpp")
+        self.assertIn("ticket.mark = 1", source)
+        self.assertIn("STOCK_DRUM_MARK(slot)", source)
+
+    def test_the_base_offers_a_note_that_begins_at_a_pitch(self):
+        """Base 51: op1f_note_on_at and its mark are offered, declared in the header and said on level 5's page."""
+        exports = load("packs", "base.json")["exports"]
+        self.assertIn("op1f_note_on_at", exports)
+        self.assertIn("op1f_note_at_1", exports)
+        self.assertIn('int op1f_note_on_at(const Op1fCard* card, unsigned note, unsigned velocity, unsigned flags, int cents)', text("module", "build_r6e_card.h"))
+        self.assertIn("op1f_note_on_at", text("docs", "level-5.md"))
+        source = text("module", "build_r6_seq.cpp")
+        self.assertIn("STOCK_NOTE_ON((int)note, (int)velocity, 0, (int)pitch, 0, 0, (int)quiet);", source)
+        self.assertIn("u32 pitch = at ? op1f_seq_pitch(note, cents) : 0u;", source)
+        self.assertIn("const unsigned op1f_note_at_1 = 1;", source)
+
+    def test_a_drum_engine_s_ask_is_read_from_a_recipe_as_the_base_holds_it(self):
+        pb = tool("pack_build")
+        ask = pb.drum_page_of_card(1, {"kind": "drum engine", "name": "chop", "shown": "chop_shown"}, [])
+        self.assertEqual(ask, (12, "chop", 0, {"shown": "chop_shown"}, {}))
+        self.assertEqual(pb.ask_words(*ask[:4]), "drum engine 'chop', rides the drum sampler, shown")
+        self.assertTrue(pb.has_drum_page([ask]))
+        for name in ("dbox", "sampler", "drum sampler"):
+            with self.assertRaisesRegex(ValueError, "unit's own drum engines"):
+                pb.drum_page_of_card(1, {"kind": "drum engine", "name": name, "shown": None}, [])
+        second = pb.drum_page_of_card(2, {"kind": "drum engine", "name": "chop2", "shown": None}, [ask])     # base 47: several a card
+        self.assertEqual(second, (12, "chop2", 0, {"shown": None}, {}))
+        with self.assertRaisesRegex(ValueError, "its name is an earlier drum engine's \\(ask 1 of the card"):
+            pb.drum_page_of_card(3, {"kind": "drum engine", "name": "chop", "shown": None}, [ask, second])
+        many = [(12, "d%d" % n, 0, {"shown": None}, {}) for n in range(pb.DRUM_ENGINES_MOST)]
+        with self.assertRaisesRegex(ValueError, "the base takes %d drum engines of packs already" % pb.DRUM_ENGINES_MOST):
+            pb.drum_page_of_card(len(many) + 1, {"kind": "drum engine", "name": "one_more", "shown": None}, many)
+        self.assertEqual(pb.drum_page_of_card(len(many), {"kind": "drum engine", "name": "last", "shown": None}, many[:-1])[1], "last")
+        with self.assertRaisesRegex(ValueError, "which such an ask has not"):
+            pb.drum_page_of_card(1, {"kind": "drum engine", "name": "chop", "shown": None, "listed": True}, [])
+        self.assertEqual(pb.DRUM_PAGE_MARK, "op1f_drum_engine_1")
+        self.assertEqual(pb.KIND_WORDS_6[12], "drum engine")
 
     def test_every_picture_is_a_set_of_instructions_and_not_a_picture(self):
         """A pack carries how the unit is to put a picture together, never the picture."""
@@ -468,8 +641,8 @@ class TheInstaller(unittest.TestCase):
 
 class ThePageSBase(unittest.TestCase):
     """builder/base.pack: the base the install page puts on every unit it installs, and builder/base-pack.json, the
-    size and SHA-256 the page holds it to. The one finished pack file in the tree; the build holds it to
-    packs/built.json and to what it builds."""
+    size and SHA-256 the page holds it to. The one finished pack file in the tree, the released base: the build holds
+    it to packs/built.json's base.pack, and the base the build makes may be ahead of it."""
 
     @classmethod
     def setUpClass(cls):
@@ -481,8 +654,18 @@ class ThePageSBase(unittest.TestCase):
     def test_it_is_the_file_base_pack_json_names_and_packs_built_json_keeps(self):
         held = {"bytes": len(self.data), "sha256": hashlib.sha256(self.data).hexdigest()}
         self.assertEqual({key: self.named[key] for key in held}, held)
-        self.assertEqual(load("packs", "built.json")["files"]["base.pack"], held)
+        self.assertEqual({key: load("packs", "built.json")["files"]["base.pack"][key] for key in held}, held)
         self.assertEqual(self.named["file"], "base.pack")
+
+    def test_packs_built_json_keeps_the_inputs_of_the_released_base_and_of_nothing_else(self):
+        """Beside the released base's size and SHA-256, packs/built.json keeps `inputs`, the SHA-256 over the files its
+        build read (tools/build_all.py, base_inputs()). Every other file it keeps is a size and a SHA-256 alone, and the
+        file the page holds base.pack to says nothing of the inputs."""
+        kept = load("packs", "built.json")["files"]
+        self.assertEqual(sorted(kept["base.pack"]), ["bytes", "inputs", "sha256"])
+        self.assertRegex(kept["base.pack"]["inputs"], r"^[0-9a-f]{64}$")
+        self.assertEqual({name: sorted(entry) for name, entry in kept.items() if name != "base.pack" and sorted(entry) != ["bytes", "sha256"]}, {})
+        self.assertNotIn("inputs", self.named)
 
     def test_what_base_pack_json_says_is_what_the_file_says_of_itself(self):
         pack_build = tool("pack_build")
@@ -550,7 +733,7 @@ class ThePagesOnAHost(unittest.TestCase):
 
     def test_every_module_the_page_imports_is_beside_it(self):
         files = self.page_files()
-        self.assertEqual(sorted(files), ["catalog.mjs", "door.mjs", "ferret.mjs", "index.html", "install.mjs", "ldr.mjs", "packs-live.mjs", "patch.mjs", "placement.mjs"])
+        self.assertEqual(sorted(files), ["catalog.mjs", "door.mjs", "ferret.mjs", "index.html", "install.mjs", "ldr.mjs", "packs-live.mjs", "patch.mjs", "placement.mjs", "room.mjs"])
 
     def test_the_page_names_no_absolute_path_and_loads_nothing_from_another_site(self):
         for name, content in self.page_files().items():
@@ -569,13 +752,24 @@ class ThePagesOnAHost(unittest.TestCase):
                 self.assertNotRegex(value, r"^(/|[a-z][a-z0-9+.-]*:)", "%s: url(%s)" % (name, value))
             self.assertNotRegex(content, r"<link\b[^>]*\brel\s*=\s*[\"']?(stylesheet|preload|modulepreload|import)", name)
 
+    LIKES = re.compile(r'^export const LIKES = "([^"\\]*)";$', re.M)
+    LIKES_SITE = re.compile(r"https://([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+workers\.dev")
+    LIKES_DEPLOYED = "https://open-field-likes.likes-deploy.workers.dev"       # open-field's own counter (likes/)
+
+    def likes_site(self):
+        """catalog.mjs's LIKES, the like counter's address: "" until the counter is deployed."""
+        found = self.LIKES.findall(text(self.served, "catalog.mjs"))
+        self.assertEqual(len(found), 1, "catalog.mjs says its LIKES once, as a plain string")
+        return found[0]
+
     def test_the_one_load_from_another_site_is_a_listed_pack_at_its_commit(self):
         """The page downloads a pack the owner ticks from its author's repository, at the commit the listing names
         (raw.githubusercontent.com, which answers any page), and holds it to the entry's size and SHA-256 before it is
         used (docs/catalog.md); a followed entry's file comes from the head of its branch on the same site, once, when
-        the page opens, and is held to its entry there. That is its only load from another site: one fetch of a built
-        address, in catalog.mjs's download, of rawLink's address, which begins with the one absolute address the
-        page's code holds."""
+        the page opens, and is held to its entry there. That is its only load of a file from another site: one fetch of
+        a built address, in catalog.mjs's download, of rawLink's address, which begins with the one absolute address
+        the page's code holds besides the like counter's. The like counter (LIKES) is the one other site, asked for
+        counts and sent likes by the one other fetch, next test."""
         built, addresses = [], []
         for name, content in self.page_files().items():
             code = "\n".join(self.SCRIPT.findall(content)) if name.endswith(".html") else content
@@ -584,9 +778,12 @@ class ThePagesOnAHost(unittest.TestCase):
                 if found.group(1) not in "\"'`":                                      # a literal is held to ./ above
                     built.append((name, code[found.start():found.start() + 19]))
             addresses += [(name, value) for value in re.findall(r"[\"'`]((?:https?:)?//[^\"'`]*)", code)]
-        self.assertEqual(built, [("catalog.mjs", "fetch(url, options)")])
-        self.assertEqual(addresses, [("catalog.mjs", "https://raw.githubusercontent.com/")])
+        self.assertEqual(built, [("catalog.mjs", "fetch(url, options)")] * 2)
+        likes = self.likes_site()
+        self.assertEqual(addresses, [("catalog.mjs", "https://raw.githubusercontent.com/")] + ([("catalog.mjs", likes)] if likes else []))
         catalog = text(self.served, "catalog.mjs")
+        self.assertEqual(re.findall(r"(?m)^.*\bfetch\(url, options\);$", catalog),
+                         ["const fetchRaw = (url, options) => fetch(url, options);", "const fetchCounter = (url, options) => fetch(url, options);"])
         for said in ('export const RAW = "https://raw.githubusercontent.com/"',
                      'return RAW + found[1] + "/" + found[2] + "/" + entry.commit + "/"',
                      'return RAW + found[1] + "/" + found[2] + "/refs/heads/" + branchOf(entry) + "/"',
@@ -595,6 +792,40 @@ class ThePagesOnAHost(unittest.TestCase):
                      "if (bytes.length !== entry.bytes) throw",
                      "if (digest !== entry.sha256) throw"):
             self.assertIn(said, catalog)
+
+    def test_the_one_other_site_is_the_like_counter_s(self):
+        """The page's likes come from open-field's like counter (likes/): its address is catalog.mjs's LIKES, empty
+        (no likes, nothing asked) or open-field's deployed counter and no other, a Cloudflare Worker's site over https,
+        ending in .workers.dev, with no path; a change that points it elsewhere fails here. On a page served from this
+        computer alone, ?likes=http://localhost:<port> may stand in for it. The page asks it two things, by the one
+        other built fetch: its /counts and a /like."""
+        likes = self.likes_site()
+        self.assertIn(likes, ("", self.LIKES_DEPLOYED), "LIKES is open-field's deployed like counter or empty")
+        if likes:
+            self.assertRegex(likes, r"^%s$" % self.LIKES_SITE.pattern, "LIKES is an https workers.dev site with no path")
+        catalog = text(self.served, "catalog.mjs")
+        for said in (r'const LIKES_SITE = /^https:\/\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+workers\.dev$/;',
+                     r'const LIKES_HERE = /^http:\/\/(localhost|127\.0\.0\.1)(:[0-9]{1,5})?$/;',
+                     # the stand-in on this computer's page alone, LIKES itself only when it is a workers.dev site
+                     '  if (hostname === "localhost" || hostname === "127.0.0.1") {\n'
+                     '    const asked = new URLSearchParams(search || "").get("likes");\n'
+                     '    if (asked !== null) return LIKES_HERE.test(asked) ? asked : "";\n  }\n'
+                     '  return typeof set === "string" && LIKES_SITE.test(set) ? set : "";\n',
+                     # every request held to those two forms, without a cookie or a redirect
+                     'const counterOk = (address) => typeof address === "string" && (LIKES_SITE.test(address) || LIKES_HERE.test(address));',
+                     "  if (!counterOk(address)) throw new Error(",
+                     'answer = await get(address + path, { ...options, credentials: "omit", redirect: "error", signal: stop.signal });'):
+            self.assertIn(said, catalog)
+        self.assertEqual(self.LIKES_SITE.pattern, r"https://([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+workers\.dev")   # the same as the page's
+        # the counter's fetch is only the default of its two requests, each of one path
+        self.assertEqual(len(re.findall(r"\bfetchCounter\b", catalog)), 3)
+        self.assertEqual(re.findall(r"\bget = fetchCounter\b", catalog), ["get = fetchCounter"] * 2)
+        self.assertEqual(re.findall(r"\baskCounter\(([^,]*), ([^,]*),", catalog), [("address", "path"), ("address", '"/counts"'), ("address", '"/like"')])
+        # and the page asks it only at the address likesAddress gives it, from its own location
+        page = "\n".join(self.SCRIPT.findall(text(self.served, "index.html")))
+        self.assertEqual(page.count("const LIKES_AT = likesAddress(location.hostname, location.search);"), 1)
+        self.assertEqual(sorted(set(re.findall(r"\b(?:likeCounts|sendLike)\(([^,)]*)", page))), ["LIKES_AT"])
+        self.assertNotRegex(page, r"\b(?:askCounter|fetchCounter|counterOk)\b")
 
     def test_every_file_the_page_fetches_by_name_is_beside_it(self):
         manifest = load(self.served, "loader.json")
@@ -760,6 +991,17 @@ class TheBuild(unittest.TestCase):
         cls.folder = tempfile.mkdtemp(prefix="open-field-build-")
         cls.out = os.path.join(cls.folder, "out")
         cls.done = subprocess.run([sys.executable, "-I", os.path.join("tools", "build_all.py"), "--out", cls.out], cwd=ROOT, capture_output=True, text=True)
+        # The base's sources on main may be ahead of the released base, packs/built.json's: the built base.pack differs
+        # from it, and so do the files its build read. The same files giving other bytes is a fault, never "ahead".
+        cls.released = load("packs", "built.json")["files"]["base.pack"]
+        built = os.path.join(cls.out, "packs", "base.pack")
+        cls.built_base = None
+        if os.path.isfile(built):
+            with open(built, "rb") as f:
+                cls.built_base = f.read()
+        cls.ahead = (cls.built_base is not None
+                     and (len(cls.built_base), hashlib.sha256(cls.built_base).hexdigest()) != (cls.released["bytes"], cls.released["sha256"])
+                     and tool("build_all").base_inputs(PROFILE) != cls.released["inputs"])
 
     @classmethod
     def tearDownClass(cls):
@@ -776,12 +1018,20 @@ class TheBuild(unittest.TestCase):
 
     def test_the_build_holds_the_page_s_base_pack_and_the_file_that_names_it(self):
         self.assertIn("the same  builder/base.pack, byte for byte, and builder/base-pack.json names it", self.done.stdout)
-        with open(os.path.join(self.out, "packs", "base.pack"), "rb") as f, open(os.path.join(ROOT, "builder", "base.pack"), "rb") as g:
-            self.assertEqual(f.read(), g.read())
+        with open(os.path.join(ROOT, "builder", "base.pack"), "rb") as f:
+            page = f.read()
+        self.assertEqual((len(page), hashlib.sha256(page).hexdigest()), (self.released["bytes"], self.released["sha256"]))      # always the released base
+        if self.ahead:
+            self.assertRegex(self.done.stdout, r"(?m)^ahead     base\.pack .*: the sources are ahead of it")
+            self.assertIn("but base.pack, whose sources are ahead of the released base", self.done.stdout)
+        else:
+            self.assertIsNotNone(self.built_base, "the build made no base.pack")
+            self.assertEqual((len(self.built_base), hashlib.sha256(self.built_base).hexdigest()), (len(page), hashlib.sha256(page).hexdigest()))
 
     def test_every_pack_and_example_is_built(self):
         for name in PACKS:
-            self.assertRegex(self.done.stdout, r"the same  %s\.pack " % re.escape(name))
+            word = "ahead" if name == "base" and self.ahead else "the same"
+            self.assertRegex(self.done.stdout, r"(?m)^%-9s %s\.pack " % (word, re.escape(name)))
         for name in EXAMPLES + ("trampolines",):
             self.assertRegex(self.done.stdout, r"the same  examples/%s\.pack " % name)
 

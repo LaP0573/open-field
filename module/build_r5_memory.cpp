@@ -4,10 +4,38 @@
 // start for the base's own use, by the same machinery and inside the same limits (op1f_memory_more, op1f_memory_block,
 // module/build_r5_base.h): the effects unit asks it for an effect's working memory at a place.
 //
+// The OS heap's top-up (module/build_r31_heap.cpp): the spare memory's second stretch ends at block 0x8a00, 31.75 MiB,
+// 63.75 MiB in all (95.75 MiB up to base 49): the 32 MiB above it are the reserve of that top-up, which no pack is given.
+//
+// Base 47: the base's own blocks are given back and handed out again. Up to base 46 the base could ask 16 blocks of its
+// own a session (base 46: and one an engine of the packs, 144 in one pool) and kept each to the end, so browsing pack
+// effects in the unit's lists used them up and every pack effect after the last block played dry until a restart
+// (open-field issue 80). Now:
+//   - op1f_memory_less gives a block of the base's own back: its record is FREE, its block and its room (the bytes the
+//     block holds) are kept, and op1f_memory_block answers 0 for it;
+//   - op1f_memory_more hands out first the FREE block with the least room that holds the ask on its alignment, cleared
+//     again over the frames as a new block is, under that record's handle; only when none holds it does it take a new
+//     block, inside the same limits as before (the heap's bytes counted once, when the block is first taken);
+//   - the base may hold MORE blocks of its own at once (OP1F_MEMORY_MORE, 448 from base 49, 224 in bases 47 and 48): what the
+//     units that ask can hold together (module/build_r5_base.h). With the table full and every FREE block too small,
+//     the FREE record with the least room takes a new block, and its old one is left behind, with a line (the spare
+//     memory's pointer only moves forward, and the base gives the heap nothing back);
+//   - a refusal's reason is kept for the unit that asked (op1f_memory_refusal), so that its line says the same.
+// A pack's asks are as before.
+//
+// Base 41 (step R19): the memory comes first from the unit's spare memory, then from the heap as before (below), and the
+// limits are wider: one ask at most BYTES_MOST (32 MiB), MOST asks of the packs (64), MORE of the base's own (16 a
+// session up to base 45, 144 (16 + one an engine) in base 46, 224 held at once in bases 47 and 48, 448 from base 49, for 128
+// effects of packs), at most HEAP_MOST (16 MiB) of all asks together from the heap. Base 40 gave 16 MiB for one ask and
+// for all asks together, and 16 asks. The mark op1f_memory_2 says so to the packs.
+//
 // Any pack may ask, through its card, for a block of working memory (OP1F_ASK_MEMORY, its table an Op1fMemory,
-// module/build_r5_card.h). The memory comes from the C runtime's first heap of the firmware, which hands out blocks
-// and answers 0 when it has no room; it takes no lock, so the base asks it only from the display thread, with
-// interrupts masked around each call. A block is never given back while the unit runs.
+// module/build_r5_card.h). The spare memory is two stretches, in their order (SPARE_FROM, SPARE_TO); each has a pointer
+// from its first byte that only moves forward. An ask goes to the first stretch where the pointer, moved up to the
+// ask's alignment, leaves room for the ask's bytes rounded up to 4; the pointer then stands right behind them. When
+// neither stretch holds it, the memory comes from the C runtime's first heap of the firmware, which hands out blocks and
+// answers 0 when it has no room; it takes no lock, so the base asks it only from the display thread, with interrupts
+// masked around each call. A block of a pack's is never given back while the unit runs.
 //
 // The registration, once, at the base's first frame (op1f_memory_frame, from the cards unit, on the display thread,
 // before the stages unit's frame work): every card the base uses (op1f_cards_verdict) that says level 6 or later and
@@ -15,26 +43,32 @@
 // is held to its form: its table's bytes at least an Op1fMemory's and the same as its head says, its name one to
 // fifteen characters of a-z, 0-9, '-' and '_' with its end, no flag, no `shown`, `bytes` not 0 and `align` a power of
 // two from 4 to OP1F_MEMORY_ALIGN_MOST; an ask not in order is left aside with a line, its card still used. Then, in
-// that order, each ask is refused with a line when it asks more than OP1F_MEMORY_MOST, when the asks given before it
-// and it would take more than OP1F_MEMORY_MOST together, when it would be the seventeenth, when the heap's free space
-// after it would be under OP1F_MEMORY_KEPT, or when the heap answers 0. A block given has its line, with its address
-// and what stays free.
+// that order, each ask is refused with a line when it asks more than BYTES_MOST, when it would be the sixty-fifth, or
+// when the spare memory has no room for it and the heap cannot give it: the asks given from the heap before it and it
+// would take more than HEAP_MOST together, the heap's free space after it would be under OP1F_MEMORY_KEPT, or the heap
+// answers 0. A block given has its line, with its address and what stays: of the spare memory (both stretches' rest),
+// or free in the heap.
 //
 // The base's own asks (op1f_memory_more, from the display thread, at any frame): each is held to the same limits, its
-// bytes counted with the packs' (16 MiB in all, 8 MiB kept free), and has the same lines with the name it is handed
+// bytes counted with the packs' where they come from the heap, and has the same lines with the name it is handed
 // (`whose`) in the place of the ask's and the pack's. They are records of the same table behind the packs' asks, at
-// most OP1F_MEMORIES_MOST more; a record of the base's own matches no card's slot, so that no stage waits for it. The
-// handle is the record's number + 1.
+// most MORE; a record of the base's own matches no card's slot, so that no stage waits for it. The handle is the
+// record's number + 1. Base 47: a record given back (op1f_memory_less) is handed out again before a new one is made.
 //
-// The block is asked for its bytes and its alignment more, and begins at the first multiple of the alignment inside
-// it. It is then cleared to 0 by the display thread, a quarter of a megabyte a frame, the asks in their order; only when
-// the whole of it is cleared is it handed over: op1f_memory and op1f_memory_block answer it from then on, and
-// op1f_memory_state, which the stages unit asks for a stage that waits for its memory, answers 1. The record of each ask
-// is written whole before the word that says how many records there are, and the word that says a block is handed over
-// is written after the last word of it was cleared, so that a reader on any thread finds a record whole or none.
+// A block from the heap is asked for its bytes and its alignment more, and begins at the first multiple of the
+// alignment inside it. Each block is then cleared to 0 by the display thread, a quarter of a megabyte a frame, its bytes
+// rounded up to 4 and nothing else; only when the whole of it is cleared is it handed over: op1f_memory and
+// op1f_memory_block answer it from then on, and op1f_memory_state, which the stages unit asks for a stage that waits for
+// its memory, answers 1. First the early blocks, those base 40 would have counted inside its 16 MiB (a block is early
+// when its bytes and the early blocks before it come to at most EARLY_MOST together), then the others, each group in
+// the records' order: so every block base 40 gives is handed over by the frame base 40 hands it over (the example
+// dub, examples/dub/dub.cpp, counts on it), and the rest follow. The record of each ask is written whole before the word that
+// says how many records there are, and the word that says a block is handed over is written after the last word of it
+// was cleared, so that a reader on any thread finds a record whole or none.
 //
 // Nothing is divided (the module links no runtime). Compiled for the PC as it is, with OP1F_HOST defined: the
-// stand-ins come in through headers of the PC's own (for tests this tree does not hold).
+// stand-ins come in through headers of the PC's own (for tests this tree does not hold); a harness without the spare
+// memory's gives no spare memory, and every ask goes to the heap.
 
 #include "build_r5_base.h"
 
@@ -52,6 +86,14 @@ typedef unsigned char u8;
 #define MASK_OFF(mask) ((void)((mask) = mock_mask()))
 #define MASK_ON(mask) mock_unmask(mask)
 #define BARRIER() ((void)0)
+#ifdef OP1F_SPARE_R19_HOST
+#include "mock_spare_r19.h"                            // R19's stand-ins: PC memory standing for the spare memory's addresses
+#define SPARE_THERE 1
+#define SPARE_WORDS(address, bytes) mock_spare_words(address, bytes)
+#else
+#define SPARE_THERE 0                                  // a harness without them gives no spare memory
+#define SPARE_WORDS(address, bytes) ((u32*)0)
+#endif
 #else
 typedef void* (*HeapTakeFn)(int index, u32 bytes);
 typedef int (*HeapFreeFn)(int index);
@@ -62,26 +104,68 @@ typedef int (*HeapFreeFn)(int index);
 #define MASK_OFF(mask) asm volatile("cli %0;" : "=d"(mask) : : "memory")
 #define MASK_ON(mask) asm volatile("sti %0;" : : "d"(mask) : "memory")
 #define BARRIER() asm volatile("" : : : "memory")
+#define SPARE_THERE 1
+#define SPARE_WORDS(address, bytes) ((u32*)(address))  // the unit's own address
 #endif
 
-extern "C" Op1fCards op1f_cards OP1F_NAMED("op1f_cards");
+// R20 (base 42): the cards unit's list is op1f_cards_2 (module/build_r3_base.h), up to OP1F_SLOTS_MOST slots,
+// read past op1f_cards_lists (or a name of the cards unit's that calls it).
 
-enum { MOST = OP1F_MEMORIES_MOST, MORE = OP1F_MEMORIES_MOST, RECORDS = MOST + MORE, CARDS = OP1F_CARDS_MOST, NAME = OP1F_KIND_NAME, TABLE_BYTES = 36,
-       CARD_4_BYTES = OP1F_CARD_LEVEL_4_BYTES, HEAP = 0, ALIGN_LEAST = 4, CLEAR_A_FRAME = 256 * 1024, WHOSE = 48 };
-static const u32 BYTES_MOST = (u32)OP1F_MEMORY_MOST, KEPT = (u32)OP1F_MEMORY_KEPT, ALIGN_MOST = (u32)OP1F_MEMORY_ALIGN_MOST;
+enum { MOST = 64, MORE = OP1F_MEMORY_MORE, RECORDS = MOST + MORE, CARDS = OP1F_SLOTS_MOST, NAME = OP1F_KIND_NAME, TABLE_BYTES = 36,
+       CARD_4_BYTES = OP1F_CARD_LEVEL_4_BYTES, HEAP = 0, ALIGN_LEAST = 4, CLEAR_A_FRAME = 256 * 1024, WHOSE = 48, STRETCHES = 2 };
+// Base 41's limits, named here where module/build_r6e_card.h ("Level 6: working memory") is not read; the header this
+// unit reads (module/build_r5_card.h) keeps base 40's, 16 MiB for one ask and for all asks together, and 16 asks.
+//   BYTES_MOST   the most one ask may have (OP1F_MEMORY_MOST of module/build_r6e_card.h)
+//   HEAP_MOST    the most all asks together take from the heap (OP1F_MEMORY_HEAP_MOST)
+//   EARLY_MOST   what base 40 gave of all asks together: the early blocks, cleared first, come to at most this
+//   SPARE_BYTES  the spare memory, both stretches (OP1F_MEMORY_SPARE)
+//   MOST, MORE   how many asks the packs may make (OP1F_MEMORIES_MOST), and how many blocks the base may hold for its
+//                own at once (16 asks a session up to base 45; base 46: 144 asks a session, 16 + one an engine of the
+//                packs, in one pool; bases 47 and 48: 224 held, OP1F_MEMORY_MORE; base 49: 448, for 128 effects of packs)
+static const u32 BYTES_MOST = 32u << 20, HEAP_MOST = 16u << 20, EARLY_MOST = (u32)OP1F_MEMORY_MOST, SPARE_BYTES = 66846720u;
+static const u32 KEPT = (u32)OP1F_MEMORY_KEPT, ALIGN_MOST = (u32)OP1F_MEMORY_ALIGN_MOST;
 static const u32 BASES = 0xffffffffu;                  // the slot of a record of the base's own: no card's
 static_assert(sizeof(Op1fMemory) == TABLE_BYTES, "a memory's table is 36 bytes at level 6");
+static_assert(EARLY_MOST == (16u << 20) && BYTES_MOST >= EARLY_MOST && (u32)MOST >= (u32)OP1F_MEMORIES_MOST && (u32)MORE >= 16u,
+              "base 41 gives every ask base 40 gave");
+static_assert((u32)MORE == 448u, "the count the refusal's line names");                    // 224 in bases 47 and 48
+
+// The spare memory: the room our base hands out first for working memory, 63.75 MiB (95.75 MiB from base 41 to base
+// 49). Two stretches, in this order, written as 64 KiB block numbers (the port to 1.7.3 stops on a word that
+// looks like one of the firmware's addresses): 32 MiB from block
+// 0x8600 to block 0x8800, then 31.75 MiB from block 0x8804 to block 0x8a00 (to block 0x8c00 up to base 49: the 32 MiB
+// from block 0x8a00 are now the reserve of the OS heap's top-up, module/build_r31_heap.cpp).
+static constexpr u32 SPARE_FROM[STRETCHES] = { 0x8600u << 16, 0x8804u << 16 };
+static constexpr u32 SPARE_TO[STRETCHES] = { 0x8800u << 16, 0x8a00u << 16 };
+static_assert(SPARE_TO[0] - SPARE_FROM[0] == 32u << 20 && SPARE_FROM[1] - SPARE_TO[0] == 256u << 10 &&
+              SPARE_TO[0] - SPARE_FROM[0] + (SPARE_TO[1] - SPARE_FROM[1]) == SPARE_BYTES, "the spare memory: 32 MiB, a gap of 256 KiB, 31.75 MiB");
 
 static const char LOG_FILE[] = "../src/main/op1f_memory.cpp";
 
-enum { CLEARING = 0, GIVEN = 1, REFUSED = 2 };
+// Why an ask is refused (the line's end); the first two make op1f_memory_more answer OP1F_TOO_LARGE.
+static const char TOO_LARGE[] = "more than 32 MiB";
+static const char HEAP_PASSED[] = "no room for it in the spare memory, and the packs would take more than 16 MiB of the heap";
+static const char HEAP_KEPT[] = "no room for it in the spare memory, and less than 8 MiB of the heap would stay free";
+static const char HEAP_NONE[] = "no room for it in the spare memory, and the heap has no such room";
+// Base 47: the base's own asks' other two (op1f_memory_more answers OP1F_FAILED).
+static const char NOT_IN_ORDER_ASK[] = "its alignment or its size is not in order";
+static const char ALL_HELD[] = "the base holds 448 blocks of its own already";         // MORE's (224 in bases 47 and 48)
+
+// Base 41: the mark of a base with these limits. A pack that counts on 32 MiB an ask or more than 16 asks names it, and
+// an older base's loader then leaves the pack out with the name in its line.
+extern "C" const unsigned op1f_memory_2 OP1F_NAMED("op1f_memory_2");
+const unsigned op1f_memory_2 = 1;
+
+enum { CLEARING = 0, GIVEN = 1, REFUSED = 2, FREE = 3 };   // base 47: FREE, a block of the base's own given back
 
 struct Memory {
-    u32 slot, ask;                                     // the card's slot in op1f_cards, the ask's number in its list (BASES for the base's own)
-    u32 bytes;
+    u32 slot, ask;                                     // the card's slot in op1f_cards_2, the ask's number in its list (BASES for the base's own)
+    u32 bytes;                                         // the ask's: what is cleared and handed over
     u32* block;                                        // on its alignment; 0 when refused
     u32 cleared;                                       // the words cleared so far
+    u32 early;                                         // base 41: 1 for a block base 40 would have counted inside its 16 MiB
     volatile u32 state;
+    u32 room;                                          // base 47: the bytes the block holds, from `block` (the first ask's, rounded up to 4)
     char name[NAME];
 };
 
@@ -90,7 +174,9 @@ static Memory memories[RECORDS];
 static struct {
     u32 enrolled;                                      // the registration was made
     volatile u32 count;                                // records in the table, each whole
-    u32 taken;                                         // the bytes given so far
+    u32 heap;                                          // the bytes given from the heap so far
+    u32 early;                                         // the bytes of the early blocks so far
+    u32 used[STRETCHES];                               // each stretch's pointer, in bytes from its first byte
     u32 packs;                                         // records of the packs' asks
     u32 bases;                                         // records of the base's own
 } unit;
@@ -115,10 +201,11 @@ extern "C" int op1f_memory_state(unsigned slot, unsigned ask) {
 }
 
 extern "C" void* op1f_memory(const Op1fCard* card, unsigned ask) {
-    u32 seen = op1f_cards.count > (u32)CARDS ? (u32)CARDS : op1f_cards.count;
+    op1f_cards_lists();                                                             // R20 (base 42)
+    u32 seen = op1f_cards_2.count > (u32)CARDS ? (u32)CARDS : op1f_cards_2.count;
     if (card == 0) return 0;
     for (u32 i = 0; i < seen; ++i) {
-        if (op1f_cards.slots[i].card != card) continue;
+        if (op1f_cards_2.slots[i].card != card) continue;
         if (op1f_cards_verdict(i) != 0) return 0;
         const Memory* m = find(i, ask);
         if (m == 0 || m->state != (u32)GIVEN) return 0;
@@ -196,13 +283,33 @@ static int refused(const Op1fAsk* ask, const Op1fCardSlot* slot, u32* a, u32* b,
     return IN_ORDER;
 }
 
+// Base 41: the spare memory asked for `bytes` (at most BYTES_MOST) on `align`: the block's address on the unit, in the
+// first stretch that has room for it, or 0. Sizes are compared, never ends.
+static u32 take_from_spare(u32 bytes, u32 align) {
+    if (!SPARE_THERE) return 0;
+    u32 need = (bytes + 3u) & ~3u;
+    for (u32 k = 0; k < (u32)STRETCHES; ++k) {
+        u32 at = SPARE_FROM[k] + unit.used[k];
+        u32 skip = ((at + align - 1u) & ~(align - 1u)) - at;                        // to the alignment
+        u32 room = SPARE_TO[k] - SPARE_FROM[k] - unit.used[k];
+        if (room < skip || room - skip < need) continue;
+        unit.used[k] += skip + need;                                                // the pointer right behind the block
+        return at + skip;
+    }
+    return 0;
+}
+
+// What stays of the spare memory, both stretches, in KiB.
+static u32 spare_left() {
+    u32 left = 0;
+    for (u32 k = 0; k < (u32)STRETCHES; ++k) left += SPARE_TO[k] - SPARE_FROM[k] - unit.used[k];
+    return left >> 10;
+}
+
 // The heap asked for `bytes` on `align`, inside the limits: the block on its alignment, or 0 with `why` set.
 static u32* take_from_heap(u32 bytes, u32 align, const char** why, u32* free_after) {
     void* got = 0;
-    *why = 0;
-    *free_after = 0;
-    if (bytes > BYTES_MOST) *why = "more than 16 MiB";
-    else if (unit.taken + bytes > BYTES_MOST) *why = "the packs would take more than 16 MiB";
+    if (bytes > HEAP_MOST - unit.heap) *why = HEAP_PASSED;
     else {
         u32 want = bytes + align;                                                   // room to move the block onto its alignment
         u32 mask;
@@ -212,33 +319,62 @@ static u32* take_from_heap(u32 bytes, u32 align, const char** why, u32* free_aft
         int after = HEAP_FREE(HEAP);
         MASK_ON(mask);
         *free_after = after < 0 ? 0u : (u32)after;
-        if (space < 0 || (u32)space < want || (u32)space - want < KEPT) *why = "less than 8 MiB would stay free";
-        else if (got == 0) *why = "the heap has no such room";
+        if (space < 0 || (u32)space < want || (u32)space - want < KEPT) *why = HEAP_KEPT;
+        else if (got == 0) *why = HEAP_NONE;
     }
     if (*why) return 0;
-    unit.taken += bytes;
+    unit.heap += bytes;
     return (u32*)(((u32)got + align - 1u) & ~(align - 1u));
+}
+
+// An ask in order, from the spare memory or else the heap: the block on its alignment, or 0 with `why` set; `spare` the
+// block's address on the unit when it came from the spare memory.
+static u32* take_any(u32 bytes, u32 align, const char** why, u32* free_after, u32* spare) {
+    *why = 0;
+    *free_after = 0;
+    *spare = 0;
+    if (bytes > BYTES_MOST) {
+        *why = TOO_LARGE;
+        return 0;
+    }
+    u32 address = take_from_spare(bytes, align);
+    if (address != 0) {
+        *spare = address;
+        return SPARE_WORDS(address, bytes);
+    }
+    return take_from_heap(bytes, align, why, free_after);
 }
 
 // One ask, in order: given, or refused with its line. Answers the block on its alignment, or 0.
 static u32* take(const char* name, const char* pack, u32 bytes, u32 align) {
     const char* why = 0;
-    u32 free_after = 0;
-    u32* at = take_from_heap(bytes, align, &why, &free_after);
+    u32 free_after = 0, spare = 0;
+    u32* at = take_any(bytes, align, &why, &free_after, &spare);
     if (why) {
         op1f_log(1, LOG_FILE, 2, "memory: '%s' of '%s' is refused %u bytes: %s", name, pack, bytes, why);
         return 0;
     }
-    op1f_log(3, LOG_FILE, 1, "memory: '%s' of '%s' is given %u bytes at 0x%08x; %u KiB stay free", name, pack, bytes, (u32)at, free_after >> 10);
+    if (spare != 0)
+        op1f_log(3, LOG_FILE, 7, "memory: '%s' of '%s' is given %u bytes at 0x%08x; %u KiB of the spare memory stay", name, pack, bytes, spare, spare_left());
+    else
+        op1f_log(3, LOG_FILE, 1, "memory: '%s' of '%s' is given %u bytes at 0x%08x; %u KiB stay free", name, pack, bytes, (u32)at, free_after >> 10);
     return at;
 }
 
+// Base 41: whether a block given is early, counted when it is.
+static u32 early(u32 bytes) {
+    if (bytes > EARLY_MOST - unit.early) return 0;
+    unit.early += bytes;
+    return 1;
+}
+
 static void enrol() {
-    u32 seen = op1f_cards.count > (u32)CARDS ? (u32)CARDS : op1f_cards.count;
+    op1f_cards_lists();                                                             // R20 (base 42)
+    u32 seen = op1f_cards_2.count > (u32)CARDS ? (u32)CARDS : op1f_cards_2.count;
     u32 n = unit.count;                                                             // behind any record of the base's own
     for (u32 i = 0; i < seen; ++i) {
         if (op1f_cards_verdict(i) != 0) continue;                                   // a card the base does not use
-        const Op1fCardSlot* slot = &op1f_cards.slots[i];
+        const Op1fCardSlot* slot = &op1f_cards_2.slots[i];
         const Op1fCard* card = slot->card;
         if (card->bytes < (u32)CARD_4_BYTES || card->level < 6u || card->asks == 0) continue;
         u32 asks = card->ask_count > (u32)OP1F_ASKS_MOST ? (u32)OP1F_ASKS_MOST : card->ask_count;
@@ -258,7 +394,7 @@ static void enrol() {
                 continue;
             }
             if (unit.packs == (u32)MOST) {
-                op1f_log(1, LOG_FILE, 2, "memory: '%s' of '%s' is refused %u bytes: %s", name, card->name, table->bytes, "it would be the seventeenth");
+                op1f_log(1, LOG_FILE, 2, "memory: '%s' of '%s' is refused %u bytes: %s", name, card->name, table->bytes, "it would be the sixty-fifth");
                 continue;
             }
             Memory* m = &memories[n];
@@ -268,6 +404,7 @@ static void enrol() {
             m->cleared = 0;
             for (u32 c = 0; c < (u32)NAME; ++c) m->name[c] = table->head.name[c];
             m->block = take(m->name, card->name, table->bytes, table->align);
+            m->early = m->block != 0 ? early(m->bytes) : 0u;
             m->state = m->block != 0 ? (u32)CLEARING : (u32)REFUSED;
             BARRIER();                                                              // the record is whole before the word that counts it
             ++unit.packs;
@@ -276,26 +413,76 @@ static void enrol() {
     }
 }
 
+// Base 47: why op1f_memory_more refused its last ask (the display thread's).
+static const char* refusal = "";
+
+// Base 47: a FREE record of the base's own: with `bytes` 0 the one with the least room of all, else the one with the least
+// room that holds `bytes` on `align`. 0 for none.
+static Memory* free_record(u32 bytes, u32 align) {
+    Memory* best = 0;
+    u32 count = unit.count;
+    for (u32 i = 0; i < count && i < (u32)RECORDS; ++i) {
+        Memory* m = &memories[i];
+        if (m->slot != BASES || m->state != (u32)FREE) continue;
+        if (bytes != 0 && (m->room < bytes || ((u32)m->block & (align - 1u)) != 0)) continue;
+        if (best == 0 || m->room < best->room) best = m;
+    }
+    return best;
+}
+
+// Base 47: a record handed `bytes` to clear again over the frames and hand over, as a new block is. Its handle.
+static int clear_again(Memory* m, u32 bytes) {
+    m->bytes = bytes;
+    m->cleared = 0;
+    BARRIER();                                                                      // the record whole before the word that sets it clearing
+    m->state = CLEARING;
+    return (int)(m - memories) + 1;
+}
+
 // R5: a block for the base's own use. The display thread.
 extern "C" int op1f_memory_more(unsigned bytes, unsigned align, const char* whose) {
     if (whose == 0) whose = "the base";
     if (bytes == 0 || align < (u32)ALIGN_LEAST || align > ALIGN_MOST || (align & (align - 1u)) != 0) {
-        op1f_log(1, LOG_FILE, 6, "memory: %s is refused %u bytes: %s", whose, bytes, "its alignment or its size is not in order");
+        refusal = NOT_IN_ORDER_ASK;
+        op1f_log(1, LOG_FILE, 6, "memory: %s is refused %u bytes: %s", whose, bytes, refusal);
         return OP1F_FAILED;
     }
-    if (unit.bases == (u32)MORE) {
-        op1f_log(1, LOG_FILE, 6, "memory: %s is refused %u bytes: %s", whose, bytes, "the base has asked sixteen blocks already");
+    if (bytes > BYTES_MOST) {                                                       // base 47: before a block given back is looked at
+        refusal = TOO_LARGE;
+        op1f_log(1, LOG_FILE, 6, "memory: %s is refused %u bytes: %s", whose, bytes, refusal);
+        return OP1F_TOO_LARGE;
+    }
+    Memory* back = free_record(bytes, align);                                       // base 47: a block given back that holds it
+    if (back != 0) {
+        op1f_log(3, LOG_FILE, 9, "memory: %s is given %u bytes at 0x%08x again, a block of %u bytes given back", whose, bytes, (u32)back->block, back->room);
+        return clear_again(back, bytes);
+    }
+    Memory* over = unit.bases == (u32)MORE ? free_record(0, ALIGN_LEAST) : 0;       // base 47: the table full, a FREE record too small
+    if (unit.bases == (u32)MORE && over == 0) {
+        refusal = ALL_HELD;
+        op1f_log(1, LOG_FILE, 6, "memory: %s is refused %u bytes: %s", whose, bytes, refusal);
         return OP1F_FAILED;
     }
     const char* why = 0;
-    u32 free_after = 0;
-    int over = bytes > BYTES_MOST || unit.taken + bytes > BYTES_MOST;
-    u32* at = take_from_heap(bytes, align, &why, &free_after);
+    u32 free_after = 0, spare = 0;
+    u32* at = take_any(bytes, align, &why, &free_after, &spare);
     if (why) {
+        refusal = why;
         op1f_log(1, LOG_FILE, 6, "memory: %s is refused %u bytes: %s", whose, bytes, why);
-        return over ? OP1F_TOO_LARGE : OP1F_FAILED;
+        return why == TOO_LARGE || why == HEAP_PASSED ? OP1F_TOO_LARGE : OP1F_FAILED;
     }
-    op1f_log(3, LOG_FILE, 5, "memory: %s is given %u bytes at 0x%08x; %u KiB stay free", whose, bytes, (u32)at, free_after >> 10);
+    if (spare != 0)
+        op1f_log(3, LOG_FILE, 8, "memory: %s is given %u bytes at 0x%08x; %u KiB of the spare memory stay", whose, bytes, spare, spare_left());
+    else
+        op1f_log(3, LOG_FILE, 5, "memory: %s is given %u bytes at 0x%08x; %u KiB stay free", whose, bytes, (u32)at, free_after >> 10);
+    if (over != 0) {                                                                // base 47: its old block left behind
+        op1f_log(2, LOG_FILE, 11, "memory: the base's %u bytes given back at 0x%08x are left behind: it holds %u blocks of its own", over->room, (u32)over->block,
+                 (u32)MORE);
+        over->block = at;
+        over->room = (bytes + 3u) & ~3u;
+        over->early = early(bytes);
+        return clear_again(over, bytes);
+    }
     u32 n = unit.count;
     Memory* m = &memories[n];
     m->slot = BASES;
@@ -304,6 +491,8 @@ extern "C" int op1f_memory_more(unsigned bytes, unsigned align, const char* whos
     m->cleared = 0;
     m->name[0] = 0;
     m->block = at;
+    m->room = (bytes + 3u) & ~3u;
+    m->early = early(bytes);
     m->state = CLEARING;
     BARRIER();                                                                      // the record is whole before the word that counts it
     ++unit.bases;
@@ -311,16 +500,33 @@ extern "C" int op1f_memory_more(unsigned bytes, unsigned align, const char* whos
     return (int)(n + 1u);
 }
 
+// Base 47: a block of the base's own given back. The display thread.
+extern "C" int op1f_memory_less(int handle, const char* whose) {
+    if (whose == 0) whose = "the base";
+    u32 count = unit.count;
+    if (handle <= 0 || (u32)handle > count) return OP1F_FAILED;
+    Memory* m = &memories[handle - 1];
+    if (m->slot != BASES || (m->state != (u32)CLEARING && m->state != (u32)GIVEN)) return OP1F_FAILED;
+    m->state = FREE;
+    BARRIER();
+    op1f_log(3, LOG_FILE, 10, "memory: %s gives back %u bytes at 0x%08x", whose, m->room, (u32)m->block);
+    return 0;
+}
+
+extern "C" const char* op1f_memory_refusal() {
+    return refusal;
+}
+
 // ---------------------------------------------------------------- once a frame, on the display thread
 
-// Up to a quarter of a megabyte of the blocks still to clear, in their order; a block cleared whole is handed over.
-static void clear_some() {
-    u32 budget = (u32)CLEAR_A_FRAME >> 2;                                           // words
+// Up to `budget` words of the blocks still to clear of one group (the early ones, or the others), in their order; a
+// block cleared whole is handed over. Answers what is left of the budget.
+static u32 clear_group(u32 group, u32 budget) {
     u32 count = unit.count;
     for (u32 i = 0; i < count && budget != 0; ++i) {
         Memory* m = &memories[i];
-        if (m->state != (u32)CLEARING) continue;
-        u32 words = (m->bytes + 3u) >> 2;                                           // the block has its alignment's room behind it
+        if (m->state != (u32)CLEARING || m->early != group) continue;
+        u32 words = (m->bytes + 3u) >> 2;                                           // the block's bytes rounded up to 4, and nothing else
         u32 end = m->cleared + budget < words ? m->cleared + budget : words;
         volatile u32* block = m->block;
         for (u32 w = m->cleared; w < end; ++w) block[w] = 0;
@@ -331,6 +537,13 @@ static void clear_some() {
             m->state = GIVEN;
         }
     }
+    return budget;
+}
+
+// Up to a quarter of a megabyte a frame: the early blocks first, then the others.
+static void clear_some() {
+    u32 budget = clear_group(1u, (u32)CLEAR_A_FRAME >> 2);                         // words
+    clear_group(0u, budget);
 }
 
 extern "C" void op1f_memory_frame() OP1F_NAMED("op1f_memory_frame");

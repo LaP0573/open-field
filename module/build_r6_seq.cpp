@@ -56,8 +56,9 @@
 //   kind byte at +4: 4 a string, 6 an array, 7 an object), and a value made here is destroyed here
 //   a name handed to the name lookup is the firmware's string object: its length at +0x14, its room at +0x18, its
 //   text at +4 when the room is under 16, else behind the pointer at +4
-//   the note functions take (note, velocity, 0, 0, 0, 0, no MIDI) and (note, 64, 0, 0, 0, no MIDI); a note above 127
-//   is never handed on
+//   the note functions take (note, velocity, 0, pitch, 0, 0, no MIDI) and (note, 64, 0, 0, 0, no MIDI); a note above
+//   127 is never handed on. The pitch is 0 for the note's own from the table, as op1f_note_on hands it; any other is
+//   a pitch word as the bend's, kept with the note however it gets its voice (op1f_note_on_at)
 //   the bend takes a note and a pitch word: the note's own pitch from the firmware's table of pitches, moved here by
 //   cents with the firmware's table of ratios (index 1,200 is the ratio 1)
 //
@@ -183,7 +184,8 @@ static const char KEY_SYNTH_LIST[] = "synth_types";       // R6: the engines' li
 static const char FALLBACK[] = "endless";
 static const char* const HOSTS[2] = { "synth", "drum" };
 
-extern "C" Op1fCards op1f_cards OP1F_NAMED("op1f_cards");   // the cards unit's list, filled by the loader
+// R20 (base 42): the cards unit's list, op1f_cards_2 (module/build_r3_base.h), filled by the loader N2, or by
+// op1f_cards_lists from the loader's first under N1: read only past op1f_cards_lists or op1f_cards_verdict.
 
 // R5: the effects unit's three names at the catalog (module/build_r5_base.h), weak: away, nothing of effects is done.
 extern "C" void __attribute__((weak)) op1f_effects_catalog_read(void* document) OP1F_NAMED("op1f_effects_catalog_read");
@@ -211,6 +213,20 @@ extern "C" void op1f_lfos_catalog_read(void* document) OP1F_NAMED("op1f_lfos_cat
 extern "C" int op1f_lfos_row_is(const void* row) OP1F_NAMED("op1f_lfos_row_is") __attribute__((weak));
 #endif
 static const char KEY_LFO_LIST[] = "lfo_types";            // R11: the LFOs' list, whose rows the LFOs unit adds
+
+// R21 (base 43): the drum unit's two names at the catalog (module/build_r21_drum.cpp), weak: away, nothing of a drum
+// engine is done. op1f_drum_catalog_read(document) adds the pack's row to `drum_types`; op1f_drum_row_is(row) answers
+// non-zero for that row.
+#if defined(OP1F_HOST)
+static void (*const r18_none_drum_catalog_read)(void* document) = 0;
+#define op1f_drum_catalog_read (*r18_none_drum_catalog_read)
+static int (*const r18_none_drum_row_is)(const void* row) = 0;
+#define op1f_drum_row_is (*r18_none_drum_row_is)
+#else
+extern "C" void op1f_drum_catalog_read(void* document) OP1F_NAMED("op1f_drum_catalog_read") __attribute__((weak));
+extern "C" int op1f_drum_row_is(const void* row) OP1F_NAMED("op1f_drum_row_is") __attribute__((weak));
+#endif
+static const char KEY_DRUM_LIST[] = "drum_types";          // R21 (base 43): the drum engines' list, whose row the drum unit adds
 
 // R6: the engines unit's three names at the catalog (module/build_r6_base.h), weak: away, nothing of engines is done.
 #if defined(OP1F_HOST)
@@ -294,7 +310,7 @@ static volatile u32 told_on[2];                         // the pack was told ON 
 
 // A period's counts, per registration and per card's slot (refused).
 static volatile u32 counts[SEQ_MOST][6];
-static volatile u32 refused[OP1F_CARDS_MOST];
+static volatile u32 refused[OP1F_SLOTS_MOST];
 enum { C_TICKS = 0, C_KEYS = 1, C_TAKEN = 2, C_ONS = 3, C_OFFS = 4, C_ENDED = 5 };
 
 // ---------------------------------------------------------------- small helpers
@@ -359,9 +375,10 @@ static u32 type_of_host(u32 host) {
 }
 
 static int slot_of(const Op1fCard* card) {
-    u32 count = op1f_cards.count < (u32)OP1F_CARDS_MOST ? op1f_cards.count : (u32)OP1F_CARDS_MOST;
+    op1f_cards_lists();                                                             // R20 (base 42)
+    u32 count = op1f_cards_2.count < (u32)OP1F_SLOTS_MOST ? op1f_cards_2.count : (u32)OP1F_SLOTS_MOST;
     for (u32 i = 0; i < count; ++i)
-        if (card && op1f_cards.slots[i].card == card) return (int)i;
+        if (card && op1f_cards_2.slots[i].card == card) return (int)i;
     return -1;
 }
 
@@ -386,7 +403,7 @@ static int function_in_order(const Op1fCardSlot* s, const void* f) {
 
 // One ask of a sequencer checked; its table's name copied for the lines whatever comes of it.
 static void look_at(u32 slot, u32 number, const Op1fAsk* a) {
-    const Op1fCardSlot* s = &op1f_cards.slots[slot];
+    const Op1fCardSlot* s = &op1f_cards_2.slots[slot];
     ++asks_seen;
     u32 at = (u32)a->what;
     if (a->bytes < (u32)SEQ_LEAST_BYTES || a->bytes > (u32)OP1F_ASK_BYTES_MOST || (at & 3u) != 0 || !in_pack(s, at, a->bytes)) {
@@ -417,10 +434,11 @@ static void look_at(u32 slot, u32 number, const Op1fAsk* a) {
 }
 
 static void look_through() {
-    u32 count = op1f_cards.count < (u32)OP1F_CARDS_MOST ? op1f_cards.count : (u32)OP1F_CARDS_MOST;
+    op1f_cards_lists();                                                             // R20 (base 42)
+    u32 count = op1f_cards_2.count < (u32)OP1F_SLOTS_MOST ? op1f_cards_2.count : (u32)OP1F_SLOTS_MOST;
     for (u32 slot = 0; slot < count; ++slot) {
         if (op1f_cards_verdict(slot) != 0) continue;
-        const Op1fCard* card = op1f_cards.slots[slot].card;
+        const Op1fCard* card = op1f_cards_2.slots[slot].card;
         if (card->level < 4 || card->bytes < (u32)OP1F_CARD_LEVEL_4_BYTES || card->asks == 0) continue;
         u32 asks = card->ask_count < (u32)OP1F_ASKS_MOST ? card->ask_count : (u32)OP1F_ASKS_MOST;
         for (u32 i = 0; i < asks; ++i)
@@ -542,6 +560,7 @@ extern "C" int op1f_seq_catalog_read(const char* path, void* document) {
     if (&op1f_effects_catalog_read != 0) op1f_effects_catalog_read(document);   // R5: after the sequencers' rows
     if (&op1f_engines_catalog_read != 0) op1f_engines_catalog_read(document);   // R6: after the effects' rows
     if (&op1f_lfos_catalog_read != 0) op1f_lfos_catalog_read(document);         // R11: after the effects' rows
+    if (&op1f_drum_catalog_read != 0) op1f_drum_catalog_read(document);         // R21 (base 43): after the LFOs' rows
     return answer;
 }
 
@@ -566,6 +585,14 @@ static SEQ_APART int has_engine_row(const void* list) {
     return 0;
 }
 
+// R21 (base 43): 1 when `drum_types` holds the row the drum unit added.
+static SEQ_APART int has_drum_row(const void* list) {
+    u32 count = STOCK_JSON_SIZE(list);
+    for (u32 i = 0; i < count; ++i)
+        if (op1f_drum_row_is(STOCK_JSON_ELEMENT(list, i))) return 1;
+    return 0;
+}
+
 // R11: 1 when `lfo_types` holds a row the LFOs unit added.
 static SEQ_APART int has_lfo_row(const void* list) {
     u32 count = STOCK_JSON_SIZE(list);
@@ -578,6 +605,7 @@ static SEQ_APART int has_lfo_row(const void* list) {
 // or the effects' (`effects` 1, the rows the effects unit knows). Answers how many rows were left out. Base 20's loop,
 // its calls in its order.
 // R6: or the engines' (`effects` 2, the rows the engines unit knows).
+// R21 (base 43): or the drum engines' (`effects` 4, the row the drum unit knows).
 static SEQ_APART u32 without_rows(void* copy, const char* key, u32 effects) {
     u32 keep[3];
     STOCK_JSON_MAKE(keep, KIND_ARRAY);
@@ -585,7 +613,7 @@ static SEQ_APART u32 without_rows(void* copy, const char* key, u32 effects) {
     u32 count = kind(list) == (u32)KIND_ARRAY ? STOCK_JSON_SIZE(list) : 0u, left = 0;
     for (u32 i = 0; i < count; ++i) {
         const void* row = STOCK_JSON_ELEMENT(list, i);
-        if (effects == 3u ? op1f_lfos_row_is(row) != 0 : effects == 2u ? op1f_engines_row_is(row) != 0 : effects ? op1f_effects_row_is(row) != 0 : row_named(row, 0) != 0) ++left;   // R6: the engines' too
+        if (effects == 4u ? op1f_drum_row_is(row) != 0 : effects == 3u ? op1f_lfos_row_is(row) != 0 : effects == 2u ? op1f_engines_row_is(row) != 0 : effects ? op1f_effects_row_is(row) != 0 : row_named(row, 0) != 0) ++left;   // R6: the engines' too
         else STOCK_JSON_APPEND(keep, row);
     }
     STOCK_JSON_ASSIGN(STOCK_JSON_PLACE(copy, key), keep);
@@ -601,8 +629,9 @@ extern "C" int op1f_seq_catalog_write(void* path, void* document) {
     u32 effects = effects_registered();
     u32 engines = ENGINES_REGISTERED();                                             // R6
     u32 lfos = &op1f_lfos_row_is != 0 ? 1u : 0u;                                    // R11: the LFOs unit linked
-    if ((op1f_seq_registered == 0 && effects == 0 && engines == 0 && lfos == 0) || kind(document) != (u32)KIND_OBJECT) return STOCK_JSON_WRITE(path, document);
-    u32 sequencers = 0, rows = 0, synth_rows = 0, lfo_rows = 0;
+    u32 drums = &op1f_drum_row_is != 0 ? 1u : 0u;                                   // R21 (base 43): the drum unit linked
+    if ((op1f_seq_registered == 0 && effects == 0 && engines == 0 && lfos == 0 && drums == 0) || kind(document) != (u32)KIND_OBJECT) return STOCK_JSON_WRITE(path, document);
+    u32 sequencers = 0, rows = 0, synth_rows = 0, lfo_rows = 0, drum_rows = 0;
     if (op1f_seq_registered != 0) {
         const void* list = STOCK_JSON_MEMBER(document, KEY_LIST);
         sequencers = kind(list) == (u32)KIND_ARRAY && has_row(list, 0) ? 1u : 0u;
@@ -619,7 +648,11 @@ extern "C" int op1f_seq_catalog_write(void* path, void* document) {
         const void* list = STOCK_JSON_MEMBER(document, KEY_LFO_LIST);
         lfo_rows = kind(list) == (u32)KIND_ARRAY && has_lfo_row(list) ? 1u : 0u;
     }
-    if (sequencers == 0 && rows == 0 && synth_rows == 0 && lfo_rows == 0) return STOCK_JSON_WRITE(path, document);
+    if (drums != 0) {                                                               // R21 (base 43)
+        const void* list = STOCK_JSON_MEMBER(document, KEY_DRUM_LIST);
+        drum_rows = kind(list) == (u32)KIND_ARRAY && has_drum_row(list) ? 1u : 0u;
+    }
+    if (sequencers == 0 && rows == 0 && synth_rows == 0 && lfo_rows == 0 && drum_rows == 0) return STOCK_JSON_WRITE(path, document);
     u32 copy[3];
     STOCK_JSON_MAKE(copy, 0);
     STOCK_JSON_ASSIGN(copy, document);
@@ -633,6 +666,7 @@ extern "C" int op1f_seq_catalog_write(void* path, void* document) {
     if (rows) left += without_rows(copy, KEY_FX_LIST, 1);
     if (synth_rows) left += without_rows(copy, KEY_SYNTH_LIST, 2);                 // R6
     if (lfo_rows) left += without_rows(copy, KEY_LFO_LIST, 3);                      // R11
+    if (drum_rows) left += without_rows(copy, KEY_DRUM_LIST, 4);                    // R21 (base 43)
     int answer = STOCK_JSON_WRITE(path, copy);
     STOCK_JSON_DESTROY(copy);
     rows_left = left;
@@ -925,11 +959,16 @@ static int playing_for(const Op1fCard* card, u32* host) {
     return n;
 }
 
-extern "C" int op1f_note_on(const Op1fCard* card, unsigned note, unsigned velocity, unsigned flags) {
+extern "C" u32 op1f_seq_pitch(u32 note, int cents) OP1F_NAMED("op1f_seq_pitch");
+
+// A note begun, for op1f_note_on and op1f_note_on_at: with `at`, on the synth only (as the bend), its pitch handed to
+// the firmware's note-on with it, the word op1f_note_bend would make for `cents` (at 0 cents the table's own word).
+static int begin(const Op1fCard* card, u32 note, u32 velocity, u32 flags, int cents, int at) {
     if (note > 127u || velocity == 0 || velocity > 127u) return 0;
     u32 host;
     int n = playing_for(card, &host);
-    if (n < 0) return 0;
+    if (n < 0 || (at && host != 0u)) return 0;
+    u32 pitch = at ? op1f_seq_pitch(note, cents) : 0u;
     u32 word = note >> 5, bit = 1u << (note & 31u), mask, stopped, quiet = flags & (u32)OP1F_NOTE_NO_MIDI;
     MASK_OFF(mask);
     // Still the instrument and the sequencer checked, and the firmware not changing the instrument; nor sounding.
@@ -942,7 +981,7 @@ extern "C" int op1f_note_on(const Op1fCard* card, unsigned note, unsigned veloci
     else quiet_notes[host][word] = quiet_notes[host][word] & ~bit;
     stopped = stops[host];
     MASK_ON(mask);
-    STOCK_NOTE_ON((int)note, (int)velocity, 0, 0, 0, 0, (int)quiet);
+    STOCK_NOTE_ON((int)note, (int)velocity, 0, (int)pitch, 0, 0, (int)quiet);
     ++counts[n][C_ONS];
     MASK_OFF(mask);
     int ended = stops[host] != stopped;                 // a stop came meanwhile: what it ended may have begun after it
@@ -956,6 +995,10 @@ extern "C" int op1f_note_on(const Op1fCard* card, unsigned note, unsigned veloci
         ++counts[n][C_ENDED];
     }
     return 1;
+}
+
+extern "C" int op1f_note_on(const Op1fCard* card, unsigned note, unsigned velocity, unsigned flags) {
+    return begin(card, note, velocity, flags, 0, 0);
 }
 
 extern "C" int op1f_note_off(const Op1fCard* card, unsigned note, unsigned flags) {
@@ -989,7 +1032,6 @@ static u32 fraction(u32 a, u32 b) {
 
 // A note's pitch word moved by `cents`, -4800 to 4800: whole octaves by shifts (held below 2^31), the rest through the
 // upper half of the table of ratios.
-extern "C" u32 op1f_seq_pitch(u32 note, int cents) OP1F_NAMED("op1f_seq_pitch");
 extern "C" u32 op1f_seq_pitch(u32 note, int cents) {
     if (cents > (int)CENTS_MOST) cents = CENTS_MOST;
     if (cents < -(int)CENTS_MOST) cents = -(int)CENTS_MOST;
@@ -1014,6 +1056,14 @@ extern "C" int op1f_note_bend(const Op1fCard* card, unsigned note, int cents) {
     STOCK_BEND((int)note, (int)op1f_seq_pitch(note, cents));
     return 1;
 }
+
+// A note begun at a pitch: op1f_note_on with its pitch handed over (module/build_r6e_card.h).
+extern "C" int op1f_note_on_at(const Op1fCard* card, unsigned note, unsigned velocity, unsigned flags, int cents) OP1F_NAMED("op1f_note_on_at");
+extern "C" int op1f_note_on_at(const Op1fCard* card, unsigned note, unsigned velocity, unsigned flags, int cents) {
+    return begin(card, note, velocity, flags, cents, 1);
+}
+extern "C" const unsigned op1f_note_at_1 OP1F_NAMED("op1f_note_at_1");
+const unsigned op1f_note_at_1 = 1;
 
 extern "C" int op1f_seq_restart(const Op1fCard* card) {
     u32 host;
@@ -1047,7 +1097,7 @@ static u32 still_frames;                                // frames since the last
 static QuietGate quiet;
 
 static const char* pack_name(u32 slot) {
-    return op1f_cards.slots[slot].card->name;
+    return op1f_cards_2.slots[slot].card->name;
 }
 
 static void say_start() {
@@ -1115,11 +1165,14 @@ static void keep_choice() {
     }
 }
 
+// R20 (base 42): the period's refusals as taken, a word a slot of the 128: zeroed data, not the stack.
+static u32 refusals[OP1F_SLOTS_MOST];
+
 // The period's lines, for each sequencer that did anything: at the period's end through the gate, or at once (`now`)
 // when the power popup comes up.
 static void say_period(int now) {
     u32 count = op1f_seq_registered, mixed = quiet_start(), active = 0;
-    u32 taken[SEQ_MOST][6], refusals[OP1F_CARDS_MOST];
+    u32 taken[SEQ_MOST][6];
     for (u32 n = 0; n < count; ++n)
         for (u32 c = 0; c < 6u; ++c) {
             taken[n][c] = counts[n][c];
@@ -1127,24 +1180,25 @@ static void say_period(int now) {
             mixed = quiet_mix(mixed, taken[n][c]);
             active |= taken[n][c];
         }
-    for (u32 s = 0; s < (u32)OP1F_CARDS_MOST; ++s) {
+    for (u32 s = 0; s < (u32)OP1F_SLOTS_MOST; ++s) {
         refusals[s] = refused[s];
         refused[s] = 0;
         active |= refusals[s];
     }
     if (!now && !quiet_period(&quiet, mixed, active != 0)) return;
-    u32 slots_said = 0;
+    Op1fSlotSet slots_said = {{0, 0, 0, 0}};
     for (u32 n = 0; n < count; ++n) {
-        u32 slot = reg[n].slot, first = !((slots_said >> slot) & 1u);
+        u32 slot = reg[n].slot, first = !op1f_slot_test(&slots_said, slot);
         u32 refusal = first ? refusals[slot] : 0u;
-        slots_said |= 1u << slot;
+        op1f_slot_set(&slots_said, slot);
         if ((taken[n][C_TICKS] | taken[n][C_KEYS] | taken[n][C_ONS] | taken[n][C_OFFS] | taken[n][C_ENDED] | refusal) == 0) continue;
         STOCK_LOG(3, LOG_FILE, 13, "seq: '%s' this period: %u tick(s), %u key(s) (%u taken), %u note(s) on, %u off, %u ended by the base, %u refused", reg[n].name,
                   taken[n][C_TICKS], taken[n][C_KEYS], taken[n][C_TAKEN], taken[n][C_ONS], taken[n][C_OFFS], taken[n][C_ENDED], refusal);
     }
-    u32 cards = op1f_cards.count < (u32)OP1F_CARDS_MOST ? op1f_cards.count : (u32)OP1F_CARDS_MOST;
+    op1f_cards_lists();                                                             // R20 (base 42)
+    u32 cards = op1f_cards_2.count < (u32)OP1F_SLOTS_MOST ? op1f_cards_2.count : (u32)OP1F_SLOTS_MOST;
     for (u32 s = 0; s < cards; ++s)
-        if (refusals[s] && !((slots_said >> s) & 1u))
+        if (refusals[s] && !op1f_slot_test(&slots_said, s))
             STOCK_LOG(2, LOG_FILE, 16, "seq: '%s' asked for %u note(s) this period with no sequencer of its own playing: refused", pack_name(s), refusals[s]);
 }
 

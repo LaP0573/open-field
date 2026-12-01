@@ -1,24 +1,25 @@
-# Credits: parts from other projects, and work this project learnt from
+# Third-Party Credits
 
-## Parts that are reused
+## Reused code
 
-Two projects' work is reused here, each under the MIT licence. Their licence texts are kept beside the code.
+open-field reuses MIT-licensed code from two projects, and, for a test on the computer, Doug Lea's public-domain allocator as Emscripten ships it, with Emscripten's changes in it. Each project's license file is included alongside the code.
 
-| Project | What is reused | Where | Licence text |
+| Project | Reused components | Location in this repo | License |
 | --- | --- | --- | --- |
-| **Ferret**, by Bag of Waffles (https://github.com/bagofwaffles/ferret) | The code that talks to the bootloader over USB MIDI to switch its developer menu on and off, by way of open-xy's adaptation of it | `builder/ferret.mjs` | `builder/ferret.LICENSE` |
-| **open-xy**, by the Open-XY contributors (https://github.com/etcetc000/open-xy) | The handling of the firmware file's format, ported to JavaScript; the compiler settings | `builder/ldr.mjs`, parts of `builder/patch.mjs`, the flags in `tools/module_build.py` | `builder/open-xy.LICENSE` |
-| **open-xy**, by the Open-XY contributors (https://github.com/etcetc000/open-xy) | The USB transport of the helper for Mac and Linux (MTP through libusb), ported from `tooling/usbmtp.py` at commit f10f6bd; the stand-in unit of its tests, from `tests/test_usbmtp.py` at the same commit | `builder/open-field-helper.py`, the section "The unit over USB"; `tools/tests/test_linux_helper_usb.py` | `builder/open-xy.LICENSE` |
+| **Ferret**, by Bag of Waffles (https://github.com/bagofwaffles/ferret) | USB MIDI bootloader protocol for toggling the developer menu (via open-xy's adaptation) | `builder/ferret.mjs` | `builder/ferret.LICENSE` |
+| **open-xy**, by the Open-XY contributors (https://github.com/etcetc000/open-xy) | `.ldr` firmware image parser/writer ported to JavaScript, plus Blackfin compiler flags | `builder/ldr.mjs`, parts of `builder/patch.mjs`, compiler flags in `tools/module_build.py` | `builder/open-xy.LICENSE` |
+| **open-xy**, by the Open-XY contributors (https://github.com/etcetc000/open-xy) | USB MTP transport over libusb for the macOS/Linux helper (ported from `tooling/usbmtp.py` at commit `f10f6bd`) and its mock device test harness (from `tests/test_usbmtp.py` at the same commit) | `builder/open-field-helper.py` ("The unit over USB" section), `tools/tests/test_linux_helper_usb.py` | `builder/open-xy.LICENSE` |
+| **dlmalloc 2.8.6**, by Doug Lea (https://gee.cs.oswego.edu/dl/html/malloc.html), as Emscripten ships it (`system/lib/dlmalloc.c`, https://github.com/emscripten-core/emscripten) | The memory allocator the OS heap test runs the base's heap unit against: the firmware's OS heap is a dlmalloc 2.8.6 space | `tools/tests/host/dlmalloc-2.8.6.c` (built only for `tools/tests/test_heap.py`, never into a pack) | Doug Lea's code: public domain (CC0), as its header says. Emscripten's changes in it (most under `__EMSCRIPTEN__`, which the test's build leaves out; a few, such as the three empty `#define` lines at its head and the reworked `USE_LOCKS` block, built with it): Emscripten's MIT license (offered with the University of Illinois/NCSA license), `tools/tests/host/emscripten.LICENSE` |
 
-The build tools also use, without copying it, one file of open-xy (`tooling/formats.py`) and the compiler toolchain that project provides. [docs/build.md](docs/build.md) says how to get them. They are not part of this repository.
+The build tools also depend on—without vendoring—`tooling/formats.py` and the Blackfin compiler toolchain provided by open-xy. See [docs/build.md](docs/build.md) for setup instructions.
 
-Changes made here: `builder/ferret.mjs` uses the OP-1 Field's message header, confirms the unit by its answers, and computes one table that the original writes out.
+Modifications made in `builder/ferret.mjs`: uses the OP-1 Field message header, validates device responses, and computes a lookup table at runtime rather than hardcoding it.
 
-## Work this project learnt from
+## Prior art and design inspiration
 
-No code was taken for these. The ideas were.
+No code was copied for the following, but open-field adopted these core techniques from them:
 
-- **open-xy** showed the way this whole project works: a builder that adds to the firmware file an owner copies off their own unit, so that no firmware is ever passed on; a list of the places that are changed, kept apart from the code; and an install through the bootloader's own menu, with no key.
-- **Ferret** showed that the bootloader's developer menu can be switched on over USB.
+- **open-xy**: local browser-side patching of user-extracted firmware (avoiding firmware redistribution), separating patch site profiles from source code, and key-free installation via the bootloader menu.
+- **Ferret**: enabling the bootloader's developer menu over USB MIDI.
 
-If your work helped and is not named here, that is an oversight. Open an issue and it will be put right.
+If your work contributed to this project and isn't credited here, please open an issue so we can add it.

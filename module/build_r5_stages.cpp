@@ -9,6 +9,11 @@
 // stages each place runs is the unit's own (`counts`), as base 24's word was. With no effect registered every word, every
 // call and every line is base 24's.
 //
+// Base 47: a wave of an LFO layer (module/build_r6e_card.h, "Base 47") is called by the effects unit, at the
+// synth's and the drum's places too when no effect of a pack is registered: once a wave is registered
+// (op1f_lfos_waves, weak), places 0 and 1 call op1f_effects_after as an effect would have them, and their words say one
+// more. With no wave registered every word, every call and every line is base 46's.
+//
 // What base 24's unit said of itself follows and holds:
 //
 // Step R4, the base pack (base.pack 24): the sound stages, level 6's first kind of ask (OS 1.7.0+0). A unit of its own,
@@ -101,8 +106,9 @@ static inline u32 cycles_now() {
 
 // ---- from the cards unit, and from the memory unit (base 24's memory unit) ----
 
-extern "C" Op1fCards op1f_cards OP1F_NAMED("op1f_cards");
-// 0 when the base uses the card of a slot of op1f_cards, not 0 when it does not. From any thread; no line.
+// R20 (base 42): the cards unit's list is op1f_cards_2 (module/build_r3_base.h), up to OP1F_SLOTS_MOST slots,
+// read past op1f_cards_lists (or a name of the cards unit's that calls it).
+// 0 when the base uses the card of a slot of op1f_cards_2, not 0 when it does not. From any thread; no line.
 extern "C" int op1f_cards_verdict(unsigned slot) OP1F_NAMED("op1f_cards_verdict");
 // What became of the memory a card's ask asked for: 1 handed over, 0 not yet (or the memory unit has not looked at
 // the asks yet), -1 never (refused, left aside, or no such ask). From any thread; no line.
@@ -117,7 +123,7 @@ static const u32 INSTRUMENT_RIGHT = 0x11902ca0u;
 static const u32 MASTER_LEFT = 0x119027a0u;            // the master's two, before and after its effect
 static const u32 MASTER_RIGHT = 0x119028a0u;
 
-enum { MOST = OP1F_STAGES_MOST, PLACES = 4, CARDS = OP1F_CARDS_MOST, NAME = OP1F_KIND_NAME, TABLE_BYTES = 44, BLOCK_BYTES = 36,
+enum { MOST = OP1F_STAGES_MOST, PLACES = 4, CARDS = OP1F_SLOTS_MOST, NAME = OP1F_KIND_NAME, TABLE_BYTES = 44, BLOCK_BYTES = 36,
        CARD_4_BYTES = OP1F_CARD_LEVEL_4_BYTES, FRAMES = 64, CYCLES_MOST = OP1F_STAGE_CYCLES_MOST, CYCLES_ALL = OP1F_STAGE_CYCLES_ALL,
        PERIOD_FRAMES = 256 };
 static const u32 CYCLES_OFF = (u32)OP1F_STAGE_CYCLES_OFF, OVER_CALLS = (u32)OP1F_STAGE_OVER_CALLS, SPARE = (u32)OP1F_STAGE_CYCLES_SPARE;
@@ -131,7 +137,7 @@ enum { RUNNING = 1, WAITING = 2, OFF = 3, ASIDE = 4 };
 
 struct Stage {
     void (*process)(const Op1fBlock* now);
-    u32 slot, ask;                                     // the card's slot in op1f_cards, the ask's number in its list
+    u32 slot, ask;                                     // the card's slot in op1f_cards_2, the ask's number in its list
     u32 point, cycles, listens;
     u32 memory;                                        // the memory ask's number + 1, 0 for none
     volatile u32 state;
@@ -203,7 +209,8 @@ extern "C" void op1f_stages_run(u32 place) {
     u32 point = place < 2u ? (u32)OP1F_AT_INSTRUMENT : place == 2u ? (u32)OP1F_AT_MASTER_IN : (u32)OP1F_AT_MASTER_OUT;
     int* left = place < 2u ? BUFFER(INSTRUMENT_LEFT) : BUFFER(MASTER_LEFT);
     int* right = place < 2u ? BUFFER(INSTRUMENT_RIGHT) : BUFFER(MASTER_RIGHT);
-    if (place != 2u && op1f_effects_registered != 0) op1f_effects_after(point, host, left, right);   // R5: an effect's tails, before the stages
+    if (place != 2u && (op1f_effects_registered != 0 || (place < 2u && &op1f_lfos_waves != 0 && op1f_lfos_waves != 0)))   // or a wave's
+        op1f_effects_after(point, host, left, right);                               // R5: an effect's tails, before the stages
     u32 period = RD32(PERIOD);
     u32 playing = RD32(TRANSPORT) != 0 ? 1u : 0u;
     for (u32 i = 0; i < count; ++i) {
@@ -239,10 +246,11 @@ extern "C" void op1f_stages_run(u32 place) {
 // ---------------------------------------------------------------- the helper, from any thread
 
 static int slot_of(const Op1fCard* card) {
-    u32 seen = op1f_cards.count > (u32)CARDS ? (u32)CARDS : op1f_cards.count;
+    op1f_cards_lists();                                                             // R20 (base 42)
+    u32 seen = op1f_cards_2.count > (u32)CARDS ? (u32)CARDS : op1f_cards_2.count;
     if (card == 0) return -1;
     for (u32 i = 0; i < seen; ++i)
-        if (op1f_cards.slots[i].card == card) return op1f_cards_verdict(i) == 0 ? (int)i : -1;
+        if (op1f_cards_2.slots[i].card == card) return op1f_cards_verdict(i) == 0 ? (int)i : -1;
     return -1;
 }
 
@@ -328,11 +336,12 @@ static int refused(const Op1fAsk* ask, const Op1fCard* card, const Op1fCardSlot*
 }
 
 static void enrol() {
-    u32 seen = op1f_cards.count > (u32)CARDS ? (u32)CARDS : op1f_cards.count;
+    op1f_cards_lists();                                                             // R20 (base 42)
+    u32 seen = op1f_cards_2.count > (u32)CARDS ? (u32)CARDS : op1f_cards_2.count;
     u32 n = 0, declared = 0;
     for (u32 i = 0; i < seen; ++i) {
         if (op1f_cards_verdict(i) != 0) continue;                                   // a card the base does not use
-        const Op1fCardSlot* slot = &op1f_cards.slots[i];
+        const Op1fCardSlot* slot = &op1f_cards_2.slots[i];
         const Op1fCard* card = slot->card;
         if (card->bytes < (u32)CARD_4_BYTES || card->level < 6u || card->asks == 0) continue;
         u32 asks = card->ask_count > (u32)OP1F_ASKS_MOST ? (u32)OP1F_ASKS_MOST : card->ask_count;
@@ -394,9 +403,12 @@ static void enrol() {
     }
     unit.count = n;
     u32 effects = op1f_effects_registered != 0 ? 1u : 0u;                           // R5: the effects' call after their effect
+    u32 waves = &op1f_lfos_waves != 0 && op1f_lfos_waves != 0 ? 1u : 0u;            // a wave's call, at the synth and the drum
     for (u32 p = 0; p < (u32)PLACES; ++p) counts[p] = at[p];
     BARRIER();                                                                      // the tables are whole before the words that say so
-    for (u32 p = 0; p < (u32)PLACES; ++p) op1f_stages_at[p] = at[p] + (p != 2u ? effects : 0u);
+    // A place's word: its stages, and one more where the effects unit is called after the effect: at 0, 1 and 3 once an
+    // effect of a pack is registered, at 0 and 1 once a wave is. Else base 46's.
+    for (u32 p = 0; p < (u32)PLACES; ++p) op1f_stages_at[p] = at[p] + ((p != 2u && effects) || (p < 2u && waves) ? 1u : 0u);
 }
 
 // ---------------------------------------------------------------- once a frame, on the display thread
@@ -415,7 +427,7 @@ static u32 divided(u32 n, u32 d) {
 }
 
 static const char* pack_name(u32 slot) {
-    return op1f_cards.slots[slot].card->name;
+    return op1f_cards_2.slots[slot].card->name;
 }
 
 extern "C" void op1f_stages_frame() OP1F_NAMED("op1f_stages_frame");

@@ -1,98 +1,116 @@
 # open-field
 
-Extra features for the OP-1 Field, added to the firmware that is already on your own unit.
+Custom firmware extensions for the Teenage Engineering OP-1 Field, patched onto the firmware image from your own device.
 
 ## Install
 
 **[Open the install page: lap0573.github.io/open-field](https://lap0573.github.io/open-field/)**
 
-The page runs in your browser and takes you through the install step by step. Afterwards, the same page adds and removes packs. Plug your OP-1 Field in and press **connect**. Use Chrome, or Edge on Windows ([what you need](#what-you-need)). Read [the guide](docs/guide.md) before your first install: it says what can go wrong and how to go back.
+The install page runs locally in your browser and walks you through installation step by step. Once installed, you can use the same page to add and remove packs. Connect your OP-1 Field over USB and click **connect**. Use Chrome (or Edge on Windows); see [What you need](#what-you-need) for platform requirements. Read [the guide](docs/guide.md) before installing so you know the risks and how to restore stock firmware.
 
-Want to write a pack of your own? Start with [A first pack](docs/first-pack.md).
+Want to write a pack? Start with [A first pack](docs/first-pack.md).
 
-**Unofficial.** This project is not made, endorsed or supported by Teenage Engineering, and it is not affiliated with them.
+**Unofficial.** This project is not created, endorsed, or supported by Teenage Engineering, and is not affiliated with them.
 
-**At your own risk.** Installing it changes the firmware of your unit. That is a risky process: a unit can end up unable to start for good ("bricked"), and installing it will void the warranty of your device. Whether to do it is your decision alone. Read [NOTICE.md](NOTICE.md) first.
+**At your own risk.** Installing open-field modifies your device's firmware. Firmware flashing carries real risk: an interrupted or failed write can permanently brick the device, and installing custom firmware voids your warranty. Read [NOTICE.md](NOTICE.md) before proceeding.
 
-**Status: open-field 0.21, for OS 1.7.3.** Read "What is proven and what is not" below before you rely on anything here.
+**Status: for OS 1.7.3.** The install page always puts the latest release on your unit; its number is in [builder/base-pack.json](builder/base-pack.json). See [What is tested and what is not](#what-is-tested-and-what-is-not) below before relying on this.
 
-## What it is
+## How it works
 
-- **A loader.** A small piece of our own code that is added, once, to the firmware file from your own unit. A page that runs in your browser does that: you give it your file, it gives you a new one, and nothing is uploaded anywhere. At every start the loader reads the pack files on the unit.
-- **The base** (`base.pack`). The shared pack every feature relies on: one file that every unit with open-field has. It is also what any pack can build on: a call every frame, pictures, a page with keys and knobs, folders and files.
-- **Packs.** Each feature is one file that you copy onto the unit like a sample. With the file there, the feature is there at the next start. Delete the file and the feature is gone.
+- **Loader.** A small piece of custom code patched once into the firmware image dumped from your OP-1 Field. The browser-based builder applies the patch locally—nothing is uploaded. On every boot, the loader scans and loads pack files from the device's storage.
+- **Base (`base.pack`).** A shared pack required by all other packs. It exposes the common API that packs build on: per-frame callbacks, custom SVG artwork, UI pages with key/knob input, disk folders and files, audio hooks, synths, effects, and settings.
+- **Packs.** Individual features packaged as standalone `.pack` files that you copy onto the device like samples. Add a pack to enable the feature on next boot; delete it to remove the feature.
 
-With open-field on the unit, the start screen reads `1.7.3 - open-field 0.21`: the main version, then open-field and the release of the base. On a unit on `1.7.3+1` it reads `1.7.3+1 - open-field 0.21`.
+When open-field is active, the boot screen displays the OS version followed by the release of your `base.pack`, for example `1.7.3 - open-field 0.33`. On a device running `1.7.3+1`, it displays `1.7.3+1 - open-field 0.33`.
 
-The install puts two things on the unit: the new firmware file and `base.pack`, from `builder/base.pack` beside the page. Packs come after. They are not kept in this repository: their authors publish them, and once open-field is on your unit, the install page's packs section adds and removes the packs of [the listing](docs/catalog.md), and with its **+** any pack file you have on your computer. You can also copy a pack file onto the unit yourself, in its disk mode ([the guide](docs/guide.md#adding-a-feature)). **A pack is a program that can read and write the files on your unit: take packs only from people you trust.** Holding the help key while you switch on starts the unit with no packs.
+The initial install puts two things on your OP-1 Field: the patched firmware image and `base.pack` (copied from `builder/base.pack`). Feature packs are installed afterward. They are not hosted in this repository—authors publish them in their own repositories, and once open-field is installed, you can install or remove listed packs directly from the install page's packs section ([the catalog](docs/catalog.md)), or load local `.pack` files using the **+** button. You can also copy `.pack` files manually in disk mode ([the guide](docs/guide.md#adding-a-feature)). **Packs execute native code with full access to your device's storage—only install packs from authors you trust.** Holding the **help** key while powering on boots the device without loading any packs.
 
-## What is not here, and never will be
+## What is not in this repository
 
-- **No firmware.** Not the original file, not a changed one, not an update package. Every owner builds from the file on their own unit.
-- **Nothing of Teenage Engineering's.** No code, picture, font or key of theirs. Where a screen of ours is a changed screen of the device, the feature file holds instructions only, and the unit puts the picture together from its own files each time it starts.
-- **No copy of a unit's storage, and no logs.**
+- **No firmware.** No stock firmware images, patched images, or update packages. Every user patches the firmware extracted from their own OP-1 Field.
+- **No Teenage Engineering assets.** No stock code, images, fonts, or signing keys. When a pack modifies a built-in screen, the pack ships declarative patch instructions and the device assembles the final SVG from its own built-in assets at runtime.
+- **No device storage dumps or logs.**
 
-A check that runs before every commit refuses a file that holds bytes of the firmware: [docs/checking.md](docs/checking.md).
+A pre-commit check rejects any file containing bytes from stock firmware; see [docs/checking.md](docs/checking.md).
 
-## Where to start
+## Documentation
 
-**To use it**
+**Users**
 
-- Install it: [the install page](https://lap0573.github.io/open-field/). Use it: [docs/guide.md](docs/guide.md).
-- See exactly what the loader and the base change in the firmware: [docs/changes.md](docs/changes.md). What a pack changes in the firmware is in that pack's own profile, beside its sources.
-- Build the loader, the base and the examples yourself from the sources: [docs/build.md](docs/build.md).
+- Install open-field: [the install page](https://lap0573.github.io/open-field/) and [docs/guide.md](docs/guide.md).
+- Inspect every firmware patch applied by the loader and base: [docs/changes.md](docs/changes.md). (Individual packs document their own patches in their profiles.)
+- Build the loader, base, and examples from source: [docs/build.md](docs/build.md).
 
-**To write a feature of your own**
+**Pack developers**
 
-1. [A first pack](docs/first-pack.md): build a small example, put it on your unit, read its lines in the log, change it.
-2. [The base](docs/base.md): what it offers a pack, level by level. A call every frame and pictures, a page with keys and knobs, folders and files and text, painting and pages that stack, a sequencer of your own, a place in the sound and working memory, values kept in tapes and sounds, an effect of your own, a synth engine of your own, the value as the sound plays it, a page that holds its picture, and rows of your own in the unit's lists of effects and LFOs. And what it does not offer yet.
-3. [Packs](docs/packs.md): what a pack file is, and what the loader does with it at every start.
-4. [Methods](docs/methods.md): how to find, check and use a place in your own firmware, for a feature that has to stand in it.
-5. [The firmware's functions our code uses](docs/firmware-interfaces.md): what each takes and gives back.
-6. [The listing](docs/catalog.md): how a pack of yours is offered to every owner on the install page.
+1. [A first pack](docs/first-pack.md): build a minimal example pack, install it, inspect its log output, and modify it.
+2. [The base](docs/base.md): API reference by level—per-frame callbacks, artwork, custom UI pages, filesystem access, text rendering, custom drawing and stacked pages, custom sequencers, audio hooks and working memory, persistent tape/patch values, custom effects, custom synth engines, live modulated parameter values, held/partial-redraw pages, effect/LFO layers, LFO layer waves, sample dropping, and drum engines.
+3. [Packs](docs/packs.md): pack file format and boot-time loader behavior.
+4. [Methods](docs/methods.md): how to locate, verify, and hook firmware addresses in your own firmware image.
+5. [Firmware interfaces](docs/firmware-interfaces.md): signatures and calling conventions for stock firmware functions called by open-field.
+6. [The catalog](docs/catalog.md): how to list your pack on the install page.
 
-**To send a change in**: [CONTRIBUTING.md](CONTRIBUTING.md). **If you are a coding assistant**: [AGENTS.md](AGENTS.md).
+**Contributing**: [CONTRIBUTING.md](CONTRIBUTING.md). **Coding assistants**: [AGENTS.md](AGENTS.md).
 
 ## What you need
 
-- An OP-1 Field with the original **OS 1.7.3** and bootloader **1000.1.1**, or **1000.2.0** (one install reported, see below). Other versions are refused: every address in this project belongs to that one firmware file. The start screen shows `1.7.3`, or `1.7.3+1` on a unit that is already on that version, and such a unit can use the page. That label is the unit's version record, not the firmware file's, so it does not decide: the install page holds your file to the original's SHA-256 and refuses any other.
-- A USB cable and a computer: Windows with Chrome or Edge, a Mac with Chrome, or Linux with a Chromium browser that has folder access. A Mac and Linux need a few small things more ([the guide](docs/guide.md#what-you-need)).
+- An OP-1 Field running stock **OS 1.7.3** with bootloader **1000.1.1**, or **1000.2.0** (one install reported; see below). Other OS versions are rejected because all firmware addresses in this project target OS 1.7.3. The boot screen shows `1.7.3`, or `1.7.3+1` on units updated to that version; both are accepted because the installer verifies the SHA-256 of your extracted firmware image rather than relying on the version string.
+- A data-capable USB cable and a computer: Windows with Chrome or Edge, macOS with Chrome, or Linux with a Chromium-based browser supporting the File System Access API. macOS and Linux require a few additional tools ([the guide](docs/guide.md#what-you-need)).
 
-**A unit still on OS 1.7.0** is updated first, with Teenage Engineering's own official update, to OS 1.7.3 or `1.7.3+1`, and then uses the install page. `1.7.3+1` comes with a new bootloader, 1000.2.0, that is more locked down and doesn't let the unit go back to an older OS version: updating to it is at your own risk ([the guide](docs/guide.md), "A unit on OS 1.7.0").
+**Units still on OS 1.7.0** must first be updated to OS 1.7.3 or `1.7.3+1` using Teenage Engineering's official update, and then patched via the install page. Note that `1.7.3+1` ships with bootloader 1000.2.0, which is more restrictive and prevents downgrading to older OS versions; updating to it is at your own risk ([the guide](docs/guide.md#a-unit-on-os-170)).
 
-**A unit on a later OS version than 1.7.3 cannot use this yet** (`1.7.3+1` does not count as one: such a unit can use the install page, see above). The builder takes only the OS 1.7.3 file, which such a unit does not hold, and whether such a unit can be brought back to OS 1.7.3 is not known. Do not update a unit in the hope of going back. Support for a later version is work that has not been done ([methods](docs/methods.md), "Moving the work to another firmware version").
+**Units on a later OS version than 1.7.3 are not supported yet** (`1.7.3+1` is an exception and is supported, as noted above). The builder only accepts the OS 1.7.3 firmware image, and it is unknown whether newer OS versions can be downgraded to 1.7.3. Do not upgrade expecting to downgrade later. Porting to newer firmware versions has not been done yet ([docs/methods.md](docs/methods.md), "Moving the work to another firmware version").
 
-**An official update of the device replaces open-field.** It writes the maker's firmware over the one with our loader in it. The unit is then on the original firmware of the new version, and open-field is gone from it. Pack files that are still on the disk do nothing without the loader. If you want to keep open-field, do not update.
+**Installing an official update overwrites open-field.** Official firmware updates replace the patched firmware with stock firmware, removing the loader. Any `.pack` files remaining on disk become inert without the loader. Do not run official updates if you want to keep open-field.
 
-## What is proven and what is not
+## What is tested and what is not
 
-- The install without any key has been made on several units, by their owners, from Windows computers, with bootloader 1000.1.1.
-- One install from Linux, with bootloader 1000.1.1 (2026-11-19), and one from a Mac, with 1000.2.0 (2026-11-20), were reported, both on open-field 0.3 with earlier forms of the helper. The base and packs of 0.21 and the helper as it is now have not been tried on 1000.2.0, a Mac or Linux, and the way back has not been tried there either. Windows with 1000.2.0 has not been tried.
-- For 1000.2.0, three numbers of the page's placement are the contributor's reading of that bootloader. The rest of the calculation is 1000.1.1's, assumed for 1000.2.0. The contributor reported that the one write landed. The maintainer has not read that bootloader or tried a unit with it.
-- A write that is interrupted can leave the unit unable to start. The guide says how to keep that risk small and what the way back is. The way back from a unit that does not start has **not** been rehearsed.
-- The loader and the base have been used on several units, on the maintainer's for weeks. The example packs have run on the maintainer's unit, `crush`, `ping`, `pluck` and `fold` in their first version, which drew their values as set rather than as the sound plays them. The base of this release, base 39, has run on the maintainer's unit beside other packs and a test pack of the maintainer's with an engine of its own: a cut lifted from the tape went into the sample of that engine's sound, from a track of the tape and, with `8 tracks` on, from track 5, also while the tape played; the unit's own drop into its sampler worked as before beside it, and after a restart the cut was still there. Base 38 before it ran beside a test pack that paints over its own page: the install question stayed whole over that page, and an effect switched off for its cost played again after a pick, on a sound and on a wagon of `fx train`. Base 37 ran with `lfo` 12 riding its LFO layers on a synth sound and a drum sound. What the bases added after base 32 (a page that holds its picture, its changed parts drawn again, the logs in the disk mode, layers) was each tried on that unit, with test packs of the maintainer's where a pack was needed. Base 32's settings were tried with two test packs that add settings: they showed in KEYBOARD, SYSTEM, MIDI and PACKS, changed with the knobs, and came back after a restart.
+- **Windows + bootloader 1000.1.1**: key-free installation has succeeded on multiple units.
+- **Linux / macOS / bootloader 1000.2.0**: one install was reported on Linux with bootloader 1000.1.1 (2026-11-19), and one on macOS with bootloader 1000.2.0 (2026-11-20), both on open-field 0.3 with earlier versions of the helper script. Later releases and the current helper have not been tested on bootloader 1000.2.0, macOS, or Linux, and restoring stock firmware has not been tested on those configurations either. Windows with bootloader 1000.2.0 has not been tested.
+- **Bootloader 1000.2.0 placement**: three placement constants come from a contributor's analysis of bootloader 1000.2.0; the rest of the calculation assumes 1000.1.1 behavior. The contributor reported one successful flash. The maintainer has not analyzed bootloader 1000.2.0 or tested it on hardware.
+- **Recovery from a failed flash**: an interrupted write can prevent the unit from booting. [The guide](docs/guide.md) explains how to minimize that risk and documents the recovery path, but recovery from a non-booting unit has **not** been tested on hardware.
+- **Loader N2 (current default)**: tested on the maintainer's unit since 2026-11-26, flashed via the bootloader menu after a fresh disk scan. Verified with 48 pack files totaling 7.9 MB, freeing 1,920 KiB more firmware RAM than N1, with help-key safe boot working and no errors in the log, followed by base 42 with seven packs. So far, N2 has only been tested on that single unit.
+- **Loader N1 and the base**: N1 and earlier base versions have run on multiple units (and on the maintainer's unit for weeks). All example packs have been tested on the maintainer's unit (`crush`, `ping`, `pluck`, and `fold` in their v1 releases, before live modulated parameter display was added).
+- **Recent base releases (maintainer's unit)**, newest first:
+  - **Base 51 (release 0.33)**: tested with 19 packs and a test pack that starts every note 50 cents flat with `op1f_note_on_at`: three notes played, and the test pack's log counted all three at -50 cents, clean logs.
+  - **Base 50 (release 0.32)**: tested with 15 packs, among them a drum test pack for a contributor's drum kit fix, then with a test pack that uses up the OS heap: the base topped the heap up from spare memory, and the low-memory warning showed and went away. Clean logs. Changing the kit by a MIDI program change was not checked.
+  - **Base 49 (release 0.31)**: tested with test packs offering 144 effects: 128 registered and the rest left aside, test effects ran on a synth sound and on the master, clean logs.
+  - **Base 48 (release 0.30)**: tested on a unit holding more than 500 user sounds: with `more sounds` on, engine packs added their own sounds; with it off, the stock limit held. Clean logs.
+  - **Base 47 (release 0.29)**: tested with test packs offering 144 drum engines: 128 registered and the rest left aside, two drum sounds each on its own pack engine with its own page, kept across a reboot, clean logs.
+  - **Base 46 (release 0.28)**: tested with test packs adding 136 synth engines to the other packs' own: 128 registered and the rest left aside, the last one picked, played and kept across a reboot, clean logs.
+  - **Base 45 (release 0.27)**: tested with 13 packs: a pack effect's page opened from a tap on the master's `fx train`, clean logs.
+  - **Base 44 (release 0.26)**: tested with 13 packs: `crush` on an `fx train` wagon showed its own page, clean logs.
+  - **Base 43**: tested under N2 alongside seven packs and a drum-engine test pack (nine packs total). Confirmed drum engine selection in the drum list, custom T1 page, lifting a tape clip into the drum sound's sample, persistence across reboot, and clean logs.
+  - **Base 42**: tested under N2 with seven packs; opened an `fx train` synth page and played notes across two boots with clean logs.
+  - **Base 41**: tested with two memory-allocation test packs (31 allocations from spare memory including a 32 MiB block, one heap allocation, zero-initialization and readback verified, and intentional refusal case confirmed).
+  - **Base 40**: verified `hello 04` reporting N1 limits.
+  - **Base 39**: tested lifting tape clips into a custom synth engine's sample (including track 5 with `8 tracks` active and while playing), verified stock sampler drop still worked, and verified persistence across reboot.
+  - **Base 38**: verified install confirmation popup remained intact over custom-painted pages, and CPU-throttled effects resumed playing after reselection (on sounds and `fx train` wagons).
+  - **Base 37**: tested `lfo` 12 LFO layers on synth and drum sounds.
+  - **Bases 32–36**: held pages, partial redraws, disk-mode log access, layers, and custom settings (KEYBOARD, SYSTEM, MIDI, and PACKS menus, knob edits, and persistence across reboot) were each verified on the maintainer's unit with test packs where needed.
 
-## What is in this repository
+## Repository layout
 
-| Folder | What |
+| Folder | Contents |
 | --- | --- |
-| `builder/` | The page that guides an install, the builder, and `base.pack`, which the page puts on the unit. They run in the browser from these files. |
-| `catalog/` | The listing of packs: what the install page will offer. |
-| `.github/` | The checks a host runs on every change, the templates for a report and for a change, and the publishing of the install page on the host's pages. |
-| `module/` | The sources of the loader and of the base, and the headers a pack includes: C++ and assembly for the Blackfin processor. |
-| `packs/` | The recipe of `base.pack`: what it is built from. And the kept size and SHA-256 of what this repository builds. |
-| `examples/` | Small packs that build, as models for one of your own: `wink`, `yoyo`, `list`, `sketch`, `echo`, `dub`, `crush`, `ping`, `pluck` and `fold`, one or two for each level of the base, and `trampolines`, which changes places of the firmware. |
-| `pictures/` | The base's instructions by which the unit puts its screens together. |
-| `profiles/` | Where the firmware is changed: addresses, lengths and checksums. No bytes of the firmware. |
-| `linker/` | The linker scripts. |
-| `tools/` | The build tools, the tools for reading your own firmware file, and the check before a commit. |
-| `hooks/` | The hook that runs that check. |
-| `docs/` | The guide, the change list, how to build, how the check works, and the pages for those who write a pack. |
+| `builder/` | Browser-based installer, firmware patcher, helper scripts, loader binaries/manifests, and the released `base.pack`. |
+| `catalog/` | Pack catalog consumed by the install page. |
+| `.github/` | CI workflows, issue/PR templates, and GitHub Pages deployment for the install page. |
+| `module/` | Blackfin C++ and assembly source code for the loader and base, plus public headers for pack developers. |
+| `packs/` | Build recipe for `base.pack` and expected build sizes/hashes (`packs/built.json`). |
+| `examples/` | Reference packs covering every base level (`wink`, `yoyo`, `list`, `sketch`, `echo`, `dub`, `crush`, `ping`, `pluck`, `fold`) plus `trampolines` for direct firmware hooks. |
+| `pictures/` | Declarative SVG patch instructions used by the base to build its UI screens on-device. |
+| `profiles/` | Firmware patch maps (addresses, lengths, and CRC-32 checksums—no firmware bytes). |
+| `linker/` | Linker scripts. |
+| `tools/` | Build scripts, firmware inspection/disassembly tools, and pre-commit verification tools. |
+| `hooks/` | Git pre-commit hook enforcing the no-firmware check. |
+| `docs/` | User guide, generated patch/interface lists, build instructions, and pack developer documentation. |
 
-## Licence
+## License
 
 MIT: [LICENSE](LICENSE).
 
 ## Credits
 
-Parts of two other projects are reused here under their own licences, which are MIT too, and this project learnt its way of working from them. [THIRD-PARTY.md](THIRD-PARTY.md) names what was taken and what was learnt.
+This project reuses MIT-licensed code and builds on ideas from two other projects. See [THIRD-PARTY.md](THIRD-PARTY.md) for details.

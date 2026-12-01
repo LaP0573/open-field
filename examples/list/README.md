@@ -1,37 +1,37 @@
-# The example pack: list
+# Example pack: list
 
-The example of level 3 of the base: a folder of its own on the unit's disk, shown to the computer in the disk mode, files read and written there, and words on its page. It changes no place of the firmware and names no address of it. [The base](../../docs/base.md), "Level 3: folders, files and text", says what level 3 offers.
+The level 3 example for the base: a dedicated folder on the unit's disk exposed in USB disk mode, file I/O in that folder, and text rendering on a custom page. It does not patch the firmware or reference any firmware addresses. [The base](../../docs/base.md), "Level 3: folders, files and text", describes what level 3 provides.
 
-**Its folder.** The card lists one folder, `list`. The base makes it on the unit's disk as `user/pf/list/` and shows it in the disk mode, beside `packs`, `fx` and `lfo`. Copy files into it from the computer, or delete them there.
+**Folder.** The card declares one folder, `list`. The base creates `user/pf/list/` on the unit's disk and exposes it in disk mode alongside `packs`, `fx`, and `lfo`. You can copy files into it or delete them from a computer.
 
-**To see it**: with `list.pack` and `base.pack` in `packs`, hold **shift** and press the **help** key, in any mode. Its page opens: a folder sign, the title `list: 3 files` (with `, 1 to 7` behind it when there are more than seven), and the names of up to seven files of the folder, in the firmware's own letters.
+**To see it**: with `list.pack` and `base.pack` in `packs`, hold **shift** and press the **help** key in any mode. Its page opens with a folder icon, the title `list: 3 files` (followed by `, 1 to 7` when there are more than seven entries), and up to seven filenames rendered in the firmware's font.
 
-| On its page | What happens |
+| On its page | Action |
 | --- | --- |
-| Turn the blue knob | The names scroll, a row a step |
-| Shift and the help key | The page closes |
-| A mode key | The page closes, and the mode's own screen comes back |
+| Turn the blue knob | Scrolls the list one row per step |
+| Shift + help key | Closes the page |
+| Any mode key | Closes the page and returns to that mode's screen |
 
-**When the page closes**, the pack writes `list.txt` into the same folder: the folder's path and the names it showed, one a line. It writes at the first close of a start, and later only when the names changed. While the disk mode is open it waits, and writes when the disk mode has closed. So the computer finds a file the pack made at the next disk mode. The first close writes `list.txt` into the folder, which changes the names, so the second close writes again.
+**On page close**, the pack writes `list.txt` into the same folder with the folder path and the displayed filenames, one per line. It writes on the first close after boot, and after that only when the file list has changed. If disk mode is open, it waits and writes once disk mode closes, so the computer sees the new file on the next disk-mode connection. Because the first close creates `list.txt` inside the folder, the directory listing changes and the second close writes once more.
 
-With `list.pack` on the unit, shift and the help key are the pack's, and no longer do what the firmware does with them.
+With `list.pack` installed, shift + help is handled by the pack instead of its stock firmware action.
 
-| File | What it is |
+| File | Purpose |
 | --- | --- |
-| `recipe.json` | The pack's name and version, its sources, its picture, and its card: level 3, the frame function `list_frame`, its pictures, the input function `list_input`, and one folder, `{}`: named after the pack, at the place of its name, shown |
-| `list.cpp` | The input function, which takes the page's keys and the blue knob while the page is shown, and the frame function, which reads the folder when the page opens and when the disk mode closes under it, sets the page's words, and writes `list.txt` |
-| `list_card.s` | The card and its list of folders, made from the recipe by `tools/pack_build.py card`. Do not edit it |
-| `list_pictures.s` | The directory of its pictures, made from the recipe by `tools/pack_build.py pictures`. Do not edit it |
-| `list.svg.make` | The instructions for its picture: the head and the last tag of the unit's own tempo screen, by reference, around a drawing of ours with eight placeholders for the words, `list_title` and `list_row1` to `list_row7` |
+| `recipe.json` | Pack name, version, source files, picture, and card: level 3, frame callback `list_frame`, pictures, input callback `list_input`, and one visible folder `{}` (named after the pack and mounted under that name) |
+| `list.cpp` | Input callback (handles page keys and the blue knob while the page is open) and frame callback (reads the folder when the page opens or when disk mode closes underneath it, updates the text nodes, and writes `list.txt`) |
+| `list_card.s` | Pack card and folder list generated from `recipe.json` by `tools/pack_build.py card` (do not edit) |
+| `list_pictures.s` | Picture directory generated from `recipe.json` by `tools/pack_build.py pictures` (do not edit) |
+| `list.svg.make` | Picture recipe: references the header and closing tag of the built-in tempo screen around custom SVG elements with eight text placeholders (`list_title` and `list_row1` through `list_row7`) |
 
-It uses the base's helpers `op1f_picture`, `op1f_text`, `op1f_list`, `op1f_path`, `op1f_write`, `op1f_page_open`, `op1f_page_close` and `op1f_log`, and needs the mark `op1f_level_3`. The page shows the first 64 names of the folder.
+It calls the base helpers `op1f_picture`, `op1f_text`, `op1f_list`, `op1f_path`, `op1f_write`, `op1f_page_open`, `op1f_page_close`, and `op1f_log`, and requires the `op1f_level_3` capability symbol. The page lists up to the first 64 entries in the folder.
 
-Build it, from the top of the repository, into a file that is not there yet (the tool overwrites nothing):
+Build it from the repository root into a new output file (the tool will not overwrite existing files):
 
 ```bash
 python -I tools/pack_build.py build3 --recipe examples/list/recipe.json --profile profiles/op1f-1.7.3.json --out out/list.pack
 ```
 
-`python -I tools/build_all.py` builds it too, into `out/examples/`, and holds it to the size and SHA-256 kept in `packs/built.json`.
+`python -I tools/build_all.py` also builds it into `out/examples/` and verifies it against the expected size and SHA-256 in `packs/built.json`.
 
-When `list.pack` is deleted, its folder `user/pf/list/` stays on the disk and is read by nothing. Delete it in the bootloader's drive mode if you no longer want it.
+Deleting `list.pack` leaves `user/pf/list/` on disk, unused. Remove it in bootloader drive mode if you no longer need it.

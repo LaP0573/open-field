@@ -1,28 +1,28 @@
-# Level 8: an effect of your own, in the unit's own lists
+# Level 8: custom effects
 
-Level 8 lets your pack add an effect to the unit's own lists of effects, for every synth and drum sound and for the master. You pick it there the way you pick `delay` or `punch`. The unit's own key switches it on and off, T3 shows its page, the four knobs turn its values, the LFOs move them, and saving the sound keeps it. Your pack changes no place of the firmware for any of that.
+Level 8 lets your pack register an effect in the OP-1 Field's built-in effect lists for synth patches, drum patches, and the master bus. You select it just like `delay` or `punch`. The built-in toggle key turns it on and off, T3 opens its page, the four knobs adjust its parameters, LFOs modulate them, and saving a patch preserves it—without your pack patching the firmware directly.
 
-Level 8 also keeps one list of every effect the packs on the unit have added, and lets any pack run one of them inside its own sound work. A chain of effects can offer yours on each of its links, a mixer lane beside its other choices. Our own `fx train` does exactly that with its wagons.
+Level 8 also maintains a registry of all pack-provided effects and lets any pack run them inside its own audio processing. An effect chain can offer your effect on each slot, or a mixer lane can list it alongside its other choices; `fx train` uses this interface for its wagons.
 
-The words of the interface are in the header `module/build_r6e_card.h`. Where this page and the header disagree, the header is right.
+The API definitions are in `module/build_r6e_card.h`. If this document and the header disagree, the header is authoritative.
 
 ## The two examples: `ping` and `crush`
 
-[`ping`](../examples/ping/README.md) is an echo in time with the tempo that bounces left and right. It stands on `delay`, takes a megabyte of working memory for each place it plays at, and lets its echoes ring out after you switch it off.
+[`ping`](../examples/ping/README.md) is a tempo-synced ping-pong echo. It rides on `delay`, allocates 1 MiB of working memory per instance, and lets its echoes ring out after being switched off.
 
-[`crush`](../examples/crush/README.md) makes a sound rougher: fewer bits and a lower sample rate. It stands on `punch`, needs no memory and keeps nothing from one block to the next.
+[`crush`](../examples/crush/README.md) reduces bit depth and sample rate. It rides on `punch`, requires no working memory, and keeps no state between blocks.
 
-To hear them, with `base.pack`, `crush.pack` and `ping.pack` in `packs`:
+To try them, place `base.pack`, `crush.pack`, and `ping.pack` in `packs`:
 
-- **On a synth sound**: hold **shift** and press **T3**, and pick `crush`. The list is sorted by name, so it's near the top, just before `cwo`. Play: it's rougher. Press **T3** to see its page.
-- **On the master**: on the mixer, open the master effect's list as always and pick `ping`, between `phone` and `punch`. Everything you play now echoes on the beat. **T3** on the mixer shows its page.
-- Switch `ping` off with the unit's own key on its page and the last echoes ring out.
+- **On a synth patch**: hold **shift** + **T3** and select `crush`. The list is sorted alphabetically, so it appears near the top, just before `cwo`. Play a note to hear the effect, and press **T3** to view its page.
+- **On the master bus**: on the mixer, open the master effect list as usual and select `ping`, between `phone` and `punch`. All audio now echoes in time with the beat. Press **T3** on the mixer to view its page.
+- Toggle `ping` off on its page and the remaining echoes ring out naturally.
 
-Neither example takes a key or a knob. The unit turns their values, and their pages show where the values are as the sound plays them. That last part is [level 10](level-10.md), which is why both cards say level 10. The code quoted below is theirs.
+Neither example handles keys or knobs directly. The firmware adjusts their parameters, and their pages display the live values as played. Reading modulated values requires [level 10](level-10.md), which is why both cards target level 10. The code snippets below come from these examples.
 
 ## The ask
 
-A card that adds an effect says level 8 or later and has one ask of the kind `effect` for each effect. Its source makes the level's mark a name your pack needs, `op1f_level_8` for a card of level 8, so on an older base the loader leaves your pack out and says which mark was missing. As with every kind, the pack tool writes the table from the recipe and refuses what the base would leave aside. This is `ping`'s:
+A card that adds an effect targets level 8 or later and includes one `effect` ask per effect. Its generated source references the capability symbol `op1f_level_8` (for a level 8 card), so on an older base the loader skips the pack and logs the missing symbol. As with other ask kinds, the pack tool generates the descriptor table from the recipe and rejects configurations the base would ignore. Here is `ping`'s ask:
 
 ```json
 "asks": [
@@ -40,81 +40,81 @@ A card that adds an effect says level 8 or later and has one ask of the kind `ef
 ]
 ```
 
-The table the tool writes is an `Op1fEffect`:
+The tool generates an `Op1fEffect` struct:
 
-| In the recipe | In the table | What it is |
+| In the recipe | In the table | Description |
 | --- | --- | --- |
-| `name` | `head.name` | What the lists show. 1 to 15 characters of `a`-`z`, `0`-`9`, space, `-` and `_` |
-| `mono`, `tails` | `head.flags` | `OP1F_EFFECT_MONO`, `OP1F_EFFECT_TAILS` (below) |
-| `shown` | `head.shown` | Told when your page comes onto the screen and goes (below). May be null |
-| `rides` | `rides` | The unit's own effect yours stands on (below) |
-| `cycles` | `cycles` | What one call of `process` takes at most, 1 to 84,000 |
-| `state_bytes`, `state_align` | the same | The working memory one place needs, 0 to 8 MiB, and its alignment, a power of two from 4 to 4,096 |
-| `process` | `process` | The effect itself, once a block, on the audio thread |
-| `reset` | `reset` | Clears your memory for a place, on the display thread. May be null |
-| `params` | `count`, `params` | One to four values, one on each knob |
+| `name` | `head.name` | Display name in the effect lists. 1 to 15 characters from `a`-`z`, `0`-`9`, space, `-`, and `_` |
+| `mono`, `tails` | `head.flags` | `OP1F_EFFECT_MONO`, `OP1F_EFFECT_TAILS` (see below) |
+| `shown` | `head.shown` | Callback invoked when the page enters or leaves the screen (see below). May be null |
+| `rides` | `rides` | Built-in effect that your effect rides on (see below) |
+| `cycles` | `cycles` | Maximum CPU cycles per `process` call, 1 to 84,000 |
+| `state_bytes`, `state_align` | `state_bytes`, `state_align` | Working memory per instance, 0 to 8 MiB, and alignment (power of two from 4 to 4,096) |
+| `process` | `process` | DSP callback, invoked once per block on the audio thread |
+| `reset` | `reset` | Clears instance memory on the display thread. May be null |
+| `params` | `count`, `params` | 1 to 4 parameters, mapped to the four knobs |
 
-**The name.** Not one of the unit's own eleven: `delay`, `grid`, `punch`, `phone`, `spring`, `mother`, `nitro`, `cwo`, `vocoder`, `terminal`, `fazer`. **Where two packs ask for the same name, the earlier file keeps it**, in the order of the files' names, and the later ask is left aside with a line. Your pack still runs without it. Sixteen effects of packs in all. The seventeenth is left aside.
+**Name constraints.** The name cannot match any of the eleven built-in effects: `delay`, `grid`, `punch`, `phone`, `spring`, `mother`, `nitro`, `cwo`, `vocoder`, `terminal`, `fazer`. **If two packs register the same name, the pack whose filename sorts earlier keeps it**, and the later ask is ignored with a log message; the rest of that pack still runs. Up to 128 pack effects can be registered in total; the 129th and beyond are ignored. Before base 49 the limit was 16.
 
-**Where it shows.** The unit sorts its lists of effects by name, so yours stands among the unit's own where its name falls, not at the end: `crush` before `cwo`, `ping` between `phone` and `punch`. The base gives each effect a number from 15 up (the unit's own are below), in the order of the files' names and then of each card's asks, at every start. So a pack that keeps a choice of effect keeps its name, never its number.
+**List order and numbering.** The firmware sorts effect lists alphabetically by name, so pack effects appear interspersed with built-in ones (`crush` before `cwo`, `ping` between `phone` and `punch`). At each boot, the base assigns each pack effect an ID starting at 15 (built-in effects use lower IDs), ordered by pack filename and then ask order within each card. Any pack that persists an effect selection must store its name, never its numeric ID.
 
 ## What your effect stands on
 
-Every effect of a pack stands on one of eight of the unit's own: `delay`, `grid`, `punch`, `phone`, `spring`, `nitro`, `cwo` or `terminal`. That one is what the unit keeps in the sound's file: its name, its four knobs, each inside that effect's own range, and **switched off**. The base keeps which pack's effect plays there and whether it's on, beside the sound in its preset and for each slot in a small file of its own.
+Every pack effect rides on one of eight built-in effects: `delay`, `grid`, `punch`, `phone`, `spring`, `nitro`, `cwo`, or `terminal`. That stock effect is what the firmware saves in patch files: its name, its four knob values (within that stock effect's ranges), and **bypassed (off)**. The base separately records which pack effect is assigned and whether it is enabled, storing this alongside presets and in a small dedicated state file for each slot.
 
-That choice does three things you'll notice:
+This choice has three noticeable consequences:
 
-- **Your values move the way that effect's knobs move.** The base maps each knob's whole travel onto your value's range, both ways, but the travel, the steps a turn makes and what an LFO does to the knob are that effect's.
-- **On a unit without your pack, a sound saved with your effect plays dry.** So does the master. The effect list opens on the effect yours stands on, T3 shows that effect's page with the knobs where yours left them and the effect switched off, and T3 again switches it on. That's the same on the original firmware.
-- **With open-field and without your pack** it's the same, and the log says so once a start: `effect: synth 3 rides 'crush', whose pack is not here: the sound plays dry`. Nothing is forgotten. When your pack comes back, the sound plays your effect again.
+- **Parameter feel and modulation match the underlying stock effect.** The base maps each knob's full travel bidirectionally onto your parameter range, while knob resolution, step sizes, and LFO scaling follow the stock effect.
+- **Without your pack installed, saved patches play dry.** The same applies to the master bus. Opening the effect list highlights the underlying stock effect, T3 shows that stock effect's page with the knobs in their saved positions and the effect bypassed, and pressing T3 again turns the stock effect on. Behavior on stock firmware is identical.
+- **With open-field installed but your pack absent**, behavior is the same, and the base logs once per boot: `effect: synth 3 rides 'crush', whose pack is not here: the sound plays dry`. Nothing is lost; reinstalling your pack restores the effect automatically.
 
-Pick the effect nearest yours in character. `ping` stands on `delay`, `crush` on `punch`.
+Choose the stock effect closest in character to yours (`ping` rides on `delay`, `crush` on `punch`).
 
 ## The values
 
-One to four values. Value 1 is turned by the **blue** knob, 2 by the **second**, 3 by the **third**, 4 by the **red** one, as with the unit's own effects.
+Each effect defines 1 to 4 parameters. Parameter 1 maps to the **blue** knob, 2 to the **second**, 3 to the **third**, and 4 to the **red** knob, matching the built-in effects.
 
-| Field | What |
+| Field | Description |
 | --- | --- |
-| `name` | What the LFO pages and your page show for it: 1 to 15 characters of `a`-`z`, `0`-`9`, space, `-` and `_` |
-| `low`, `high` | Its range in your own numbers: `low` below `high`, at most 65,535 apart. Negative numbers are fine |
-| `start` | Its value when the owner picks your effect, inside the range |
+| `name` | Label shown on LFO pages and your effect page: 1 to 15 characters from `a`-`z`, `0`-`9`, space, `-`, and `_` |
+| `low`, `high` | Integer range in your own units: `low` < `high`, span at most 65,535. Negative values are allowed |
+| `start` | Default value when the effect is selected, within `[low, high]` |
 
-Your `process` gets the values in your own numbers, as the knobs, the LFOs and the random key left them for that block. You never see the knob itself.
+`process` receives parameter values already scaled to your declared ranges, incorporating knob positions, LFO modulation, and the random key for that block. You never handle raw knob words directly.
 
-**Anything you keep beyond four values** (a mode, a pattern, a switch) is a value of [level 7](level-7.md): a member of your own with the sound. For the master, a card of level 8 or later may keep a level 7 value there too, with `"master"` in the key's `files` (`OP1F_KEEP_MASTER`). It's kept in the base's own store, since the unit keeps no file of the master's that a pack may write in.
+**Extra state beyond four parameters** (modes, patterns, toggles) can be stored using [level 7](level-7.md) key-value persistence attached to the patch. For the master bus, cards at level 8 or later can also store level 7 values by including `"master"` in the key's `files` (`OP1F_KEEP_MASTER`). Because the firmware does not provide a writable master file for packs, the base keeps these values in its own store.
 
 ## What `process` is handed
 
-`process` is called once a block of 64 frames, where the unit runs its own effect: on the sound that plays, or on the unit's sum for the master. It's handed an `Op1fEffectBlock`:
+`process` is called once per 64-frame block where the firmware runs its built-in effect: on the active synth or drum patch, or on the master bus. It receives an `Op1fEffectBlock`:
 
-| Field | What it is |
+| Field | Description |
 | --- | --- |
-| `bytes` | 44 at level 8. A later base may hand more, so read what you know |
-| `place` | Where it plays now: 0 to 7 a synth sound's slot, `OP1F_PLACE_DRUM` (8) plus the slot for a drum sound, `OP1F_PLACE_MASTER` (16) for the master, `OP1F_PLACE_HOSTED` (32) plus a place of another pack's when that pack runs your effect (below) |
+| `bytes` | Struct size: 44 at level 8. Newer bases may pass a larger struct, so only read fields you know |
+| `place` | Instance location: 0–7 for synth slots, `OP1F_PLACE_DRUM` (8) + slot for drum slots, `OP1F_PLACE_MASTER` (16) for the master bus, or `OP1F_PLACE_HOSTED` (32) + host slot when another pack runs your effect (see below) |
 | `frames` | 64 |
-| `left`, `right` | The two buffers, signed 32-bit words, Q1.31 as at [level 6](level-6.md). Change them in place and hold every sum at full scale |
-| `values` | Your values in your own numbers, `count` of them |
-| `on` | 1. It's 0 only for an effect with `OP1F_EFFECT_TAILS` while the place's effect is switched off |
-| `fresh` | 1 at the first block after the place's effect was made anew: picked, a sound loaded, another slot played, the unit started. Or, inside another pack, when that pack says so |
-| `period` | A 96th of a beat in frames, times 2^18, as at level 6: a sixteenth note is `((period >> 6) × 24) >> 12` frames |
-| `playing` | Not 0 while the tape plays |
-| `state` | Your working memory for this place, or 0 when you asked none |
+| `left`, `right` | Stereo buffers of signed 32-bit Q1.31 samples (same format as [level 6](level-6.md)). Modify in place and saturate every sum to full scale |
+| `values` | Array of `count` parameter values in your declared ranges |
+| `on` | `1` when active; `0` only for effects with `OP1F_EFFECT_TAILS` while bypassed |
+| `fresh` | `1` on the first block after the instance is initialized (effect selected, patch loaded, slot switched, or boot), or when a host pack sets it |
+| `period` | Duration of 1/96 of a beat in frames, scaled by 2^18 (same as level 6): a 16th note is `((period >> 6) × 24) >> 12` frames |
+| `playing` | Non-zero while tape playback is running |
+| `state` | Pointer to this instance's working memory, or `0` if `state_bytes` is 0 |
 
-The block lives for the call only. Never keep it, or the buffers' addresses.
+The block struct is valid only for the duration of the call. Never store pointers to the struct, its audio buffers, or `state`: your memory is yours only while the base hands it to you, in `process` and in `reset`. From base 47 it goes to another effect once no slot plays yours.
 
-**The rules on the audio thread are level 6's, whole.** Nothing allocated, no file, no waiting, no line in the log, nothing of the firmware's. No division by a number that isn't a power of two, no 64-bit multiply, no floating point. **Hold every sum at full scale.** At most 1 KiB of stack (`OP1F_STAGE_STACK_MOST`), so a delay line lives in your working memory, never in a local. Of the base's helpers, `process` may call `op1f_memory`, `op1f_stage`, `op1f_mask`, `op1f_unmask` and `op1f_rack_run`. Count what you want to say and say it from your frame function.
+**Audio-thread rules match level 6 in full.** Do not allocate memory, access files, block, log, or call firmware functions. Avoid non-power-of-two integer division, 64-bit multiplication, and floating-point arithmetic. **Saturate every sum to full scale.** Stack usage is capped at 1 KiB (`OP1F_STAGE_STACK_MOST`), so store delay lines in `state`, never on the stack. Among base helpers, `process` may call only `op1f_memory`, `op1f_stage`, `op1f_mask`, `op1f_unmask`, and `op1f_rack_run`. To log diagnostic events, increment counters in `process` and log them from your frame function.
 
-**One effect, many places.** Your effect may be on five sounds and the master at once. Only one sound plays at a time, so at most two places run together: the sound that plays and the master. When the owner plays another sound that has your effect, the effect is made anew there and `fresh` says so, as with the unit's own. A tail doesn't cross from one sound to the next.
+**Multiple instances.** Your effect can be assigned to several patches and the master bus simultaneously. Because only one synth or drum patch plays at a time, at most two built-in slots run concurrently: the active patch and the master bus. Switching to another patch that uses your effect reinitializes the patch instance and sets `fresh = 1`, matching built-in effects; tails do not carry over between patches.
 
 ## Two flags
 
-**`"mono": true`** (`OP1F_EFFECT_MONO`): your effect works on one buffer. The base hands you the mean of the two sides in `left` (`right` is the same buffer), and copies `left` to both sides after your call. A stereo sound then comes out in the middle, **even at a mix of 0**. `crush` doesn't use it. It works on each side apart, the work is small, and at a mix of 0 the sound has to leave untouched.
+**`"mono": true`** (`OP1F_EFFECT_MONO`): signals that your effect processes a single channel. The base averages left and right into `left` (with `right` pointing to the same buffer) before calling `process`, then copies `left` to both channels afterward. Stereo input is therefore collapsed to mono **even when mix is 0**. `crush` omits this flag—it processes both channels independently at low cost so that mix 0 passes stereo audio untouched.
 
-**`"tails": true`** (`OP1F_EFFECT_TAILS`): while the place's effect is switched off, your `process` is still called every block with `on` 0, after the unit's own sound there, so an echo or a hall can ring out. Without the flag a switched-off effect isn't called and the sound passes dry. With it:
+**`"tails": true`** (`OP1F_EFFECT_TAILS`): keeps calling `process` every block with `on = 0` while bypassed, running after the dry signal so echoes or reverbs can ring out. Without this flag, a bypassed effect is skipped and audio passes dry. When using `OP1F_EFFECT_TAILS`:
 
-- **Let nothing new in while `on` is 0.** Add your tail to the sound and leave the sound itself as it came.
-- **Stop working once the tail has died.** You're called every block for as long as the effect stays off, which can be hours. `ping` keeps a count of the frames since anything but silence went into its lines, and returns at once when it covers the whole of them:
+- **Stop feeding new input while `on == 0`.** Sum your decaying tail onto the dry signal without altering the incoming audio.
+- **Exit early once the tail decays to silence.** `process` continues to be called every block for as long as the effect remains bypassed (potentially for hours). `ping` counts how many frames have elapsed since non-zero audio entered its delay lines and returns immediately once the entire buffer is quiet:
 
 ```cpp
 if (!on && lines->quiet >= (u32)LINE) return;         // switched off, and the lines hold nothing: the sound goes by
@@ -122,13 +122,13 @@ if (!on && lines->quiet >= (u32)LINE) return;         // switched off, and the l
 
 ## The cost you declare
 
-`"cycles"` is what one call takes at most, in the processor's cycles, from 1 to 84,000 (`OP1F_EFFECT_CYCLES_MOST`), about what the unit's costliest own effect takes. It isn't counted in level 6's sum for stages: your effect takes the place of one of the unit's, which costs about as much.
+`"cycles"` declares the worst-case CPU cycle count for one `process` call, from 1 to 84,000 (`OP1F_EFFECT_CYCLES_MOST`)—roughly the budget of the heaviest built-in effect. Effect cycles are not counted against the level 6 stage budget, because your effect replaces a built-in effect of comparable cost.
 
-The base times every call and holds you to it **at each place**, as it holds a stage. It's **switched off at that place until an effect is picked there again** when eight calls in one second take more than twice what you declared and more than that plus 20,000, or when one call takes more than 290,000. That place then passes the sound dry, its page says `switched off`, and the log names your effect, the place and the call. Any pick in the unit's list at that place gives it another go, even of the row it already rides. Once a period the log gives your effect's calls, the most cycles, the average and the calls over. Read that line on your unit and set `cycles` from it.
+The base times every call and enforces the limit **per instance**, just as it does for level 6 stages. An instance is **disabled at that place until an effect is selected there again** if eight calls within one second exceed both `2 × cycles` and `cycles + 20,000`, or if any single call exceeds 290,000 cycles. When disabled, that instance passes audio dry, its page displays `switched off`, and the log records the effect name, place, and cycle count. Selecting any entry in the effect list at that place (even re-selecting the stock effect it rides on) re-enables it. Periodically, the base logs call count, peak cycles, average cycles, and overrun count; use these measurements on hardware to tune `cycles`.
 
-Before you have a unit's reading, count. Both examples worked theirs out from the compiled code: the longest way through one turn of the loop, in instructions, times 64 frames, plus everything outside the loop. Then that count turned into cycles at about two cycles an instruction, which is what `dub`'s stage showed on a unit for a loop that reads and writes lines in the unit's main memory. Then half again on top. That gave `ping` 42,000 and `crush` 31,000. On a unit the period lines then showed `ping` at most 25,299 cycles a call and `crush` 17,427, with no call over.
+Before testing on hardware, estimate the cycle count from the compiled assembly: take the worst-case instruction count for one loop iteration, multiply by 64 frames, add per-block overhead, multiply by ~2 cycles per instruction (matching hardware measurements of `dub`'s stage for a loop accessing main memory), and add 50% headroom. That gave 42,000 for `ping` and 31,000 for `crush`. On hardware, periodic logs later showed peaks of 25,299 cycles for `ping` and 17,427 for `crush`, with zero overruns.
 
-**Write the loop with no branches where you can.** A loop that costs the same whatever the sound is easy to count and never surprises you in a loud passage. Both examples hold their sums this way:
+**Avoid branches in inner loops where possible.** Branchless loops have predictable execution time regardless of signal amplitude and will not spike during loud passages. Both examples saturate sums branchlessly:
 
 ```cpp
 static inline int add_held(int a, int b) {
@@ -141,25 +141,27 @@ static inline int add_held(int a, int b) {
 
 ## Working memory
 
-`state_bytes` is the memory one place needs, up to 8 MiB (`OP1F_EFFECT_STATE_MOST`). You don't ask it with a separate ask. The base takes it for you, from level 6's working memory and inside its limits (16 MiB for every pack's asks together, 8 MiB kept free for the unit):
+`state_bytes` specifies the working memory required per instance, up to 8 MiB (`OP1F_EFFECT_STATE_MOST`). You do not need a separate memory ask; the base allocates it from the level 6 working-memory pool within its limits (starting in base 41: spare memory first, then up to 16 MiB of the firmware heap while keeping 8 MiB free; before base 41: 16 MiB total across all packs, keeping 8 MiB free):
 
-- **One block for the sound that plays** (every synth and drum sound shares it, since only one plays at a time), and **one for the master**, each the first time your effect plays there.
-- **One for each place another pack runs your effect at** (below), the first time it asks. Once no place runs it any more, the base may hand it on to the next place that asks for your effect, cleared to 0 again first.
+- **One allocation for the active patch** (shared across all synth and drum slots, since only one plays at a time) and **one for the master bus**, each allocated on first use, and again after it was released (below).
+- **One allocation per hosted slot** when another pack runs your effect (see below), allocated on first request. Once no slot runs it, the base can recycle it for another hosted slot of the same effect, zeroing it again first.
 
-Each is cleared to 0 over the frames after it's taken, a quarter of a megabyte a frame, and the place passes the sound dry until it's handed over. It's never given back. **When it's refused**, the log says why, that place passes the sound dry, and your page says `no room`. `state` is 0 when you asked none.
+Each allocation is zeroed incrementally across display frames at 256 KiB per frame; the instance passes audio dry until zeroing finishes. **If allocation fails**, the base logs the reason, the instance passes audio dry, and its page displays `no room`. If `state_bytes` is 0, `state` is `0`.
+
+**From base 47, an allocation is released** once nothing rides your effect at that place: the patch's allocation once no synth or drum slot rides it, the master's once the master bus rides another effect, and a hosted slot's when another effect takes over that slot and your memory does not fit it (memory that fits is handed on, zeroed again, as before). The base first waits about 1.5 seconds (1,024 audio blocks), so a selection that comes straight back finds your memory as it was. After that, the next ride allocates afresh: zeroed, with `reset` called before its first block, as on the first ride. So the stock lists can be browsed for as long as the owner likes: the effects the cursor passed over release their memory. A refusal lasts until nothing rides your effect there; the next ride tries again. Before base 47 an allocation was kept until the end of the session, and the base had 16 of them for all packs' effects and engines together (base 46: plus one per engine).
 
 ## Starting anew: `fresh` and `reset`
 
-`fresh` is 1 at the first block after the place's effect was made anew. Clear whatever you keep from block to block.
+`fresh` is `1` on the first block after an instance is initialized or reinitialized. Clear any per-block state when it is set.
 
-`reset(place, state)` is optional. The base calls it on the display thread before that first block, when your effect rides a sound or the master, and when another pack readies your effect at a place of its own. The place passes the sound dry until it returns. **That's where a large memory gets cleared.** Clearing a megabyte would take most of a block on the audio thread. `ping`'s clears the whole megabyte:
+`reset(place, state)` is optional. The base calls it on the display thread before that first audio block whenever the effect initializes on a patch, the master bus, or a hosted slot. Audio passes dry until `reset` returns. **Use `reset` to clear large buffers**, since zeroing 1 MiB on the audio thread would consume most of a block's budget. `ping` clears its full megabyte in `reset`:
 
 ```cpp
 for (u32 i = 0; i < (u32)(STATE_BYTES >> 2); ++i) word[i] = 0;
 ((Lines*)state)->quiet = LINE;                        // nothing in the lines
 ```
 
-**But `fresh` can come without a `reset`.** A pack that runs your effect may start it anew itself (a chain rebuilt, a sound changed) and say `fresh`, and you get no `reset` first. So `process` has to be able to start again on its own, cheaply. `ping` doesn't clear its lines then, it forgets them: it starts writing at the top and reads nothing older than what it has written since.
+**However, `fresh` can arrive without a preceding `reset`.** A host pack running your effect can restart an instance (for example, when rebuilding a chain or switching patches) by setting `fresh = 1` without invoking `reset`. Your `process` callback must therefore handle `fresh` cheaply on its own. Rather than clearing its delay lines in `process`, `ping` resets its write position and valid-sample count so it never reads stale samples:
 
 ```cpp
 if (now->fresh) {                                     // started anew: the lines forgotten, not cleared
@@ -169,19 +171,19 @@ if (now->fresh) {                                     // started anew: the lines
 }
 ```
 
-An effect with nothing to clear needs neither. `crush` keeps nothing between blocks, so it has no `reset` and `fresh` has nothing to do.
+Stateless effects need neither. `crush` keeps no state across blocks, omits `reset`, and ignores `fresh`.
 
 ## The page on T3
 
-While a sound that has your effect shows its effect page (T3), or the mixer shows the master effect's page, **your page stands in for it**, as a sequencer's does at [level 5](level-5.md). You don't open or close it. Until you call `op1f_page_stand_in` for the ask, it's the base's blank page with your effect's name at the top, and your frame function paints on the frame's `canvas` below the name (level 4's painting helpers). Or hand it a document of your own picture with `op1f_page_stand_in(card, ask, document)`. The unit's own popups come up over it as over any pack's page ([level 4](level-4.md)).
+While a patch using your effect is on its effect page (T3), or the mixer displays the master effect page, **your page stands in for the built-in page**, just like a sequencer page at [level 5](level-5.md). You do not open or close it manually. Until you call `op1f_page_stand_in` for the ask, the base displays a blank page with your effect's name at the top, and your frame function draws onto `canvas` below the title using level 4 drawing helpers. Alternatively, pass a custom picture document with `op1f_page_stand_in(card, ask, document)`. Built-in popups render over it as with any pack page ([level 4](level-4.md)).
 
-**`shown(where, how)`** is called on the display thread at each frame where what it says changes, before the frame functions. `where` is the place whose page is up. `how` is `OP1F_SHOWN_UP`, with `OP1F_SHOWN_OFF` beside it while that place's effect is switched off, and 0 when the page leaves the screen. From the frame where it says `OP1F_SHOWN_UP` the frame's `page` is your card. Like any `shown`, it notes what it's told in single words and does nothing else.
+**`shown(where, how)`** runs on the display thread before frame functions whenever the page's visibility or bypass state changes. `where` identifies the place whose page is visible. `how` is `OP1F_SHOWN_UP`, optionally ORed with `OP1F_SHOWN_OFF` while that instance is bypassed, or `0` when the page leaves the screen. Starting on the frame `OP1F_SHOWN_UP` is reported, `frame->page` points to your card. As with any `shown` callback, store the reported values in single-word variables and do no other work.
 
-**Keys and knobs** go to your input function first, as for any page. What you don't take goes to the unit: T3 switches the effect on and off, and the four knobs move your values. If you take a knob yourself, note the turn in your input function and set the value from your frame function with `op1f_param_set`.
+**Keys and knobs** are delivered to your input function first, as on any pack page. Unhandled inputs pass through to the firmware: T3 toggles the effect on and off, and the four knobs adjust your parameters. If you intercept a knob yourself, record the turn in your input function and apply the update in your frame function via `op1f_param_set`.
 
-**Show `off` yourself.** Nobody has seen yet whether the unit marks an effect's page while it's switched off, so both examples paint the word when `shown` says `OP1F_SHOWN_OFF`. If the base had to pass the place dry (its memory refused, or switched off for its cost), the base paints `no room` or `switched off` under your name itself.
+**Indicate bypass status yourself.** Because it is not confirmed whether the firmware draws a bypass indicator on substituted effect pages, both examples paint `off` whenever `shown` sets `OP1F_SHOWN_OFF`. If the base forces an instance dry due to memory exhaustion or cycle overruns, the base draws `no room` or `switched off` below the title itself.
 
-Both examples paint their page the same way: for each value, the number in its knob's colour over its name. This is `crush`'s:
+Both examples draw each parameter's value in its knob's color above its name. From `crush`:
 
 ```cpp
 if (op1f_param_heard(&op1f_card_crush, ASK, where, i, &value) == 0) {
@@ -190,46 +192,46 @@ paint_centred(canvas, middle, VALUE_Y, text, KNOB[i], VALUE_SCALE);
 paint_centred(canvas, middle, NAME_Y, effect->params[i].name, LIGHT_GREY, NAME_SCALE);
 ```
 
-`op1f_param_heard` is level 10's: the value as the sound plays it, so an LFO's move shows on the page. A pack that stops at level 8 calls `op1f_param_get` with the same arguments and shows the value as set. The names come from the pack's own table, the one the recipe made, so the page and the LFO pages always agree.
+`op1f_param_heard` is a [level 10](level-10.md) helper that returns the live modulated value so LFO movement is visible on screen. A pack targeting level 8 calls `op1f_param_get` with the same arguments to display the unmodulated knob setting. Parameter names come directly from the generated effect descriptor table so your page always matches the LFO pages.
 
 ## The helpers
 
-| Helper | What it does | From |
+| Helper | Description | Callable from |
 | --- | --- | --- |
-| `op1f_param_get(card, ask, place, index, &out)` | The value `index` of your effect at `place`, as set, in your own numbers | The frame and input functions |
-| `op1f_param_set(card, ask, place, index, value)` | The value set: held to your range and written as the knob would write it, so the sound plays it at the next block and the unit's own save keeps it. A sound keeps it in the sound itself, the master in the base's store | The frame function |
-| `op1f_riding(card, ask)` | The places that have your effect now: bit n for place n, bit 16 the master | The frame and input functions |
-| `op1f_rack_at(card, place)` | The effect a sound's slot (0 to 15) or the master has now, by its number, or 0 for one of the unit's own or none. Any pack may ask | The frame and input functions |
-| `op1f_rack_list(card, &count)` | The list of every effect the packs registered (below) | The frame and input functions |
-| `op1f_rack_ready(card, which, id)` | An effect made ready at a place of your own | The frame function |
-| `op1f_rack_run(card, which, &run)` | That effect run once on your buffers | Your own sound work, on the audio thread |
+| `op1f_param_get(card, ask, place, index, &out)` | Reads parameter `index` of your effect at `place` (unmodulated knob setting, in your units) | Frame and input functions |
+| `op1f_param_set(card, ask, place, index, value)` | Sets parameter `index` (clamped to range) as if turned by the knob; audible on the next block and persisted on save (in the patch file for synth/drum, or the base's store for master) | Frame function |
+| `op1f_riding(card, ask)` | Returns a bitmask of places currently running your effect: bit `n` for patch slot `n`, bit 16 for master | Frame and input functions |
+| `op1f_rack_at(card, place)` | Returns the numeric ID of the pack effect assigned to patch slot `place` (0–15) or master (16), or `0` for a built-in effect or none. Callable by any pack | Frame and input functions |
+| `op1f_rack_list(card, &count)` | Returns the list of all registered pack effects (see below) | Frame and input functions |
+| `op1f_rack_ready(card, which, id)` | Prepares an effect instance in one of your pack's hosted slots | Frame function |
+| `op1f_rack_run(card, which, &run)` | Runs that prepared effect on your audio buffers | Audio thread (e.g., stage `process`) |
 
-`op1f_param_get` and `op1f_param_set` answer 0, or `OP1F_NOT_HERE` (that place doesn't have your effect now), `OP1F_BAD_NAME` (no such ask, or no such value) or `OP1F_NOT_NOW` (called from somewhere they may not be). A value set is held to its range first. One you get is always inside it.
+`op1f_param_get` and `op1f_param_set` return `0` on success, or `OP1F_NOT_HERE` (your effect is not active at `place`), `OP1F_BAD_NAME` (invalid ask or parameter index), or `OP1F_NOT_NOW` (called from a disallowed context). Values passed to `op1f_param_set` are clamped to `[low, high]`; values returned by `op1f_param_get` are always within range.
 
 ## Running another pack's effect inside yours
 
-The list `op1f_rack_list` answers is the base's, the same from the first frame to the end, one entry for each effect in the order of their numbers. Each entry is an `Op1fRackEntry`:
+`op1f_rack_list` returns a pointer to the base's static registry, unchanged from boot onward, with one `Op1fRackEntry` per registered effect ordered by ID:
 
-| Field | What |
+| Field | Description |
 | --- | --- |
-| `bytes` | 20 at level 8 |
-| `id` | The effect's number |
-| `pack` | The name of the pack that added it |
-| `effect` | Its table as its pack wrote it: name, flags, values, cost |
-| `rides` | The number of the unit's own effect it stands on, in the unit's own order of its effects |
+| `bytes` | Struct size: 20 at level 8 |
+| `id` | Assigned effect ID |
+| `pack` | Name of the pack that registered the effect |
+| `effect` | Pointer to the pack's `Op1fEffect` descriptor (name, flags, parameters, cycle budget) |
+| `rides` | Built-in effect ID it rides on, in the firmware's effect ordering |
 
-To run one inside your own sound work:
+To run a registered effect inside your own audio processing:
 
-1. **Make it ready at a place of your own**, from your frame function: `op1f_rack_ready(card, which, id)`, with `which` 0 to 7, your own numbering (a link of a chain, a lane). The first time, the base takes the effect's working memory for that place, or hands it one no place uses any more, and calls its `reset`. Meanwhile it answers `OP1F_NOT_NOW`, so ask again at the next frame. It answers 0 when the effect is ready. Asking again every frame with the same effect costs a few comparisons. It answers `OP1F_TOO_LARGE` or `OP1F_FAILED` when the memory was refused (with a line), and `OP1F_NOT_HERE` when the effect was switched off at your place for its cost. Ask for another effect there and then for this one again, or stop asking for it and running it for a few frames (your place held something else) and ask again, and it gets another go.
-2. **Run it** from your own sound work, a stage's `process` for instance: `op1f_rack_run(card, which, &run)`. The effect's `process` is called on your buffers with `place` `OP1F_PLACE_HOSTED + which` and your place's memory. It answers 0 when it ran, else a code and your buffers untouched. It writes no line and waits for nothing.
+1. **Prepare the instance in a hosted slot** from your frame function: call `op1f_rack_ready(card, which, id)`, where `which` is `0` to `7` (your own slot index, such as a chain link or mixer lane). On the first call, the base allocates working memory (or recycles an unused buffer) and invokes `reset`, returning `OP1F_NOT_NOW` until ready—keep calling on subsequent frames until it returns `0`. Polling `op1f_rack_ready` every frame with the same effect ID costs only a few comparisons. It returns `OP1F_TOO_LARGE` or `OP1F_FAILED` if memory allocation fails (with a log message), and `OP1F_NOT_HERE` if the effect was disabled at that slot for exceeding its cycle budget. Switching that slot to another effect and back—or stopping requests and runs for a few frames before requesting it again—re-enables it.
+2. **Execute it** from your audio callback (such as a level 6 stage's `process`): call `op1f_rack_run(card, which, &run)`. The base invokes the effect's `process` on your buffers with `place = OP1F_PLACE_HOSTED + which` and that slot's working memory. It returns `0` if the effect ran, or an error code leaving your buffers untouched. It never logs or blocks.
 
-An `Op1fRackRun` holds `bytes` (36), `id`, `form`, `frames` (64), `left` and `right`, `values`, `on` and `fresh`:
+An `Op1fRackRun` holds `bytes` (36), `id`, `form`, `frames` (64), `left`, `right`, `values`, `on`, and `fresh`:
 
-- **`form`** `OP1F_RACK_VALUES`: `values` are the effect's own numbers, `count` of them, each held to its range. `OP1F_RACK_WORDS`: four words as the unit keeps a knob of the effect it stands on (a value shifted left by sixteen, inside that knob's range), for a pack that keeps the unit's own knob words, with the unit's LFOs on them.
-- **`on`** 1, or 0 to let an effect with tails ring out after you switched it off.
-- **`fresh`** 1 when you start the effect anew at that place. The base hands 1 itself at the first run after `op1f_rack_ready` made the instance.
+- **`form`**: `OP1F_RACK_VALUES` passes `count` values in the effect's own parameter units (each clamped to range). `OP1F_RACK_WORDS` passes four raw firmware knob words for the underlying stock effect (values left-shifted by 16 within that knob's range), useful for packs that maintain firmware knob words with built-in LFO modulation.
+- **`on`**: `1` when active, or `0` to let a `tails` effect ring out after bypass.
+- **`fresh`**: set to `1` to reinitialize the effect at that slot. The base automatically passes `fresh = 1` on the first run after `op1f_rack_ready` prepares an instance.
 
-A pack with a lane on the master might do this. The frame function makes the owner's choice ready, and the stage runs it:
+A pack hosting a lane on the master bus can prepare the selected effect in its frame function and run it in its stage:
 
 ```cpp
 static const Op1fRackEntry* rack;                 // the base's list, once
@@ -251,59 +253,92 @@ extern "C" void lane_process(const Op1fBlock* now) {
 }
 ```
 
-Three things to keep in mind:
+Three details to keep in mind:
 
-- **Your own stage is timed with the effect inside it.** Declare your stage's cost with the costliest effect it may run counted in. The effect is also held to its own declared cost at your place. When it goes over, it's switched off there, and `op1f_rack_run` answers `OP1F_NOT_HERE`, until you pick it at that place again after another effect, or after a few frames of not asking for it.
-- **The effect can't tell your place from a sound's** but by `place`. Hand it what the unit would: 64 frames, Q1.31, its values inside their ranges.
-- **Each of your places keeps its own memory for the effect it last ran there.** Put another effect at that place and the base readies it afresh. Once no place of any pack has run an effect there for two frames, the base hands that run to the next place that asks: one of the same effect first, its memory cleared to 0 again over the frames, a quarter of a megabyte a frame, with `OP1F_NOT_NOW` meanwhile and `reset` after, as for a new one. So walking a place through the list uses nothing up. The base keeps 64 runs at most for all packs together. Once all 64 are made, a new one takes a spare run without memory, or one whose memory is big enough for it; when there is none, `op1f_rack_ready` answers `OP1F_FAILED` with a line.
+- **Your stage is timed including the hosted effect.** Include the costliest effect your stage might run in its declared cycle budget. The hosted effect is also checked independently against its own declared cost at your slot; if it exceeds its budget, it is disabled there and `op1f_rack_run` returns `OP1F_NOT_HERE` until you select another effect there (or stop requesting it for a few frames) and re-select it.
+- **Provide standard audio block invariants.** Apart from `place`, the hosted effect cannot distinguish your slot from a patch slot. Pass 64 frames of Q1.31 audio and parameter values within their ranges.
+- **Instance reuse and limits.** Each hosted slot retains working memory for the last effect it ran; switching to a different effect prepares a fresh instance. Once an instance goes unused across all packs for two frames, the base recycles it for the next request—preferring requests for the same effect, zeroing its memory at 256 KiB per frame (returning `OP1F_NOT_NOW` meanwhile), and calling `reset`, just like a new allocation. Stepping a slot through the effect list therefore does not exhaust memory. The base maintains at most 64 hosted instances across all packs combined; once all 64 exist, a new request reuses a spare instance with no memory or one whose buffer is large enough, or returns `OP1F_FAILED` with a log message if none fits.
 
-**Our `fx train` is such a pack.** With it on the unit, your effect is offered on the wagons of the train too, in the same order as the unit's list. From version 18 it is not offered on the wagon under the lamp, which holds the sound's own effect, and a tap on a wagon that holds yours opens nothing. A wagon that holds it is drawn as the effect yours stands on, with your effect's name in the unit's own letters. If your pack is taken off, the wagon stays on the train, silent, keeps the name, and plays again when the pack is back.
+**`fx train` is a host pack.** With `fx train` installed, your effect also appears on train wagons in the same alphabetical order as the built-in list. From version 18 onward, it is excluded from the lamp wagon (which holds the patch's own effect), and tapping a wagon holding your effect opens nothing. A wagon holding your effect renders the art of the stock effect it rides on with your effect's name in the built-in font. If your pack is removed, the wagon stays on the train silently, preserves its name, and resumes playing once your pack is reinstalled.
+
+**Custom wagon artwork.** Your effect can supply custom sprite art for host trains that support it (such as hasis's `snowtrain`; `fx train` draws the stock effect's art, and trains unaware of the field ignore it). Add `"wagon"` to your ask, naming a `const Op1fWagonArt` symbol (`module/op1f_wagon_art.h`):
+
+```json
+{"kind": "effect", "name": "boost", "rides": "punch", "wagon": "wagon_art", ...}
+```
+
+The pack tool then emits a 184-byte `Op1fEffect` table with the artwork pointer at offset `+180`. Any level 8 base accepts the extended table as is. Artwork is at most 80 × 64 pixels: 1 byte per pixel indexing a palette of up to 256 RGB565 colors, with index `0` transparent. Match the train's visual style: `#A2A4A6` line art, near-black `#000005` opaque fills to hide what lies behind, and soft edges premixed against black. Supporting trains render it on `canvas` in the character position, following wagon motion and sway, and dimming it to grey on the siding. If `"wagon"` is omitted or violates the header limits, the train falls back to the underlying stock effect's artwork.
+
+## Your effect on a wagon: its own page and settings (base 44)
+
+Starting in base 44, a host train can display your effect's T3 page for an individual wagon and persist per-wagon settings. See the "Base 44: hosted pages" section of `module/build_r6e_card.h` for the complete interface.
+
+**Declare `"wagons": true` in every new effect pack:**
+
+```json
+{"kind": "effect", "name": "boost", "rides": "punch", "wagons": true, ...}
+```
+
+The pack tool then emits a 188-byte `Op1fEffect` table: the artwork pointer at `+180` (`0` if `"wagon"` is omitted) and `OP1F_HOSTED_WAGONS` at `+184`. Because this is an appended field rather than a flag bit, bases prior to 44 read the table as a standard level 8 descriptor and run your effect normally—the same `.pack` file works on base 43 as well. With `"wagons": true`, your effect identifies each hosted wagon instance by its index `n` (`0` to `63`):
+
+- `process`, `reset`, and `shown` receive `place = OP1F_PLACE_HOSTED + n`, and `op1f_param_get`, `op1f_param_heard`, and `op1f_param_set` operate on that wagon's parameters at that `place`. `op1f_param_set` works while that wagon's page is visible.
+- `op1f_value_get` and `op1f_value_set` with `where = OP1F_KEEP_HOSTED` and `which = n` read and write per-wagon settings: members of a single small JSON object up to 44 bytes total (sized so three wagons on a patch always fit inside a saved train). Any valid level 7 key name works. The train saves this object with the wagon in its files and saved trains.
+- When the train loads another wagon's settings, your keeps ask's `changed` callback receives `changed(OP1F_KEEP_HOSTED, n, 0)` before your frame function.
+
+**Backward-compatibility fallback for pre-base-44 packs.** An effect without `"wagons": true` still gets its page on a wagon. While the wagon's patch rides the train, the base presents the wagon to your pack as if the patch itself rode your effect: `process`, `reset`, and `shown` receive the patch's `place`, `op1f_riding` sets that patch's bit, and parameter helpers at that `place` access the wagon whose page is visible. Extra level 7 settings remain patch-scoped, so two wagons of the same effect on one patch share them. This fallback exists only for packs written before base 44; do not rely on it in new packs, as it will eventually be deprecated or removed (which would leave legacy packs without a wagon page, with no other breakage).
+
+**Writing a host train** requires three helpers called from the frame function and the capability symbol `op1f_hosted_1`: `op1f_rack_place` binds a wagon to a patch and supplies its saved settings before `op1f_rack_ready`; `op1f_rack_kept` retrieves what the effect pack wrote so the train can save it with the wagon; and `op1f_rack_page` requests the effect's page for a wagon each frame and returns any knob words changed by that page.
+
+Starting in base 45 (release 0.27), the hosted effect page opens regardless of whether your layer passed a built-in page or a custom page to `op1f_layer_page`. If your train draws a custom page over a built-in page (as `fx train` does on the master bus, over the mixer), the hosted effect page sits beneath yours and `op1f_rack_page`'s return value sets `OP1F_HOSTED_PAGE_READY` (512): close your custom page and the effect's page appears. Bases prior to 45 never set this bit, so a train that waits for it shows nothing new there.
 
 ## Two packs, and your pack's own places
 
-- **Two effects of two packs** play together at two places: one on a sound and one on the master, or each on different sounds. At one place there's one effect, as on the unit.
-- **A pack with an effect needs no place of the firmware.** If your effect pack changes the firmware's sound path today, move it to an ask. The warning of [level 6](level-6.md) about two packs at one place then no longer applies to it.
+- **Multiple effect packs coexist.** Effects from different packs can run concurrently in different places (one on a patch and one on the master bus, or on separate patches). Each place runs one effect at a time, matching built-in behavior.
+- **No firmware patch sites required.** If an existing effect pack patches the firmware's audio path directly, migrate it to an `effect` ask. The [level 6](level-6.md) conflict warning about two packs patching the same address then no longer applies.
 
 ## The lines the base writes
 
-Places are said as `synth 1` to `synth 8`, `drum 1` to `drum 8` and `the master`. The tag is `op1f_effects`.
+Places are formatted as `synth 1`–`synth 8`, `drum 1`–`drum 8`, and `the master`. The log tag is `op1f_effects`.
 
-| Line begins | What it says |
+| Line prefix | Meaning |
 | --- | --- |
-| `effect: '<name>' of '<pack>' stands on <effect>, entry <n> of the lists, <c> cycles a block declared` | Your effect is in the lists, once a start |
-| `effect: '<name>' of '<pack>' is left aside: ...` | Why not: its name, what it stands on, its cost, its table, or that it would be the seventeenth |
-| `effect: the knob rows of <effect>: ...` | The four knobs' ranges of the effect yours stands on, as the unit holds them, once a start |
-| `effect: <place> rides '<name>'` | Your effect was picked there, or found there at a start |
-| `effect: <place> rides nothing now: ...` | It isn't there any more: another effect was picked, a sound without it was loaded, or the unit put another effect there |
-| `effect: <place> rides '<name>', whose pack is not here: ...` | A sound or the master saved with an effect whose pack is away: it plays dry |
-| `effect: '<name>' has <bytes> bytes for <place> at ...` | Your working memory for that place |
-| `effect: '<name>' has no room for <place>: ...` | Why not |
-| `effect: '<name>' this period: ...` | Through the base's quiet gate: calls, the most cycles, the average, and calls over what you declared |
-| `effect: '<name>' at <place> is switched off until ...: ...` | The call that went too far, or how many went over in one second, against what you declared. Until `an effect is picked there again` at a sound or the master, `it is picked there again` at another pack's place |
-| `effect: '<name>' value <n> '<value>' stands at <v>: the knob row of <effect> has no span` | A knob of the effect yours stands on doesn't move, so that value stays at its `start` |
-| `effect: <place> waited <n> frames for the loaded sound's <effect>, which did not come: ...` | A warning: a sound was loaded onto a slot and the unit never applied it there (a sound sent over MIDI to a slot that isn't shown, say). The base reads the slot as it stands |
+| `effect: '<name>' of '<pack>' stands on <effect>, entry <n> of the lists, <c> cycles a block declared` | Effect registered in the lists (logged once per boot) |
+| `effect: <k> more in the unit's lists of effects, ids <a> to <b>, from '<x>' to '<y>'` | Summary line for the effects past the 16th (from base 49; the first 16 get one line each), so that many effects do not push the first boot lines out of the log file |
+| `effect: '<name>' of '<pack>' is left aside: ...` | Registration rejected: invalid name, underlying effect, cycle budget, or table, or the base already holds 128 pack effects (before base 49, the 16-effect limit) |
+| `effect: the knob rows of <effect>: ...` | Knob ranges of the underlying built-in effect, as held by the firmware (logged once per boot) |
+| `effect: <place> rides '<name>'` | Effect selected at `<place>`, or restored there at boot |
+| `effect: <place> rides nothing now: ...` | Effect detached: another effect was selected, a patch without it was loaded, or the firmware replaced it |
+| `effect: <place> rides '<name>', whose pack is not here: ...` | Saved patch or master bus references an uninstalled effect pack; plays dry |
+| `effect: '<name>' has <bytes> bytes for <place> at ...` | Working memory allocated for `<place>` |
+| `effect: '<name>' has no room for <place>: ...` | Working memory allocation failed; the reason is in the memory line just before it |
+| `memory: <name> for <place> is given <bytes> bytes at ...` | A new allocation for that slot; `... again, a block of <n> bytes given back` when it reuses one released earlier (base 47) |
+| `memory: <name> for <place> gives back <bytes> bytes at ...` | Allocation released: nothing rides your effect at that slot any more (base 47) |
+| `effect: '<name>' this period: ...` | Periodic timing summary (rate-limited): call count, peak cycles, average cycles, and overrun count |
+| `effect: '<name>' at <place> is switched off until ...: ...` | Cycle limit exceeded (single spike or overrun count in one second). Suffix is `an effect is picked there again` for a patch or master, or `it is picked there again` for a hosted slot |
+| `effect: '<name>' value <n> '<value>' stands at <v>: the knob row of <effect> has no span` | Underlying stock knob has zero span, so parameter stays fixed at `start` |
+| `effect: <place> waited <n> frames for the loaded sound's <effect>, which did not come: ...` | Warning: a patch was loaded onto a slot (for example over MIDI to a non-visible slot) and the firmware never applied it; the base reads the slot's current state |
 
 ## Limits, in one place
 
-| | |
+| Limit | Value |
 | --- | --- |
-| Effects of packs | 16 in all, numbered 15 to 30 |
-| Where they show | In the unit's lists of effects, for every sound and the master, among the unit's own by name |
-| A name | 1 to 15 characters of `a`-`z`, `0`-`9`, space, `-`, `_`. None of the unit's eleven |
-| What it stands on | `delay`, `grid`, `punch`, `phone`, `spring`, `nitro`, `cwo`, `terminal` |
-| Values | 1 to 4, a range of at most 65,535 |
-| Declared cost | 1 to 84,000 cycles a call |
-| Switched off | Eight calls in one second over twice the declared cost and over the declared cost plus 20,000, or one call over 290,000 |
-| Stack | 1 KiB a call of `process`, with whatever it calls |
-| Working memory | Up to 8 MiB a place, from level 6's 16 MiB, 8 MiB kept free |
-| Places that play at once | Two: the sound that plays and the master, besides those other packs run it at |
-| Your own places for other packs' effects | 8 (`which` 0 to 7) |
+| Pack effects | 128 total, numbered 15 to 142 (16 before base 49, numbered 15 to 30) |
+| Visibility | Built-in effect lists for every synth/drum patch and the master bus, sorted alphabetically with stock effects |
+| Name | 1 to 15 characters from `a`-`z`, `0`-`9`, space, `-`, `_`; cannot match the 11 built-in effects |
+| Underlying stock effects | `delay`, `grid`, `punch`, `phone`, `spring`, `nitro`, `cwo`, `terminal` |
+| Parameters | 1 to 4, range span at most 65,535 |
+| Declared cost | 1 to 84,000 cycles per call |
+| Disable threshold | 8 calls in 1 second exceeding both `2 × cycles` and `cycles + 20,000`, or 1 call exceeding 290,000 cycles |
+| Stack | 1 KiB per `process` call, including callees |
+| Working memory | Up to 8 MiB per instance, allocated from the level 6 pool within its limits ([level 6](level-6.md#limits-in-one-place)) |
+| Built-in slots running concurrently | 2: the active patch and the master bus (in addition to hosted slots) |
+| Hosted slots per host pack | 8 (`which` 0 to 7) |
 
 ## How `ping` works
 
-`ping` is one ask of kind `effect`, a frame function that paints its page, and nothing else: no input function, no folder, no picture of its own.
+`ping` consists of one `effect` ask and a frame function that draws its page—no input function, no data folder, and no custom picture assets.
 
-**The echo**, for each frame. `a` and `b` are what the left and the right line hold `delay` frames back:
+**Echo topology**, per sample frame, where `a` and `b` are the samples `delay` frames back in the left and right delay lines:
 
 ```
 in              the mean of the two sides; nothing while switched off
@@ -313,9 +348,9 @@ wet left        a - far × (a - b), wet right b + far × (a - b), far = (1 - spr
 out             each side × (1 - mix) + its wet × mix; switched off, each side as it came + its wet × mix
 ```
 
-So a sound comes back left, then right, then left, each echo softer than the one before by the feedback. At full spread each side hears its own line. At none, both hear the mean of the two.
+Echoes alternate left, right, left, decaying by `feedback` on each repeat. At 100% `spread`, each channel hears its own delay line; at 0%, both hear the mono average of the two lines.
 
-**The time** comes from the block's `period`, with no division, held to the lines:
+**Delay time** is computed from `period` without division and clamped to the buffer length:
 
 ```cpp
 static inline u32 delay_of(u32 period, u32 sixteenths) {
@@ -327,25 +362,25 @@ static inline u32 delay_of(u32 period, u32 sixteenths) {
 }
 ```
 
-At 120 beats a minute a sixteenth is 5,512.5 frames, and `ping`'s four times land on 5,512, 11,025, 16,537 and 22,050: the true sample counts, rounded down. At any tempo they're within a frame of it.
+At 120 BPM, one 16th note is 5,512.5 frames, and `ping`'s four settings land on 5,512, 11,025, 16,537, and 22,050 frames (exact sample counts rounded down). At any tempo, the result is within one frame of the exact value.
 
-**Its memory** is the megabyte it asks: a head of four words, then the two lines side by side, 131,070 frames each, about three seconds. A quarter note at a very slow tempo is held to that.
+**Memory layout:** the 1 MiB allocation holds a four-word header followed by two delay lines of 131,070 frames each (~3 seconds). Quarter notes at very slow tempos clamp to this maximum.
 
-**What keeps the owner's ears safe**, each held by a test on a computer:
+**Audio safety invariants** (each verified by host-side unit tests):
 
-- Every sum is held at full scale. Full-scale sound in, at every value's ends: nothing wraps.
-- The feedback is at most 0.9, so each echo is softer than the one before.
-- Every product is rounded toward 0, so a tail dies away to exact silence, and then `ping` costs nothing while switched off.
-- At mix 0 the buffers aren't written. The sound leaves bit for bit as it came.
+- Every sum saturates to full scale; full-scale input across all parameter extremes never wraps.
+- Feedback is capped at 0.9, guaranteeing strictly decaying echoes.
+- Every product rounds toward zero so tails decay to exact zero, allowing `ping` to short-circuit when bypassed.
+- At `mix = 0`, buffers are not written and audio passes bit-for-bit unchanged.
 
 ## How `crush` works
 
-For each side, left and right alike:
+Processed identically on left and right channels:
 
-- **The rate.** The side is cut into runs of 2^rate frames, and every frame of a run takes the run's first frame. A block's 64 frames hold a whole number of runs at every rate, so nothing is kept between blocks.
-- **The drive.** That frame times 2^drive, held at full scale.
-- **The bits.** Its size cut down to a step of 2^(32 − bits), toward 0, so silence stays silence.
-- **Out.** Each frame × (1 − mix) plus the run's crushed frame × mix. At mix 0 the block isn't touched.
+- **Sample-rate reduction (`rate`).** Each channel is divided into runs of 2^`rate` frames, holding the first frame across the entire run. Because a 64-frame block contains an integer number of runs at every setting, no state carries across blocks.
+- **Drive (`drive`).** Multiplies the held sample by 2^`drive`, saturating to full scale.
+- **Bit-depth reduction (`bits`).** Quantizes magnitude to steps of 2^(32 − `bits`), rounding toward zero so silence stays silent.
+- **Wet/dry mix (`mix`).** Computes `sample × (1 − mix) + crushed × mix`. At `mix = 0`, the buffer is left untouched.
 
 ```cpp
 for (u32 i = 0; i < frames; i += run) {
@@ -355,4 +390,4 @@ for (u32 i = 0; i < frames; i += run) {
 }
 ```
 
-At drive 0 nothing comes out louder than the loudest of what went in. At the unit's own rate, nothing comes out louder than the same frame went in.
+At `drive = 0`, no output sample exceeds the peak amplitude of the input block. At full sample rate, no output sample exceeds the corresponding input sample.

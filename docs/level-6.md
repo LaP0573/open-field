@@ -1,32 +1,32 @@
-# Level 6: a place in the sound, working memory, and pictures that take a place
+# Level 6: Audio Stages, Working Memory, Picture Overrides, and Settings
 
-Level 6 lets your pack work on the sound itself, without changing the firmware. You hand over a function, and the base calls it once a block with the sound at the point you picked. Your pack can also ask for a block of memory, far more than fits in its own file, and say exactly which of the unit's own pictures its pictures replace.
+Level 6 lets a pack process audio directly without patching the firmware. You supply a DSP callback, and the base calls it once per audio block at your chosen insertion point. Level 6 also adds large working-memory allocations (far larger than a pack file can embed), explicit declarations for which stock SVGs your pack overrides, and (from base 32) pack entries inside the OP-1 Field's system settings menu.
 
-The words of the interface are in the header `module/build_r6e_card.h`. Where this page and the header disagree, the header is right.
+The API definitions live in `module/build_r6e_card.h`. Where this document and the header disagree, the header is authoritative.
 
 ## The example: `dub`
 
-[`dub`](../examples/dub/README.md) puts an echo on everything the unit plays: every note, the tape, all of it, in time with the tempo. Hold **shift** and press the **metronome** key, in any mode, to open its page. The **blue** knob sets how far behind the echo comes (1 to 8 sixteenth notes), the **second** knob how much of it comes back again, and the **third** knob how loud it is. While the page is up `dub` takes all four knobs, so nothing on the screen under it moves without you seeing it.
+[`dub`](../examples/dub/README.md) applies a tempo-synced stereo echo to the unit's full output—synths, drums, and tape alike. Hold **shift** and press the **metronome** key in any mode to open its page. The **blue** knob sets the delay length (1 to 8 sixteenth notes), the **second** knob sets feedback, and the **third** knob sets the wet level. While open, `dub` consumes all four knobs so underlying parameters are not adjusted blindly.
 
-`dub` starts with the level at 0, so a unit that gets the pack sounds exactly as before until you turn the third knob. The code quoted below is `dub`'s own.
+`dub` defaults to wet level `0`, leaving the unit's audio bit-identical until you raise the third knob. The code excerpts below come from `dub`.
 
-The examples `sketch` and `yoyo` open with the same keys. `dub`'s file sorts first, so while it's on your unit they have no way in.
+`sketch` and `yoyo` use the same shift + metronome shortcut. Because `dub`'s filename sorts first, installing `dub` blocks access to those two examples.
 
 ## The three kinds of ask
 
-| Kind | In the recipe | What the ask's table is |
+| Kind | Recipe value | Struct type |
 | --- | --- | --- |
-| A sound stage | `"kind": "stage"` | an `Op1fStage` |
-| Working memory | `"kind": "memory"` | an `Op1fMemory` |
-| Pictures that take a place | `"kind": "places"` | an `Op1fPlaces` |
+| Audio stage | `"kind": "stage"` | `Op1fStage` |
+| Working memory | `"kind": "memory"` | `Op1fMemory` |
+| Picture overrides | `"kind": "places"` | `Op1fPlaces` |
 
-From base 32 there's a fourth kind, `"kind": "options"`: settings of your pack's own in the unit's settings ([below](#settings-base-32)).
+Base 32 adds a fourth ask kind, `"kind": "options"`, for adding pack settings to the unit's settings menu ([below](#settings-base-32)).
 
-Each table starts with the head every kind shares ([level 5](level-5.md), "Asks"). Its `name` is what the base's lines in the log call the ask. None of the three has a page, so `shown` is always 0.
+Each struct starts with the common ask header ([level 5](level-5.md), "Asks"). Its `name` identifies the ask in log messages. None of these asks has a stand-in page, so `shown` is always `0`.
 
-A card that uses one of them says level 6, and its source makes `op1f_level_6` a name your pack needs. On an older base the loader leaves your pack out and says why. As with every kind, the pack tool writes the tables from the recipe and refuses what the base would leave aside.
+Cards using any of these asks specify level 6 and reference `op1f_level_6`, causing older bases to skip the pack and log the missing capability symbol. As with other asks, the pack tool generates the structs from the recipe and rejects invalid configurations at build time.
 
-These are the two asks of `dub`'s card that level 6 serves. Its third ask, the values it keeps with each tape, is [level 7](level-7.md)'s.
+Here are `dub`'s two level 6 asks (its third ask, for per-tape parameter storage, is covered in [level 7](level-7.md)):
 
 ```json
 "asks": [
@@ -38,87 +38,88 @@ These are the two asks of `dub`'s card that level 6 serves. Its third ask, the v
 
 ## A sound stage
 
-**The points.** A stage stands at one of three points of the sound:
+**Insertion points.** A stage attaches to one of three points in the signal chain:
 
-| `"point"` | In the header | What the stage gets |
+| `"point"` | Header constant | Signal passed to `process` |
 | --- | --- | --- |
-| `instrument` | `OP1F_AT_INSTRUMENT` | An instrument's sound after its own effect. The synth and the drum each come in a call of their own, and `host` says which (0 the synth, 1 the drum) |
-| `master_in` | `OP1F_AT_MASTER_IN` | The unit's whole sum, before the master effect |
-| `master_out` | `OP1F_AT_MASTER_OUT` | The unit's whole sum, after the master effect: what you hear |
+| `instrument` | `OP1F_AT_INSTRUMENT` | Instrument output after its insert effect. Called separately for synth (`host == 0`) and drum (`host == 1`) |
+| `master_in` | `OP1F_AT_MASTER_IN` | Full mix before the master effect (`host == 2`) |
+| `master_out` | `OP1F_AT_MASTER_OUT` | Full mix after the master effect—the final output (`host == 2`) |
 
-At every point the unit's own code still works on the sound after the stages, as it did before them.
+At every point, all subsequent stock processing runs normally after the pack stages finish.
 
-**What your function gets.** `process` is called once a block of 64 frames, at 44,100 frames a second, so about 690 times a second. It's handed an `Op1fBlock`:
+**Callback signature and block layout.** `process` runs once per 64-frame block at 44,100 Hz (~690 calls per second) and receives an `Op1fBlock`:
 
-| Field | What it is |
+| Field | Description |
 | --- | --- |
-| `point`, `host` | Where the call comes from. `host` is 2 at both master points |
-| `frames` | 64 |
-| `left`, `right` | The two buffers, `frames` words each. Each word is a signed 32-bit sample, a Q1.31 fraction: full scale is -2^31 to 2^31 - 1, not 24 bits in a 32-bit word. A stage that changes the sound writes into them, in place |
-| `period` | The length of a 96th of a beat at the unit's tempo, in frames, times 2^18: about 60,211,200 at 120 beats a minute. It's a big number, and times 96 it no longer fits in 32 bits. A beat is `(period × 3) >> 13` frames (fine above 5 beats a minute), a sixteenth note `((period >> 6) × 24) >> 12`. No division needed |
-| `playing` | Not 0 while the tape plays |
-| `block` | How many times this stage was called before at this point and host |
+| `point`, `host` | Insertion point and source (`host` is `2` at both master points) |
+| `frames` | `64` |
+| `left`, `right` | Stereo sample buffers of `frames` 32-bit signed integers in Q1.31 format (full scale is `-2^31` to `2^31 - 1`, not 24-bit samples inside 32-bit words). Modifying stages write back in place |
+| `period` | Duration of 1/96th of a beat at the current tempo, in frames multiplied by `2^18` (~60,211,200 at 120 BPM). Multiplying by 96 overflows 32 bits. Compute one beat as `(period × 3) >> 13` frames (valid above 5 BPM) and one sixteenth note as `((period >> 6) × 24) >> 12`—no division required |
+| `playing` | Nonzero while the tape is playing |
+| `block` | Count of prior invocations of this stage at this point and host |
 
-The block lives for the call only. Never keep it, or the buffers' addresses.
+The `Op1fBlock` struct and its buffer pointers are valid only for the duration of the call. Never cache them.
 
-**Several packs at one point.** Any number of packs may stand at a point. The stages that change the sound come first, in the order of the files' names and then of each card's asks. Then come the stages that only listen (`"listens": true`), in the same order. A stage that listens hears what the others made, and is handed a copy of it, so whatever it writes there is never heard.
+**Multiple stages at one point.** Any number of stages can attach to the same point. Modifying stages run first, sorted by pack filename and then ask order. Listening stages (`"listens": true`) run afterward in the same order; they receive a copy of the post-modification audio so anything they write is discarded.
 
-**The rules on the audio thread.** `process` runs on the audio thread while the unit's sound waits for it. A late call is a gap in what the owner hears. So, firmly:
+**Audio-thread rules.** `process` executes synchronously on the audio thread. Overrunning causes audible dropouts. Follow these rules strictly:
 
-- Nothing allocated, no file, no waiting, no line in the log. Count what you want to say in words of your own, and say it from your frame function.
-- Of the base's helpers, only `op1f_memory`, `op1f_stage`, `op1f_mask` and `op1f_unmask`. Nothing of the firmware's.
-- No division by a number that isn't a power of two, no 64-bit multiply, no floating point. A pack links no runtime, so the build fails, or the unit stops where one is called. Use shifts, tables and 32-bit multiplies.
-- What it shares with your frame function is single words, or what it reads and writes inside an `op1f_mask` section of a few microseconds.
-- **Saturate.** A sum that passes full scale wraps around to the other side, and the owner hears a loud crack. Hold every sum at full scale.
-- **At most 1 KiB of stack** (`OP1F_STAGE_STACK_MOST`), your function's own frame and those of whatever it calls, together. `process` runs on the audio thread's own small stack, below the unit's own frames. A local array of a few kilobytes, the obvious way to write a delay line, runs past its end and wrecks the unit's memory at every block. A delay line, a table or a buffer belongs in your working memory (below) or in your pack's data, never in a local of `process`.
+- No memory allocation, file I/O, blocking, or logging. Store diagnostic counters in variables and log them from your frame function.
+- Only call `op1f_memory`, `op1f_stage`, `op1f_mask`, and `op1f_unmask`. Never call other base helpers or firmware functions.
+- No division by non-powers-of-two, no 64-bit multiplication, and no floating point. Packs link no C runtime library, so emitting helper calls either fails the build or crashes the unit. Use shifts, lookup tables, and 32-bit integer arithmetic.
+- Share state with your frame function using single-word reads/writes or brief `op1f_mask` critical sections (a few microseconds at most).
+- **Saturate all sums.** Signed overflow wraps to the opposite rail and produces a loud pop. Clamp every sum to full scale.
+- **Keep stack usage under 1 KiB** (`OP1F_STAGE_STACK_MOST`), including all functions called by `process`. `process` runs on the audio thread's small stack below firmware frames. Placing a multi-kilobyte delay buffer on the stack corrupts memory on every block. Allocate delay lines, tables, and buffers in working memory (below) or static pack data.
 
-**The cost you declare.** `"cycles"` is what one call takes at most, in the processor's cycles. A block has some 580,000, and the unit's own work takes a good part of that. One stage may declare 1 to 116,000. All stages together may declare 174,000 a block, and a stage at `instrument` counts twice, since it's called for the synth and for the drum. An ask beyond either limit is left aside at the start, with a line, and your pack still runs without it.
+**Cycle budget.** `"cycles"` declares your stage's maximum CPU cost per block. One 64-frame block has roughly 580,000 CPU cycles total, much of which is consumed by stock firmware. A single stage may declare `1` to `116,000` cycles. Combined declarations across all stages cannot exceed `174,000` cycles per block (`instrument` stages count twice because they run for both synth and drum). Any stage exceeding either limit is ignored at boot with a log message, while the rest of the pack loads normally.
 
-The base times every call with the processor's own counter and holds you to what you declared:
+The base profiles every call with the hardware cycle counter and enforces your declaration:
 
-- **A stage is switched off until the next start** when eight of its calls within one second go over, or when a single call takes more than 290,000 cycles (half a block). Going over means more than twice what it declared, and more than what it declared plus 20,000 (`OP1F_STAGE_CYCLES_SPARE`). After that the sound goes past it untouched, and the log names your pack and which rule it was.
-- A call is timed from start to end, so the time includes interrupts the unit served meanwhile. The 20,000 cycles of slack are there so a light stage that keeps to its cost isn't blamed for them. A heavy one is held to twice its cost.
-- Once a period the log gives, for each stage, its calls, the most cycles, the average, and how many calls went over. Read that line on your unit and set `cycles` from it, with room to spare. A stage that got switched off declared too little, or does too much.
+- **A stage is disabled until the next reboot** if eight calls within one second exceed *both* `2 × cycles` and `cycles + 20,000` (`OP1F_STAGE_CYCLES_SPARE`), or if any single call exceeds `290,000` cycles (half a block). Once disabled, audio bypasses the stage untouched and the base logs the pack name and which threshold tripped.
+- Measurements span call entry to return and therefore include any interrupts serviced mid-call. The 20,000-cycle margin prevents light stages from being penalized for interrupt jitter, while heavier stages are bounded to twice their declared cost.
+- Periodic log output reports each stage's call count, peak cycles, average cycles, and overrun count. Measure on hardware and set `cycles` from the observed peak with reasonable headroom.
 
-Declare honestly. Too low and your stage gets switched off at the owner's busiest moment. Too high and you take room another pack needs.
+Declare accurately: setting `cycles` too low risks having your stage disabled under load, while setting it unnecessarily high consumes budget other packs need.
 
-`op1f_stage(card, ask)` answers 1 while the base calls the stage, and 0 when it doesn't: left aside, waiting for its memory, refused its memory, or switched off. Your frame function can ask it and say so on your page.
+`op1f_stage(card, ask)` returns `1` while the stage is actively running and `0` if it was ignored, is waiting for memory, had its memory refused, or was disabled. Your frame function can query this to display status on your UI.
 
 ## Working memory
 
-A pack's own zeroed data is small, and the room for pack files is shared by every pack. For more (a delay line, a loop, a big table) ask the base for memory:
+Static zero-initialized pack data is tightly bounded, and pack-code memory is shared across all installed packs. For large buffers (delay lines, loop buffers, large tables), request working memory from the base:
 
 ```json
 { "kind": "memory", "name": "dub", "bytes": 1048576, "align": 32 }
 ```
 
-- **How much**: 1 byte to 16 MiB an ask, and 16 MiB for all packs' asks together. `align` is a power of two from 4 to 4,096 (4 if you leave it out).
-- **When it comes**: the base takes it from the unit at its first frame, in the order of the files' names and then of the asks. It clears it to 0, a quarter of a megabyte a frame, and only then hands it over. `op1f_memory(card, ask)` answers 0 until then, and the same block from then on, from any thread. A megabyte is there some four frames after the start.
-- **When it's refused**: when the ask is over 16 MiB, when the packs before it took the rest of the 16 MiB, when the unit would keep less than 8 MiB free after it, or when the unit doesn't have the room. The log says so, with your pack's name and the bytes. `op1f_memory` then answers 0 for good, and your pack runs without it. **Write your pack so it does nothing harmful with no memory**, and say so on its page.
-- It's never given back while the unit runs.
+- **Capacity**: starting with base 41, `1` byte to `32 MiB` per ask and up to `64` asks across all packs. The base allocates first from the unit's `63.75 MiB` spare memory pool (`95.75 MiB` in bases 41 to 49; later bases keep 32 MiB of it in reserve for the firmware's own heap, which they top up when it runs out) and falls back to the firmware heap (up to `16 MiB` total for all packs) only when an ask does not fit in spare memory. Bases prior to 41 cap asks at `16 MiB` each, `16 MiB` combined, and `16` asks total. `align` must be a power of two from `4` to `4,096` (default `4`).
+- **Allocation and zeroing**: the base allocates requests on its first frame, ordered by pack filename and then ask order. Memory is zeroed incrementally at `256 KiB` per frame and only exposed once fully cleared. The first `16 MiB` of asks are zeroed first in order, followed by the remainder. `op1f_memory(card, ask)` returns `0` until clearing completes, and returns the stable base pointer thereafter from any thread. One megabyte becomes ready about 4 frames after boot, the first 16 MiB within ~66 frames (matching older bases), and each additional 32 MiB takes ~128 more frames.
+- **Refusal**: an ask is refused if it exceeds 32 MiB, would be the 65th ask, or cannot fit in either spare memory or the heap (which caps pack usage at 16 MiB and reserves 8 MiB free for the firmware). The base logs the refusal with your pack's name and requested size, `op1f_memory` permanently returns `0`, and your pack runs without it. **Handle a `0` return safely** and surface the error on your pack's UI.
+- **The `op1f_memory_2` symbol**: if your pack requires base 41's expanded limits (an ask larger than 16 MiB, or more asks than older bases allow), reference `op1f_memory_2` in your code (for example, by logging it). Older bases will then skip the pack and log the missing symbol.
+- Memory is never freed while the unit is running and is always freshly zeroed on each boot.
 
-**A stage that needs the memory waits for it.** Name the memory ask in the stage's `"memory"`. The base doesn't call the stage before the memory is handed over, and never when it was refused. So `process` can count on the memory being there. `dub` still checks it once, which costs nothing.
+**Stages automatically wait for their memory.** Set `"memory"` on a stage ask to the name of your memory ask. The base will not invoke `process` until that block is zeroed and ready, and will never invoke it if the allocation was refused. `process` can assume the pointer is valid (though checking it once, as `dub` does, is effectively free).
 
 ## Pictures that take a place
 
-A screen of the unit asks for its pictures by name (`tape.svg`, `sketch.svg`). Before level 6, any picture your pack carried under such a name was served to that screen. That's how a pack changes one of the unit's screens. It's also a trap. A screen looks up the parts of its own picture by their names, and a pack's picture that lacks one of them can stop the unit at its start. One pack named a picture `sketch.svg` for its own page, and the unit didn't start.
+Stock screens load their SVG assets by filename (such as `tape.svg` or `sketch.svg`). Prior to level 6, any SVG bundled in a pack whose name matched a stock asset automatically replaced that stock screen. While convenient for UI theming, it is also hazardous: stock screens look up required SVG part names at startup, and substituting a mismatched SVG (for example, a pack inadvertently naming its own page `sketch.svg`) can hang boot.
 
-**From level 6, a card takes the place of a picture of the unit only for the names it lists:**
+**Starting at level 6, a pack only overrides stock SVGs explicitly listed in a `places` ask:**
 
 ```json
 { "kind": "places", "name": "tapes", "names": [ "tape.svg" ] }
 ```
 
-Any other picture your pack carries is its own, whatever its name. You get it with `op1f_picture(card, name)`, and a screen of the unit that asks for that name gets the unit's own. The log says so once: `cards: '<pack>' carries a picture named <name> and does not take its place: the unit's own is shown`.
+Any other SVG bundled in your pack remains private regardless of its filename. Your pack loads it with `op1f_picture(card, name)`, while stock screens continue to receive the built-in asset. The base logs this once: `cards: '<pack>' carries a picture named <name> and does not take its place: the unit's own is shown`.
 
-- Up to 256 names an ask. One plain ask of this kind a card, and from base 31 one that gives way after it (below).
-- For each name you list, the pack tool checks that the unit has a picture of that name, and that yours holds every part the unit's own holds. It refuses the card otherwise. Keep that check. It's the one thing standing between your picture and an owner's unit that won't start.
-- **Cards of levels 1 to 5 keep the old rule**: every picture they carry is offered to the screens by its name. An older pack that carries a picture named like one of the unit's own, by chance, can still stop a start. Build at level 6, or run `tools/picture_make.py census` on your pictures.
-- Give your own pictures names of their own anyway (`dub-page.svg`, not `page.svg`). Examples get copied, and a name that happens to clash teaches the wrong habit.
+- Up to 256 filenames per ask. Each card may have one plain `places` ask, plus (from base 31) one `gives_way` ask after it (below).
+- For every listed filename, the pack tool verifies that a stock SVG of that name exists and that your SVG contains every required part from the stock asset. Otherwise the build fails. Do not bypass this check—it prevents unbootable units.
+- **Level 1–5 cards retain the legacy rule**: every SVG they carry is matched against stock screen requests. Build at level 6, or run `tools/picture_make.py census` to audit your SVG names.
+- Namespace your private SVG filenames anyway (`dub-page.svg` rather than `page.svg`) to avoid accidental collisions when examples are copied.
 
 ### Giving way (base 31)
 
-Two packs can carry a picture for the same screen. Without anything more, the pack whose file name sorts first wins, and that is luck. Some pictures are a matter of looks, a recolour say. Others carry a working page, like `sidechain`'s duck page, which lives on the signal flow screen. If yours is the first kind, let it give way:
+If two packs override the same stock screen, filename sort order normally picks the winner arbitrarily. Some overrides are purely cosmetic (such as a color theme), while others add functional UI (such as `sidechain`'s ducking page on the signal-flow screen). Cosmetic packs should yield to functional ones by setting `"gives_way": true`:
 
 ```json
 "asks": [
@@ -127,20 +128,20 @@ Two packs can carry a picture for the same screen. Without anything more, the pa
 ]
 ```
 
-A name in the second list is served only when no other pack serves it. A pack that lists the name the plain way, or carries it at level 5 or lower, wins, and its picture shows. If that pack's `pick` answers 0 for the name, yours shows. You don't need to know which packs are out there, and your source names none of them.
+An SVG in a `gives_way` list is served only if no other pack serves that filename. Any pack listing the filename in a plain `places` ask (or overriding it from level 5 or lower) takes precedence, unless that pack's `pick` callback returns `0` for the name. No pack needs to know about or reference other packs.
 
-- The plain ask first, then the one that gives way. The pack tool refuses the other order: a base before 31 reads only the first `places` ask of a card, and your plain list would be lost there.
-- On a base before 31 the ask that gives way is left aside, with a line in the log, and its pictures aren't shown: the unit's own picture is. So on an older base your pack hides nobody's page, and only its looks are missing.
-- The pack tool checks both lists the same way: every part of the unit's own picture has to be in yours.
-- Two packs that both give way on one name, or both hold on to it, still go by file name, and the log says so.
-- When a pack is served over one that gives way, the log says that once: `cards: '<pack that gives way>' gives way to '<pack served>' for the picture <name>`.
-- In the header the flag is `OP1F_PLACES_GIVES_WAY`, a bit of the table head's `flags`.
+- Place the plain `places` ask before the `gives_way` ask. The pack tool enforces this ordering because bases prior to 31 only inspect the first `places` ask and would otherwise miss your plain list.
+- On bases prior to 31, the `gives_way` ask is ignored with a log message and the stock SVG is shown, ensuring cosmetic overrides never hide another pack's UI on older bases.
+- The pack tool runs the same required-parts check on both lists.
+- Ties between two plain asks or two `gives_way` asks still resolve by pack filename order, with a log message.
+- When a `gives_way` pack yields to another pack, the base logs once: `cards: '<pack that gives way>' gives way to '<pack served>' for the picture <name>`.
+- In the header, this sets the `OP1F_PLACES_GIVES_WAY` bit in `Op1fKindHead.flags`.
 
 ## Settings (base 32)
 
-Your pack can put things the owner may want to set (a speed, a number of steps, a drawing on or off) into the unit's own settings: hold **shift** and press **COM**, then **T1**. They look and turn like the unit's own items, and the base keeps them from one start to the next. hasis wrote the first form of this, in pull request 20.
+Packs can expose user-configurable settings directly inside the unit's system settings menu (**shift + COM**, then **T1**). They look and behave like built-in settings, and the base persists them across reboots. (The initial design was contributed by hasis in PR 20.)
 
-**The ask.** One ask of kind `options` a card, on a card of level 6 or later, with one to eight options:
+**The ask.** A level 6+ card may include one `options` ask containing 1 to 8 options:
 
 ```json
 { "kind": "options", "name": "mine", "changed": "mine_changed", "open": null,
@@ -151,55 +152,74 @@ Your pack can put things the owner may want to set (a speed, a number of steps, 
   ] }
 ```
 
-This one is made up for this page. An option's `name` is 1 to 15 characters of `A`-`Z`, `a`-`z`, `0`-`9`, space and `. + # % - /`. The unit shows it in its own capitals, and it has no `_`. Names differ within an ask.
+Option names must be 1 to 15 characters from `A`–`Z`, `a`–`z`, `0`–`9`, space, and `. + # % - /` (no `_`), displayed in uppercase by the UI, and unique within the ask.
 
-**The three kinds.**
+**Option types:**
 
-| Kind | In the recipe | Shown as | `first` |
+| Type | Recipe fields | Display | `first` (default) |
 | --- | --- | --- | --- |
-| A switch | `"choices": null` | `OFF` or `ON` | `false` or `true` |
-| A list | `"choices"`: 2 to 8 words of 1 to 7 such characters | the word | the word's number, from 0 |
-| A number | `"low"` and `"high"`, whole numbers from -128 to 127, high above low, and no `choices` | the number | the number it starts at (`low` if you leave it out) |
+| Toggle | `"choices": null` | `OFF` or `ON` | `false` or `true` |
+| List | `"choices"`: 2 to 8 strings of 1 to 7 valid characters | The selected string | Zero-based index |
+| Integer | `"low"` and `"high"` (`-128` to `127`, `high > low`), no `choices` | The numeric value | Starting integer (defaults to `low` if omitted) |
 
-**Where they show.** `"category"` picks the row on the left of the settings:
+**Menu placement.** `"category"` selects the left-hand section in settings:
 
-- `"keyboard"`, `"system"`, `"midi"`: after the unit's own lines in KEYBOARD, SYSTEM or MIDI. The right side holds seven lines, so there's room for four lines of the packs' in KEYBOARD, one in SYSTEM and two in MIDI. They're handed out in the order of the packs' file names. **An option that finds its category full shows on its pack's page under PACKS instead**, and the log says so once a start. So write your pack to work wherever its options end up.
-- `"packs"`, or no `category`: on your pack's page under PACKS, a row the base adds after the unit's six. Its right side lists the packs that have options there or a page of their own, a name a line.
+- `"keyboard"`, `"system"`, `"midi"`: appended after the stock entries in KEYBOARD, SYSTEM, or MIDI. Because the right pane displays seven rows, there is room for 4 pack entries in KEYBOARD, 1 in SYSTEM, and 2 in MIDI, allocated in pack filename order. **If a category is full, the option falls back to your pack's page under PACKS**, and the base logs this once at boot. Write your pack so it works regardless of where its options land.
+- `"packs"` (or omitted): displayed on your pack's subpage under PACKS, a category the base adds below the six stock categories. The PACKS list shows every pack that has options there or defines an `open` callback, one pack per row.
 
-The owner turns them the way the unit's own items turn: the **ochre** knob picks a line, the **red** knob changes it. A switch or a list moves one step for four detents of the red knob, a number one step a detent, and they stop at their ends. Under PACKS, pressing the ochre knob on a pack's name shows that pack's options in the same right side, or opens the pack's own page (`open`, below). **T1** goes back to the list of packs, and on the list T1 leaves the settings as before. With more than seven lines, the seven shown follow the chosen one.
+Controls match the stock settings menu: the **ochre** knob selects a row and the **red** knob adjusts the value (4 detents per step for toggles and lists, 1 detent per step for integers, clamped at both ends). Under PACKS, pressing the ochre knob on a pack name opens that pack's options in the right pane—or invokes its custom page (`open`, below). **T1** returns to the pack list, and pressing T1 on the pack list exits settings. Lists longer than seven rows scroll to keep the selection visible.
 
-`"where"` is `"unit"` (the default): one value for the whole unit. `"tape"` is held for a value kept with each tape. Base 32 doesn't do that yet and keeps such a value for the unit.
+`"where"` defaults to `"unit"` (one value unit-wide). `"tape"` is reserved for per-tape settings; base 32 does not implement per-tape options yet and stores them unit-wide.
 
-**Reading them: positions.** `op1f_option(card, i)` gives option `i` (from 0, in the ask's order) as a position from 0 to 255, for every kind: a switch 0 or 1, a list its word's number, a number its distance from `low`. **Add your own `low` to get the number**: with `low` -20, a position of 17 is -3. Until the base has read its file, at the first frame, it gives the option's `first`. A card the base doesn't use, a card with no such ask (or one left aside) and an option it doesn't list give a number below 0, one of the error codes. It reads one byte, so any thread may call it.
+**Reading values (positions).** `op1f_option(card, i)` returns option `i` (zero-based, matching ask order) as a `0`–`255` position across all types: `0`/`1` for a toggle, the zero-based index for a list, and `value - low` for an integer. **Add `low` to recover a signed integer**: with `low == -20`, a position of `17` represents `-3`. Before the base reads its settings file on the first frame, `op1f_option` returns the option's `first` value. An inactive card, missing/ignored ask, or out-of-range index returns a negative error code. Because it performs a single-byte read, `op1f_option` is safe to call from any thread.
 
 ```cpp
 int p = op1f_option(&op1f_card_mine, 2);
 int depth = p < 0 ? 50 : p;                       // below 0: no such option here, keep the start
 ```
 
-**When one changes.** `changed(option, value)` is called on the display thread, at the frame after the owner changed it and before any frame function, with the new position. Note what you're told and do no more there, as with level 7's `changed`. Leave it `null` if you'd rather ask `op1f_option` each frame.
+**Change notifications.** If `changed` is non-null, `changed(option, value)` is called on the display thread on the frame after a user edit, before any frame functions, with the new position. Treat it like level 7's `changed`: record the value and return quickly. Set `changed` to `null` if you prefer polling `op1f_option` each frame.
 
-**A page of your own: `open`.** Name a function as `open` and your pack is listed under PACKS. When the owner presses the ochre knob on its name, the base calls `open` on the display thread, before the frame functions. Open your page there (`op1f_page_open`) and close it when you're done. The page is yours: the base shows none of your PACKS options for you, so set them from your page with `op1f_option_set(card, i, position)`. Your KEYBOARD, SYSTEM and MIDI options still show in those rows.
+**Custom settings page (`open`).** Providing an `open` callback lists your pack under PACKS. Pressing the ochre knob on your pack's name invokes `open` on the display thread before frame functions, where you open your custom page (`op1f_page_open`) and close it when finished. When `open` is set, the base does not render a default PACKS options list for your pack; update values from your custom page via `op1f_option_set(card, i, position)`. Options placed in KEYBOARD, SYSTEM, or MIDI still appear in those categories.
 
-`op1f_option_set` takes a position, as `op1f_option` gives it, and works from your own frame function only; anywhere else it answers `OP1F_NOT_NOW`. A position past the option's last (a switch 1, a list its count less one, a number `high` - `low`), or an option or card it doesn't know, gets `OP1F_BAD_NAME`. Otherwise it answers 0: the value is kept, the file written as after a change in the settings, and a settings line that shows it is written again. `changed` isn't called for a value your pack set itself.
+`op1f_option_set` takes a position (in the same format returned by `op1f_option`) and is callable only from your frame function (returning `OP1F_NOT_NOW` elsewhere). Passing an out-of-range position (above `1` for toggles, `count - 1` for lists, or `high - low` for integers) or an unknown card/index returns `OP1F_BAD_NAME`. On success it returns `0`, updates the stored value, schedules a disk write, and refreshes any visible settings row. Setting a value programmatically does not invoke `changed`.
 
-**The file.** The base keeps every pack's values in `user/pf/.options`, one line `<pack>/<option>=<position>` each. It reads the file at the first frame (lines that end in CR LF too) and writes it about a second and a half after the last change. Lines of packs that aren't on the unit this time are written back as they were, so taking a pack off and putting it back keeps its values.
+**Persistence.** The base stores all pack options in `user/pf/.options` as `<pack>/<option>=<position>` lines. It reads the file on the first frame (accepting both LF and CRLF line endings) and writes updates roughly 1.5 seconds after the last change. Entries belonging to currently uninstalled packs are preserved verbatim, so removing and reinstalling a pack retains its settings.
 
-- **A change in the last second and a half before the unit is switched off is lost.**
-- A file over 4,096 bytes is neither read nor written over. The values then hold until the unit is switched off, and the log says so.
-- A value the file holds that's past an option's last, after you changed the option, is dropped and the option takes its `first`.
+- **Changes made within the last ~1.5 seconds before power-off are not written.**
+- Files larger than 4,096 bytes are neither read nor overwritten; values stay in memory until power-off and a warning is logged.
+- If a stored value exceeds an option's valid range (for example, after an option definition changed), it is discarded and reset to `first`.
 
-**What the base checks.** It leaves the whole ask aside, with a line in the log, when it lists no option or more than eight, when an option isn't in order (a kind it doesn't know, a count or a `first` outside its kind's, a name not 1 to 15 characters), or when `changed` or `open` isn't a function of your pack. The pack tool refuses such an ask when it writes the card.
+**Validation.** The base rejects the entire ask (logging the reason) if it has `0` or more than `8` options, contains an invalid option definition (unknown type, out-of-range count or `first`, name outside 1–15 characters), or specifies a `changed` or `open` pointer outside the pack. The pack tool enforces the same checks at build time.
 
-**On an older base.** A base before 32 doesn't know the kind: it leaves the ask aside with its line for kinds it doesn't know and runs the rest of your pack. It doesn't offer `op1f_option` or `op1f_option_set` either. So ask for them as optional names ([packs](packs.md), "Names: how packs find each other"), and when the name is 0 or answers below 0, use each option's `first`. Your settings simply don't show there. The listing's check refuses an entry with an options ask while the listed base is older than 32 ([the listing](catalog.md)).
+**Compatibility with older bases.** Bases before 32 do not recognize the `options` ask kind: they ignore it with an unknown-kind log line and run the rest of your pack, and they do not export `op1f_option` or `op1f_option_set`. Declare both helpers as optional symbols ([packs](packs.md), "Names: how packs find each other") and fall back to each option's `first` value whenever the symbol is `0` or returns a negative error. Note that `tools/catalog_check.py` rejects catalog entries containing an `options` ask if the cataloged base is older than 32 ([the listing](catalog.md)).
 
-In the header: the ask is `OP1F_ASK_OPTIONS`, its table an `Op1fOptions` (712 bytes, `open` at +708; a table of 708 bytes has no `open`), each option an `Op1fOption`, and `op1f_options_1` is the mark of a base that carries the ask out.
+Header details: ask kind `OP1F_ASK_OPTIONS`, struct `Op1fOptions` (712 bytes with `open` at offset `+708`; a 708-byte struct omits `open`), option struct `Op1fOption`, and capability symbol `op1f_options_1`.
+
+### Words your pack names while it runs (base 44)
+
+Static list choices are baked into the card at build time. When the available choices are only known at runtime (such as themes or skins registered by other packs on the first frame), provide a callback instead of a fixed `choices` array:
+
+```json
+{ "name": "look", "words": "my_look_word", "first": 0 }
+```
+
+```cpp
+extern "C" const char* my_look_word(unsigned choice) OP1F_NAMED("my_look_word");
+extern "C" const char* my_look_word(unsigned choice) { return choice < count ? names[choice] : 0; }
+```
+
+`word(choice)` returns the label for zero-based index `choice` (1 to 15 renderable characters) or `0` past the last choice; the base queries at most 32 choices. It is called only on the display thread—return a pointer from existing pack state without side effects. The option appears on your pack's page under PACKS, and the **red** knob steps through the currently available choices at four detents per step. `op1f_option` returns the selected index, and `changed` and `op1f_option_set` work identically to a static list.
+
+**Persistence by name.** The settings file stores `<pack>/<option>=<word>` rather than a numeric index. On the first frame, before peer packs have registered their items, the option starts at `first`. On subsequent frames, while the persisted word does not match the current index, the base scans `word(0..31)` for a match; once found, it selects that index and calls `changed`. Adding or removing other packs therefore does not shift the user's selection, and a temporarily missing choice keeps its line in the file until the user picks another option.
+
+**Ordering and compatibility.** Dynamic-word options must come **last** in the `options` ask. `Op1fOptions.count` counts only the preceding static options; dynamic-word options sit past `count`, where bases 43 and earlier do not read. As a result, **older bases run the ask without them**: your static options appear normally and `op1f_option` returns a negative error for dynamic-word indices. An ask containing *only* dynamic-word options has `count == 0` and is skipped with a log message on older bases. Base 44 validates each dynamic-word option (1–15 character name, `count == 0`, `first < 32`, callback inside the pack; invalid entries reject the whole ask). Base 44 persists words for up to 8 dynamic-word options unit-wide; a 9th works during the session but resets to `first` on reboot. In the header: `OP1F_OPTION_WORDS` (kind 3), with the callback pointer stored in the first four bytes of `choices`.
 
 ## How `dub` works
 
-`dub` is one stage after the master effect that changes the sound, a megabyte of memory for its two delay lines (2^17 words each, about three seconds), a page on the base's blank page, and its three values. It changes no place of the firmware and names no address of it.
+`dub` consists of one modifying `master_out` stage, 1 MiB of working memory for two stereo delay lines (`2^17` samples per channel, roughly 3 seconds), a blank-page UI, and three parameters. It patches no firmware sites and references no firmware addresses.
 
-**The echo**, for each frame, left and right alike:
+**Signal flow**, per frame on both left and right channels:
 
 ```
 delayed = the line, `delay` frames back
@@ -207,7 +227,7 @@ line    = input + back × delayed        held at full scale
 output  = input + level × delayed       held at full scale, only when the level is not 0
 ```
 
-The delay is the time in sixteenth notes, worked out from the block's `period` with no division:
+The delay length in samples is derived from `block->period` without division:
 
 ```cpp
 static inline u32 delay_of(u32 period, u32 steps) {
@@ -219,57 +239,58 @@ static inline u32 delay_of(u32 period, u32 steps) {
 }
 ```
 
-Shifting by 6 first keeps the multiply inside 32 bits at any tempo the unit has. At a very slow tempo eight sixteenths are longer than the line, and the delay is held to the line's length.
+Shifting right by 6 before multiplying prevents 32-bit overflow across the full tempo range. At very slow tempos where eight sixteenth notes exceed the buffer length, the delay clamps to `LINE - 1`.
 
-**What keeps the owner's ears safe**, each held by a test on a computer:
+**Audio safety invariants**, each verified by host unit tests:
 
-- Every sum is held at full scale. With full-scale sound coming in and any setting, nothing wraps.
-- `back` is at most six tenths and `level` just under one. What comes back is always below full scale, and each echo is softer than the one before.
-- The products are rounded toward 0, not down. Rounded down, a sample of -1 times six tenths stays -1 forever and the line never goes quiet. Rounded toward 0, silence in gives exact silence out once the tail has died away.
-- At level 0 the stage writes nothing into the buffers, so the sound leaves it bit for bit as it came.
-- The stage reads the three values as single words once a block, and counts its blocks and the frames it held at full scale in words only it writes. The frame function puts them in the log.
+- Every addition saturates to full scale, preventing wrap-around clipping under full-scale input at any parameter setting.
+- `back` is capped at 0.6 and `level` just below 1.0, so feedback always decays and stays below full scale.
+- Multiplications round toward zero rather than toward negative infinity. Rounding down would leave a `-1` sample stuck at `-1` indefinitely (`-1 * 0.6 -> -1`); rounding toward zero ensures silence decays to exact zero.
+- At `level == 0`, the stage leaves the audio buffers untouched, producing a bit-exact bypass.
+- Parameters are read once per block as single words; block and clip counters are written only by the stage and logged by the frame function.
 
-**Its cost.** `dub` declares 40,000 cycles a call. Its loop does about 200 cycles of work a frame, 13,000 a block, and each frame reads and writes the delay lines in the unit's main memory, which is slower than the memory next to the processor. The rest of the 40,000 is room for that. On a unit, the period's line showed at most 19,581 cycles a call and no call over.
+**CPU budget.** `dub` declares `40,000` cycles per block. Its inner loop takes roughly 200 cycles per frame (~13,000 per block), with additional cycles spent accessing the delay lines in main RAM (slower than tightly coupled SRAM). On hardware, periodic logs measured a peak of 19,581 cycles per block with zero overruns.
 
-**Its page** is the base's blank page, on which the frame function paints the word `dub`, the three numbers and three bars in the knobs' colours. If the memory was refused or the stage switched off, the page says so in one red line.
+**UI.** `dub` renders directly onto the base's blank page, drawing the `dub` title, three parameter values, and three knob-colored bars. If working memory was refused or the stage was disabled, a single red status line reports the condition.
 
-**Its values** go with each tape ([level 7](level-7.md)). With no tape loaded yet, or on a base that doesn't keep them, they're in `dub.bin`, in a folder of its own the computer doesn't see.
+**Persistence.** Parameters are stored per tape using [level 7](level-7.md). When no tape is loaded or on an older base, `dub` falls back to `dub.bin` in its own hidden folder.
 
 ## The lines the base writes
 
-| Line begins | What it says |
+| Log prefix | Meaning |
 | --- | --- |
-| `stage: '<name>' of '<pack>' at <point>, <n> cycles a block declared` | Your stage is in place, once a start |
-| `stage: '<name>' of '<pack>' is left aside: ...` | Why not: its cost, the sum of all stages, its table, its memory refused |
-| `stage: '<name>' this period: ...` | Through the base's quiet gate: calls, the most cycles, the average, and calls over what it declared |
-| `stage: '<name>' of '<pack>' is switched off until the next start: ...` | The call that went too far, or how many calls went over in one second and the most of them, against what it declared |
-| `memory: '<name>' of '<pack>' is given <bytes> bytes at ...` | Your memory, and how much the unit keeps free |
-| `memory: '<name>' of '<pack>' is refused <bytes> bytes: ...` | Why not |
-| `cards: '<pack>' carries a picture named ... and does not take its place` | A screen asked for a name your pack carries and doesn't list |
-| `options: <n> pack(s) with options, <n> value(s) read from user/pf/.options ...` | From base 32, once a start: how many values the file gave, how many packs are under PACKS and how many lines went to KEYBOARD, SYSTEM and MIDI |
-| `options: '<pack>': <n> option(s) on its page under PACKS, full: ...` | Options that found their category full, and which |
-| `options: '<pack>' asks for options not in order (...): left aside` | Why your ask was left aside |
-| `options: wrote user/pf/.options, ...` | The file written after a change, or `could NOT write` |
-| `options: '<pack>' opens its page` | The owner pressed the ochre knob on your pack's name, and `open` was called |
+| `stage: '<name>' of '<pack>' at <point>, <n> cycles a block declared` | Stage registered at boot |
+| `stage: '<name>' of '<pack>' is left aside: ...` | Stage rejected (budget exceeded, invalid struct, or memory refused) |
+| `stage: '<name>' this period: ...` | Periodic timing stats: calls, peak cycles, average cycles, and overruns |
+| `stage: '<name>' of '<pack>' is switched off until the next start: ...` | Watchdog tripped: offending cycle count or overruns per second vs. declared budget |
+| `memory: '<name>' of '<pack>' is given <bytes> bytes at ...` | Memory granted, with remaining space (`of the spare memory stay` or `stay free` for heap) |
+| `memory: '<name>' of '<pack>' is refused <bytes> bytes: ...` | Memory request refused and why |
+| `cards: '<pack>' carries a picture named ... and does not take its place` | A stock screen requested an SVG name that your pack bundles but did not list in `places` |
+| `options: <n> pack(s) with options, <n> value(s) read from user/pf/.options ...` | Boot summary (base 32+): loaded values, packs under PACKS, and slots used in KEYBOARD, SYSTEM, and MIDI |
+| `options: '<pack>': <n> option(s) on its page under PACKS, full: ...` | Options moved to PACKS because their requested category was full |
+| `options: '<pack>' asks for options not in order (...): left aside` | Invalid `options` ask rejected |
+| `options: wrote user/pf/.options, ...` | Options file saved after an edit, or `could NOT write` |
+| `options: '<pack>' opens its page` | User pressed the ochre knob on your pack under PACKS, invoking `open` |
 
 ## Limits, in one place
 
-| | |
+| Limit | Value |
 | --- | --- |
-| Points | Three: an instrument after its effect, the master before its effect, the master after it |
-| A stage's declared cost | 1 to 116,000 cycles a call |
-| All stages together | 174,000 cycles a block, a stage at the instrument counted twice |
-| Switched off | Eight calls in one second over twice the declared cost and over the declared cost plus 20,000, or one call over 290,000 |
-| Stack | 1 KiB a call of `process`, with whatever it calls |
-| Stages | 16 in all |
-| Memory | 16 MiB an ask and for all asks, 8 MiB kept free for the unit, align 4 to 4,096, 16 asks in all |
-| Names of pictures that take a place | 256, one ask a card |
-| Settings (base 32) | One ask a card, 1 to 8 options; a list 2 to 8 words; a number -128 to 127; room for 4 of the packs' lines in KEYBOARD, 1 in SYSTEM, 2 in MIDI; the file 4,096 bytes |
+| Insertion points | 3: `instrument` (post-FX), `master_in` (pre-FX), `master_out` (post-FX) |
+| Declared cost per stage | `1` to `116,000` cycles per block |
+| Combined declared cost | `174,000` cycles per block (`instrument` stages counted twice) |
+| Watchdog disable threshold | 8 calls in 1 second exceeding both `2 × cycles` and `cycles + 20,000`, or 1 call exceeding `290,000` cycles |
+| `process` stack limit | 1 KiB total including callees |
+| Total stages | 16 across all packs |
+| Working memory (base 41+) | Up to 32 MiB per ask, 64 asks total, alignment 4–4,096; 63.75 MiB spare pool first (95.75 MiB in bases 41 to 49), then up to 16 MiB heap with 8 MiB kept free |
+| Working memory (before base 41) | Up to 16 MiB per ask and combined, 8 MiB heap kept free, alignment 4–4,096, 16 asks total |
+| Picture override names | 256 per ask, 1 plain `places` ask per card (plus 1 `gives_way` ask from base 31) |
+| Settings (base 32+) | 1 ask per card, 1–8 options; lists 2–8 strings; integers `-128` to `127`; 4 pack slots in KEYBOARD, 1 in SYSTEM, 2 in MIDI; 4,096-byte settings file |
 
 ## Two packs at one place of the firmware
 
-This is the one warning on this page that can cost an owner every pack at once.
+This conflict can disable every open-field pack at once.
 
-**When two packs change the same place of the firmware, the loader keeps the one whose file name sorts first** and leaves the other out. The base is a pack too, `base.pack`, and from level 6 it holds the places of the sound's path. A pack whose file name sorts before `base.pack` (any name that starts with a digit, a capital letter or an `a`) and that changes one of the base's places keeps that place, and **the base is left out instead**. With the base go all the packs that need it. Nothing of open-field runs at that start, and the start screen says how many were left out.
+**When two packs patch the same firmware address, the loader keeps the pack whose filename sorts first** and skips the other. The base is loaded as a pack (`base.pack`), and starting at level 6 it owns the audio-path patch sites. If a pack whose filename sorts *before* `base.pack` (starting with a digit, uppercase letter, or `a`) patches any base-owned site, that pack claims the site and **`base.pack` is skipped instead**, along with every pack that depends on the base. Nothing in open-field runs on that boot, and the boot screen reports how many packs were skipped.
 
-A pack that works on the sound through a stage changes no such place, whatever its name. If your pack changes the firmware's sound path itself today, move it to a stage. If it really must change a place of its own, check first that the place isn't one the base holds. They're all in [the change list](changes.md), under the base.
+A pack that processes audio through a level 6 stage patches no firmware sites regardless of filename. Migrate any legacy pack that patches the audio path directly to a stage. If a pack genuinely requires a direct firmware patch, verify first that the address is not already owned by the base in [the change list](changes.md).

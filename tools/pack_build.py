@@ -149,7 +149,7 @@ Since R4 (module/build_r4_card.h) a card may be of level 6 or 7: a card of level
 Level 6 adds three, level 7 one more (each table begins with level 5's head, its `shown` 0):
   {"kind": "stage", "name": ..., "point": "instrument", "master_in" or "master_out", "cycles": 1 to 116000,
    "listens": false, "memory": the name of a memory ask of the card or null, "process": a function's symbol}
-  {"kind": "memory", "name": ..., "bytes": 1 to 16 MiB, "align": a power of two from 4 to 4096 (4 if left out)}
+  {"kind": "memory", "name": ..., "bytes": 1 to 32 MiB (16 MiB before R19, base 41), "align": a power of two from 4 to 4096 (4 if left out)}
   {"kind": "places", "name": ..., "names": [the names of the unit's own pictures this pack's pictures take the place of]}
   {"kind": "keeps", "name": ..., "changed": a function's symbol or null,
    "keys": [{"name": 1 to 31 characters of a-z, 0-9 and '_', "files": ["synth", "drum", "tape"], some of them}]}   (level 7)
@@ -161,7 +161,9 @@ keys of 36 bytes, a name in 32 and its files: 1 synth, 2 drum, 4 tape; the keys 
 card names op1f_level_6 or op1f_level_7. What a base would leave aside is refused: a kind of a later level, a key such
 an ask has not, a point or a cost or a size or an alignment out of range, a stage that names no memory ask of its card,
 more than sixteen stages or memory asks, stages whose costs come to more than 174000 cycles a block (a stage at the
-instrument counted twice: it is called for the synth and for the drum), memory asks of more than 16 MiB together, two
+instrument counted twice: it is called for the synth and for the drum), memory asks of more than 83,623,936 bytes
+together (its 63.75 MiB of spare memory and the 16 MiB it takes of the heap; 117,178,368 with the 95.75 MiB of bases
+41 to 49; 16 MiB before base 41), two
 asks of places or of keeps, a name of a picture that is not plain or does not end in .svg, a name twice, a key named
 twice or with no file, and (since R4b, base.pack 26, the first base of level 7) a key that is a name the unit's own
 preset, slots or tape files hold at their top (name, type, fx_type, mixer_params, original_folder and the rest of
@@ -202,7 +204,7 @@ out zero), the count of sounds and the list of sounds (or 0); the list under _as
 name in 24, its text and its bytes), each text under _ask_<n>_sound_<k>. The word in front of the card names
 op1f_level_9. What a base of level 9 would leave aside is refused, in the words of its line: a name that is not one the
 engine list can show, a name of the unit's own engines (or sampler, or fazer) or of an earlier engine of the card, a cost
-out of range, a ninth engine, and a table not in order (its memory, its alignment, its values, its sounds: a name, one
+out of range, an engine past the base's 128 (8 before base 46), and a table not in order (its memory, its alignment, its values, its sounds: a name, one
 named twice, a text of more than 2048 bytes); and a sound the base would not write (one JSON object of the unit's own
 synth sounds' members and op1f_engine, its type dsynth, its knobs eight whole numbers from 0 to 32767; op1f_engine, if it
 is there, this engine's name), in the words of its line. No card keeps a member named op1f_engine, the base's own.
@@ -232,6 +234,10 @@ Since R8 (base 32, module/build_r6e_card.h) a card of level 6 or later may carry
     choice (a switch: false or true) or the number it starts at, "category": "packs" (left out), "keyboard", "system"
     or "midi", "where": "unit" (left out) or "tape"}]}
 `card` and `check` print "options 'trial', 2 option(s): dot on/off from off in keyboard; cents -20..20 from 0, changed, open".
+Base 44 (hasis): an option may instead be {"name", "words": the symbol of the pack's function word(choice), "first": a choice
+from 0 to 31}: an option of words (OP1F_OPTION_WORDS), whose words the function names while the pack runs. Such options
+come last; the table's count holds only those before them, so a base 43 or earlier reads only those. `check` prints
+"look words of a function from 0".
 
 The readers are module/build_j_pack.cpp (format 1) and the bases (module/build_j5c_base.cpp for formats 2 and 3).
 A pack file holds the module's own code and whatever the module carries. Whether one holds anything of the firmware
@@ -347,7 +353,14 @@ STAGE_POINTS = {"instrument": 1, "master_in": 2, "master_out": 3}
 STAGE_POINT_WORDS = {1: "the synth and the drum after their effects", 2: "the master before its effect", 3: "the master after its effect"}
 STAGE_LISTENS = 1                                                # a stage's flag
 STAGE_CYCLES_MOST, STAGE_CYCLES_ALL, STAGES_MOST = 116000, 174000, 16
-MEMORY_MOST, MEMORY_ALIGN_MOST, MEMORIES_MOST = 16 << 20, 4096, 16
+MEMORY_ALIGN_MOST, MEMORIES_MOST = 4096, 16
+# since R19 (base 41): one ask may have 32 MiB (16 MiB before), and a card's asks together the base's spare memory
+# (63.75 MiB, handed out first; 95.75 MiB in bases 41 to 49, before the base kept 32 MiB of it for the OS heap's top-up)
+# and the 16 MiB it takes of the heap at most. A card holds sixteen asks: the count
+# stays that (base 41 takes 64 memory asks of all packs together).
+MEMORY_MOST = 32 << 20
+MEMORY_SPARE, MEMORY_HEAP_MOST = 66846720, 16 << 20                  # 63.75 MiB; the heap's part
+MEMORY_ALL_MOST = MEMORY_SPARE + MEMORY_HEAP_MOST                    # 83,623,936 bytes
 PLACES_MOST, PLACE_NAME = 256, 24
 KEEP_FILES = {"synth": 1, "drum": 2, "tape": 4}
 KEEP_WORDS = {1: "synth sounds", 2: "drum sounds", 4: "tapes"}
@@ -369,8 +382,11 @@ CARD_LEVELS = CARD_LEVELS + (8,)
 ASK_KINDS_OF_LEVEL[8] = dict(ASK_KINDS_OF_LEVEL[7], effect=7)
 KIND_WORDS_6[7] = "effect"
 TABLE_BYTES_6[7] = 180
-ASK_KEYS_6[7] = ("kind", "name", "rides", "mono", "tails", "cycles", "state_bytes", "state_align", "process", "reset", "shown", "params")
-ASK_ADDRESSES_6[7] = (("shown", 24), ("process", 56), ("reset", 60))
+ASK_KEYS_6[7] = ("kind", "name", "rides", "mono", "tails", "cycles", "state_bytes", "state_align", "process", "reset", "shown", "params", "wagon",
+                 "wagons")
+ASK_ADDRESSES_6[7] = (("shown", 24), ("process", 56), ("reset", 60), ("wagon", 180))
+EFFECT_WAGON_BYTES = 184                                         # an effect that names a wagon's picture (module/op1f_wagon_art.h): its address at +180
+EFFECT_HOSTED_BYTES, HOSTED_WAGONS = 188, 1                      # base 44: an effect that declares wagons, OP1F_HOSTED_WAGONS at +184 (module/build_r6e_card.h)
 KINDS_COUNTED = {6: "five", 7: "six", 8: "seven"}                # how many kinds of ask a level knows, as a refusal says it
 EFFECT_MONO, EFFECT_TAILS = 1, 2                                 # an effect's flags
 EFFECT_VALUES_MOST, EFFECT_CYCLES_MOST, EFFECT_STATE_MOST = 4, 84000, 8 << 20
@@ -394,7 +410,7 @@ ASK_KEYS_6[8] = ("kind", "name", "stereo", "cycles", "voice_bytes", "voice_align
 ASK_ADDRESSES_6[8] = (("shown", 24), ("render", 40), ("reset", 44), ("sounds", 280))
 KINDS_COUNTED[9] = "eight"
 ENGINE_STEREO = 1                                                # an engine's flag
-ENGINE_VALUES_MOST, ENGINE_CYCLES_MOST, ENGINE_VOICE_MOST, ENGINES_MOST = 8, 40000, 1 << 20, 8
+ENGINE_VALUES_MOST, ENGINE_CYCLES_MOST, ENGINE_VOICE_MOST, ENGINES_MOST = 8, 40000, 1 << 20, 128   # engines of packs in all: 8 before base 46
 ENGINE_SOUNDS_MOST, ENGINE_SOUND_MOST, ENGINE_SOUND_NAME = 32, 2048, 24
 ENGINE_ALIGN_LEAST = 4
 # since R6d (base 30, module/build_r6e_card.h): a card of level 10 is a card of level 9, the same 64 bytes and the same kinds
@@ -423,9 +439,10 @@ OPTIONS_MOST, CHOICES_MOST, OPTION_NAME, CHOICE_NAME, OPTION_BYTES = 8, 8, 16, 8
 OPTION_NAME_FORM = re.compile(r"[A-Za-z0-9 .+#%/-]{1,15}")       # an option's name: the characters the unit's letters draw (no `_`)
 CHOICE_FORM = re.compile(r"[A-Za-z0-9 .+#%/-]{1,7}")             # a choice's word, the same characters
 OPTION_SWITCH, OPTION_LIST, OPTION_NUMBER = 0, 1, 2             # Op1fOption.kind
+OPTION_WORDS, WORDS_MOST = 3, 32                                 # base 44 (hasis): words the pack's function names while it runs, behind `count`
 OPTION_WHERE = {"unit": 0, "tape": 1}                           # Op1fOption.where, bits 0 to 3 (1 reserved: kept for the unit)
 OPTION_CATEGORY = {"packs": 0, "keyboard": 1, "system": 2, "midi": 3}     # Op1fOption.where, bits 4 to 7
-OPTION_KEYS = ("name", "choices", "low", "high", "first", "category", "where")
+OPTION_KEYS = ("name", "choices", "low", "high", "first", "category", "where", "words")
 # since R11 (base 35, module/build_r6e_card.h, "Base 35: layers"): an effect may be a layer (its head's flag
 # OP1F_EFFECT_LAYER, {"kind": "effect", ..., "layer": true}): it lies over whichever of the unit's own effects the place
 # holds, so it stands on none ("rides" left out or ""), has no values ("params" left out or []) and may have no process
@@ -442,6 +459,27 @@ TABLE_BYTES_6[LFO] = 28
 ASK_KEYS_6[LFO] = ("kind", "name", "drum", "shown")
 ASK_ADDRESSES_6[LFO] = (("shown", 24),)
 ASK_KEYS_6[7] = ASK_KEYS_6[7] + ("layer",)
+# since base 43 (module/build_r6e_card.h, "Base 43: a drum engine"): a card of level 8 or later may add an engine to the
+# drum's engine list that rides the drum sampler ({"kind": "drum engine", "name": ..., "shown": a function's symbol or
+# null}; OP1F_ASK_DRUM_ENGINE, its table the head, 28 bytes, flags 0): picked, the pack's page stands on T1. No new level:
+# a card with it names the mark op1f_drum_engine_1 in a word behind its level's, so that a base before 43 leaves it out.
+# Since base 47: up to DRUM_ENGINES_MOST of all packs together, several on one card allowed, each of a name of its own.
+DRUM_PAGE, DRUM_PAGE_LEVEL_LEAST = 12, 8                        # OP1F_ASK_DRUM_ENGINE, the level it needs
+DRUM_ENGINES_MOST = 128                                         # drum engines of packs in all, OP1F_DRUM_ENGINES_MOST: 1 before base 47
+DRUM_PAGE_MARK = "op1f_drum_engine_1"                           # the mark of a base that adds a pack's engine to the drum's list
+STOCK_DRUM_ENGINES = ("dbox", "drum", "drums", "sampler", "drum sampler", "drum_sampler", "synth")   # names the base refuses a drum engine
+KIND_WORDS_6[DRUM_PAGE] = "drum engine"
+TABLE_BYTES_6[DRUM_PAGE] = 28
+ASK_KEYS_6[DRUM_PAGE] = ("kind", "name", "shown")
+ASK_ADDRESSES_6[DRUM_PAGE] = (("shown", 24),)
+# since base 47 (module/build_r6e_card.h, "Base 47: an LFO layer's wave"): an LFO layer may carry a wave
+# ({"kind": "lfo", ..., "wave": a function's symbol, "cycles": its cost a call}; both or neither), a function the base
+# calls once a block before the place's effect. Its table is then 36 bytes: the head, the wave, its cost. A card with
+# a wave names the mark op1f_wave_1 in a word behind op1f_layer_1's, as a base 35 to 46 would take the table as a
+# plain layer.
+WAVE_MARK, LFO_WAVE_BYTES, WAVE_CYCLES_MOST = "op1f_wave_1", 36, 8000      # the mark, OP1F_LFO_WAVE_BYTES, OP1F_WAVE_CYCLES_MOST
+ASK_KEYS_6[LFO] = ASK_KEYS_6[LFO] + ("wave", "cycles")
+ASK_ADDRESSES_6[LFO] = ASK_ADDRESSES_6[LFO] + (("wave", 28),)   # only in a table of 36 bytes
 STOCK_ENGINES = ("cluster", "digital", "drwave", "dr.wave", "fm", "phase", "pulse", "dna", "string", "dsynth", "voltage", "dimension", "amp",
                  "vocoder", "sampler", "fazer")                 # the names no engine of a pack's may take, as the base refuses them
 SOUND = struct.Struct("<24sII")                                  # a sound of an engine's list: its name, its text, its bytes
@@ -499,13 +537,35 @@ def guards_sources():
     return os.path.isdir(os.path.join(ROOT, "ports"))
 
 
+def profile_window(profile, key):
+    """A window a profile names (`pack_link`, `pack_room`): (first address, bytes). Taken as an object with the first
+    address under `base` (as the N2 profiles name it; or `address`, `first`, `start`) and the count under `bytes` (or `size`), or as a pair [address,
+    bytes]; each a number or a text ("0x8d2f4234", "0x1f0000", "2031616")."""
+    value = profile[key]
+    if isinstance(value, dict):
+        first = next((value[k] for k in ("base", "address", "first", "start") if k in value), None)
+        count = next((value[k] for k in ("bytes", "size") if k in value), None)
+    elif isinstance(value, (list, tuple)) and len(value) == 2:
+        first, count = value
+    else:
+        first = count = None
+    if first is None or count is None:
+        raise ValueError("The profile %s names %s without a first address and a byte count: %r" % (profile.get("id"), key, value))
+    first, count = (int(v, 0) if isinstance(v, str) else int(v) for v in (first, count))
+    if first % 4 or count <= 0:
+        raise ValueError("The profile %s names %s at 0x%08x, %d bytes: not a window" % (profile.get("id"), key, first, count))
+    return first, count
+
+
 def use_profile(profile):
     """Since the port to 1.7.3 (2026-11-19): the room of the profile's own reservation. The loader stands at the
     reservation's first byte (`module_base`) and the room behind its 64 KiB, to the reservation's end; the pack's
     linker script is linker/<the profile's id>-pack.ld, or where there is none linker/op1f-<its firmware_version>-pack.ld,
     which must name that room. For 1.7.0's profile every value is the
     one above, so nothing changes (whatever the profile is called); for another reservation ROOM_START, ROOM_BYTES,
-    LOADER_ADDRESS, PACK_SCRIPT and SCRIPT_ORIGIN are set for the rest of the run."""
+    LOADER_ADDRESS, PACK_SCRIPT and SCRIPT_ORIGIN are set for the rest of the run. Since the loader N2 (2026-11-25) a
+    profile may name its link window apart, `pack_link` (profile_window): its reservation is then the loader's own
+    block and the window is taken from the key; a profile without it derives the window as above. No profile needs it."""
     global ROOM_START, ROOM_BYTES, LOADER_ADDRESS, PACK_SCRIPT, SCRIPT_ORIGIN
     if "module_base" not in profile or "reserved_bytes" not in profile:
         # a profile that names no reservation (the public tree's example of trampolines): 1.7.0's room, said aloud, and
@@ -516,7 +576,12 @@ def use_profile(profile):
                          % (profile.get("id"), ROOM_START, os.path.relpath(PACK_SCRIPT, ROOT).replace("\\", "/")))
         return
     base, reserved = int(profile["module_base"], 16), int(profile["reserved_bytes"])
-    room, size = base + 0x10000, reserved - 0x10000
+    if "pack_link" in profile:
+        # since the loader N2: its profile's reservation is the loader's own
+        # block, and the link window is named apart; a profile without the key derives the window as before
+        room, size = profile_window(profile, "pack_link")
+    else:
+        room, size = base + 0x10000, reserved - 0x10000
     if (room, size, base) == (ROOM_START, ROOM_BYTES, LOADER_ADDRESS):
         return
     script = os.path.join(ROOT, "linker", "%s-pack.ld" % profile["id"])
@@ -858,19 +923,21 @@ def wanted_names(objects):
     return sorted(strong - defined), sorted(weak - strong - defined)
 
 
-def link3(objects, origin, out_base, needed, addresses=None, keep=True, cwd=ROOT):
+def link3(objects, origin, out_base, needed, addresses=None, keep=True, cwd=ROOT, room=None):
     """Link a pack's objects for `origin` into <out_base>.elf and .bin, with the linker's records kept (`keep`).
     Every needed name of another pack gets an address: its real one from `addresses`, or the origin as a
     placeholder a direct call can reach. An optional name gets its real address when `addresses` has one, and is
-    left to the linker otherwise, which puts zero. Answers the linked file and the binary's bytes."""
+    left to the linker otherwise, which puts zero. `room` (first address, bytes): the room the origin lies in, the
+    link window by default (another for the loader N2's room, n2_room). Answers the linked file and the binary's bytes."""
+    room_start, room_bytes = room or (ROOM_START, ROOM_BYTES)
     with open(PACK_SCRIPT, encoding="utf-8") as f:
         script = f.read()
     if SCRIPT_ORIGIN not in script:
         raise ValueError("The pack's linker script does not name the room as expected")
-    if origin % 4 or not ROOM_START <= origin < ROOM_START + ROOM_BYTES:
+    if origin % 4 or not room_start <= origin < room_start + room_bytes:
         raise ValueError("A pack is linked for an aligned address inside the room")
     with open(out_base + ".ld", "w", encoding="utf-8", newline="\n") as f:
-        f.write(script.replace(SCRIPT_ORIGIN, "ORIGIN = 0x%08x, LENGTH = 0x%x" % (origin, ROOM_BYTES - (origin - ROOM_START))))
+        f.write(script.replace(SCRIPT_ORIGIN, "ORIGIN = 0x%08x, LENGTH = 0x%x" % (origin, room_bytes - (origin - room_start))))
     command = [toolchain("bfin-elf-ld")] + (["-q"] if keep else []) + ["--unresolved-symbols=ignore-all", "-T", out_base + ".ld",
                                                                       "-Map=" + out_base + ".map", "-o", out_base + ".elf"]
     addresses = dict(addresses or {})
@@ -1007,16 +1074,32 @@ def objects_are(build, objects, out_dir=None):
         return json.load(f) == objects_manifest(objects)
 
 
-def places_of(packs):
+def n2_room(profile, loader_elf):
+    """What the PC's model needs to place packs as the loader N2 does: its
+    room, from the profile's `pack_room` (first address, bytes), and the address of its record, the answer for
+    op1f_loader_2, the symbol op1f_loader_record of N2's linked loader file. Answers (room, the record's address)."""
+    with open(loader_elf, "rb") as f:
+        found = [s["value"] for s in Elf(f.read()).symbols() if s["name"] == LOADER_2_NAME_RECORD and s["shndx"]]
+    if len(found) != 1:
+        raise ValueError("%s holds no one %s: not the loader N2's link" % (loader_elf, LOADER_2_NAME_RECORD))
+    return profile_window(profile, "pack_room"), found[0]
+
+
+LOADER_2_NAME, LOADER_2_NAME_RECORD = "op1f_loader_2", "op1f_loader_record"   # N2's second mark, and the symbol of the record it answers with
+
+
+def places_of(packs, room=None):
     """Where the base places packs of the new kind, given as the files' bytes in the order of their files' names:
     each at the next address a multiple of 32 from where it was linked, behind the pack before it, which takes its
-    body and the larger of its lists and its zeroed data (module/build_j5c_base.cpp: load3, run_new)."""
-    out, behind = [], ROOM_START
+    body and the larger of its lists and its zeroed data (module/build_j5c_base.cpp: load3, run_new). `room`: (first
+    address, bytes), the room of the loader N2 (n2_room); N1's, the link window, by default."""
+    room_start, room_bytes = room or (ROOM_START, ROOM_BYTES)
+    out, behind = [], room_start
     for data in packs:
         fields = parse(data)[0]
         place = behind + ((fields["load_address"] - behind) & (PACK_ALIGN - 1))
         foot = fields["body_bytes"] + max(fields["lists_bytes"], fields["bss_bytes"])
-        if place + foot > ROOM_START + ROOM_BYTES:
+        if place + foot > room_start + room_bytes:
             raise ValueError("No room is left for '%s' at 0x%08x" % (fields["name"], place))
         out.append(place)
         behind = place + ((foot + 3) & ~3)
@@ -1312,6 +1395,9 @@ def asks_of_card_6(asks, level):
         if kind == KIND_WORDS_6[LFO] and level >= LFO_LEVEL_LEAST:     # since R11 (base 35): a layer of a sound's list of LFOs
             out.append(lfo_of_card(number, ask, out))
             continue
+        if kind == KIND_WORDS_6[DRUM_PAGE] and level >= DRUM_PAGE_LEVEL_LEAST:     # since base 43: a drum engine
+            out.append(drum_page_of_card(number, ask, out))
+            continue
         if not isinstance(kind, str) or kind not in known:
             later = (" ('keeps' is level 7's)" if kind == "keeps" and level == 6 else
                      " ('lfo', base 35's, is for a card of level %d or later)" % LFO_LEVEL_LEAST if kind == KIND_WORDS_6[LFO] else "")
@@ -1346,9 +1432,11 @@ def asks_of_card_6(asks, level):
         raise ValueError("The card's stages would take %d cycles a block (a stage at the instrument counted twice, for the synth and the drum): "
                          "the base takes %d in all and leaves the later aside" % (cycles, STAGE_CYCLES_ALL))
     if len(memories) > MEMORIES_MOST:
-        raise ValueError("The card asks for memory %d times: the base takes %d such asks in all and leaves the next aside" % (len(memories), MEMORIES_MOST))
-    if sum(ask[4]["bytes"] for ask in out if ask[0] == 4) > MEMORY_MOST:
-        raise ValueError("The card's memory asks come to more than 16 MiB together: the base gives %d bytes in all and refuses the later" % MEMORY_MOST)
+        raise ValueError("The card asks for memory %d times: a card holds %d asks, and the base leaves the next aside" % (len(memories), MEMORIES_MOST))
+    asked = sum(ask[4]["bytes"] for ask in out if ask[0] == 4)
+    if asked > MEMORY_ALL_MOST:                             # since R19 (base 41): the spare memory and the heap's 16 MiB
+        raise ValueError("The card's memory asks come to %d bytes together, more than %d: the base gives %d bytes of its spare memory and "
+                         "%d of the heap in all, and refuses the later" % (asked, MEMORY_ALL_MOST, MEMORY_SPARE, MEMORY_HEAP_MOST))
     places_together(out)                                    # since R6h: a firm one, then one that gives way
     for what in (6, OPTIONS):                               # since R8 (base 32): the options too
         found = [number for number, ask in enumerate(out, 1) if ask[0] == what]
@@ -1433,7 +1521,7 @@ def ask_of_card_6(number, ask, level=7, earlier=()):
         extra = {"point": STAGE_POINTS[ask["point"]], "cycles": ask["cycles"], "memory": memory}
     elif what == 4:
         if not whole(ask.get("bytes"), 1, MEMORY_MOST):
-            raise ValueError("%s: its bytes are not between 1 and %d (16 MiB), %r; the base refuses it" % (said, MEMORY_MOST, ask.get("bytes")))
+            raise ValueError("%s: its bytes are not between 1 and %d (%d MiB), %r; the base refuses it" % (said, MEMORY_MOST, MEMORY_MOST >> 20, ask.get("bytes")))
         align = ask.get("align", 4)
         if not whole(align, 4, MEMORY_ALIGN_MOST) or align & (align - 1):
             raise ValueError("%s: its alignment is a power of two from 4 to %d, not %r; the base leaves it aside" % (said, MEMORY_ALIGN_MOST, align))
@@ -1466,6 +1554,8 @@ def ask_of_card_6(number, ask, level=7, earlier=()):
         held = []
         for place, o in enumerate(options, 1):
             held.append(option_of_card(said, place, o, [h[0] for h in held]))
+            if held[-1][1] != OPTION_WORDS and any(h[1] == OPTION_WORDS for h in held[:-1]):     # base 44
+                raise ValueError("%s: its option %d comes after an option of words: those stand behind the table's count, so they come last" % (said, place))
         functions = {"changed": ask.get("changed"), "open": ask.get("open")}
         extra = {"options": held}
     else:
@@ -1518,6 +1608,14 @@ def option_of_card(said, place, o, before):
                          % (said, place, o["name"]))
     if o["name"] in before:
         raise ValueError("%s: its option %d's name, %r, is there before" % (said, place, o["name"]))
+    if "words" in o:                                        # base 44: an option of words, its function the pack's
+        if set(o) - {"name", "words", "first"} or not a_symbol(o["words"]) or o["words"] is None:
+            raise ValueError('%s: its option %d is an option of words: {"name", "words": the symbol of the pack\'s function word(choice), "first": a choice from 0} '
+                             "and nothing else (it shows under PACKS and is kept for the unit)" % (said, place))
+        first = o.get("first", 0)
+        if not whole(first, 0, WORDS_MOST - 1):
+            raise ValueError("%s: its option %d's first is a choice from 0 to %d, not %r" % (said, place, WORDS_MOST - 1, first))
+        return (o["name"], OPTION_WORDS, 0, first, 0, o["words"])
     if "low" in o or "high" in o:                           # a number from low to high
         if "choices" in o:
             raise ValueError("%s: its option %d has low or high, a number, and choices too: a number has none (leave them out)" % (said, place))
@@ -1592,6 +1690,10 @@ def effect_of_card(number, ask, earlier):
     if state and (not EFFECT_ALIGN_LEAST <= align <= MEMORY_ALIGN_MOST or align & (align - 1)):
         raise ValueError("%s: its working memory's alignment is a power of two from %d to %d, not %r: its table is not in order (%d, %d), and %s"
                          % (said, EFFECT_ALIGN_LEAST, MEMORY_ALIGN_MOST, align, align, MEMORY_ALIGN_MOST, aside))
+    if not isinstance(ask.get("wagons", False), bool):      # base 44: the declaration of wagons, a field older bases leave unread
+        raise ValueError("%s: its wagons is true or false, not %r" % (said, ask["wagons"]))
+    if flags & EFFECT_LAYER and ask.get("wagons"):
+        raise ValueError("%s: a layer runs on no wagon: its wagons is false or left out" % said)
     if flags & EFFECT_LAYER:                                # since R11 (base 35): the rest of a layer's check
         return layer_of_card(said, aside, ask, name, flags, state, align, earlier)
     params = ask.get("params")
@@ -1624,8 +1726,14 @@ def effect_of_card(number, ask, earlier):
     cycles = ask.get("cycles")
     if not whole(cycles, 1, EFFECT_CYCLES_MOST):
         raise ValueError("%s: its cost is not between 1 and %d cycles a call, %r; %s" % (said, EFFECT_CYCLES_MOST, cycles, aside))
+    if not a_symbol(ask.get("wagon")):
+        raise ValueError("%s: its wagon is the symbol of the pack's picture of it on fx train (an Op1fWagonArt), or null: %r" % (said, ask["wagon"]))
     functions = {"process": ask["process"], "reset": ask.get("reset"), "shown": ask.get("shown")}
     extra = {"rides": rides, "cycles": cycles, "state_bytes": state, "state_align": align, "params": held}
+    if ask.get("wagon"):                                    # a wagon's picture for a train that draws it, behind the 180 bytes
+        extra["wagon"] = ask["wagon"]
+    if ask.get("wagons"):                                   # base 44: wagons declared, behind the picture's word (0 for none)
+        extra["wagons"] = True
     return 7, name, flags, functions, extra
 
 
@@ -1688,13 +1796,56 @@ def lfo_of_card(number, ask, earlier):
         raise ValueError("%s: its drum is true or false, not %r (a flag this base does not know is left aside)" % (said, ask["drum"]))
     if not a_symbol(ask.get("shown")):
         raise ValueError("%s: its shown is the symbol of a function of the pack, or null: %r" % (said, ask["shown"]))
-    return LFO, name, LFO_DRUM if ask.get("drum", False) else 0, {"shown": ask.get("shown")}, {}
+    wave, extra = ask.get("wave"), {}                       # since Base 47: a wave and its cost, both or neither
+    if not a_symbol(wave):
+        raise ValueError("%s: its wave is the symbol of a function of the pack, or null: %r" % (said, wave))
+    if wave is None and "cycles" in ask:
+        raise ValueError("%s: it has a cost and no wave; a cost comes with a wave, or neither is there" % said)
+    if wave is not None:
+        if not whole(ask.get("cycles"), 1, WAVE_CYCLES_MOST):
+            raise ValueError("%s: its wave's cost is not between 1 and %d cycles a call, %r; %s" % (said, WAVE_CYCLES_MOST, ask.get("cycles"), aside))
+        extra = {"cycles": ask["cycles"]}
+    return LFO, name, LFO_DRUM if ask.get("drum", False) else 0, {"shown": ask.get("shown"), "wave": wave}, extra
+
+
+def drum_page_of_card(number, ask, earlier):
+    """Since base 43: the ask of a drum engine (kind OP1F_ASK_DRUM_ENGINE): (12, name, 0, {"shown"}, {}). Since base 47 a
+    card may ask for several, each of a name of its own, DRUM_ENGINES_MOST at most."""
+    name = ask.get("name")
+    said = "Ask %d of the card, the drum engine %r" % (number, name)
+    unknown = sorted(set(ask) - set(ASK_KEYS_6[DRUM_PAGE]))
+    if unknown:
+        raise ValueError("%s, has %s, which such an ask has not: it is {%s}"
+                         % (said, ", ".join("'%s'" % key for key in unknown), ", ".join('"%s"' % key for key in ASK_KEYS_6[DRUM_PAGE])))
+    if not isinstance(name, str) or not EFFECT_NAME_FORM.fullmatch(name):
+        raise ValueError("%s: its name is not in order: one to fifteen characters of a-z, 0-9, ' ', '-' and '_'" % said)
+    if name in STOCK_DRUM_ENGINES:
+        raise ValueError("%s: the name is one of the unit's own drum engines (%s); the base refuses it" % (said, ", ".join(STOCK_DRUM_ENGINES)))
+    for other_number, other in enumerate(earlier, 1):       # since base 47: several a card, each of its own name
+        if other[0] == DRUM_PAGE and other[1] == name:
+            raise ValueError("%s: its name is an earlier drum engine's (ask %d of the card registers it first); the base refuses it" % (said, other_number))
+    if sum(1 for other in earlier if other[0] == DRUM_PAGE) >= DRUM_ENGINES_MOST:
+        raise ValueError("%s: the base takes %d drum engines of packs already; it sets this one aside" % (said, DRUM_ENGINES_MOST))
+    if not a_symbol(ask.get("shown")):
+        raise ValueError("%s: its shown is the symbol of a function of the pack, or null: %r" % (said, ask["shown"]))
+    return DRUM_PAGE, name, 0, {"shown": ask.get("shown")}, {}
+
+
+def has_drum_page(asks):
+    """Since base 43: whether a card's asks hold a drum engine, for which the card names the mark op1f_drum_engine_1."""
+    return any(ask is not None and ask[0] == DRUM_PAGE for ask in asks)
 
 
 def has_layer(asks):
     """Since R11 (base 35): whether a card's asks (as card_asks or ask_tables answer them) hold an effect layer or an LFO
     layer, for which the card names the mark op1f_layer_1."""
     return any(ask is not None and (ask[0] == LFO or (ask[0] == 7 and ask[2] & EFFECT_LAYER)) for ask in asks)
+
+
+def has_wave(asks):
+    """Since Base 47: whether a card's asks (as card_asks or ask_tables answer them) hold an LFO layer with a wave
+    (a recipe writes its table in 36 bytes), for which the card names the mark op1f_wave_1."""
+    return any(ask is not None and ask[0] == LFO and "cycles" in ask[4] for ask in asks)
 
 
 def sound_fault(text, name):
@@ -1832,7 +1983,7 @@ def engine_of_card(number, ask, earlier):
         if other[0] == 8 and other[1] == name:
             raise ValueError("%s: its name is a stock engine's or an earlier pack's (ask %d of the card registers it first); %s" % (said, other_number, aside))
     if sum(1 for other in earlier if other[0] == 8) >= ENGINES_MOST:
-        raise ValueError("%s: it would be the ninth; %s" % (said, aside))
+        raise ValueError("%s: the base takes %d engines of packs already; %s" % (said, ENGINES_MOST, aside))
     cycles = ask.get("cycles")
     if not whole(cycles, 1, ENGINE_CYCLES_MOST):
         raise ValueError("%s: its cost is not between 1 and %d cycles a voice, %r; %s" % (said, ENGINE_CYCLES_MOST, cycles, aside))
@@ -1866,8 +2017,11 @@ def ask_words(what, name, flags, functions, extra=None):
         said += ", %d value(s): %s" % (len(extra["params"]), "; ".join("%s %d..%d from %d" % p for p in extra["params"]))
         said += ", %d sound(s)" % len(extra["sounds"]) + (": " + " ".join(n for n, _t in extra["sounds"]) if extra["sounds"] else "")
         return said + "".join(", " + key for key in ("reset", "shown") if functions.get(key))
+    if what == DRUM_PAGE:                                   # since base 43: "drum engine 'chop', rides the drum sampler, shown"
+        return "drum engine '%s', rides the drum sampler" % name + (", shown" if functions.get("shown") else "")
     if what == LFO:                                         # since R11 (base 35): "lfo layer 'ufo', the synth's and the drum's, shown"
-        return "lfo layer '%s', the synth's%s" % (name, " and the drum's" if flags & LFO_DRUM else "") + (", shown" if functions.get("shown") else "")
+        return ("lfo layer '%s', the synth's%s" % (name, " and the drum's" if flags & LFO_DRUM else "") + (", shown" if functions.get("shown") else "")
+                + (", a wave of %d cycles" % extra["cycles"] if extra and "cycles" in extra else ""))     # since base 47
     if what == 7 and flags & EFFECT_LAYER:                  # since R11 (base 35): "effect 'train', a layer, 2000 cycles a call, mono, reset"
         said = "effect '%s', a layer, %s" % (name, "%d cycles a call" % extra["cycles"] if functions.get("process") else "no process")
         said += "".join(", " + word for bit, word in ((EFFECT_MONO, "mono"), (EFFECT_TAILS, "tails")) if flags & bit)
@@ -1882,7 +2036,8 @@ def ask_words(what, name, flags, functions, extra=None):
         if extra["state_bytes"]:
             said += ", %d bytes of memory on %d" % (extra["state_bytes"], extra["state_align"])
         said += ", %d value(s): %s" % (len(extra["params"]), "; ".join("%s %d..%d from %d" % p for p in extra["params"]))
-        return said + "".join(", " + key for key in ("reset", "shown") if functions.get(key))
+        return (said + "".join(", " + key for key in ("reset", "shown") if functions.get(key)) + (", a wagon's picture" if extra.get("wagon") else "")
+                + (", wagons" if extra.get("wagons") else ""))
     if what == 3:
         said = "stage '%s' at %s, %d cycles a call" % (name, STAGE_POINT_WORDS.get(extra["point"], "the point %d" % extra["point"]), extra["cycles"])
         said += ", listens" if flags & STAGE_LISTENS else ""
@@ -1918,6 +2073,8 @@ def option_in_order(kind, count, first, choices):
         return 2 <= count <= CHOICES_MOST and first < count
     if kind == OPTION_NUMBER:
         return count == 0 and choices[1] > choices[0] and first <= choices[1] - choices[0]
+    if kind == OPTION_WORDS:                                # base 44: its function's address in choices
+        return count == 0 and first < WORDS_MOST and bool(choices)
     return False
 
 
@@ -1929,6 +2086,8 @@ def option_words(name, kind, first, choices, where=0):
     category = "" if not where >> 4 else " in %s" % categories.get(where >> 4, "category %d" % (where >> 4))
     if kind == OPTION_SWITCH:
         return "%s on/off from %s%s" % (name, ("off", "on")[first] if first < 2 else "?", category)
+    if kind == OPTION_WORDS:                                # base 44
+        return "%s words of %s from %d" % (name, choices if isinstance(choices, str) else "a function", first)
     if kind == OPTION_NUMBER:                               # its choices [low, high]
         low, high = choices
         return "%s %d..%d from %s%s" % (name, low, high, low + first if low + first <= high else "?", category)
@@ -1959,8 +2118,10 @@ def ask_table_words(ask, address_of=None):
         if symbol is None:
             return "0" if address_of is None else 0
         return symbol if address_of is None else address_of(symbol)
-    if what == LFO:                                         # since R11 (base 35): an LFO layer's table is its head alone
+    if what == DRUM_PAGE:                                   # since base 43: a table that is its head alone
         return []
+    if what == LFO:                                         # since R11 (base 35): an LFO layer's table is its head alone
+        return [address(functions["wave"]), extra["cycles"]] if "cycles" in extra else []     # since Base 47: or its wave and cost behind
     if what == 3:
         return [extra["point"], extra["cycles"], extra["memory"], address(functions["process"])]
     if what == 4:
@@ -1968,9 +2129,12 @@ def ask_table_words(ask, address_of=None):
     if what == 5:
         return [len(extra["names"]), address(extra["names_symbol"])]
     if what == OPTIONS:                                     # since R8 (base 32): each option its name, four bytes, its choices' words
-        words = [address(functions["changed"]), len(extra["options"])]
+        words = [address(functions["changed"]), sum(1 for o in extra["options"] if o[1] != OPTION_WORDS)]     # base 44: words behind the count
         for n, k, c, f, w, cs in extra["options"]:
             words += [n.encode("ascii").ljust(OPTION_NAME, b"\0"), k | c << 8 | f << 16 | w << 24]
+            if k == OPTION_WORDS:                           # base 44: its function in the choices' first four bytes
+                words += [address(cs), bytes(CHOICES_MOST * CHOICE_NAME - 4)]
+                continue
             if k == OPTION_NUMBER:                          # a number: low and high, signed bytes, in its first choice
                 words += [struct.pack("<bb", *cs).ljust(CHOICES_MOST * CHOICE_NAME, b"\0")]
                 continue
@@ -1991,7 +2155,9 @@ def ask_table_words(ask, address_of=None):
         for value_name, low, high, start in extra["params"]:
             words += [value_name.encode("ascii").ljust(16, b"\0"), low, high, start]
         left = EFFECT_VALUES_MOST - len(extra["params"])
-        return words + ([bytes(left * PARAM.size)] if left else [])
+        if extra.get("wagons"):                             # base 44: the picture's word (0 for none), then OP1F_HOSTED_WAGONS
+            return words + ([bytes(left * PARAM.size)] if left else []) + [address(extra.get("wagon") or None), HOSTED_WAGONS]
+        return words + ([bytes(left * PARAM.size)] if left else []) + ([address(extra["wagon"])] if extra.get("wagon") else [])
     words = [address(functions["changed"]), len(extra["keys"])]
     for key, bits in extra["keys"]:
         words += [key.encode("ascii").ljust(KEY_BYTES, b"\0"), bits]
@@ -2041,9 +2207,16 @@ def ascii_lines(text):
 
 
 def table_bytes_of(ask):
-    """Since R3, R4: a table's bytes at its kind's level. Since R8's design: an options ask that names `open`, 712."""
+    """Since R3, R4: a table's bytes at its kind's level. Since R8's design: an options ask that names `open`, 712. An
+    effect that names a wagon's picture (hasis), 184."""
     if ask[0] == OPTIONS and ask[3].get("open"):
         return OPTIONS_OPEN_BYTES
+    if ask[0] == 7 and ask[4].get("wagons"):                # base 44: wagons declared, 188
+        return EFFECT_HOSTED_BYTES
+    if ask[0] == 7 and ask[4].get("wagon"):
+        return EFFECT_WAGON_BYTES
+    if has_wave([ask]):                                     # since Base 47: an LFO layer with a wave, 36
+        return LFO_WAVE_BYTES
     return TABLE_BYTES_6[ask[0]] if ask[0] > 2 else ASK_TABLE_BYTES[ask[0]]
 
 
@@ -2182,6 +2355,18 @@ def render_card(recipe, recipe_name):
                                 % LAYER_MARK, 1)
             level_end = ".size %s_level, .-%s_level\n" % (label, label)
             text = text.replace(level_end, level_end + DATA_OBJECT.format(label + "_layer", "    .long %s\n" % LAYER_MARK, "OBJECT"), 1)
+        if has_drum_page(asks):                             # since base 43: a word behind the level's names op1f_drum_engine_1
+            text = text.replace(" */\n.section", " * Base 43 (module/build_r6e_card.h, \"Base 43: a drum engine\"): the card asks for a drum engine, so a\n"
+                                " * word in front of it names the mark %s, and a base before 43 leaves the pack out. Nothing reads it.\n */\n.section"
+                                % DRUM_PAGE_MARK, 1)
+            level_end = ".size %s_level, .-%s_level\n" % (label, label)
+            text = text.replace(level_end, level_end + DATA_OBJECT.format(label + "_drum_engine", "    .long %s\n" % DRUM_PAGE_MARK, "OBJECT"), 1)
+        if has_wave(asks):                                  # since Base 47: a word behind op1f_layer_1's names op1f_wave_1
+            text = text.replace(" */\n.section", " * Base 47 (module/build_r6e_card.h, \"Base 47: an LFO layer's wave\"): an LFO layer carries a wave, so a\n"
+                                " * word behind op1f_layer_1's names the mark %s, and a base before 47 leaves the pack out. Nothing reads it.\n */\n.section"
+                                % WAVE_MARK, 1)
+            layer_end = ".size %s_layer, .-%s_layer\n" % (label, label)
+            text = text.replace(layer_end, layer_end + DATA_OBJECT.format(label + "_wave", "    .long %s\n" % WAVE_MARK, "OBJECT"), 1)
         text += asks_source(label, asks) if asks else ""
     return text
 
@@ -2279,7 +2464,7 @@ def ask_table_5(fields, body, kind, size, what):
     return (kind, size, what, (kind, text, flags, functions), wrong)
 
 
-def ask_tables_6(data, level, layered=None):
+def ask_tables_6(data, level, layered=None, waved=None):
     """Since R4: each ask of a card of level 6 or 7 read from its table as linked, as ask_tables answers it; a stage,
     memory, places and keeps as (kind, name, flags, {function's word: its address}, {what else the table holds}), the
     list of names of places read from the pack. What is not in order is said as a base of that level would leave it
@@ -2295,6 +2480,12 @@ def ask_tables_6(data, level, layered=None):
         layered = (LAYER_MARK, True) in fields["lists"]["imports"]
     if layered and level >= LFO_LEVEL_LEAST:
         known.add(LFO)
+    if (DRUM_PAGE_MARK, True) in fields["lists"]["imports"] and level >= DRUM_PAGE_LEVEL_LEAST:     # since base 43
+        known.add(DRUM_PAGE)
+    # since base 47: a pack that needs op1f_wave_1 runs only on base 47 or later, which reads a wave in an LFO table of 36
+    # bytes or more whose wave word is not 0
+    if waved is None:                                        # `waved` True: read as base 47 would, whatever the pack needs
+        waved = (WAVE_MARK, True) in fields["lists"]["imports"]
     out = []
     for kind, size, what in asks_in(data):
         if kind not in known:
@@ -2304,7 +2495,10 @@ def ask_tables_6(data, level, layered=None):
             out.append(ask_table_5(fields, body, kind, size, what))
             continue
         if kind == LFO:                                      # since R11 (base 35): an LFO layer, read as the cards unit reads it
-            out.append(lfo_table(fields, body, size, what, out))
+            out.append(lfo_table(fields, body, size, what, out, waved))
+            continue
+        if kind == DRUM_PAGE:                                # since base 43: a drum engine, read as the base reads it
+            out.append(drum_page_table(fields, body, size, what, out))
             continue
         if kind == 7:                                        # since R5: an effect, read as a base of level 8 reads it
             out.append(effect_table(fields, body, size, what, out, layered))
@@ -2319,7 +2513,8 @@ def ask_tables_6(data, level, layered=None):
             continue
         head_bytes, name, flags, shown = KIND_HEAD.unpack_from(body, at)
         text = name.split(b"\0")[0].decode("latin-1")
-        words = struct.unpack_from("<4I", body, at + KIND_HEAD.size)
+        # the four words behind the head, as far as the table holds them (since R19: a memory table, two words, may end the body)
+        words = struct.unpack("<4I", (bytes(body[at + KIND_HEAD.size:at + size]) + bytes(16))[:16])
         functions, extra, wrong = {"shown": shown}, {}, None
         if kind == 3:
             extra = {"point": words[0], "cycles": words[1], "memory": words[2]}
@@ -2341,20 +2536,26 @@ def ask_tables_6(data, level, layered=None):
             if size == OPTIONS_OPEN_BYTES:                   # since R8's design: the pack's own page, at +708
                 functions["open"] = struct.unpack_from("<I", body, at + TABLE_BYTES_6[OPTIONS])[0]
             held = []
-            for n in range(min(words[1], OPTIONS_MOST)):
+            static = min(words[1], OPTIONS_MOST)
+            words_behind = 0                                 # base 44: options of words behind the count
+            while static + words_behind < OPTIONS_MOST and body[at + 36 + OPTION_BYTES * (static + words_behind) + 16] == OPTION_WORDS:
+                words_behind += 1
+            for n in range(static + words_behind):
                 o = at + 36 + OPTION_BYTES * n
                 raw = bytes(body[o:o + OPTION_NAME])
                 k, c, f, w = body[o + 16], body[o + 17], body[o + 18], body[o + 19]
                 if k == OPTION_NUMBER:                       # a number: low and high, signed bytes, in its first choice
                     cs = list(struct.unpack_from("<bb", body, o + 20))
+                elif k == OPTION_WORDS:                      # base 44: its function's address
+                    cs = struct.unpack_from("<I", body, o + 20)[0]
                 else:
                     cs = [bytes(body[o + 20 + CHOICE_NAME * i:o + 20 + CHOICE_NAME * (i + 1)]).split(b"\0")[0].decode("latin-1")
                           for i in range(min(c, CHOICES_MOST))] if k == OPTION_LIST else []
                 held.append((raw.split(b"\0")[0].decode("latin-1"), k, c, f, w, cs))
             extra = {"options": held}
-            if not 1 <= words[1] <= OPTIONS_MOST:
+            if not 1 <= words[1] + words_behind <= OPTIONS_MOST or words[1] > OPTIONS_MOST:
                 wrong = "its count of options is not between 1 and %d" % OPTIONS_MOST
-            elif any(not option_in_order(k, c, f, cs) for _n, k, c, f, _w, cs in held):
+            elif any(not option_in_order(k, c, f, cs) or (i < static) == (k == OPTION_WORDS) for i, (_n, k, c, f, _w, cs) in enumerate(held)):
                 wrong = "an option that is not in order"
         else:
             functions["changed"] = words[0]
@@ -2427,18 +2628,58 @@ def ask_tables_6(data, level, layered=None):
     return out
 
 
-def lfo_table(fields, body, size, what, earlier):
+def drum_page_table(fields, body, size, what, earlier):
+    """Since base 43: the table of a drum engine read from a pack file as linked, as the base holds it (a head of at least
+    28 bytes, its name in order and none of the unit's own, flags 0, its shown the pack's own; since base 47 several a card, of
+    names of their own, DRUM_ENGINES_MOST at most). Answers (12, size, what, ask or None, what is not in order or None)."""
+    first, span = linked_at(fields, 0), fields["body_bytes"] + fields["bss_bytes"]
+    table = TABLE_BYTES_6[DRUM_PAGE]
+    if not what or size < table or size > ASK_BYTES_MOST or what % 4 or not (first <= what and what + table <= first + span):
+        return (DRUM_PAGE, size, what, None, "its table is not a head")
+    raw = bytes(body[what - first:what - first + table]).ljust(table, b"\0")
+    head_bytes, name_raw, flags, shown = KIND_HEAD.unpack_from(raw, 0)
+    name = effect_name(name_raw)
+    ask = (DRUM_PAGE, name if name is not None else name_raw.split(b"\0")[0].decode("latin-1"), flags, {"shown": shown}, {})
+    wrong = None
+    if head_bytes != size:
+        wrong = "its table is not a head"
+    elif name is None:
+        wrong = "its name is not in order"
+    elif name in STOCK_DRUM_ENGINES:
+        wrong = "its name is one the drum's engine list already shows"
+    elif flags:
+        wrong = "it has a flag this base does not know"
+    elif any(o[0] == DRUM_PAGE and o[3] is not None and o[4] is None and o[3][1] == name for o in earlier):     # since base 47: several a card
+        wrong = "its name is one the drum's engine list already shows"
+    elif sum(1 for o in earlier if o[0] == DRUM_PAGE and o[3] is not None and o[4] is None) >= DRUM_ENGINES_MOST:
+        wrong = "the base takes %d drum engines of packs already" % DRUM_ENGINES_MOST
+    elif shown and (not first <= shown < first + span or shown & 1):
+        wrong = "its shown does not lie in its pack on an even address"
+    return (DRUM_PAGE, size, what, ask, wrong)
+
+
+def lfo_table(fields, body, size, what, earlier, waved=False):
     """Since R11 (base 35): one table of an LFO layer read from a pack file as linked, held as the cards unit holds it
     (lfo_verdict) and said in the words of its line 49. Answers (11, size, what, the ask as lfo_of_card answers it, its
-    shown linked, or None, what is not in order or None)."""
+    shown linked, or None, what is not in order or None). Since base 47, `waved`: read as base 47 reads it, for a
+    pack that needs op1f_wave_1: a table of 36 bytes or more whose word at +28 is not 0 carries a wave and its cost (the
+    ask then {"shown", "wave"}, {"cycles"}); any other table of 28 or more is a plain layer, its head alone, as on base
+    44. Without `waved` every table is read as before, its head alone."""
     first, span = linked_at(fields, 0), fields["body_bytes"] + fields["bss_bytes"]
-    table = TABLE_BYTES_6[LFO]
+    table = LFO_WAVE_BYTES if waved and size >= LFO_WAVE_BYTES else TABLE_BYTES_6[LFO]
     if not what or size < table or size > ASK_BYTES_MOST or what % 4 or not (first <= what and what + table <= first + span):
         return (LFO, size, what, None, "its table is not in order")
     raw = bytes(body[what - first:what - first + table]).ljust(table, b"\0")
     head_bytes, name_raw, flags, shown = KIND_HEAD.unpack_from(raw, 0)
     name = effect_name(name_raw)
     ask = (LFO, name if name is not None else name_raw.split(b"\0")[0].decode("latin-1"), flags, {"shown": shown}, {})
+    wave = cycles = None
+    if table == LFO_WAVE_BYTES:                              # since Base 47: the wave at +28, its cost at +32
+        wave, cycles = struct.unpack_from("<2I", raw, TABLE_BYTES_6[LFO])
+        if wave:
+            ask = ask[:3] + ({"shown": shown, "wave": wave}, {"cycles": cycles})
+        else:                                                # a wave word of 0: a plain layer, its cost not read
+            wave = cycles = None
     wrong = None
     if head_bytes != size:
         wrong = "its table is not in order"
@@ -2452,6 +2693,10 @@ def lfo_table(fields, body, size, what, earlier):
         wrong = "it has a flag this base does not know"
     elif shown and (not first <= shown < first + span or shown & 1):
         wrong = "its shown does not lie in its pack on an even address"
+    elif wave is not None and (not first <= wave < first + span or wave & 1):
+        wrong = "its wave does not lie in its pack on an even address"
+    elif cycles is not None and not 1 <= cycles <= WAVE_CYCLES_MOST:
+        wrong = "its wave's cost is not between 1 and %d cycles a call" % WAVE_CYCLES_MOST
     return (LFO, size, what, ask, wrong)
 
 
@@ -2492,6 +2737,12 @@ def effect_table(fields, body, size, what, earlier, layered=False):
     ask = (7, name if name is not None else name_raw.split(b"\0")[0].decode("latin-1"), flags, {"shown": shown, "process": process, "reset": reset},
            {"rides": rides, "cycles": cycles, "state_bytes": state, "state_align": align,
             "params": [(p[0].split(b"\0")[0].decode("latin-1"), p[1], p[2], p[3]) for p in params]})
+    if size >= EFFECT_WAGON_BYTES and inside(what, EFFECT_WAGON_BYTES):          # a wagon's picture behind the 180 bytes
+        ask[4]["wagon"] = struct.unpack_from("<I", bytes(body[what - first + table:what - first + EFFECT_WAGON_BYTES]).ljust(4, b"\0"))[0]
+    if size >= EFFECT_HOSTED_BYTES and inside(what, EFFECT_HOSTED_BYTES):        # base 44: wagons declared behind the picture's word
+        word = struct.unpack_from("<I", bytes(body[what - first + EFFECT_WAGON_BYTES:what - first + EFFECT_HOSTED_BYTES]).ljust(4, b"\0"))[0]
+        if word == HOSTED_WAGONS:
+            ask[4]["wagons"] = True
     wrong = None
     known = EFFECT_MONO | EFFECT_TAILS | (EFFECT_LAYER if layered else 0)     # since R11: and a layer, in a pack for base 35
     layer = flags & EFFECT_LAYER if layered else 0
@@ -2601,7 +2852,7 @@ def engine_table(fields, body, size, what, earlier):
     if wrong is None and (name in STOCK_ENGINES or any(o[0] == 8 and o[3] is not None and o[4] is None and o[3][1] == name for o in earlier)):
         wrong = "its name is a stock engine's or an earlier pack's"
     elif wrong is None and sum(1 for o in earlier if o[0] == 8 and o[3] is not None and o[4] is None) >= ENGINES_MOST:
-        wrong = "it would be the ninth"
+        wrong = "the base takes %d engines of packs already" % ENGINES_MOST
     elif wrong is None and not 1 <= cycles <= ENGINE_CYCLES_MOST:
         wrong = "its cost is not between 1 and %d" % ENGINE_CYCLES_MOST
     return (8, size, what, ask, wrong)
@@ -2673,6 +2924,17 @@ def card_faults(data):
             if (LAYER_MARK, True) not in lists["imports"] and card["level"] >= 6 and has_layer(
                     [t[3] for t in ask_tables_6(data, card["level"], True) if not t[4]]):
                 faults.append("it asks for a layer and the pack does not need %s, so a base before 35 would not leave it out" % LAYER_MARK)
+            if (DRUM_PAGE_MARK, True) not in lists["imports"] and any(kind == DRUM_PAGE for kind, _s, _w in asks_in(data)):     # since base 43
+                faults.append("it asks for a drum engine and the pack does not need %s, so a base before 43 would not leave it out" % DRUM_PAGE_MARK)
+            # since Base 47: a table base 47 would take with a wave, in a pack that does not need op1f_wave_1; and
+            # an LFO table base 47 would leave aside (one of 36 bytes or more whose wave word is not 0, read with its wave)
+            if (WAVE_MARK, True) not in lists["imports"] and card["level"] >= LFO_LEVEL_LEAST:
+                as_45 = ask_tables_6(data, card["level"], True, True)
+                if has_wave([t[3] for t in as_45 if not t[4]]):
+                    faults.append("it asks for a wave and the pack does not need %s, so a base before 47 would not leave it out" % WAVE_MARK)
+                for number, (t, t45) in enumerate(zip(tables, as_45), 1):
+                    if t45[0] == LFO and t45[4] and not t[4]:
+                        faults.append("its ask %d is not in order for base 47, which would leave it aside: %s" % (number, t45[4]))
             for number, (_kind, _size, what, ask, wrong) in enumerate(tables, 1):
                 if wrong:
                     faults.append("its ask %d is not in order: %s" % (number, wrong))
@@ -2832,7 +3094,7 @@ def linked_ask_6(number, ask, label, has, values, body, origin, code_end, places
     if len(expected) != size or bytes(body[at - origin:at - origin + size]) != expected:
         raise ValueError(stale)
     for key, offset in ASK_ADDRESSES_6[what]:
-        if offset + 4 > size:                               # since R8's design: `open` only in an options table of 712 bytes
+        if offset + 4 > size:                               # since R8's design: `open` only in an options table of 712 bytes; an effect's wagon only at 184
             continue
         address = struct.unpack_from("<I", expected, offset)[0]
         if address and (at - origin + offset, KIND_WORD, None, address) not in places:
@@ -2962,6 +3224,14 @@ def build3(recipe, target_os, out_dir=None, objects=None, log=print, serve=None)
                 raise ValueError("The card's word for the mark %s in the sources is not the recipe's: write it again with `card`" % LAYER_MARK)
             if has_layer(asks) and (LAYER_MARK not in needed or (values[label + "_layer"] - origin, KIND_WORD, needed.index(LAYER_MARK), 0) not in places):
                 raise ValueError("The card asks for a layer and the pack does not need %s: a base before 35 would not leave it out" % LAYER_MARK)
+            if has_drum_page(asks) != has(label + "_drum_engine"):   # since base 43: the word that names op1f_drum_engine_1
+                raise ValueError("The card's word for the mark %s in the sources is not the recipe's: write it again with `card`" % DRUM_PAGE_MARK)
+            if has_drum_page(asks) and (DRUM_PAGE_MARK not in needed or (values[label + "_drum_engine"] - origin, KIND_WORD, needed.index(DRUM_PAGE_MARK), 0) not in places):
+                raise ValueError("The card asks for a drum engine and the pack does not need %s: a base before 43 would not leave it out" % DRUM_PAGE_MARK)
+            if has_wave(asks) != has(label + "_wave"):      # since Base 47: the word that names op1f_wave_1
+                raise ValueError("The card's word for the mark %s in the sources is not the recipe's: write it again with `card`" % WAVE_MARK)
+            if has_wave(asks) and (WAVE_MARK not in needed or (values[label + "_wave"] - origin, KIND_WORD, needed.index(WAVE_MARK), 0) not in places):
+                raise ValueError("The card asks for a wave and the pack does not need %s: a base before 47 would not leave it out" % WAVE_MARK)
         if bytes(body[card_place:card_place + len(linked)]) != linked or level_place not in places:
             raise ValueError("The card in the sources is not the recipe's: write it again with `card`")
         if not card_place:
@@ -3075,7 +3345,23 @@ def from_root(path):
     return os.path.relpath(path, ROOT).replace("\\", "/") if inside else path
 
 
-def placed(recipes, folder, out_dir=None, listing=True, log=print, objects_dir=None, set_name=None, inside=None):
+def offered_names(parsed, places, loader_2=None):
+    """{name: address} that the loader hands packs placed at `places` (their parse()s in `parsed`): its own mark
+    op1f_loader_1, under N2 (`loader_2`, its record's address, n2_room) op1f_loader_2 too, then each pack's exports,
+    the first that offers a name keeping it. A pack that offers a name of the loader's family is refused."""
+    offered = {LOADER_NAME: LOADER_ADDRESS}                 # since M1 the loader answers for its own name, before it looks at the packs
+    if loader_2 is not None:
+        offered[LOADER_2_NAME] = loader_2                   # N2's second mark: the address of its record
+    for (fields, _body), place in zip(parsed, places):
+        for name, offset in fields["lists"]["exports"]:
+            if name.startswith(LOADER_FAMILY):
+                raise ValueError("'%s' offers the name %s, and the loader keeps every name that begins %s to itself: it leaves such a pack out"
+                                 % (fields["name"], name, LOADER_FAMILY))
+            offered.setdefault(name, place + offset)        # the first that offers a name: the base leaves a second one out
+    return offered
+
+
+def placed(recipes, folder, out_dir=None, listing=True, log=print, objects_dir=None, set_name=None, inside=None, room=None, loader_2=None):
     """The pack files of `folder` that these recipes built, as the base places them when they run together: for each
     the linker's own link for its place, with the other packs' names at their real addresses, written as
     <build>_placed.elf, .bin, .map and .ld (and .dis.txt, its listing) into the build folder. That link is what stands
@@ -3086,11 +3372,12 @@ def placed(recipes, folder, out_dir=None, listing=True, log=print, objects_dir=N
     file's path has it written by the base into its body: the sum that is printed, the one the base logs, is taken
     with the path of the file under its built name. `inside` is (its recipe, its file's path) of the pack the image
     holds itself (from image L5 on): it is the first of the set, at the room's first byte, whatever the files are
-    called, and it is no file of the folder, so its place in the answer has no file's name. Answers [(file, fields,
-    place, the link's bytes)]."""
+    called, and it is no file of the folder, so its place in the answer has no file's name. `room` and `loader_2`
+    model the loader N2 (n2_room): its room, and the address it answers op1f_loader_2 with; by default N1's, the link
+    window and no op1f_loader_2. Answers [(file, fields, place, the link's bytes)]."""
     from_the_root()
     out_dir = out_dir or os.path.join(ROOT, "build")
-    objects_dir = objects_dir or os.path.join(ROOT, "build")
+    objects_dir = objects_dir or os.path.join(ROOT, "build")         # or {a pack's name: its build folder}, for packs built apart
     files = sorted((recipe["name"] + ".pack", recipe) for recipe in recipes)       # the order of the files' names, as the base takes them
     packs = []
     for name, _recipe in files:
@@ -3100,32 +3387,26 @@ def placed(recipes, folder, out_dir=None, listing=True, log=print, objects_dir=N
         files.insert(0, (None, inside[0]))
         with open(inside[1], "rb") as f:
             packs.insert(0, f.read())
-    places = places_of(packs)
+    places = places_of(packs, room)
     parsed = [parse(data) for data in packs]
-    offered = {}
-    offered[LOADER_NAME] = LOADER_ADDRESS                   # since M1 the loader answers for its own name, before it looks at the packs
-    for (fields, _body), place in zip(parsed, places):
-        for name, offset in fields["lists"]["exports"]:
-            if name.startswith(LOADER_FAMILY):
-                raise ValueError("'%s' offers the name %s, and the loader keeps every name that begins %s to itself: it leaves such a pack out"
-                                 % (fields["name"], name, LOADER_FAMILY))
-            offered.setdefault(name, place + offset)        # the first that offers a name: the base leaves a second one out
+    offered = offered_names(parsed, places, loader_2)
     out = []
     for (file_name, recipe), (fields, body), place in zip(files, parsed, places):
-        objects = [from_root(path) for path in recipe_objects(recipe, objects_dir, compile_them=False)]
+        folder_of = objects_dir.get(recipe["name"]) if isinstance(objects_dir, dict) else objects_dir   # {pack: folder}: builds apart
+        objects = [from_root(path) for path in recipe_objects(recipe, folder_of, compile_them=False)]
         needed, _optional = wanted_names(objects)
         mine = {name for name, _offset in fields["lists"]["exports"]}
         addresses = {name: offered[name] for name, _needed in fields["lists"]["imports"] if name in offered and name not in mine}
         base_name = "%s_%s_placed" % (set_name, stem_of(fields["name"])) if set_name else recipe["build"] + "_placed"
         out_base = from_root(os.path.join(out_dir, base_name))
-        _elf, linked = link3(objects, place, out_base, needed, addresses=addresses, keep=False)
+        _elf, linked = link3(objects, place, out_base, needed, addresses=addresses, keep=False, room=room)
         linked += b"\0" * (-len(linked) % 4)
         if image(fields, body, place, addresses.get) != linked:
             raise ValueError("'%s', moved by its places and joined by its lists, is not the linker's own link for 0x%08x" % (fields["name"], place))
         if listing:
             with open(out_base + ".dis.txt", "wb") as f:
                 subprocess.run([toolchain("bfin-elf-objdump"), "-d", out_base + ".elf"], stdout=f, check=True)
-        if file_name is None and (place != ROOM_START or fields["path_place"]):
+        if file_name is None and (place != (room or (ROOM_START,))[0] or fields["path_place"]):
             raise ValueError("The image's own pack '%s' stands at the room's first byte and has no file's path" % fields["name"])
         there = image(fields, body, place, addresses.get, path=PACK_FOLDER + file_name if file_name else None)
         log("%s '%s': at 0x%08x to 0x%08x (body %d, zeroed %d), %d from where it was linked; its sum as linked %08x%s; %s"
@@ -3146,8 +3427,14 @@ def cmd_placed(args):
     else:
         sys.stderr.write("pack_build: no --profile: the packs are placed in the room of OS 1.7.0's, 0x%08x\n" % ROOM_START)
     inside = (read_recipe(args.inside_recipe), args.inside_pack) if args.inside_recipe else None
+    room = loader_2 = None
+    if args.n2_loader:                                      # since the loader N2: its room and its second mark
+        if not args.profile:
+            raise ValueError("--n2-loader takes the room from the profile's pack_room: name the profile with --profile")
+        with open(args.profile, encoding="utf-8") as f:
+            room, loader_2 = n2_room(json.load(f), args.n2_loader)
     placed([read_recipe(path) for path in args.recipe], args.folder, args.build_dir, set_name=args.name, inside=inside,
-           objects_dir=args.build_dir)
+           objects_dir=args.build_dir, room=room, loader_2=loader_2)
     return 0
 
 
@@ -3296,6 +3583,8 @@ def main(argv=None):
     pl.add_argument("--inside-pack", help="that pack's file, which is no file of the folder")
     pl.add_argument("--profile", help="the profile whose reservation the packs run in (default: 1.7.0's room; since the port to 1.7.3)")
     pl.add_argument("--build-dir", help="where the build left the objects and where the placed files go (default build/; since the port to 1.7.3)")
+    pl.add_argument("--n2-loader", help="the loader N2's linked file: the packs are placed as N2 places them, in the room of the profile's pack_room, "
+                                        "op1f_loader_2 answered with its record (default: N1's room and names)")
     pl.set_defaults(func=cmd_placed)
     pi = sub.add_parser("pictures", help="the source of a pack's directory of pictures, from its recipe")
     pi.add_argument("--recipe", required=True)

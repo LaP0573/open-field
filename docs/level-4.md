@@ -1,50 +1,50 @@
-# Level 4: what a page needs
+# Level 4: Page Stacking, Drawing, Text, and Input
 
-Levels 1 to 3 get a page onto the screen. Level 4 is for the pack that wants to draw on it properly. Your pages can stack, one over another. There's a black page of the base's that you paint yourself. Text can be set left, centred or to the right, measured, and moved like any part. You can paint boxes, lines, pixels and text straight onto the frame. You can delete a file in your folder. And your input function can watch a key without taking it away from anyone, and it's told which thread it was called on.
+Levels 1 through 3 get a page onto the screen. Level 4 adds the APIs needed for rich custom UIs: stacking pages over existing screens, a shared blank canvas page, aligned and measurable SVG text, direct framebuffer drawing primitives, file deletion, non-consuming key monitoring, and input thread identification.
 
-Level 4 also gives the card its list of **asks**: things a pack asks of the base. Level 4 itself defines no kind of ask. Levels 5 to 9 fill the list ([level 5](level-5.md), [level 6](level-6.md), [level 7](level-7.md), [level 8](level-8.md), [level 9](level-9.md)).
+Level 4 also adds the **asks** list to a pack's card—declarative requests that a pack makes of the base. Level 4 itself defines no ask kinds; levels 5 through 9 populate them ([level 5](level-5.md), [level 6](level-6.md), [level 7](level-7.md), [level 8](level-8.md), [level 9](level-9.md)).
 
-The words of the interface are in the header `module/build_r6e_card.h`, which your pack includes. It names no address of the firmware. Where this page and the header disagree, the header is right.
+The API definitions live in `module/build_r6e_card.h`, which your pack includes. It references no firmware addresses. Where this document and the header disagree, the header is authoritative.
 
 ## The example: `sketch`
 
-[`sketch`](../examples/sketch/README.md) is a drawing board. Hold **shift** and press the **metronome** key, in any mode, and its page comes up: a black board with a small blue cross in the middle and a title at the top. Turn the **blue** knob and the cross moves left and right, the **second** knob moves it up and down, and every move leaves a line behind. Press the **red** knob to wipe the board. Press the **third** knob to show the same board on the base's blank page, and again to go back. Shift and the metronome key close it.
+[`sketch`](../examples/sketch/README.md) is a simple drawing board. Hold **shift** and press the **metronome** key in any mode to open its page: a black board with a small blue cross in the center and a title at the top. Turning the **blue** knob moves the cross horizontally, turning the **second** knob moves it vertically, and each movement leaves a line behind. Pressing the **red** knob clears the board. Pressing the **third** knob toggles between `sketch`'s SVG page and the base's blank page. Shift + metronome closes it.
 
-It keeps your drawing in `sketch.bin`, in a folder of its own that you can see in the disk mode. Wiping the board deletes the file. The code quoted below is `sketch`'s own.
+`sketch` stores the drawing in `sketch.bin` inside its own folder, which is visible in disk mode. Clearing the board deletes the file. The code excerpts below come directly from `sketch`.
 
-Shift and the metronome key open three of the examples: `dub`, `sketch` and `yoyo`. The pack whose file sorts first gets the keys, so with `dub` on your unit the other two have no way in, and with `sketch` there `yoyo` has none. Keep one of the three on your unit at a time.
+Shift + metronome opens three of the examples: `dub`, `sketch`, and `yoyo`. Because packs handle input in alphabetical filename order, the earliest filename claims the shortcut—with `dub` installed, `sketch` and `yoyo` cannot be opened, and with `sketch` installed, `yoyo` cannot be opened. Keep only one of the three installed at a time.
 
 ## The card at level 4
 
-A card of level 4 is 64 bytes. Behind the folders of level 3 it has two fields more, the list of asks and their count, and you never write either by hand. This is `sketch`'s card, in its recipe:
+A level 4 card is 64 bytes. After level 3's folder fields, it adds two fields: a pointer to the asks array and its count. You never populate either by hand. Here is `sketch`'s card in its recipe:
 
 ```json
 "card": { "level": 4, "frame": "sketch_frame", "pick": null, "pictures": true, "input": "sketch_input", "folders": [ {} ], "asks": [] }
 ```
 
-The card's source makes `op1f_level_4` a name your pack needs. On a base that doesn't offer it, the loader leaves your pack out and the log says which mark was missing. A base of level 4 offers the marks of levels 1 to 3 as well, so a pack built for an earlier level runs on it as it is.
+The generated card source adds an undefined reference to `op1f_level_4`. If the installed base does not export `op1f_level_4`, the loader skips your pack and logs the missing capability symbol. A level 4 base also exports the symbols for levels 1 through 3, so packs built for earlier levels run unchanged.
 
-What a frame function is handed grows to 40 bytes at level 4 (`bytes` says so), with one field more, `canvas` (below). What an input function is handed grows to 40 bytes too, with `thread` (below). Read `bytes` before you read a field a level added.
+At level 4, the struct passed to your frame function grows to 40 bytes (indicated by its `bytes` field), adding `canvas` (below). The struct passed to your input function also grows to 40 bytes, adding `thread` (below). Always check `bytes` before reading fields introduced by a newer level.
 
 ## Pages that stack
 
-Level 2's `op1f_page_open` shows one page in place of everything else. Level 4 adds `op1f_page_show`, which puts your page **over** whatever page is there.
+Level 2's `op1f_page_open` replaces whatever is currently on screen. Level 4 adds `op1f_page_show`, which pushes your page **above** the current page.
 
-| Helper | What it does | From where |
+| Helper | Behavior | Allowed context |
 | --- | --- | --- |
-| `op1f_page_show(card, document, flags)` | Your page shown over the page that's there, in the mode the unit is in. `document` is one your card made with `op1f_picture`, or 0 for the base's blank page. `flags` is 0, or `OP1F_PAGE_STAYS` ([level 7](level-7.md), "A page that stays with its mode"). Answers 1 when the base took the request | Your frame function or your input function |
-| `op1f_page_close(card)` | Your page closed. The page under it shows again | The same |
+| `op1f_page_show(card, document, flags)` | Shows your page above the current page in the current mode. `document` is a handle returned by `op1f_picture`, or `0` for the base's blank page. `flags` is `0` or `OP1F_PAGE_STAYS` ([level 7](level-7.md), "A page that stays with its mode"). Returns `1` if the base accepted the request | Frame function or input function |
+| `op1f_page_close(card)` | Closes your page and reveals the page beneath it | Frame function or input function |
 
-What happens to a stack:
+Stacking behavior:
 
-- **The page on top is the one shown**, and the frame's `page` names its card. Compare it with your own card to know your page is up. As with level 2, a page asked for at one frame shows from the frame after.
-- **Closing the top page shows the one under it again.** Four pages can lie under the shown one. When a fifth would go under, the lowest is dropped, with a line in the log.
-- **A mode change closes them all**, unless the top page was shown with `OP1F_PAGE_STAYS`.
-- A page opened the old way, with `op1f_page_open`, still behaves the old way. A page shown over it closes it.
-- **The base's own top page can come over yours** for a moment. It's the page that asks you to confirm something, such as the packs a computer sent over USB MIDI. While it's up, the frame's `page` still names your card, and no key or knob reaches any pack until it's gone. From base 38, `canvas` is 0 from the frame it's asked for until it's gone, so nothing you paint can hide it.
-- `op1f_page_show` answers 0 for a document your card didn't make, for a card the base doesn't have in use, and for a flag the base doesn't know. Taken is not the same as shown. The frame's `page` is what tells you your page is up.
+- **The top page is visible**, and the frame struct's `page` field points to its card. Compare `page` against your card pointer to check whether your page is active. As in level 2, a page requested during one frame becomes visible on the next frame.
+- **Closing the top page restores the page below it.** Up to four pages can sit beneath the active page. Pushing a fifth drops the bottom page and logs a message.
+- **Switching modes closes the entire stack**, unless the top page was shown with `OP1F_PAGE_STAYS`.
+- A page opened with `op1f_page_open` retains its original behavior. Calling `op1f_page_show` over it closes it.
+- **The base's confirmation overlay can temporarily appear over your page** (for example, to confirm packs sent from a computer over USB MIDI). While it is active, `page` still points to your card, but no key or knob events reach any pack until it is dismissed. Starting with base 38, `canvas` is `0` from the frame the overlay is requested until it closes, ensuring pack drawing cannot obscure it.
+- `op1f_page_show` returns `0` if `document` was not created by your card, if the card is inactive, or if `flags` contains an unknown flag. Acceptance does not guarantee visibility; always check the frame's `page` field.
 
-`sketch` opens and closes its page on one key:
+`sketch` toggles its page with a single shortcut:
 
 ```cpp
 if (e->what == (u32)OP1F_DOWN_SHIFT && e->key == (u32)KEY_METRONOME) {     // the way in, in any mode
@@ -59,33 +59,33 @@ if (e->what == (u32)OP1F_DOWN_SHIFT && e->key == (u32)KEY_METRONOME) {     // th
 
 ## The blank page
 
-Hand `op1f_page_show` a document of 0 and you get the base's **blank page**: black, the whole screen, the same for every pack. Its text isn't yours to set. It's there for the pack that paints its whole page itself, so you don't need a picture at all. `dub` ([level 6](level-6.md)), `echo` ([level 5](level-5.md)) and the four examples of levels 8 and 9 all draw their pages this way.
+Passing `0` as `document` to `op1f_page_show` displays the base's **blank page**: a full-screen black page shared by all packs. You cannot set SVG text on it. It is meant for packs that draw their entire UI directly onto the canvas and need no SVG asset at all. `dub` ([level 6](level-6.md)), `echo` ([level 5](level-5.md)), and the four examples in levels 8 and 9 all render their screens this way.
 
-The base makes the blank page once, at the first request that needs it. If it can't be made, a page asked for with no document isn't shown, and the log says so once.
+The base creates the blank page lazily on the first request. If creation fails, requests with `document == 0` are not shown and the base logs the failure once.
 
 ## The unit's own popups over your page
 
-Some of the unit's small popups come up over whatever screen is showing: the octave when an octave key is pressed, the count-in, undo, the sequencer-off notice, the countdown to switching off, and the others. **Over a pack's page they come up as they do over the unit's own screens, and you have nothing to do for them.** The base draws them itself, after every pack has painted, in the unit's own order: the sequencer-off notice first, which darkens the page under it ([level 5](level-5.md), "When the unit says SEQ OFF"), then the others over it, and the countdown on top of everything.
+Several stock popups appear over whatever screen is active: octave changes, count-in, undo, the sequencer-off notice, the power-off countdown, and similar overlays. **Over a pack's page, these popups appear automatically with no extra work from your pack.** The base renders them after all pack frame functions have finished painting, in the firmware's standard order: the sequencer-off notice first (which dims the page underneath; see [level 5](level-5.md), "When the unit says SEQ OFF"), the remaining popups above it, and the power-off countdown on top of everything.
 
-So on your own page the popups lie over your painting. When you paint over one of the unit's own screens instead, your painting lies over everything on it, the popups included. Keep what you paint there small.
+On your own page, stock popups always render above your drawing. When you paint over a stock screen instead, your drawing sits above everything on that screen, including popups—keep overlays on stock screens small.
 
 ## Painting
 
-Every frame the screen is drawn whole, and then the base calls the packs' frame functions. The frame's `canvas` is that frame's picture, already drawn. Whatever you paint on it lies over the screen for that one frame (under the unit's own popups, on a pack's page) and is gone at the next. **So you paint again every frame.** From base 38, `canvas` is 0 while the base's own top page is asked for or up: paint nothing then.
+Each frame, the firmware renders the full screen first, and then the base invokes each pack's frame function. The frame struct's `canvas` pointer refers to that already-rendered framebuffer. Anything you draw onto `canvas` appears for that frame only (beneath stock popups on a pack page) and is overwritten on the next frame, **so you must redraw every frame**. Starting with base 38, `canvas` is `0` while the base's confirmation overlay is requested or visible; skip drawing when `canvas` is `0`.
 
-The picture is 480 pixels wide and 224 tall, x from the left and y from the top. Anything that runs off an edge is cut. A colour is sixteen bits, made with `OP1F_COLOUR(r, g, b)` from three numbers of 0 to 255. Take your colours from your unit's own `content/display/palette.svg` so your page looks like the rest of the device. The knobs, for instance, are blue `OP1F_COLOUR(0x3c, 0x60, 0x87)`, ochre `OP1F_COLOUR(0x8a, 0x65, 0x3c)`, grey `OP1F_COLOUR(0xa2, 0xa4, 0xa6)` and red `OP1F_COLOUR(0xe5, 0x28, 0x17)`.
+The framebuffer is 480 pixels wide by 224 pixels tall, with `(0, 0)` at the top-left. Drawing is clipped to the screen bounds. Colors are 16-bit values constructed with `OP1F_COLOUR(r, g, b)` from 8-bit channels (`0` to `255`). Pull colors from the device's `content/display/palette.svg` to match the stock UI. The four knob colors are blue `OP1F_COLOUR(0x3c, 0x60, 0x87)`, ochre `OP1F_COLOUR(0x8a, 0x65, 0x3c)`, grey `OP1F_COLOUR(0xa2, 0xa4, 0xa6)`, and red `OP1F_COLOUR(0xe5, 0x28, 0x17)`.
 
-| Helper | What it paints |
+| Helper | Behavior |
 | --- | --- |
-| `op1f_paint_box(canvas, x, y, w, h, colour)` | A filled box, its top-left at (x, y) |
-| `op1f_paint_line(canvas, x0, y0, x1, y1, width, colour)` | A line between two points, both ends painted, with a square pen 1 to 16 pixels wide |
-| `op1f_paint_block(canvas, x, y, w, h, pixels, stride, key)` | A block of your own pixels, row by row. A pixel equal to `key` is left out so what's under it shows through. A `key` of -1 leaves nothing out |
-| `op1f_paint_mask(canvas, x, y, w, h, cover, stride, colour)` | One colour laid over what's there through a block of cover bytes, 0 none and 255 all of it. This is how you paint shapes and letters with soft edges |
-| `op1f_paint_text(canvas, x, y, text, colour, scale)` | Text in the base's own small font, 5 by 7 pixels a character, `scale` 1 to 8. It answers the width the text takes, painted or not, so it's also how you measure a text before you place it |
+| `op1f_paint_box(canvas, x, y, w, h, colour)` | Draws a filled rectangle with top-left corner at `(x, y)` |
+| `op1f_paint_line(canvas, x0, y0, x1, y1, width, colour)` | Draws a line between two endpoints (both included) using a square pen 1 to 16 pixels wide |
+| `op1f_paint_block(canvas, x, y, w, h, pixels, stride, key)` | Blits a row-major pixel buffer. Pixels matching `key` are skipped (transparent); pass `-1` to disable transparency |
+| `op1f_paint_mask(canvas, x, y, w, h, cover, stride, colour)` | Alpha-blends a single color onto the canvas using an 8-bit coverage mask (`0` = transparent, `255` = opaque), for anti-aliased shapes and glyphs |
+| `op1f_paint_text(canvas, x, y, text, colour, scale)` | Renders text in the base's built-in 5x7 pixel font at `scale` 1 to 8. Always returns the text's pixel width (even if clipped), so it can also be used to measure text before positioning |
 
-Only your own frame function can paint, and only on the `canvas` it was handed in that same call. Any other call paints nothing and is counted, and the base names your pack in the log with the count. A `canvas` of 0 means the frame offers none: nothing is painted and nothing is counted.
+Only your frame function may call paint helpers, and only with the `canvas` pointer passed to that invocation. Calls from elsewhere or with a stale canvas draw nothing, increment a refusal counter, and cause the base to log the count under your pack's name. A `canvas` of `0` means no canvas is available for that frame; calls with `0` draw nothing and are not counted as refusals.
 
-Painting costs time on the display thread, so keep an eye on your frame call in the log. `sketch` repaints up to 256 lines, the bar under its title and its cross at every frame:
+Painting runs on the display thread, so monitor your frame duration in the log. `sketch` redraws up to 256 lines, the bar under its title, and its crosshair every frame:
 
 ```cpp
 static void paint(void* canvas, u32 on_blank) {
@@ -101,23 +101,23 @@ static void paint(void* canvas, u32 on_blank) {
 }
 ```
 
-Its cross is an 11 by 11 block of cover bytes with soft edges, painted in the field palette's light blue.
+Its crosshair is an 11x11 anti-aliased coverage mask drawn in the Field palette's light blue.
 
 ## Text, placed and measured
 
-Level 3's `op1f_text` sets a text left, at its placeholder. Level 4 adds three helpers, all from your frame function only.
+Level 3's `op1f_text` always left-aligns text at its placeholder. Level 4 adds three helpers, all callable only from your frame function.
 
-| Helper | What it does |
+| Helper | Behavior |
 | --- | --- |
-| `op1f_text_set(document, part, text, width, align)` | `op1f_text` with an alignment: `OP1F_LEFT` (the text starts at the placeholder's left), `OP1F_CENTRE` (centred on it) or `OP1F_RIGHT` (it ends at its right) |
-| `op1f_text_width(document, part)` | How wide the part's text is, in pixels, as it was laid out. 0 for an empty text, -1 when no text of that part was made |
-| `op1f_text_node(document, part)` | The text as a part, so `op1f_move` can move it and `op1f_show` can hide it |
+| `op1f_text_set(document, part, text, width, align)` | Like `op1f_text`, with explicit alignment: `OP1F_LEFT` (starts at placeholder's left edge), `OP1F_CENTRE` (centered on placeholder), or `OP1F_RIGHT` (ends at placeholder's right edge) |
+| `op1f_text_width(document, part)` | Returns the laid-out width of the part's text in pixels, `0` if empty, or `-1` if no text was created for that part |
+| `op1f_text_node(document, part)` | Returns the text as a part handle so you can move it with `op1f_move` or hide it with `op1f_show` |
 
-A part keeps the alignment of its first use. Set it again with another alignment and the text changes, the alignment doesn't, and the log says so. If you want one part in two alignments, give your picture two placeholders.
+A part retains the alignment used on its first call. Calling `op1f_text_set` later with a different alignment updates the string without changing the alignment and logs a warning. If you need two alignments, define two placeholders in your SVG.
 
-A base of level 4 has room for 512 texts for all packs together, and 256 for one pack.
+A level 4 base supports up to 512 active texts across all packs and 256 for any single pack.
 
-`sketch` centres its title and measures it, so the ochre bar under it is as wide as the words:
+`sketch` centers its title and measures its width so the ochre underline matches the text:
 
 ```cpp
 u32 at = put(state.title, 0, TITLE_ROOM, "sketch ");
@@ -127,11 +127,11 @@ op1f_text_set(d, TITLE, state.title, 0, OP1F_CENTRE);
 
 ## Deleting a file
 
-| Helper | What it does |
+| Helper | Behavior |
 | --- | --- |
-| `op1f_remove(card, folder, name)` | A file of one of your folders taken off the disk. Answers 0 when it's gone |
+| `op1f_remove(card, folder, name)` | Deletes a file from one of your pack's folders. Returns `0` on success |
 
-It answers `OP1F_NO_FILE` when there was no such file, and `OP1F_NOT_NOW` when the call doesn't come from your frame function or while the disk mode is open. Like level 3's other file helpers, it's your frame function's alone. If the disk mode is open, wait for `disk` to go back to 0 and try again. `sketch` does exactly that when the board is wiped:
+`op1f_remove` returns `OP1F_NO_FILE` if the file does not exist, and `OP1F_NOT_NOW` if called outside your frame function or while disk mode is open. Like level 3's other file helpers, it is frame-function-only. If disk mode is active, wait until `disk` returns to `0` and retry. `sketch` follows this pattern when clearing the board:
 
 ```cpp
 static void remove_saved() {
@@ -147,45 +147,45 @@ static void remove_saved() {
 
 ## Watching a key
 
-At level 2 an input function either takes an event or lets it go. At level 4 it has a third answer, **`OP1F_SEEN`**. The event goes on to the other packs and to the firmware as if you'd answered 0, and you get told of that key's up as well, before the up goes where its down went. For a turn, `OP1F_SEEN` is the same as 0.
+At level 2, an input function either consumes an event (`1`) or passes it through (`0`). Level 4 adds a third return value, **`OP1F_SEEN`**. Returning `OP1F_SEEN` lets the event continue to other packs and the firmware just like `0`, while guaranteeing that your input function will also receive the matching key-up event before that key-up propagates further. For knob turns, `OP1F_SEEN` behaves identically to `0`.
 
-That's how you show something while a key is held and still let the key do its normal job. A sequencer pack, for instance, can watch the octave keys and let the unit move the octave ([level 5](level-5.md)).
+This lets you display UI feedback while a key is held without interfering with its normal function—for example, a sequencer pack can monitor the octave keys while still letting the firmware shift the octave ([level 5](level-5.md)).
 
-A base of level 3 takes any answer that isn't 0 as "taken", so a pack that answers `OP1F_SEEN` must need `op1f_level_4`. It does when its card says level 4, so there's nothing to add.
+A level 3 base treats any nonzero return value as "consumed", so any pack returning `OP1F_SEEN` must require `op1f_level_4`. Declaring a level 4 card adds that dependency automatically.
 
 ## The thread an event came on
 
-What an input function is handed says which thread it's on, in `thread`:
+The level 4 input struct identifies the calling thread in its `thread` field:
 
-| `thread` | Which events | What your function may do |
+| `thread` | Events | Allowed operations |
 | --- | --- | --- |
-| `OP1F_KEY_THREAD` | Every turn, and every key outside 13 to 53: the keys under the screen, the mode keys, the help and metronome keys, the knobs' presses and clicks | What the mode's own code does on the key thread |
-| 0 | The keys 13 to 53: the keys that play notes, and shift, which is 38 | **Only what the audio thread may do**: no line in the log, no waiting, nothing of the firmware's, back quickly. The firmware may hand these in on the audio thread |
+| `OP1F_KEY_THREAD` | All knob turns, and all keys outside 13–53 (keys below the screen, mode keys, help and metronome keys, knob presses and clicks) | Same operations safe on the firmware's key thread |
+| `0` | Keys 13–53 (the musical keyboard keys and shift, which is key 38) | **Audio-thread rules only**: no logging, no blocking, no firmware calls, return immediately. The firmware may dispatch these on the audio thread |
 
-Get this wrong and the sound clicks or the unit stops. When in doubt, treat the call as if it were on the audio thread: count, and let your frame function do the rest.
+Violating audio-thread constraints causes audio dropouts or freezes. When in doubt, treat any input callback as audio-thread code: update counters or flags and handle everything else in your frame function.
 
 ## The lines the base writes
 
-| Line begins | What it says |
+| Log prefix | Meaning |
 | --- | --- |
-| `page: '<pack>' covered by '<pack>' in mode <n>` | Your page lies under another one. It shows again when that one closes |
-| `page: '<pack>' dropped from under the pages of mode <n>` | More than four pages lay under the shown one, and yours was the lowest |
-| `page: '<pack>' shown again in mode <n>` | Yours is back on top |
-| `page: the base's blank page made from blank.svg` | Once, at the first page that needed it |
-| `text: '<pack>' made a text of the part <part> of its picture` | A placeholder became a text |
-| `text: '<pack>' asked the part <part> aligned <how>: it keeps <how>` | A second alignment for a part, which keeps its first |
-| `text: '<pack>' asked for the part <part>: <why>` | A text the base didn't make, and why, for instance `its 256 texts are taken` |
-| `input: '<pack>' watched <n> down, told <n> up since the start` | Your `OP1F_SEEN` answers |
-| `paint: '<pack>' painted <n> time(s) this period, <n> refused` | Only when something was refused: a paint call from outside your frame function, or with a canvas that isn't this frame's |
+| `page: '<pack>' covered by '<pack>' in mode <n>` | Another page was pushed over yours; yours will reappear when it closes |
+| `page: '<pack>' dropped from under the pages of mode <n>` | More than four pages were stacked under the active page and yours was evicted from the bottom |
+| `page: '<pack>' shown again in mode <n>` | Your page returned to the top of the stack |
+| `page: the base's blank page made from blank.svg` | Logged once when the blank page is first allocated |
+| `text: '<pack>' made a text of the part <part> of its picture` | A placeholder was converted into a dynamic text node |
+| `text: '<pack>' asked the part <part> aligned <how>: it keeps <how>` | A subsequent call requested a different alignment; the original alignment was kept |
+| `text: '<pack>' asked for the part <part>: <why>` | Text creation failed, with the reason (for example, `its 256 texts are taken`) |
+| `input: '<pack>' watched <n> down, told <n> up since the start` | Summary of your `OP1F_SEEN` key-monitoring counts |
+| `paint: '<pack>' painted <n> time(s) this period, <n> refused` | Logged only when paint calls were rejected (called outside the frame function or with an invalid canvas) |
 
 ## Limits, in one place
 
-| | |
+| Limit | Value |
 | --- | --- |
-| A card | 64 bytes, up to 16 asks of at most 4,096 bytes each |
-| Pages under the shown one | 4 |
-| The picture you paint on | 480 by 224 pixels, sixteen bits a pixel |
-| A line's pen | 1 to 16 pixels |
-| The base's font | 5 by 7 pixels, scale 1 to 8, up to 128 characters a call |
-| A block of pixels or cover | Up to 480 pixels wide |
-| Texts | 512 for all packs, 256 for one |
+| Card | 64 bytes; up to 16 asks of at most 4,096 bytes each |
+| Stacked pages beneath the top page | 4 |
+| Framebuffer (`canvas`) | 480 by 224 pixels, 16 bits per pixel |
+| Line pen width | 1 to 16 pixels |
+| Built-in font | 5 by 7 pixels, scale 1 to 8, up to 128 characters per call |
+| Pixel or coverage block width | Up to 480 pixels |
+| Active texts | 512 across all packs, 256 per pack |

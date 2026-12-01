@@ -7,7 +7,8 @@
 // A ticked pack is downloaded from its author's repository at the commit the listing names: a file of a repository at
 // a commit is one a web page may read (raw.githubusercontent.com answers any page), and that address never changes
 // when the author pushes again. The file is held to the entry's size and SHA-256 before it goes anywhere near the
-// folder. This is the only place where the page loads anything from another site.
+// folder. This is the only place where the page loads anything from another site, but for the like counter (LIKES,
+// at the end of this file), which gets no pack and no file: the counts of likes, and a like when one is clicked.
 //
 // The page's live list of the packs on a unit (packs-live.mjs) reads the listing through the same functions, and two
 // more below: the entry for a file on the unit, and the versions of the files the page can recognise.
@@ -28,6 +29,9 @@ import { firmwareOf, checkName } from "./door.mjs";
 
 export const LISTING_FILE = "packs.json";                     // beside the page, put there by the host's pages
 export const RAW = "https://raw.githubusercontent.com/";       // the only site the page downloads from
+// The like counter's address (likes/README.md): its Cloudflare Worker's, https://<name>.<account>.workers.dev with no
+// path, once it is deployed; empty, the page shows no likes and asks nothing.
+export const LIKES = "https://open-field-likes.likes-deploy.workers.dev";
 export const NOTICE = "A pack is a program that can read and write the files on your unit: take packs only from people you trust.";
 
 const REPOSITORY = /^https:\/\/github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\/([A-Za-z0-9._-]{1,100})$/;
@@ -75,15 +79,18 @@ export function rawLink(entry) {
 export const fileName = (entry) => entry.id + ".pack";
 
 // What the page offers from a listing, for the unit's firmware (the loader's manifest names it, "1.7.3"):
-// {base, offered: Map id -> entry, categories: [{key, label, entries}], otherFirmware, problems}. Every author's
-// entry is read alike: the page sets no pack apart by who made it.
+// {base, offered: Map id -> entry, categories: [{key, label, entries}], labels: Map key -> label, otherFirmware,
+// problems}. Every author's entry is read alike: the page sets no pack apart by who made it.
 // Only `listed` entries are offered, each once, under its first category; `bundled` base.pack is shown apart, as it
 // goes on every unit. An entry the page cannot use (a field out of form) is left out and named in `problems`. A
 // followed entry is offered once resolveFollowed has taken its file; one it has not is left out and named.
+// The day each pack was listed, where the listing's `listed` ({id: "YYYY-MM-DD"}) gives one that is a day of the
+// calendar, is the offered entry's `listed`; an entry has no `listed` of its own. A listing without them is read alike.
 export function readListing(data, firmware) {
   if (!data || typeof data !== "object" || !Array.isArray(data.packs) || !data.categories || typeof data.categories !== "object") {
     throw new Error("the listing of packs is not in form");
   }
+  const dates = data.listed && typeof data.listed === "object" && !Array.isArray(data.listed) ? data.listed : {};
   const offered = new Map(), heldBack = new Set();
   const problems = [];
   let base = null, otherFirmware = 0;
@@ -101,11 +108,77 @@ export function readListing(data, firmware) {
     if (entry.firmware !== firmware) { otherFirmware++; continue; }
     // a followed file left out still holds its id: no later entry of the same name takes its place
     if (waiting) { heldBack.add(entry.id.toLowerCase()); problems.push(followedSaid(entry) + " was not read and checked when the page opened, left out"); continue; }
-    offered.set(entry.id, entry);
+    const { listed: _own, ...shown } = entry;                 // the day comes from the listing's map alone
+    const day = Object.prototype.hasOwnProperty.call(dates, entry.id) ? listedDate(dates[entry.id]) : null;
+    offered.set(entry.id, day ? { ...shown, listed: day } : shown);
   }
   const categories = Object.entries(data.categories).map(([key, label]) => ({ key, label: String(label), entries: [] }));
   for (const entry of offered.values()) categories.find((c) => c.key === entry.categories[0]).entries.push(entry);
-  return { base, offered, categories: categories.filter((c) => c.entries.length), otherFirmware, problems };
+  const labels = new Map(categories.map((c) => [c.key, c.label]));
+  return { base, offered, categories: categories.filter((c) => c.entries.length), labels, otherFirmware, problems };
+}
+
+// ---- browsing the listing: the day a pack was listed, the newest, a search, and what changed since a last visit ----
+
+// A day of the listing, "YYYY-MM-DD" and a day of the calendar, as it is; anything else null.
+export function listedDate(text) {
+  const m = typeof text === "string" ? /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(text) : null;
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])], t = new Date(Date.UTC(y, mo - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d ? text : null;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// A day of the listing as a tile says it: "listed 28 Nov"; "" for none.
+export function listedWords(day) {
+  return listedDate(day) ? "listed " + Number(day.slice(8)) + " " + MONTHS[Number(day.slice(5, 7)) - 1] : "";
+}
+
+export const NEWEST = 10;          // the packs the "new" tab shows
+// The entries listed last, among those with a day: newest first, a day's own by id; `count` of them at most.
+export function newest(entries, count = NEWEST) {
+  const id = (e) => e.id.toLowerCase();
+  return [...entries].filter((e) => e && listedDate(e.listed)).sort((a, b) =>
+    a.listed !== b.listed ? (a.listed < b.listed ? 1 : -1) : id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0).slice(0, count);
+}
+
+// The words of a search as typed: in small letters, split at spaces; none for an empty box.
+export function searchWords(query) {
+  return String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+// Whether an offered entry answers a search: every word is found, whatever its capitals, in the pack's id, its
+// description, its author or the label of one of its categories (`labels`, readListing's). No words: every pack does.
+export function matchesSearch(entry, words, labels) {
+  if (!words.length) return true;
+  const text = [entry.id, entry.description, entry.author, ...(entry.categories ?? []).map((c) => (labels && labels.get(c)) ?? "")].join("\n").toLowerCase();
+  return words.every((w) => text.includes(w));
+}
+
+// What the page keeps of the packs it showed, between visits: {id: version}. Read from what was kept: an object, or
+// null when nothing was kept (a first visit) or what was kept cannot be read.
+export function readSeen(text) {
+  let kept;
+  try { kept = JSON.parse(text); } catch (e) { return null; }
+  return kept && typeof kept === "object" && !Array.isArray(kept) ? kept : null;
+}
+
+// What to keep for the next visit: what was kept before, each pack offered now at its version now (a pack left out of
+// this visit's listing, a followed file that did not come say, keeps its own).
+export function seenNow(listing, before) {
+  return Object.fromEntries([...Object.entries(before ?? {}), ...[...listing.offered].map(([id, entry]) => [id, entry.version])]);
+}
+
+// The marks of a visit: Map id -> "new" (a pack the last visit did not show) or "updated" (one it showed at a lower
+// version). A first visit (`before` null) marks none.
+export function marksSince(listing, before) {
+  const marks = new Map();
+  if (!before) return marks;
+  for (const [id, entry] of listing.offered) {
+    if (!Object.prototype.hasOwnProperty.call(before, id)) marks.set(id, "new");
+    else if (Number.isInteger(before[id]) && entry.version > before[id]) marks.set(id, "updated");
+  }
+  return marks;
 }
 
 // The packs a pack cannot run without, besides base.pack (which goes on every unit), as ids: {ids, missing}.
@@ -434,4 +507,138 @@ export async function downloadPicture(entry, get = fetchRaw) {
     if (width > PICTURE_WIDEST || height > PICTURE_TALLEST) throw new Error(said + ", more than the " + PICTURE_WIDEST + " by " + PICTURE_TALLEST + " the page takes");
   }
   return bytes;
+}
+
+// ---- likes: the like counter of likes/, the page's one other site ----
+//
+// A pack's tile has a like button, and the "top" tab the packs with the most likes, when the page has a like counter to
+// ask: LIKES, a Cloudflare Worker's site (https://<name>.<account>.workers.dev, nothing else); on a page served from
+// this computer, ?likes=http://localhost:<port> may stand in for it (likes/dev.mjs). The counter gets no pack and no
+// file: the page asks it for the counts once when it opens (GET /counts) and sends it a like or its taking back when a
+// heart is clicked (POST /like). No cookie goes with either.
+
+const LIKES_SITE = /^https:\/\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+workers\.dev$/;
+const LIKES_HERE = /^http:\/\/(localhost|127\.0\.0\.1)(:[0-9]{1,5})?$/;
+export const LIKES_WAIT = 5000;          // how long the page waits for the counts, in milliseconds
+export const LIKE_WAIT = 10000;          // and for the answer to a like
+export const TOP = 10;                   // the packs the "top" tab shows
+export const LIKES_NOTE = "Likes are counted by open-field's like counter, which keeps a scrambled code of your network's address, never the address.";
+
+// The like counter the page asks: `set` (LIKES) when it is a workers.dev site; on a page served from this computer
+// (its host localhost or 127.0.0.1), the query's likes=http://localhost:<port> in its place, never elsewhere. "" for none.
+export function likesAddress(hostname, search, set = LIKES) {
+  if (hostname === "localhost" || hostname === "127.0.0.1") {
+    const asked = new URLSearchParams(search || "").get("likes");
+    if (asked !== null) return LIKES_HERE.test(asked) ? asked : "";
+  }
+  return typeof set === "string" && LIKES_SITE.test(set) ? set : "";
+}
+
+// The counter's counts, its answer to GET /counts: {"counts": {"<id>": n}}, each n a whole number of 0 or more, as a
+// Map id -> n; anything else an error.
+export function readCounts(data) {
+  const counts = data && typeof data === "object" && !Array.isArray(data) ? data.counts : null;
+  if (!counts || typeof counts !== "object" || Array.isArray(counts)) throw new Error("not {\"counts\": {\"<id>\": n}}");
+  const out = new Map();
+  for (const [id, n] of Object.entries(counts)) {
+    if (!id || !Number.isSafeInteger(n) || n < 0) throw new Error("the count of " + quoted(id) + " is not a whole number of 0 or more");
+    out.set(id, n);
+  }
+  return out;
+}
+
+// The packs with the most likes (`counts`, readCounts's): `count` of them at most, most first; a tie by the later day
+// of listing (one without a day after those with one), then by id whatever its capitals. A pack with no like is left out.
+export function topLiked(entries, counts, count = TOP) {
+  const likes = (e) => (counts && counts.get(e.id)) || 0;
+  const day = (e) => listedDate(e.listed) || "";
+  const id = (e) => e.id.toLowerCase();
+  return [...entries].filter((e) => e && likes(e) > 0).sort((a, b) => likes(b) - likes(a) ||
+    (day(a) !== day(b) ? (day(a) < day(b) ? 1 : -1) : id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0)).slice(0, count);
+}
+
+// What a like button says: the heart and the count, a full heart when this browser liked the pack, the heart alone for
+// none. (The full heart asks for its text form: some systems draw it as a red picture otherwise.)
+export function likeWords(count, liked) {
+  return (liked ? "\u2665\ufe0e" : "\u2661") + (count > 0 ? " " + count : "");
+}
+
+// The packs this browser liked, as it kept them (a list of ids): a Set, empty when nothing or nothing readable was kept.
+export function readLiked(text) {
+  let kept;
+  try { kept = JSON.parse(text); } catch (e) { return new Set(); }
+  return new Set(Array.isArray(kept) ? kept.filter((id) => typeof id === "string" && id) : []);
+}
+
+// The counter's answer to a like of the pack `id` (POST /like): {count, counted, why}, `count` null when it gives none;
+// null when the answer is not one (another pack's, no "counted", a count that is not a whole number of 0 or more).
+export function readLikeAnswer(data, id) {
+  if (!data || typeof data !== "object" || Array.isArray(data) || typeof data.counted !== "boolean") return null;
+  if (data.id !== undefined && data.id !== id) return null;
+  const count = data.count === undefined ? null : data.count;
+  if (count !== null && !(Number.isSafeInteger(count) && count >= 0)) return null;
+  if (data.counted && count === null) return null;
+  return { count, counted: data.counted, why: typeof data.why === "string" ? data.why : "" };
+}
+
+// The counter's reasons for counting nothing (likes/worker.mjs), in plain words.
+const WHY_WORDS = new Map([
+  ["already liked", "Your network's like of it was already counted."],
+  ["not liked", "The like counter had no like of it from your network to take back."],
+  ["too many likes and unlikes from this network this hour", "Too many likes from your network this hour: try again later."],
+  ["not a listed pack", "The like counter doesn't know this pack yet."],
+  ["the listing cannot be read just now", "The like counter can't read the list of packs just now: try again later."],
+  ["origin not allowed", "The like counter doesn't take likes from this page."],
+]);
+
+// A button after the counter's answer (readLikeAnswer's; null for none it could read) to a like (`on`) or its taking
+// back, from what it showed before the click ({liked, count}): {liked, count, note}. Counted: liked as asked, the
+// counter's count, no note. Not counted: the counter's count, liked as the counter holds it where its reason says (a
+// like already counted from this network: liked; none to take back: not liked), else as before, and its reason in
+// plain words as the note. No answer it could read: as before.
+export function likeAfter(before, on, answer) {
+  if (!answer) return { liked: before.liked, count: before.count, note: "The like counter's answer could not be read: nothing changed." };
+  if (answer.counted) return { liked: !!on, count: answer.count, note: "" };
+  const liked = answer.why === "already liked" ? true : answer.why === "not liked" ? false : before.liked;
+  const note = WHY_WORDS.get(answer.why) || (answer.why ? "The like counter didn't count it: " + answer.why.slice(0, 100) + "." : "The like counter didn't count it.");
+  return { liked, count: answer.count === null ? before.count : answer.count, note };
+}
+
+// The other load from another site: the like counter's (counterOk), for its counts and a like.
+const fetchCounter = (url, options) => fetch(url, options);
+const counterOk = (address) => typeof address === "string" && (LIKES_SITE.test(address) || LIKES_HERE.test(address));
+
+// One request to the like counter at `address` (likesAddress's): {ok, status, data}, its answer read as JSON whatever
+// its status, or an error that says, after "the like counter", what went wrong. It waits `wait` milliseconds at most.
+async function askCounter(address, path, options, get, wait) {
+  if (!counterOk(address)) throw new Error("is not at a like counter's address");
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), wait);
+  try {
+    let answer;
+    try { answer = await get(address + path, { ...options, credentials: "omit", redirect: "error", signal: stop.signal }); }
+    catch (e) { throw new Error(stop.signal.aborted ? "gave no answer in " + wait / 1000 + " s" : "could not be reached"); }
+    let data;
+    try { data = await answer.json(); }
+    catch (e) { throw new Error(stop.signal.aborted ? "gave no answer in " + wait / 1000 + " s" : "answered " + answer.status + ", not in JSON"); }
+    return { ok: answer.ok, status: answer.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// The counts of likes (GET /counts): readCounts's Map, or an error that says what went wrong after "the like counter".
+// Asked of the counter at each opening, not taken from the browser's cache, where the counts of a page opened a moment
+// before would still be (the counter lets browsers keep them a minute): a like just given would be missing from them.
+export async function likeCounts(address, get = fetchCounter, wait = LIKES_WAIT) {
+  const { ok, status, data } = await askCounter(address, "/counts", { method: "GET", cache: "no-cache" }, get, wait);
+  if (!ok) throw new Error("answered " + status);
+  try { return readCounts(data); } catch (e) { throw new Error("gave counts out of form (" + e.message + ")"); }
+}
+
+// A like of the pack `id` (`on` true) or its taking back (POST /like): readLikeAnswer's answer, null when the counter's
+// answer is not one; an error when there was no answer.
+export async function sendLike(address, id, on, get = fetchCounter, wait = LIKE_WAIT) {
+  const { data } = await askCounter(address, "/like", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, on: !!on }) }, get, wait);
+  return readLikeAnswer(data, id);
 }

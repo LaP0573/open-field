@@ -1,32 +1,32 @@
-# Level 10: the value as the sound plays it
+# Level 10: reading modulated parameter values
 
-Levels 8 and 9 give your effect or engine values the owner turns with the knobs, and `op1f_param_get` tells your page where each knob stands. But an LFO aimed at a value moves it block by block while the knob stays put, and so does any pack's offset on the unit's knob words (our own `lfo` adds four LFOs that way). The sound plays the moved value. A page that draws `op1f_param_get` shows a number that sits still while the owner hears it swing.
+Levels 8 and 9 give custom effects and synth engines parameters controlled by the knobs, and `op1f_param_get` reports each knob's current setting. However, an LFO routed to a parameter modulates it block by block while the knob position stays fixed—and packs that apply offsets to firmware knob words (such as `lfo`, which adds four extra LFOs) do the same. The audio callback receives the modulated value, so a page displaying `op1f_param_get` shows a static number even while the user hears the parameter sweeping.
 
-Level 10 adds one helper, `op1f_param_heard`. It answers the value the sound last used, in your own numbers, with every LFO's move in it. Draw that, and the owner sees the LFO on your page the way some of the unit's own pages show it.
+Level 10 adds a single helper, `op1f_param_heard`, which returns the most recent parameter value actually passed to the audio callback, in your parameter units, with all LFO modulation included, and from base 47 the modulation of an LFO layer's wave ([layers](layers.md#an-lfo-layers-wave-base-47)). Drawing this value lets your page animate LFO motion just as some built-in pages do.
 
-The words of the interface are in the header `module/build_r6e_card.h`. Where this page and the header disagree, the header is right.
+The API definitions are in `module/build_r6e_card.h`. If this document and the header disagree, the header is authoritative.
 
 ## Why it's there
 
-It was found on the maintainer's unit with the first version of `pluck`. An LFO aimed at `drift` was heard doing its job, and the number on `pluck`'s page never moved. Nothing was wrong with the sound. The page was drawing the knob, not the sound.
+This surfaced when testing the first version of `pluck` on hardware: routing an LFO to `drift` audibly modulated the pitch, while the `drift` readout on `pluck`'s page never moved. Audio synthesis was working properly, but the page was reading the knob setting rather than the modulated value.
 
 ## The examples: the four of levels 8 and 9
 
-[`crush`](../examples/crush/README.md), [`ping`](../examples/ping/README.md), [`pluck`](../examples/pluck/README.md) and [`fold`](../examples/fold/README.md) all draw their values this way, and their cards say level 10 for it.
+[`crush`](../examples/crush/README.md), [`ping`](../examples/ping/README.md), [`pluck`](../examples/pluck/README.md), and [`fold`](../examples/fold/README.md) all display modulated values via `op1f_param_heard`, and therefore target level 10.
 
-To see it with `pluck`: pick it on a synth sound (shift and T1), aim one of the unit's LFOs at `drift` on the LFO page (T4), open `pluck`'s page with T1 and hold a key. The `drift` number moves with the LFO. Let go, and a moment later it stands at the value the knob sets. The same goes for `crush` on a synth sound with an LFO on `bits`.
+To see it with `pluck`: select `pluck` on a synth patch (**shift** + **T1**), route a built-in LFO to `drift` on the LFO page (**T4**), open `pluck`'s page (**T1**), and hold a key. The `drift` readout moves with the LFO; after releasing the key, it settles back to the knob setting. The same applies to `crush` on a synth patch with an LFO routed to `bits`.
 
 ## The mark
 
-A pack that calls `op1f_param_heard` asks for level 10 in its recipe, the way it asks for any level:
+A pack that calls `op1f_param_heard` requests level 10 in its recipe, just like any other level:
 
 ```json
 "card": { "level": 10, "frame": "pluck_frame", "pick": null, "pictures": false, "input": null, "folders": [], "asks": [ ... ] }
 ```
 
-A card of level 10 is a card of level 9: the same 64 bytes and the same kinds of ask. Level 10 adds no kind and no field. The card's source names `op1f_level_10`, so nothing is written by hand, and on a base below level 10 the loader leaves your pack out with `nobody offers the name it needs, op1f_level_10`. A base of level 10 offers `op1f_level_1` to `op1f_level_9` too.
+A level 10 card has the exact same 64-byte layout and ask kinds as level 9—level 10 adds no new ask kinds or struct fields. The generated card source references the capability symbol `op1f_level_10` automatically, so on a base older than level 10 the loader skips the pack with `nobody offers the name it needs, op1f_level_10`. A level 10 base also exports `op1f_level_1` through `op1f_level_9`.
 
-So `crush` and `ping`, whose only ask is an effect of level 8, still say level 10: they call the helper. A pack that never calls it stays at the level of its asks and runs on older bases.
+Accordingly, `crush` and `ping` declare level 10 even though they only use level 8 `effect` asks, because they call `op1f_param_heard`. Packs that do not call `op1f_param_heard` can remain at the level required by their asks so they continue to run on older bases.
 
 ## The helper
 
@@ -34,26 +34,26 @@ So `crush` and `ping`, whose only ask is an effect of level 8, still say level 1
 int op1f_param_heard(const Op1fCard* card, unsigned ask, unsigned place, unsigned index, int* out);
 ```
 
-The same arguments as `op1f_param_get`: your card, the number of your effect's or engine's ask, the place (a sound's slot or the master for an effect, a synth sound's slot for an engine), and the value's index from 0. It writes the value into `out`.
+Takes the same arguments as `op1f_param_get`: your card pointer, the index of your `effect` or `engine` ask, the `place` (patch slot or master for an effect; synth slot for an engine), and the 0-based parameter `index`. Writes the value to `out`.
 
-| It answers | When |
+| Returns | Condition |
 | --- | --- |
-| 0 | `out` holds the value as the sound last played it, held to its range |
-| `OP1F_NOT_HERE` | That place doesn't have your effect or engine now |
-| `OP1F_BAD_NAME` | No such ask of kind `effect` or `engine` on your card, or no such value |
-| `OP1F_NOT_NOW` | Not called from your frame function or your input function |
+| `0` | `out` holds the last modulated value used by the audio callback, clamped to `[low, high]` |
+| `OP1F_NOT_HERE` | Your effect or engine is not currently active at `place` |
+| `OP1F_BAD_NAME` | No `effect` or `engine` ask matches `ask`, or `index` is out of range |
+| `OP1F_NOT_NOW` | Called outside your frame or input function |
 
-From your frame function and your input function. It waits for nothing and takes no mask, so it's cheap to call for every value at every frame.
+Callable from frame and input functions. It does not block or mask interrupts, making it inexpensive to call for every parameter on every frame.
 
-**When the place hasn't played lately**, it answers the value as set, exactly as `op1f_param_get` does. Lately means the last eight blocks, about 12 milliseconds. For an engine, that's while no voice of that sound sounds. For an effect, it's while its sound isn't the one that plays, or while the effect isn't called (switched off, with no tails). So when the owner lets go of the keys, your page settles back to where the knob is. A pack's effect on the master is called at every block, so its page shows the moved values for as long as the master plays.
+**Fallback when idle.** If the place has not processed audio recently, `op1f_param_heard` returns the unmodulated knob setting, matching `op1f_param_get`. "Recently" means within the last eight blocks (~12 ms). For a synth engine, this happens when no voice of that patch is active; for an effect, when its patch is not active or when bypassed without `tails`. Releasing all keys therefore returns the display to the knob setting. An effect on the master bus runs every block, so its page shows modulated values continuously while the master bus is active.
 
-**It's only for reading.** To turn a value, `op1f_param_set` from your frame function, as before. Draw `op1f_param_heard`, set with `op1f_param_set`, and the page always shows what's heard.
+**Read-only.** To modify a parameter, call `op1f_param_set` from your frame function as before. Read with `op1f_param_heard` and write with `op1f_param_set` so the page always reflects what is audible.
 
-**It reads nothing of the unit's own pages.** The unit's pages that show an LFO's move do it their own way, and the base leaves that alone. It keeps a copy of its own where it hands your code its values, and that's what you're answered from.
+**Independent of built-in UI pages.** `op1f_param_heard` does not read from stock pages. The base snapshots the modulated values it passes to your audio callback and serves reads from that copy.
 
 ## Drawing it
 
-`pluck` paints its eight values at every frame its page is up, in two rows, each in its knob's colour over its name:
+`pluck` redraws its eight parameters on every frame while its page is visible, arranged in two rows with each value in its knob color above its label:
 
 ```cpp
 static void paint(void* canvas, u32 where, u32 how) {
@@ -72,21 +72,21 @@ static void paint(void* canvas, u32 where, u32 how) {
 }
 ```
 
-`where` is the sound whose page is up, as `shown` told it. Any answer but 0 paints a dash, so a page drawn in the moment a ride ends never shows a stale number. The other three examples do the same with their own layout. On all four pages, the change from their first versions was that one call: `op1f_param_get` became `op1f_param_heard`.
+`where` is the synth slot whose page is visible, as reported by `shown`. Any non-zero return value draws `-`, preventing stale values from appearing during the frame an engine is deselected. The other three examples follow the same pattern with their own layouts. Updating all four examples from their initial versions required changing just one call: `op1f_param_get` to `op1f_param_heard`.
 
-A number that moves at every frame can be hard to read. If yours flickers, draw a bar, or show the heard value small beside the set one. Both helpers take the same arguments.
+Numbers updating every frame can be hard to read. If a readout flickers, draw a bar or show the modulated value smaller alongside the static knob value—both helpers take identical arguments.
 
 ## The lines
 
-Level 10 writes no line of its own. A pack left out for the mark says so in the loader's line, as for any level.
+Level 10 adds no log messages of its own. A pack skipped for a missing `op1f_level_10` symbol produces the standard loader log line.
 
 ## Limits, in one place
 
-| | |
+| Limit | Value |
 | --- | --- |
-| What it answers for | Your own effects' and engines' values, at the unit's places |
-| Falls back to the value as set | After eight blocks (about 12 ms) with no render of that sound, or no call of that effect there |
-| From | The frame function and the input function |
-| The card | Level 10, the same 64 bytes and kinds as level 9 |
+| Scope | Parameters of your pack's own effects and synth engines at built-in places |
+| Idle fallback | Reverts to unmodulated knob value after 8 blocks (~12 ms) without a render or effect call at that place |
+| Callable from | Frame function and input function |
+| Card | Level 10, same 64-byte layout and ask kinds as level 9 |
 
-Level 10 is the newest level of the base. What came after it, from base 33 on, has marks of its own instead of a level ([the base](base.md#after-level-10-parts-with-a-mark-of-their-own)). Level 10 has been run against the base's own code on a computer, with an LFO's move put in and read back, but nobody has watched it on a unit yet. If your numbers don't move with an LFO on a unit, open an issue.
+Level 10 is the latest numbered level of the base. Features added from base 33 onward use standalone capability symbols instead of incrementing the level number ([the base](base.md#after-level-10-parts-with-a-mark-of-their-own)). Level 10 has been verified on a host machine against the base code by injecting LFO modulation and reading it back, though it has not yet been visually confirmed on hardware. If values do not move with an LFO on an OP-1 Field, open an issue.

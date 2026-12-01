@@ -1,113 +1,115 @@
-# A first pack
+# Writing your first pack
 
-Build a small pack, see what it is made of, put it on your own unit, see it work, read its lines in the log, and change it. The pack is `wink`, in `examples/wink/`. It puts a small red dot of ours on the tempo screen and makes it blink. It changes no place of the firmware and names no address of it: everything it does goes through the base, the shared pack `base.pack` ([the base](base.md)). It is the model for a pack of your own.
+This walkthrough covers building a minimal pack (`wink`, in `examples/wink/`), inspecting its structure, installing it on an OP-1 Field, reading its log output, and modifying it.
 
-You need the tools of [building](build.md) for the first two steps and nothing else. From step 3 on you need a unit with open-field installed and `base.pack` on it ([the guide](guide.md)), on OS 1.7.3.
+`wink` adds a blinking red dot to the tempo screen. It does not patch stock firmware or reference any firmware addresses—it interacts exclusively with the shared `base.pack` API ([docs/base.md](base.md)). This card-based pattern is the recommended model for new packs.
 
-Read [NOTICE.md](../NOTICE.md) first if you have not: a pack runs inside the firmware of your unit, and a pack that is wrong can stop the unit from starting until it is taken off again. Step 3 says how to take one off.
+Steps 1 and 2 require only the build toolchain ([docs/build.md](build.md)). Steps 3–5 require an OP-1 Field running OS 1.7.3 with open-field and `base.pack` installed ([docs/guide.md](guide.md)).
+
+Read [NOTICE.md](../NOTICE.md) first: packs execute native code inside the firmware, and a buggy pack can prevent normal startup until removed (step 3 explains safe boot recovery).
 
 ## 1. Build it
 
-From the top of the repository:
+From the repository root:
 
 ```bash
 python -I tools/build_all.py
 ```
 
-That builds everything, the examples among it, into `out/`, and holds each file to the size and SHA-256 kept in `packs/built.json`. The example is `out/examples/wink.pack`, 2,130 bytes.
+This builds all packs and examples into `out/` and verifies each file's size and SHA-256 against `packs/built.json`. The compiled example is `out/examples/wink.pack` (2,130 bytes).
 
-The build overwrites nothing: the folder `out/` has to be new or empty. Delete it before you build again, or name another folder with `--out`.
+`build_all.py` refuses to overwrite existing output, so delete `out/` before rebuilding or specify another directory with `--out`.
 
-To build the example by itself, into a file that is not there yet (the tool does not overwrite one either):
+To build `wink` standalone (also refuses to overwrite an existing output file):
 
 ```bash
 python -I tools/pack_build.py build3 --recipe examples/wink/recipe.json --profile profiles/op1f-1.7.3.json --out out/wink.pack
 ```
 
-The profile is there for one thing: the pack's header names the firmware file it is for, by the first four bytes of its SHA-256. `wink` changes nothing in the firmware.
+The profile is only used to embed the target firmware's 4-byte SHA-256 prefix in the pack header; `wink` itself patches nothing in firmware.
 
-To see what a pack file holds:
+To inspect a built pack file:
 
 ```bash
 python -I tools/pack_build.py check --pack out/examples/wink.pack
 ```
 
-It prints the header's fields, the names the pack offers and wants, its card and its pictures. [Packs](packs.md) says what each field means.
+This prints header fields, exported/imported symbols, card metadata, and embedded artwork entries. See [docs/packs.md](packs.md) for field definitions.
 
 ## 2. What it is made of
 
-Six files, in `examples/wink/`.
+`examples/wink/` contains six files:
 
-| File | What it is |
+| File | Purpose |
 | --- | --- |
-| `recipe.json` | What the pack is called, its version, which sources it is built from, its picture, and what its card asks for |
-| `wink.cpp` | The pack's code: one function the base calls once a frame |
-| `wink_card.s` | The pack's card, **made from the recipe** by `tools/pack_build.py card`. Never written by hand |
-| `wink_pictures.s` | The directory of the pack's pictures, **made from the recipe** by `tools/pack_build.py pictures`. Never written by hand |
-| `tempo.svg.make` | The instructions for its picture: how the unit makes it from its own tempo screen |
-| `README.md` | What the example shows, in short |
+| `recipe.json` | Pack metadata: name, version, source files, artwork entries, and card configuration. |
+| `wink.cpp` | Pack C++ code containing the per-frame callback. |
+| `wink_card.s` | Generated card definition (**do not edit by hand**; generated with `tools/pack_build.py card`). |
+| `wink_pictures.s` | Generated artwork directory (**do not edit by hand**; generated with `tools/pack_build.py pictures`). |
+| `tempo.svg.make` | Declarative artwork patch instructions applied to the device's stock `tempo.svg` at runtime. |
+| `README.md` | Brief overview of the example. |
 
-**The card.** A pack that wants something of the base says so in a card, a small table in its own body. The recipe says what goes into it:
+**The card.** Card-based packs declare what they need from the base in a `card` block in `recipe.json`:
 
 ```json
 "card": { "level": 1, "frame": "wink_frame", "pick": null, "pictures": true }
 ```
 
-Level 1 of the base: a call every frame, and pictures. `wink_frame` is the function the base calls, and `pictures` asks the base to serve the pack's picture to the screen that asks for it. The card's source also makes the mark `op1f_level_1` a name the pack needs: on a unit without a base that offers it, the pack is left out with a line in the log, and nothing of it runs.
+This requests base level 1 (per-frame callbacks and artwork serving), registers `wink_frame` as the frame callback, and enables serving the pack's artwork. The generated `wink_card.s` automatically imports the `op1f_level_1` capability symbol—if `base.pack` is missing or too old to export it, the loader skips `wink` and logs the reason.
 
-**The picture.** The tempo screen loads its picture, `tempo.svg`, from the unit's own files. `wink` carries a picture of that name, so the base serves the screen the pack's picture in place of the unit's. But the pack holds nothing of the device's picture: it holds *instructions*, `tempo.svg.make`, and the unit makes the picture from its own `tempo.svg` with one red dot of ours added before its last tag, named `wink_dot`. [The base](base.md), "Level 1: pictures", has the two kinds of instructions.
+**Artwork.** The tempo screen loads `tempo.svg` from device assets. Because `wink` registers an artwork entry named `tempo.svg`, the base intercepts the load and supplies `wink`'s version instead. Rather than bundling Teenage Engineering's artwork, `tempo.svg.make` contains patch instructions telling the device to insert a red dot element (`id="wink_dot"`) just before the closing tag of its own stock `tempo.svg`. See [docs/base.md](base.md) ("Level 1: pictures") for supported instruction formats.
 
-**The frame function** (`wink.cpp`). The base calls it once a frame, on the display thread, and hands it what the frame is: among it the number of the screen that is shown, and a clock in milliseconds.
+**The frame callback (`wink.cpp`).** The base invokes `wink_frame` once per frame on the display thread, passing an `Op1fFrame` struct with the active screen ID, millisecond clock, and display state:
 
 ```cpp
 extern "C" void wink_frame(const Op1fFrame* now) OP1F_NAMED("wink_frame");
 ```
 
-It finds the dot once, by its name, in the tempo screen's document, and keeps it. While the tempo screen (number 42) is the one shown, it shows the dot for half a second and hides it for half a second. On every other screen it does nothing. It calls four helpers of the base, each by a name the loader joins to the base's function:
+On first access, `wink_frame` looks up `wink_dot` in the tempo screen's SVG document and caches the handle. Whenever the tempo screen (ID 42) is active, it toggles the dot on for 500 ms and off for 500 ms. On all other screens, it returns immediately. It calls four base helpers resolved by the loader:
 
-| Helper | What `wink` asks of it |
+| Helper | Purpose |
 | --- | --- |
-| `op1f_screen(42)` | The document of the tempo screen: the picture as the firmware holds it, with parts that can be found by their names |
-| `op1f_node(document, "wink_dot")` | The dot, by its name in the picture |
-| `op1f_show(dot, on)` | The dot shown or hidden |
-| `op1f_log(...)` | A line in the unit's log |
+| `op1f_screen(42)` | Returns the SVG document handle for the tempo screen. |
+| `op1f_node(document, "wink_dot")` | Looks up the `wink_dot` node inside the document. |
+| `op1f_show(dot, on)` | Shows or hides the node. |
+| `op1f_log(...)` | Writes a formatted line to the device log. |
 
-`module/build_r6e_card.h` declares every helper of the base, with what each takes and gives back and the thread it may be called from. `wink` includes the header of level 1, which holds the same words for that level.
+All base helpers, types, and thread rules are declared in `module/build_r6e_card.h`. `wink` includes the level-1 header, which exposes the level-1 subset.
 
-**Its line in the log** goes through a small gate, `module/build_q_quiet.h`: it is said for the first periods of a start, when the dot blinked, and when the power popup comes up, and rarely otherwise. A line every frame would fill the log.
+**Log throttling.** `wink` uses `module/build_q_quiet.h` to rate-limit logging (logging on startup, dot transitions, and power popup events, and infrequently otherwise) so it doesn't flood the device log every frame.
 
 ## 3. Put it on your unit
 
-1. Put the unit into its disk mode, as you do to copy samples. It shows a folder `packs`, which holds `base.pack`.
-2. Copy `out/examples/wink.pack` into `packs`.
-3. Leave the disk mode. Switch the unit off and on.
+1. Put your OP-1 Field into disk mode and open `packs/` (which already contains `base.pack`).
+2. Copy `out/examples/wink.pack` into `packs/`.
+3. Exit disk mode and reboot the device.
 
-Or, with no disk mode (on a Mac, the only way): on the install page's packs section press **connect**, then the **+** at the end of the list, pick `out/examples/wink.pack` and send. The unit restarts by itself once you press T1.
+Alternatively (and required on macOS), connect on the install page's packs section, click **+**, pick `out/examples/wink.pack`, and send the update—the device prompts for T1 confirmation and reboots automatically.
 
-The start screen reads `1.7.3 - open-field 0.21`, as before: it names no pack. Press the metronome key: on the tempo screen, a small red dot at the top blinks, half a second on and half a second off.
+The boot screen reads the same as before, `1.7.3 - open-field` and your base's release: packs are not listed there. Press the metronome button to open the tempo screen: a small red dot blinks near the top (0.5 s on, 0.5 s off).
 
-Without `base.pack` on the unit the example does not run: the start screen counts it as left out, and the log says `nobody offers the name it needs, op1f_level_1`.
+If `base.pack` is missing, the boot screen counts `wink` as skipped and the log reports `nobody offers the name it needs, op1f_level_1`.
 
-**To take it off again:** delete the file from `packs` and switch the unit off and on.
+**Removing the pack:** delete `wink.pack` from `packs/` and reboot.
 
-**If a pack ever stops your unit from starting:** hold the **help** key while you switch the unit on, until the first screen shows. That is the safe start: no pack is read, the unit starts as the original firmware, and the disk mode still shows `packs`, so you can delete the file. This example has run on a unit and does not need it. A pack you write yourself may.
+**Recovery if a pack breaks boot:** hold the **help** key while powering on until the boot screen appears. This activates safe boot—no packs load, the device boots into stock firmware, and disk mode still exposes `packs/` so you can delete the faulty file.
 
 ## 4. Read its lines in the log
 
-The unit writes a log whenever it runs. To get it:
+The OP-1 Field records a log on every boot. To copy it (open-field 0.16 / base 34 and later):
 
-1. On the unit, hold shift and press COM, then press T4: the disk mode starts.
-2. The computer shows a folder `logs`. Copy the newest file from it: that is the start the unit is running now.
-3. Leave the disk mode on the unit.
+1. Press **Shift + COM**, then **T4** to enter disk mode.
+2. Open the `logs/` folder and copy the newest file (the current boot).
+3. Exit disk mode.
 
-A base before 34 (a release before 0.16 on the start screen) shows no `logs`. Then take the log from the bootloader's drive:
+On older bases without `logs/` in disk mode (before base 34):
 
-1. Switch the unit off. Hold **COM** and switch it on: the bootloader's menu shows.
-2. Press `3` for the developer menu and then `2`. **Press no other key there**: key `1` is a factory reset that asks nothing.
-3. The unit shows on the computer as a drive. Copy the newest file from its folder `logs`.
-4. Press `2` on the unit to close the drive, and switch it off.
+1. Power off, then hold **COM** and power on to enter the bootloader menu.
+2. Press `3` (developer menu), then `2` (drive mode). **Do not press `1`** (immediate factory reset).
+3. Copy the newest file from `logs/` on the mounted drive.
+4. Press `2` to exit drive mode and power off.
 
-In the log, the loader says what it did with each pack file, and the base what it did with each card. These lines are from a unit that ran the example beside the base, the four features and the two other examples. Each line of a log begins with a time, a letter for its level and a tag; they are left out here.
+The log records loader actions, card registration, and artwork assembly. Example output (timestamps and log prefixes omitted):
 
 ```
 loader: user/pk/wink.pack 'wink' version 1 is placed at 0x8d3ae554, 762656 from where it was linked: 38 places of its own moved
@@ -117,27 +119,27 @@ cards: 'wink' version 1, level 1: a frame call yes, 1 picture(s), a choice among
 artwork tempo.svg: made on the unit, 44094 bytes: 43996 of the unit's own picture and 98 from user/pk/wink.pack, in 2167384 cycles
 ```
 
-`0 in DDR code`: the example changes no place of the firmware. `5 names of other packs`: the mark and the four helpers, all of them the base's. The `artwork` line is the picture put together on the unit, from the unit's own picture and the 98 bytes of the dot.
+`0 in DDR code` confirms `wink` patches zero firmware addresses; `5 names of other packs` accounts for `op1f_level_1` and the four base helpers; the `artwork` line shows `tempo.svg` built on-device from the stock SVG plus 98 bytes from `wink.pack`.
 
-Further down, the pack's own line, here as the log has it. Its tag, `wink`, comes from the file name the function hands to the logger:
+Further down, `wink`'s own log output appears (tagged `wink` from the filename argument passed to `op1f_log`):
 
 ```
   85.542.107: I wink[1]: wink: dot found in tempo.svg; looked for 1 times; on 2 times in 256 frames, 2 in all; after 11 periods held (activity); 4 printed, 11 held
 ```
 
-And the base's line on the time the frame function takes, every 256 frames, in microseconds:
+Every 256 frames, the base also logs callback timing statistics (in microseconds):
 
 ```
 cards: 'wink' frame call: 256 calls, 2216 us in all, 1 least, 585 most
 ```
 
-Where the pack is placed depends on which other pack files are on the unit: they stand one behind the other in the order of their files' names ([packs](packs.md), "Reading the placed code"). A line that says `is left out` tells you why a pack does not run. [Packs](packs.md) has every such line.
+Load addresses vary depending on which other `.pack` files are installed, as packs are placed contiguously in alphabetical filename order ([docs/packs.md](packs.md), "Reading the placed code"). Any `is left out` line explains why a pack failed to load; see [docs/packs.md](packs.md) for all loader diagnostics.
 
 ## 5. Change it
 
-Open `examples/wink/wink.cpp` and change `HALF_A_SECOND = 500` to `HALF_A_SECOND = 250`: the dot will blink twice as fast. Give the pack a new version: in `examples/wink/recipe.json`, set `"version"` to 2.
+Open `examples/wink/wink.cpp`, change `HALF_A_SECOND = 500` to `HALF_A_SECOND = 250` to double the blink rate, and bump `"version"` to `2` in `examples/wink/recipe.json`.
 
-The card and the directory of pictures carry the pack's version too, so write both again from the recipe, over the two sources the recipe names:
+Because both the generated card and artwork directory embed the pack version, regenerate them from the recipe:
 
 ```bash
 python -I tools/pack_build.py card --recipe examples/wink/recipe.json --out examples/wink/wink_card.s
@@ -147,123 +149,123 @@ python -I tools/pack_build.py card --recipe examples/wink/recipe.json --out exam
 python -I tools/pack_build.py pictures --recipe examples/wink/recipe.json --out examples/wink/wink_pictures.s
 ```
 
-A build holds the two against the recipe and stops when one is not the recipe's. Build again, into a fresh folder:
+The build validates both generated files against the recipe and aborts if they are out of sync. Rebuild into a new directory:
 
 ```bash
 python -I tools/build_all.py --out out-changed
 ```
 
-The build now says `DIFFERS` for `examples/wink.pack` and answers 1. That is right: you changed the pack, so it is another file. If the change is one you want to keep, this writes the new size and SHA-256 into `packs/built.json`:
+`build_all.py` prints `DIFFERS` for `examples/wink.pack` and exits with status 1 because the binary changed. To record the new size and SHA-256 in `packs/built.json`:
 
 ```bash
 python -I tools/build_all.py --out out-kept --update
 ```
 
-Copy the new file over the one in `packs` and restart. The dot blinks faster, and the log says `'wink' version 2`.
+Copy the rebuilt `wink.pack` onto your unit and reboot. The dot blinks twice as fast and the log reports `'wink' version 2`.
 
-Put the example back as it was when you are done (`git checkout examples packs/built.json`), unless you mean to send the change in.
+Revert your test edits when finished (`git checkout examples packs/built.json`) unless you intend to commit them.
 
 ## 6. A pack of your own
 
-Copy the folder `examples/wink` to a folder of your own and give the pack a new name: in `recipe.json` the `name`, the `build` name, the paths of the sources and of the picture, and the function the card names; in the C++ file the function's name and the name of the file it hands to the logger. Then make the card's source and the directory of pictures from your recipe, as in step 5 with your own recipe and file names, and build it with the second command of step 1 and your own recipe.
+Copy `examples/wink/` to a new folder and rename the pack across its files:
+- In `recipe.json`: update `name`, `build`, source/artwork paths, and the `card.frame` function name.
+- In the C++ file: rename the callback function and log tag.
+- Regenerate `*_card.s` and `*_pictures.s` from your recipe (step 5) and build with `pack_build.py build3` (step 1).
 
-What your pack can ask of the base comes in levels, each with an example:
+Base capabilities are organized into progressive levels, each with example packs:
 
-| Level | What it adds | Example |
+| Level | Capabilities | Example(s) |
 | --- | --- | --- |
-| 1 | A call every frame, pictures for the firmware's screens and of the pack's own, helpers for a screen's parts and the log | `wink` |
-| 2 | A page of the pack's own, with keys and knobs | [`yoyo`](../examples/yoyo/README.md) |
-| 3 | Folders and files on the unit's disk, shown in the disk mode if the pack asks, and text on its page | [`list`](../examples/list/README.md) |
-| 4 | Painting on the frame, pages that stack, text placed and measured, a file deleted, a key watched | [`sketch`](../examples/sketch/README.md) |
-| 5 | A sequencer of your own in the unit's list, and the notes heard | [`echo`](../examples/echo/README.md) |
-| 6 | A place in the sound, working memory, pictures that take a place by name | [`dub`](../examples/dub/README.md) |
-| 7 | Values kept with each tape and each sound, in the unit's own files | [`dub`](../examples/dub/README.md) |
-| 8 | An effect of your own in the unit's lists of effects, for the sounds and the master | [`crush`](../examples/crush/README.md), [`ping`](../examples/ping/README.md) |
-| 9 | A synth engine of your own in the unit's list of engines, with sounds of its own | [`pluck`](../examples/pluck/README.md), [`fold`](../examples/fold/README.md) |
-| 10 | The value as the sound plays it, LFOs and all, for your page to draw | the four of levels 8 and 9 |
+| 1 | Per-frame callback, artwork patching/serving, SVG node helpers, logging | `wink` |
+| 2 | Custom UI page with key and encoder input | [`yoyo`](../examples/yoyo/README.md) |
+| 3 | Device storage folders/files (optionally exposed in disk mode), page text | [`list`](../examples/list/README.md) |
+| 4 | Direct framebuffer painting, stacked pages, text positioning/measurement, file deletion, key watching | [`sketch`](../examples/sketch/README.md) |
+| 5 | Custom sequencer in the sequencer list, note monitoring | [`echo`](../examples/echo/README.md) |
+| 6 | Audio processing hooks, working memory allocation, named artwork overrides, settings | [`dub`](../examples/dub/README.md) |
+| 7 | Persistent per-tape and per-patch metadata stored in device files | [`dub`](../examples/dub/README.md) |
+| 8 | Custom audio effects in synth, drum, and master effect lists | [`crush`](../examples/crush/README.md), [`ping`](../examples/ping/README.md) |
+| 9 | Custom synth engines in the synth list with bundled presets | [`pluck`](../examples/pluck/README.md), [`fold`](../examples/fold/README.md) |
+| 10 | Live post-modulation parameter values for UI rendering | `crush`, `ping`, `pluck`, `fold` |
 
-When the examples are too small for what you are after, look at [open-field-packs](https://github.com/LaP0573/open-field-packs). It holds four real packs on cards with their sources: `lfo` (level 4), `8 tracks` and `sidechain` (level 7) and `fx train` (level 8). It is also the model for a repository of your own: a folder a pack, and a `build.py` that builds them with the tools and headers of this one at a commit it names.
+For larger production packs, study [open-field-packs](https://github.com/LaP0573/open-field-packs): `lfo` (level 4), `8 tracks` and `sidechain` (level 7), and `fx train` (level 8). It also shows how to structure a standalone pack repository whose `build.py` pulls tools and headers from a pinned commit of `open-field`.
 
-[The base](base.md) has levels 1 to 3: the card, the order in which keys are offered, the threads, the folders and files, the text. Levels 4 to 10 each have a page of their own: [level 4](level-4.md), [level 5](level-5.md), [level 6](level-6.md), [level 7](level-7.md), [level 8](level-8.md), [level 9](level-9.md), [level 10](level-10.md).
+See [docs/base.md](base.md) for levels 1–3, and the dedicated guides for [level 4](level-4.md), [level 5](level-5.md), [level 6](level-6.md), [level 7](level-7.md), [level 8](level-8.md), [level 9](level-9.md), and [level 10](level-10.md).
 
-A picture of your own is instructions too. `tools/picture_make.py` makes the picture on your computer from a copy of your unit's picture folder and says what it holds; `tools/picture_delta.py` works out the stretches of a picture of the second kind.
+For custom artwork instructions, `tools/picture_make.py` tests building an SVG locally against a copy of your device's display assets, and `tools/picture_delta.py` computes delta-format artwork patches.
 
-Before you send a pack or a change in, read [CONTRIBUTING.md](../CONTRIBUTING.md). Two of its rules matter most here: say in your own words what you found about the firmware, and never put anything of the firmware into a file, not even a few bytes in a comment.
-
-To offer your pack to every owner on the install page, add it to [the listing](catalog.md).
+Before contributing changes, read [CONTRIBUTING.md](../CONTRIBUTING.md)—especially the rules against including firmware bytes or assets. To publish your pack on the install page, add a catalog entry ([docs/catalog.md](catalog.md)).
 
 ## 7. A pack that changes the firmware
 
-Some features cannot be had through the base: they have to stand in the firmware's own code, where it does something. `8 tracks` is such a feature ([its sources](https://github.com/LaP0573/open-field-packs/tree/main/8%20tracks)). A pack of that kind carries a **table of changes**: where the running firmware is changed, and which function of the pack goes there. The loader makes the changes at every start, and only where a checksum says the firmware is the one the pack was made for.
+Some features need hooks that the base API doesn't expose and must patch stock firmware directly (for example, [`8 tracks`](https://github.com/LaP0573/open-field-packs/tree/main/8%20tracks)). Direct-patching packs include a **patch table** mapping firmware addresses to pack routines. At boot, the loader verifies a CRC-32 checksum at each patch site before applying any write.
 
-The smallest such pack is `trampolines`, in `examples/trampolines/` ([its page](../examples/trampolines/README.md)). It adds nothing you can see or hear: it stands at two functions of the firmware, counts, and writes one line into the log. It needs no base.
+`examples/trampolines/` ([README](../examples/trampolines/README.md)) is the minimal template. It requires no base, hooks two startup functions, increments a counter, and writes one log line.
 
-| File | What it is |
+| File | Purpose |
 | --- | --- |
-| `recipe.json` | What the pack is called, its version, and which sources it is built from |
-| `profile.json` | The two places of the firmware the pack changes: an address, a length and a checksum each, and which function of the pack goes there |
-| `trampolines_table.s` | The pack's table of changes, **made from `profile.json`** by `tools/table_build.py`. Never written by hand |
-| `trampolines.s` | Two small routines in assembly: where the firmware arrives when it reaches a change |
-| `trampolines.cpp` | One C++ function that writes the line into the log |
+| `recipe.json` | Pack name, version, and source list. |
+| `profile.json` | Patched firmware sites (address, length, CRC-32 checksum) and patch table entries. |
+| `trampolines_table.s` | Generated patch table (**do not edit by hand**; generated with `tools/table_build.py`). |
+| `trampolines.s` | Blackfin assembly hook stubs and trampoline slots. |
+| `trampolines.cpp` | C++ helper that logs the call count. |
 
-To build it by itself, with its own profile:
+Build standalone with its profile:
 
 ```bash
 python -I tools/pack_build.py build3 --recipe examples/trampolines/recipe.json --profile examples/trampolines/profile.json --out out/trampolines.pack
 ```
 
-**The two places.** Each is the first instruction of a function of the firmware that the start-up calls once:
+**Patched sites.** Both target the first instruction of stock functions called once during boot:
+- `0x8c0dd488`: draws text using the firmware font (called for the boot screen version string).
+- `0x8c053a9c`: a single-argument function called immediately afterward.
 
-- `0x8c0dd488` draws a text with the firmware's font. The start-up calls it for the version text on the start screen.
-- `0x8c053a9c` is a small function with one argument, called right after that.
+At each site, the loader overwrites the entry instructions with a jump to the pack's hook stub.
 
-At each, the loader writes a jump to a routine of the pack. That is a **hook**: the firmware's function is entered, and our routine runs first.
+**Trampolines.** Because the jump overwrites original instructions that the function still needs, the loader copies those original instructions from live firmware memory into a reserved **trampoline buffer** ("room") inside the pack and appends a jump back to the continuation address. Each hook stub finishes by jumping to its trampoline buffer—executing the original instructions and resuming the stock function cleanly without ever shipping firmware bytes in the pack.
 
-**The trampolines.** A hook's jump takes the place of the function's first instructions, and the function still needs them. The loader copies them from the running firmware into a **room**, some bytes of the pack's own memory, and puts a jump back behind them. Our routine ends in a jump to its room: the copied instructions run, then the firmware's function goes on as if nothing had happened. That is a trampoline, and it is why the pack holds none of the firmware's instructions.
+**Assembly stubs (`trampolines.s`).** The first stub increments a counter and jumps to its trampoline. The second saves two registers, calls the C++ function, restores the registers, and jumps to its trampoline. Its comments explain register preservation and the Blackfin 12-byte stack argument space rule; see [docs/methods.md](methods.md) for ABI details.
 
-**The routines** (`trampolines.s`). The first counts and jumps to its room. The second saves two registers, calls the C++ function, restores them and jumps to its room. Its comments say which registers a routine may use at the first instruction of a function, and why a call needs twelve free bytes on the stack; [methods](methods.md) has the rules.
-
-**The C++ function** (`trampolines.cpp`) calls one function of the firmware, the logger. A pack with a card has the base's `op1f_log` for that; a pack that stands in the firmware calls the firmware's functions itself. The two lines at its top are how any function of the firmware is called: a type of our own, and a name for the address.
+**Calling stock functions (`trampolines.cpp`).** Card-based packs use `op1f_log`, whereas standalone packs bind stock firmware addresses directly via typed function pointers:
 
 ```cpp
 typedef void (*LogFn)(int level, const char* file, int line, const char* format, ...);
 #define STOCK_LOG ((LogFn)0x8c053a20u)
 ```
 
-[The firmware's functions our code uses](firmware-interfaces.md) lists the ones that are known, with what each takes and gives back.
+See [docs/firmware-interfaces.md](firmware-interfaces.md) for known firmware function signatures.
 
-**The profile** (`profile.json`) has each place once, under `patches`, with a checksum of the firmware's bytes there, and under `tables` the pack's table: for each place the form of the change (`jump`), the pack's function (`target`), the room, and how many bytes the trampoline copies. The second place copies 12 bytes, which is more than the eight the jump replaces, so its entry has a checksum of its own over those twelve.
+**Profile (`profile.json`).** Lists each patch site under `patches` (with its CRC-32 checksum) and defines the patch table under `tables` (kind `jump`, target symbol, trampoline `room` symbol, and `copies` byte count). Because the second trampoline copies 12 bytes—more than the 8-byte jump footprint—its table entry includes a dedicated checksum covering all 12 bytes.
 
-**Its line in the log**, here as a unit on OS 1.7.0 had it (the example has not run on a unit under 1.7.3 yet):
+**Example log output** (captured on OS 1.7.0; `trampolines` has not yet been run on OS 1.7.3 hardware):
 
 ```
    1.089.800: I trampolines[1]: trampolines: the draw of the version text came through its trampoline 1 time(s), and this is call 1 through the second; the rooms' sums are 6dc09fde and 096568b4
 ```
 
-The two sums are checksums of the two rooms as the loader filled them. On every unit with the same firmware they are the same two numbers; under 1.7.3 they are others, since each room ends in a jump back to another address.
+The reported checksums hash the filled trampoline buffers (these values differ on OS 1.7.3 because return addresses differ).
 
-**A pack of this kind of your own.** Copy the folder `examples/trampolines` and give the pack a new name: in `recipe.json` the `name`, the `build` name and the paths of the sources; in `profile.json` the `id`, the `group`, the `part` and the table's `file`. Then, in the order you will need them:
+**Creating your own direct-patching pack:** copy `examples/trampolines/` and rename identifiers in `recipe.json` (`name`, `build`, `sources`) and `profile.json` (`id`, `group`, `part`, `file`). Then:
 
-1. **Find the place.** [Methods](methods.md) says how to read your own firmware file: how to find a function by a message it logs, how to see who calls it, and how to choose where a change can stand.
-2. **Work out its checksum** from your own firmware file. The tool prints the lines for your profile, and says how many bytes a trampoline has to copy there:
+1. **Locate target addresses** in your own firmware dump using [docs/methods.md](methods.md).
+2. **Compute site checksums and trampoline copy lengths**:
 
 ```bash
-python -I tools/place_sum.py --stock <your own os.ldr> 0x8c0dd488 0x8c053a9c
+python -I tools/place_sum.py --stock <your os.ldr> 0x8c0dd488 0x8c053a9c
 ```
 
-3. **Write the profile's entries**, in your own words: what stands at the place, and what your function does there. Then let the tool write the table:
+3. **Populate `profile.json`** with plain-English descriptions of each site and hook, then generate the patch table:
 
 ```bash
 python -I tools/table_build.py --profile examples/trampolines/profile.json --all
 ```
 
-4. **Write your routine and your function**, with the example as the model. If a routine is in assembly, hold its calls to the rule of the twelve bytes:
+4. **Write your stubs and C++ code**, and validate assembly call frames with `stub_calls.py`:
 
 ```bash
 python -I tools/stub_calls.py --listing build/example_trampolines_placed.dis.txt --all examples/trampolines/trampolines.s
 ```
 
-   (The listing is made by the command under "Reading the placed code" in [packs](packs.md).)
-5. **Build, copy, restart, read the log.** Build with the command above, with your own recipe and profile. Keep the help key in mind.
+   (Generate the disassembly listing using the `placed` command in [docs/packs.md](packs.md), "Reading the placed code".)
+5. **Build, copy to `packs/`, reboot, and inspect the log.** Keep safe boot (**help** key) in mind while iterating.
 
-A pack may do both: carry a card and change places of the firmware. Two packs cannot change the same place: the later one is left out ([packs](packs.md)).
+A pack can combine both a base card and direct firmware patches. Two packs cannot patch the same firmware address—the loader skips the later pack ([docs/packs.md](packs.md)).

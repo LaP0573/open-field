@@ -1,0 +1,25 @@
+{
+  "id": "fantastico",
+  "author": "bengorilla",
+  "status": "listed",
+  "categories": [
+    "synths"
+  ],
+  "description": "A 1970s italian string machine for the OP-1 Field. Blend strings, choir, organ and brass... add on-board phaser and ensemble. Fantastico!",
+  "repository": "https://github.com/bengorilla/op1f-fantastico",
+  "commit": "29d923bc3156aeb16b9effcea3957da52d37f904",
+  "path": "dist/v6/fantastico.pack",
+  "sha256": "afd579179a76f535b431e86cc9cb2398c176c44eec0804dc9780cc5da7447cb1",
+  "bytes": 531924,
+  "version": 6,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": [],
+  "picture": {
+    "path": "thumbs/fantastico-bowed.png",
+    "sha256": "a467b6dfc3a1e988c8cf15f8fd7c3b3466bd45e6894b057aafee6025bff0270e",
+    "bytes": 50981
+  }
+}

@@ -1,9 +1,10 @@
 {
- "about": "What a build of this tree gives: the size and the SHA-256 of base.pack (the shared pack every other relies on), of the loader (our piece inside the firmware file, as linked and as the file the installer's builder uses) and of the example packs. tools/build_all.py holds its results to these, and its option --update writes them anew after a change that is meant to change them.",
+ "about": "What a build of this tree gives: the size and the SHA-256 of base.pack (the shared pack every other relies on), of the loader (our piece inside the firmware file, as linked and as the file the installer's builder uses) and of the example packs. base.pack's are the released base's, the one the install page serves from builder/, and beside them `inputs` is the SHA-256 over the files its build read (tools/build_all.py, base_inputs()): a build whose base.pack differs from other files has sources ahead of the release, and from the same files is a fault. tools/build_all.py holds its results to these; its option --update writes them anew after a change that is meant to change them, and the release of the base (--update --base-version N --release X.Y) writes base.pack's.",
  "files": {
   "base.pack": {
-   "bytes": 354897,
-   "sha256": "6f49c9a89d46a043d13d7b4503d18cade3f18f3b995d34eccd1de3fded1278a2"
+   "bytes": 406225,
+   "sha256": "8fdf588b7cc36a23068811d3ee899a2a76a6f6a6f0807ae21214d272ae55019d",
+   "inputs": "1a0c71bd8276e8cbf5b07a5f624d2ab0abcf84721d64deef2b5e5b4c4a0897b3"
   },
   "loader.bin": {
    "bytes": 25876,
@@ -12,6 +13,14 @@
   "loader-1.7.3-v1.bin": {
    "bytes": 25876,
    "sha256": "4db491cd06f914fef25f0be3c62a84253ce33b128094b6af26bd06ad3e3d7254"
+  },
+  "loader_2.bin": {
+   "bytes": 24272,
+   "sha256": "12a6465065d6fd1f8ee9d6bf43fccc334446669ac8d94d115470d663d6169f0b"
+  },
+  "loader-1.7.3-v2.bin": {
+   "bytes": 24272,
+   "sha256": "12a6465065d6fd1f8ee9d6bf43fccc334446669ac8d94d115470d663d6169f0b"
   },
   "examples/crush.pack": {
    "bytes": 2668,

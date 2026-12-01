@@ -848,13 +848,13 @@ enum { OP1F_EFFECT_MONO = 1, OP1F_EFFECT_TAILS = 2 };
 //   OP1F_EFFECT_CYCLES_MOST  the most one call of an effect's `process` may declare, in the processor's cycles: about
 //                            what the costliest of the unit's own effects takes. It is not counted in level 6's sum
 //                            (an effect takes the place of the unit's own effect there, which costs as much)
-//   OP1F_EFFECTS_MOST        how many effects the packs may register in all
+//   OP1F_EFFECTS_MOST        how many effects the packs may register in all: 128 from base 49, 16 before
 //   OP1F_EFFECT_STATE_MOST   the most working memory one instance of an effect may ask
 //   OP1F_RACK_PLACES         how many places of its own a pack may run effects at (op1f_rack_run's `which`)
 //   OP1F_NOT_HERE            what the helpers answer when the place does not ride this effect, or when no instance is
 //                            ready there
 // An ask beyond a limit is left aside at the start with a line, and its card is used.
-enum { OP1F_EFFECT_VALUES_MOST = 4, OP1F_EFFECT_CYCLES_MOST = 84000, OP1F_EFFECTS_MOST = 16, OP1F_EFFECT_STATE_MOST = 8 << 20,
+enum { OP1F_EFFECT_VALUES_MOST = 4, OP1F_EFFECT_CYCLES_MOST = 84000, OP1F_EFFECTS_MOST = 128, OP1F_EFFECT_STATE_MOST = 8 << 20,
        OP1F_RACK_PLACES = 8, OP1F_NOT_HERE = -8 };
 
 // One value of an effect: a knob of the unit's, in the pack's own numbers.
@@ -979,13 +979,13 @@ enum { OP1F_VOICE_BEGINS = 1, OP1F_VOICE_ENDS = 2, OP1F_VOICE_FRESH = 4 };
 //   OP1F_ENGINE_CYCLES_MOST  the most one call of `render` may declare, for one voice, in the processor's cycles. It is
 //                            not counted in level 6's sum (the engine takes the place of the unit's own engine, which
 //                            costs as much)
-//   OP1F_ENGINES_MOST        how many engines the packs may register in all
+//   OP1F_ENGINES_MOST        how many engines the packs may register in all: 128 from base 46, 8 before
 //   OP1F_ENGINE_SOUNDS_MOST  how many sounds one engine's list may hold
 //   OP1F_ENGINE_SOUND_MOST   the most bytes one sound's text may have
 //   OP1F_ENGINE_VOICE_MOST   the most working memory one voice may ask (the base gives it six times, one a voice)
 //   OP1F_ENGINE_OFF          a render that takes more than this switches the engine off at once
 // An ask beyond a limit is left aside at the start with a line, and its card is used.
-enum { OP1F_ENGINE_VALUES_MOST = 8, OP1F_ENGINE_CYCLES_MOST = 40000, OP1F_ENGINES_MOST = 8, OP1F_ENGINE_SOUNDS_MOST = 32,
+enum { OP1F_ENGINE_VALUES_MOST = 8, OP1F_ENGINE_CYCLES_MOST = 40000, OP1F_ENGINES_MOST = 128, OP1F_ENGINE_SOUNDS_MOST = 32,
        OP1F_ENGINE_SOUND_MOST = 2048, OP1F_ENGINE_VOICE_MOST = 1 << 20, OP1F_ENGINE_OFF = 120000 };
 
 // What `render` is handed, once a block, for one voice that sounds.
@@ -1444,9 +1444,10 @@ extern "C" int op1f_param_set(const Op1fCard* card, unsigned ask, unsigned place
 extern "C" unsigned op1f_rack_at(const Op1fCard* card, unsigned place) OP1F_NAMED("op1f_rack_at");
 
 // Level 8. The list of every effect the packs registered, the base's, the same from the first frame to the end:
-// `count` set to how many entries it holds (0 to OP1F_EFFECTS_MOST). Answers the first entry, or 0 when no effect is
-// registered (or `card` is not one the base uses). From the frame function and the input function. Any pack may read
-// it: a pack that offers effects of its own (a chain, a lane) offers these beside them.
+// `count` set to how many entries it holds (0 to OP1F_EFFECTS_MOST; a base before 49 holds 16 at most, so a pack reads
+// `count` and keeps no copy sized by this number). Answers the first entry, or 0 when no effect is registered (or
+// `card` is not one the base uses). From the frame function and the input function. Any pack may read it: a pack that
+// offers effects of its own (a chain, a lane) offers these beside them.
 extern "C" const Op1fRackEntry* op1f_rack_list(const Op1fCard* card, unsigned* count) OP1F_NAMED("op1f_rack_list");
 
 // Level 8. An instance of the effect `id` made ready at the pack's own place `which` (0 to OP1F_RACK_PLACES - 1, a
