@@ -282,6 +282,18 @@ static int host_dir_close(void* handle) {
     --listings_open;
     return 0;
 }
+
+// The engines unit's listing of an engine's folder at its first record (R36): the same listing, a folder opened counted
+// with the frame's files.
+static unsigned dir_opens;                           // folders the engines unit opened
+static bool left_open;                               // a folder or a file of the engines unit's still open after a frame
+void* mock_dir_open(const char* path) {
+    ++opens_this_frame;
+    ++dir_opens;
+    return host_dir_open(path);
+}
+void* mock_dir_next(void* handle) { return host_dir_next(handle); }
+int mock_dir_close(void* handle) { return host_dir_close(handle); }
 static void hidden_log(int level, const char*, int, const char* format, ...) {
     va_list args;
     va_start(args, format);
@@ -290,6 +302,9 @@ static void hidden_log(int level, const char*, int, const char* format, ...) {
 }
 
 #define STOCK_LOG hidden_log
+#undef STOCK_DIR_OPEN                                   // the engines unit's stand-ins count its opens: the walk's are its own
+#undef STOCK_DIR_NEXT
+#undef STOCK_DIR_CLOSE
 #define STOCK_DIR_OPEN host_dir_open
 #define STOCK_DIR_NEXT host_dir_next
 #define STOCK_DIR_CLOSE host_dir_close
@@ -359,6 +374,7 @@ static void frames(int count) {
         opens_this_frame = 0;
         sounds_frame();
         if (opens_this_frame > most_opens_in_a_frame) most_opens_in_a_frame = opens_this_frame;
+        if (listings_open != 0 || !files_open.empty()) left_open = true;
         ++frames_run;
     }
 }
@@ -549,10 +565,10 @@ static void the_record() {
                   disk[STORE] == "2a 1 bows\n",
               "the store " + shown(disk[STORE]));
         std::string first, expected_first;
-        std::string want = "2a\n";
+        std::string want = "2a 1\n";
         for (unsigned i = 0; i < 3; ++i) want += record_line(pack_sounds[i].name, disk[sound_path_of("bows", pack_sounds[i].name)]);
         check("record: the version first, a line a sound with its file's size and CRC-32",
-              lines_of(disk[RECORD], &first) == lines_of(want, &expected_first) && first == "2a\n", shown(disk[RECORD]));
+              lines_of(disk[RECORD], &first) == lines_of(want, &expected_first) && first == "2a 1\n", shown(disk[RECORD]));
         // zlib's CRC-32 of each file, for the Python test: from the record as the unit wrote it.
         for (const std::string& l : lines_of(disk[RECORD], 0)) {
             unsigned size = 0, crc = 0;
@@ -603,13 +619,13 @@ static void the_record() {
     writes_opened = 0;
     frames(40);
     {
-        std::string want = "2b\n" + record_line("soft pad", disk[sound_path_of("bows", "soft pad")]) +
+        std::string want = "2b 1\n" + record_line("soft pad", disk[sound_path_of("bows", "soft pad")]) +
                            record_line("with-member", disk[sound_path_of("bows", "with-member")]) + record_line("spaced_one", spaced_2a) +
                            record_line("new one", elder_text("bows", pack_texts[3]));
         std::string first;
         check("record: a version that changes a sound's text keeps the line of its earlier file, never written over",
               disk[sound_path_of("bows", "spaced_one")] == spaced_2a && disk[sound_path_of("bows", "new one")] == elder_text("bows", pack_texts[3]) &&
-                  writes_opened == 1 && lines_of(disk[RECORD], &first) == lines_of(want, 0) && first == "2b\n",
+                  writes_opened == 1 && lines_of(disk[RECORD], &first) == lines_of(want, 0) && first == "2b 1\n",
               shown(disk[RECORD]));
         engines_start("bows", 0x2b, 4, 0);
         hidden_start();
@@ -633,7 +649,7 @@ static void the_record() {
         for (const auto& l : lines)
             if (l.find(" soft pad\n") != std::string::npos) none = false;
         check("record: a file of the owner's under a pack sound's name gets no line",
-              first == "2c\n" && lines.size() == 3 && none && disk[sound_path_of("bows", "soft pad")] == owners && writes_opened == 0, shown(disk[RECORD]));
+              first == "2c 1\n" && lines.size() == 3 && none && disk[sound_path_of("bows", "soft pad")] == owners && writes_opened == 0, shown(disk[RECORD]));
         engines_start("bows", 0x2c, 4, 0);
         hidden_start();
         hidden_lines.clear();
@@ -645,28 +661,29 @@ static void the_record() {
               hidden_lines.empty() ? std::string("no line") : hidden_lines[0]);
     }
 
-    // A record that does not read: made again, whole, with no sound written. Its earlier versions' lines are lost with
-    // it: spaced_one's file of 2a then has no line, and the folder stays in the list.
+    // A record of this form that does not read: made again, whole, with no sound written. Its earlier versions' lines are
+    // lost with it, and it takes nothing in (only a folder with no record, or a test build's, does): spaced_one's file of
+    // 2a, which names the engine but may have come after the first record, gets no line and keeps the folder listed.
     now_case = "an unreadable record";
     soft = elder_text("bows", pack_texts[0]);
-    std::string want_2c = "2c\n" + record_line("soft pad", soft) + record_line("with-member", disk[sound_path_of("bows", "with-member")]) +
+    std::string want_2c = "2c 1\n" + record_line("soft pad", soft) + record_line("with-member", disk[sound_path_of("bows", "with-member")]) +
                           record_line("new one", disk[sound_path_of("bows", "new one")]);
-    disk[RECORD] = "2c\n12 0000000g x\n";
+    disk[RECORD] = "2c 1\n12 0000000g x\n";
     engines_start("bows", 0x2c, 4, 1);
     base_writes = writes_opened = 0;
     std::string store_2c = disk[STORE];
     frames(40);
     {
         std::string first;
-        check("record: an unreadable record is made again",
-              lines_of(disk[RECORD], &first) == lines_of(want_2c, 0) && first == "2c\n" && base_writes == 1 && writes_opened == 0 && disk[STORE] == store_2c,
+        check("record: an unreadable record of this form is made again, taking nothing in",
+              lines_of(disk[RECORD], &first) == lines_of(want_2c, 0) && first == "2c 1\n" && base_writes == 1 && writes_opened == 0 && disk[STORE] == store_2c,
               shown(disk[RECORD]));
     }
 
     // A full record: lines of sounds the pack no longer holds give their places, never a line of the pack's.
     now_case = "a full record, version 2d";
     {
-        std::string full = "1\n" + record_line("soft pad", soft) + record_line("spaced_one", spaced_2a);
+        std::string full = "1 1\n" + record_line("soft pad", soft) + record_line("spaced_one", spaced_2a);
         for (int i = 1; i <= 62; ++i) full += "76 0000000a old " + std::to_string(i) + "\n";
         disk[RECORD] = full;
         engines_start("bows", 0x2d, 4, 1);
@@ -675,7 +692,7 @@ static void the_record() {
         std::vector<std::string> lines = lines_of(disk[RECORD], &first);
         std::string r = disk[RECORD];
         check("record: a full record gives up earlier versions' lines first",
-              first == "2d\n" && lines.size() == 64 && r.find(" soft pad\n") != std::string::npos && r.find(" with-member\n") != std::string::npos &&
+              first == "2d 1\n" && lines.size() == 64 && r.find(" soft pad\n") != std::string::npos && r.find(" with-member\n") != std::string::npos &&
                   r.find(" spaced_one\n") != std::string::npos && r.find(" new one\n") != std::string::npos && r.find(" old 60\n") != std::string::npos &&
                   r.find(" old 61\n") == std::string::npos && r.find(" old 62\n") == std::string::npos,
               shown(r));
@@ -710,6 +727,207 @@ static void the_record() {
     check("record: at most one file opened a frame", most_opens_in_a_frame <= 1, std::to_string(most_opens_in_a_frame) + " in a frame");
 }
 
+// ---------------------------------------------------------------- a folder's first record (the engines unit)
+
+// The sounds of pluck's first version on the owner's unit, as an older base wrote them before records were made.
+static const char* const PLUCK_V1[] = {"bass", "bowed", "koto", "steel"};
+static const char* PLUCK_RECORD = "user/pf/.sounds-pluck";
+
+static std::string naming(const std::string& engine, int i) {
+    return "{\"op1f_engine\": \"" + engine + "\", \"type\": \"dsynth\", \"knobs\": [" + std::to_string(i) + ", 0, 0, 0, 0, 0, 0, 0]}";
+}
+
+// A sound of `bytes` bytes that names `engine`.
+static std::string naming_sized(const std::string& engine, size_t bytes) {
+    std::string head = "{\"op1f_engine\": \"" + engine + "\", \"pad\": \"", tail = "\"}";
+    return head + std::string(bytes - head.size() - tail.size(), 'x') + tail;
+}
+
+static bool engine_said(const std::string& line) {
+    for (const auto& l : engine_lines)
+        if (l == line) return true;
+    return false;
+}
+
+static bool line_held(const std::vector<std::string>& lines, const std::string& stem, const std::string& bytes) {
+    return std::find(lines.begin(), lines.end(), record_line(stem, bytes)) != lines.end();
+}
+
+static bool no_line(const std::vector<std::string>& lines, const std::string& stem) {
+    for (const auto& l : lines)
+        if (l.size() > stem.size() + 1 && l.compare(l.size() - stem.size() - 2, stem.size() + 2, " " + stem + "\n") == 0) return false;
+    return true;
+}
+
+static void the_first_record() {
+    set_sound(0, "pluck one", "{\"type\": \"dsynth\", \"knobs\": [1, 1, 1, 1, 1, 1, 1, 1]}");
+    set_sound(1, "pluck two", "{\"op1f_engine\": \"pluck\", \"type\": \"dsynth\", \"knobs\": [2, 2, 2, 2, 2, 2, 2, 2]}");
+    const std::string one = elder_text("pluck", pack_texts[0]), two = pack_texts[1];
+    std::string want_six = "3 1\n" + record_line("pluck one", one) + record_line("pluck two", two);
+    for (int i = 0; i < 4; ++i) want_six += record_line(PLUCK_V1[i], naming("pluck", i));
+    const char* SAID_SIX = "engine: 'pluck' recorded 6 sound(s) the base wrote into synth_presets/pluck, 4 of them found there naming it";
+
+    // The owner's unit: pluck's first version's four sounds in its folder, the store at that version, no record. The
+    // pack's version 3 writes its two sounds; its first record takes the four, and the folder is left out once it is off.
+    now_case = "pluck's first version's sounds, no record";
+    fresh_disk();
+    put_file(STORE, "2 1 pluck\n");
+    for (int i = 0; i < 4; ++i) put_file(sound_path_of("pluck", PLUCK_V1[i]), naming("pluck", i));
+    engines_start("pluck", 3, 2, 1);
+    engine_lines.clear();
+    base_writes = writes_opened = dir_opens = 0;
+    frames(60);
+    {
+        std::string first;
+        check("adopt: with no record, the folder's sounds that name the engine get lines",
+              disk[STORE] == "3 1 pluck\n" && disk[sound_path_of("pluck", "pluck one")] == one && disk[sound_path_of("pluck", "pluck two")] == two &&
+                  writes_opened == 2 && base_writes == 2 && dir_opens == 1 && lines_of(disk[PLUCK_RECORD], &first) == lines_of(want_six, 0) && first == "3 1\n",
+              shown(disk[PLUCK_RECORD]));
+        check("record: line 26 with the sounds found naming the engine, as before without them", engine_said(SAID_SIX));
+        engines_start("pluck", 3, 2, 0);
+        hidden_start();
+        Walk w = walk_synth();
+        check("adopt: the folder then left out once the engine is not registered", !has(w.listed, "pluck") && w.raised == 6 && w.closed);
+    }
+
+    // Files that are not taken, beside two that are taken at the edges: one byte under the room, a name of 23 characters.
+    now_case = "files that are not taken";
+    fresh_disk();
+    put_file(STORE, "3 1 pluck\n");
+    put_file(sound_path_of("pluck", "pluck one"), one);
+    put_file(sound_path_of("pluck", "pluck two"), two);
+    const std::string edge = naming_sized("pluck", (size_t)SOUND_ROOM - 1), long23 = "abcdefghijklmnopqrstuvw";
+    put_file(sound_path_of("pluck", "plain"), "{\"type\": \"dsynth\", \"knobs\": [0, 0, 0, 0, 0, 0, 0, 0]}");
+    put_file(sound_path_of("pluck", "spaced"), "{\"op1f_engine\" : \"pluck\", \"type\": \"dsynth\"}");
+    put_file(sound_path_of("pluck", "other"), naming("bows", 1));
+    put_file(sound_path_of("pluck", "longer"), naming("pluck2", 1));
+    put_file(sound_path_of("pluck", "big"), naming_sized("pluck", (size_t)SOUND_ROOM));
+    put_file(sound_path_of("pluck", "edge"), edge);
+    put_file(sound_path_of("pluck", "empty"), "");
+    put_file(sound_path_of("pluck", "Upper"), naming("pluck", 1));
+    put_file(sound_path_of("pluck", "dot.name"), naming("pluck", 1));
+    put_file(sound_path_of("pluck", long23.c_str()), naming("pluck", 23));
+    put_file(sound_path_of("pluck", "abcdefghijklmnopqrstuvwx"), naming("pluck", 24));
+    put_file("user/synth_presets/pluck/.hidden.json", naming("pluck", 1));
+    put_file("user/synth_presets/pluck/loud.JSON", naming("pluck", 1));
+    put_file("user/synth_presets/pluck/notes.txt", naming("pluck", 1));
+    engines_start("pluck", 3, 2, 1);
+    engine_lines.clear();
+    frames(60);
+    {
+        std::string first;
+        std::vector<std::string> lines = lines_of(disk[PLUCK_RECORD], &first);
+        bool four = first == "3 1\n" && lines.size() == 4 && line_held(lines, "pluck one", one) && line_held(lines, "pluck two", two);
+        std::string r = shown(disk[PLUCK_RECORD]);
+        check("adopt: none for a file without the member", four && no_line(lines, "plain") && no_line(lines, "spaced"), r);
+        check("adopt: none for a file naming another engine", four && no_line(lines, "other") && no_line(lines, "longer"), r);
+        check("adopt: none for a file too big or empty, one byte under the room taken",
+              four && no_line(lines, "big") && no_line(lines, "empty") && line_held(lines, "edge", edge), r);
+        check("adopt: none for a name not plain, too long or not ending in .json, 23 characters taken",
+              four && no_line(lines, "Upper") && no_line(lines, "dot.name") && no_line(lines, "abcdefghijklmnopqrstuvwx") && no_line(lines, ".hidden") &&
+                  no_line(lines, "loud") && no_line(lines, "notes") && line_held(lines, long23, naming("pluck", 23)),
+              r);
+        check("record: line 26 with the sounds found naming the engine, as before without them",
+              engine_said("engine: 'pluck' recorded 4 sound(s) the base wrote into synth_presets/pluck, 2 of them found there naming it"));
+    }
+
+    // A record of this form that reads whole: none taken, at the same version or at a version bump.
+    const std::string pack_lines = record_line("pluck one", one) + record_line("pluck two", two);
+    now_case = "a whole record at the same version";
+    fresh_disk();
+    put_file(STORE, "3 1 pluck\n");
+    put_file(sound_path_of("pluck", "pluck one"), one);
+    put_file(sound_path_of("pluck", "pluck two"), two);
+    for (int i = 0; i < 4; ++i) put_file(sound_path_of("pluck", PLUCK_V1[i]), naming("pluck", i));
+    put_file(PLUCK_RECORD, "3 1\n" + pack_lines);
+    engines_start("pluck", 3, 2, 1);
+    base_writes = dir_opens = 0;
+    frames(20);
+    check("adopt: none with a whole record of this form at the same version",
+          disk[PLUCK_RECORD] == "3 1\n" + pack_lines && base_writes == 0 && dir_opens == 0 && settled[0] == 1);
+    now_case = "a whole record at a version bump";
+    put_file(PLUCK_RECORD, "2 1\n" + pack_lines);
+    engines_start("pluck", 3, 2, 1);
+    engine_lines.clear();
+    base_writes = dir_opens = 0;
+    frames(20);
+    {
+        std::string first;
+        bool said_longer = false;
+        for (const auto& l : engine_lines)
+            if (l.find("naming it") != std::string::npos) said_longer = true;
+        check("adopt: none at a version bump of a whole record",
+              lines_of(disk[PLUCK_RECORD], &first) == lines_of("3 1\n" + pack_lines, 0) && first == "3 1\n" && base_writes == 1 && dir_opens == 0,
+              shown(disk[PLUCK_RECORD]));
+        check("record: line 26 with the sounds found naming the engine, as before without them",
+              engine_said("engine: 'pluck' recorded 2 sound(s) the base wrote into synth_presets/pluck") && !said_longer);
+    }
+
+    // A record of the elder form (the version alone, an unreleased test build's): the folder listed while the pack is off;
+    // with the pack on, the record made again as the folder's first, and the folder left out once the pack is off.
+    now_case = "an elder-form record";
+    put_file(PLUCK_RECORD, "3\n" + pack_lines);
+    engines_start("pluck", 3, 2, 0);
+    hidden_start();
+    hidden_lines.clear();
+    Walk w = walk_synth();
+    hidden_unit::op1f_hidden_frame();
+    check("adopt: an elder-form record keeps the folder listed, no record, until it is made again",
+          has(w.listed, "pluck") && w.raised == 0 && w.counted == 6 && hidden_unit::hidden_last == 0 && hidden_lines.size() == 1 &&
+              hidden_lines[0].find("pluck (no record)") != std::string::npos,
+          hidden_lines.empty() ? std::string("no line") : hidden_lines[0]);
+    engines_start("pluck", 3, 2, 1);
+    engine_lines.clear();
+    base_writes = writes_opened = dir_opens = 0;
+    frames(40);
+    {
+        std::string first;
+        bool remade = lines_of(disk[PLUCK_RECORD], &first) == lines_of(want_six, 0) && first == "3 1\n" && base_writes == 1 && writes_opened == 0 &&
+                      dir_opens == 1 && engine_said(SAID_SIX);
+        std::string r = shown(disk[PLUCK_RECORD]);
+        engines_start("pluck", 3, 2, 0);
+        hidden_start();
+        w = walk_synth();
+        check("adopt: an elder-form record made again, with the folder's sounds that name the engine",
+              remade && !has(w.listed, "pluck") && w.raised == 6, r);
+    }
+
+    // A full record stops taking: an engine of the longest name, two sounds of the pack's and 70 that name it in its
+    // folder; the listing keeps 64 names, 62 are taken, the record full, no line given up, no file read after.
+    now_case = "a full record stops taking";
+    const std::string longest = "pluck-fifteen-x";                                  // 15 characters, the most a name holds
+    set_sound(1, "pluck two", "{\"type\": \"dsynth\", \"knobs\": [2, 2, 2, 2, 2, 2, 2, 2]}");
+    fresh_disk();
+    put_file(STORE, "3 1 " + longest + "\n");
+    for (unsigned i = 0; i < 2; ++i) put_file(sound_path_of(longest.c_str(), pack_sounds[i].name), elder_text(longest, pack_texts[i]));
+    std::vector<std::string> seventy;
+    for (int i = 0; i < 70; ++i) {
+        char n[8];
+        snprintf(n, sizeof n, "s%02d", i);
+        seventy.push_back(n);
+        put_file(sound_path_of(longest.c_str(), n), naming(longest, i));
+    }
+    engines_start(longest.c_str(), 3, 2, 1);
+    engine_lines.clear();
+    opened.clear();
+    frames(100);
+    {
+        std::string first, record_path = "user/pf/.sounds-" + longest;
+        std::vector<std::string> lines = lines_of(disk[record_path], &first);
+        bool full = first == "3 1\n" && lines.size() == 64 && line_held(lines, "pluck one", elder_text(longest, pack_texts[0])) &&
+                    line_held(lines, "pluck two", elder_text(longest, pack_texts[1]));
+        for (int i = 0; i < 62; ++i) full = full && line_held(lines, seventy[i], naming(longest, i));
+        for (int i = 62; i < 70; ++i) full = full && no_line(lines, seventy[i]) && opened[sound_path_of(longest.c_str(), seventy[i].c_str())] == 0;
+        check("adopt: a full record stops adopting, no line given up, no file read after", full, shown(disk[record_path]));
+        std::string said = "engine: '" + longest + "' recorded 64 sound(s) the base wrote into synth_presets/" + longest + ", 62 of them found there naming it";
+        printf("widest line 26: %u characters, %u with the logger's prefix of 40\n", (unsigned)said.size(), (unsigned)said.size() + 40u);
+        check("record: line 26 with the sounds found naming the engine, as before without them", engine_said(said) && said.size() + 40u < 260u);
+    }
+
+    check("adopt: at most one file or folder opened a frame, each closed in its frame", most_opens_in_a_frame <= 1 && !left_open,
+          std::to_string(most_opens_in_a_frame) + " in a frame");
+}
+
 // ---------------------------------------------------------------- the walk (the hidden-folders unit)
 
 static std::string f1 = "{\"a\":1}", f2 = "{\"b\":22222}";
@@ -720,20 +938,20 @@ static void walk_disk() {
     put_file("user/synth_presets/foo/one.json", f1);
     put_file("user/synth_presets/foo/two.json", f2);
     put_file("user/synth_presets/foo/notes.txt", "the owner's");
-    put_file("user/pf/.sounds-foo", "3\n" + record_line("one", f1) + record_line("two", f2) + record_line("gone", "x"));
+    put_file("user/pf/.sounds-foo", "3 1\n" + record_line("one", f1) + record_line("two", f2) + record_line("gone", "x"));
     put_file("user/synth_presets/bar/one.json", f1);
     put_file("user/synth_presets/bar/x.json", "mine");
-    put_file("user/pf/.sounds-bar", "2\n" + record_line("one", f1));
+    put_file("user/pf/.sounds-bar", "2 1\n" + record_line("one", f1));
     put_file("user/synth_presets/same/one.json", f1);
-    put_file("user/pf/.sounds-same", "4\n" + record_line("one", "{\"a\":2}"));
+    put_file("user/pf/.sounds-same", "4 1\n" + record_line("one", "{\"a\":2}"));
     put_file("user/synth_presets/size/one.json", f1);
-    put_file("user/pf/.sounds-size", "6\n" + record_line("one", f1 + " "));
+    put_file("user/pf/.sounds-size", "6 1\n" + record_line("one", f1 + " "));
     put_file("user/synth_presets/baz/one.json", f1);
-    put_file("user/pf/.sounds-baz", "1\n" + record_line("one", f1));
+    put_file("user/pf/.sounds-baz", "1 1\n" + record_line("one", f1));
     put_file("user/synth_presets/live/one.json", f1);
-    put_file("user/pf/.sounds-live", "5\n" + record_line("one", f1));
+    put_file("user/pf/.sounds-live", "5 1\n" + record_line("one", f1));
     make_folder("user/synth_presets/empty");
-    put_file("user/pf/.sounds-empty", "a\n" + record_line("one", f1));
+    put_file("user/pf/.sounds-empty", "a 1\n" + record_line("one", f1));
     put_file("user/synth_presets/norec/one.json", f1);
     put_file("user/synth_presets/mine/m.json", f1);
     put_file("user/drum_presets/foo/kick.json", "{\"d\":1}");
@@ -862,18 +1080,20 @@ static void the_walk() {
         std::string good = disk["user/pf/.sounds-foo"];
         std::vector<std::pair<std::string, std::string>> bad = {
             {"its last line unended", good.substr(0, good.size() - 1)},
-            {"a version that does not read", "3x\n" + good.substr(2)},
-            {"a CRC in upper case", "3\n" + record_line("one", f1) + "11 ABCDEF01 two\n"},
+            {"a version that does not read", "3x 1\n" + good.substr(4)},
+            {"the version alone, an unreleased build's", "3\n" + good.substr(4)},
+            {"another form", "3 2\n" + good.substr(4)},
+            {"a CRC in upper case", "3 1\n" + record_line("one", f1) + "11 ABCDEF01 two\n"},
             {"65 lines", ""},
         };
-        for (int i = 0; i < 65; ++i) bad[3].second += record_line("s" + std::to_string(i), "x");
-        bad[3].second = "3\n" + bad[3].second;
+        for (int i = 0; i < 65; ++i) bad.back().second += record_line("s" + std::to_string(i), "x");
+        bad.back().second = "3 1\n" + bad.back().second;
         std::string which;
         for (const auto& b : bad) {
             disk["user/pf/.sounds-foo"] = b.second;
             if (!has(walk_synth().listed, "foo")) which += b.first + "; ";
         }
-        std::string sixty_four = "3\n" + record_line("one", f1) + record_line("two", f2);
+        std::string sixty_four = "3 1\n" + record_line("one", f1) + record_line("two", f2);
         for (int i = 0; i < 62; ++i) sixty_four += record_line("s" + std::to_string(i), "x");
         disk["user/pf/.sounds-foo"] = sixty_four;
         bool whole_out = !has(walk_synth().listed, "foo");
@@ -924,7 +1144,7 @@ static void the_widest_line() {
         if (i % 2) {
             put_file(folder + "/a-very-long-sound-name-of-the-owners.json", "x");
         } else {
-            std::string rec = "ffffffff\n";
+            std::string rec = "ffffffff 1\n";
             for (int k = 0; k < 64; ++k) {
                 std::string s = "sound-number-" + std::to_string(k);
                 put_file(folder + "/" + s + ".json", "x");
@@ -958,6 +1178,7 @@ int main() {
     check("one counter word for both units: 0x08023a84",
           (unsigned)SYNTH_TOTAL == SYNTH_COUNTER_WORD && hidden_unit::SYNTH_COUNTER == SYNTH_COUNTER_WORD && (unsigned)DRUM_TOTAL == DRUM_COUNTER_WORD);
     the_record();
+    the_first_record();
     the_walk();
     the_walk_with_no_candidate();
     the_widest_line();

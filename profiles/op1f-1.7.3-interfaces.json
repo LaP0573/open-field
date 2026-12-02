@@ -115,7 +115,7 @@
    "name": "dir_open",
    "group": "files",
    "what": "Opens a folder to list it. The path has no slash at its end. Gives back a handle, or 0 when the folder cannot be opened.",
-   "thread": "Not the audio thread. Ours: the main thread at the start, the disk mode's thread."
+   "thread": "Not the audio thread. Ours: the main thread at the start, the display thread, the thread of the unit's own walk of the sound folders, the disk mode's thread."
   },
   "0x8c0a4bd0": {
    "name": "dir_next",

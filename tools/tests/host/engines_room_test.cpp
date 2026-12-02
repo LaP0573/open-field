@@ -105,6 +105,9 @@ UNUSED(mock_read, int, void*, unsigned, unsigned, int)
 UNUSED(mock_write, int, const void*, unsigned, unsigned, int)
 UNUSED_VOID(mock_close, int)
 UNUSED(mock_rename, int, const char*, const char*)
+UNUSED(mock_dir_open, void*, const char*)
+UNUSED(mock_dir_next, void*, void*)
+UNUSED(mock_dir_close, int, void*)
 
 // The other units' names the engines unit links to; none is reached by the room.
 Op1fCards2 op1f_cards_2;

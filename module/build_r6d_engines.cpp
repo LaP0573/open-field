@@ -32,7 +32,10 @@
 // (module/build_r36_hidden.h): each sound's size, CRC-32 and name as the base wrote it. Made or checked once a start, one
 // engine at a time, a step a frame: the record read (it holds the pack's version: nothing more), then each of the pack's
 // sounds held to its file (a file that is not the text the base writes for it has no line), then the record written whole
-// through the folders unit. The record's steps write no sound, and the store keeps its format.
+// through the folders unit. The record's steps write no sound, and the store keeps its format. At a folder's first
+// record (no record file, or a test build's of the version alone), after the pack's sounds: the folder listed once, by the
+// firmware's dir_open (0x8c051e28), dir_next (0x8c0a4bd0, an entry's name at +11) and dir_close (0x8c0a57d4),
+// the calls the hidden-folders unit makes; then one file a frame, a line for each that names the engine.
 // What base 29's unit said follows and holds.
 //
 // Step R6, the base pack of level 9: synth engines (OS 1.7.0+0). A unit of its own, new at R6.
@@ -128,6 +131,9 @@ typedef int (*ReadFn)(void* buffer, u32 size, u32 count, int handle);
 typedef int (*WriteFn)(const void* data, u32 size, u32 count, int handle);
 typedef void (*CloseFn)(int handle);
 typedef int (*RenameFn)(const char* from, const char* to);
+typedef void* (*DirOpenFn)(const char* path);          // R36
+typedef void* (*DirNextFn)(void* handle);
+typedef int (*DirCloseFn)(void* handle);
 typedef int (*CountFn)();                              // R6d
 typedef u32 (*ClassicFn)();
 typedef u32 (*MayAddFn)();                             // base 48
@@ -177,6 +183,9 @@ static inline u32 cycles_now() {
 #define STOCK_WRITE ((WriteFn)0x8fcba8c0u)
 #define STOCK_CLOSE ((CloseFn)0x8fcba8acu)
 #define STOCK_RENAME ((RenameFn)0x8c051f88u)                  // 1 when it was made
+#define STOCK_DIR_OPEN ((DirOpenFn)0x8c051e28u)               // R36: 0 when the folder cannot be opened (a path without the ending slash)
+#define STOCK_DIR_NEXT ((DirNextFn)0x8c0a4bd0u)               // an entry, its name at +11; 0 at the end
+#define STOCK_DIR_CLOSE ((DirCloseFn)0x8c0a57d4u)
 // R6d: the firmware's count of the user sounds, synth and drum together (each total less its factory count), the one
 // its own save asks (its caller, the check before a save, holds its answer against the limit); it stops the unit when
 // either total is 0, which is why the base reads the two totals first. And whether the unit holds content/op1.classic
@@ -2238,10 +2247,18 @@ static int weigh_room(u32 k, int there) {
 // earlier version holds (a file never written over). When the record is full, a line of one of the pack's sounds takes
 // the place of a sound the pack no longer holds; a line that still does not fit is dropped, and its file then counts as
 // the owner's: the folder stays in the sound list.
+// At a folder's first record (step 0 found no record file, or a test build's of the version alone), after the pack's
+// sounds and before the write (the owner's word, 2026-12-02): the folder listed in one step, then a step for each name
+// it kept, a line for a file whose text names the engine (`"op1f_engine": "<engine>"`), such as an earlier version's
+// sound written by an older base before records were made; while the record has room, never in another line's place.
+// Any file then in the folder that names the engine counts as the base's, one of the pack's whose text changed too. A
+// record of this form adopts none, whether it reads whole or not.
 enum {
     RECORD_LINE_MOST = 9 + 1 + 8 + 1 + (OP1F_RECORD_NAME - 1) + 1,  // a size of nine digits at most, the CRC, a name, two spaces, the end
-    RECORD_MOST = 8 + 1 + OP1F_RECORD_LINES * RECORD_LINE_MOST,     // the version's line and every other at its longest
-    RECORD_TRIES = 3
+    RECORD_MOST = 8 + 2 + 1 + OP1F_RECORD_LINES * RECORD_LINE_MOST, // the version's line with the form, and every other at its longest
+    RECORD_TRIES = 3,
+    DIR_NAME_AT = 11, ENTRY_NAME_MOST = 256, SUFFIX_BYTES = 5,      // an entry's name at +11; ".json"
+    MEMBER_TEXT = 16 + NAME + 1                                     // "op1f_engine": "<engine>" and its ending zero
 };
 static_assert((u32)TEXT_ROOM >= (u32)RECORD_MOST + 1u, "the buffer holds a record's text and its ending zero");
 static_assert((u32)OP1F_RECORD_NAME == (u32)SOUND_NAME, "a record's name holds a sound's");
@@ -2251,8 +2268,13 @@ static struct {
     u32 step;
     u32 failures;                                      // the write's, a refusal while the disk mode is open not counted
     u32 count;                                         // the lines held
+    u32 adopt;                                         // 1: the folder's first record, its sounds that name the engine taken
+    u32 found, next;                                   // the names the listing kept in `adoptable`, the next to read
+    u32 adopted;                                       // the lines of those
     RecordLine line[OP1F_RECORD_LINES];
 } record;
+static char adoptable[OP1F_RECORD_LINES][OP1F_RECORD_NAME];
+static const char RECORD_FORM_END[] = {' ', OP1F_RECORD_FORM, '\n', 0};
 
 static void record_path(char* out, const Engine* e) {
     u32 at = put(out, 0, PATH, OP1F_RECORD_PREFIX);
@@ -2327,12 +2349,20 @@ static int record_none() {
 }
 
 // The engine's record read into `record`, its first line into `version`: 1 when it reads whole, else 0 and no line held.
-static int record_read(const Engine* e, u32* version) {
+// A first line of the version alone (an unreleased test build's) does not read. `first` set when the folder has had no
+// record: there is no file (never while the disk mode is open: sounds_frame), or a test build's; never for a record of
+// this form that fails to read, so that a file added after the first record is never taken in.
+static int record_read(const Engine* e, u32* version, u32* first) {
     record.count = 0;
+    *first = 0;
     char path[PATH];
     record_path(path, e);
     int size = STOCK_FILE_SIZE(path);
-    if (size <= 0 || size > (int)RECORD_MOST) return 0;
+    if (size < 0) {
+        *first = 1;
+        return 0;
+    }
+    if (size == 0 || size > (int)RECORD_MOST) return 0;
     int handle = STOCK_OPEN(path, READ_MODE);
     if (handle < 0) return 0;
     int got = STOCK_READ(file_text, 1, (u32)size, handle);
@@ -2342,8 +2372,12 @@ static int record_read(const Engine* e, u32* version) {
     u32 at = 0, d = 0, digits = 0;
     *version = 0;
     while (digits < 8u && hex_digit(file_text[at], &d)) *version = (*version << 4) | d, ++at, ++digits;
-    if (digits == 0 || file_text[at] != '\n') return 0;
-    ++at;
+    if (digits != 0 && file_text[at] == '\n') {                                     // the version alone: a test build's
+        *first = 1;
+        return 0;
+    }
+    if (digits == 0 || file_text[at] != ' ' || file_text[at + 1] != OP1F_RECORD_FORM || file_text[at + 2] != '\n') return 0;
+    at += 3u;
     while (at < (u32)size) {
         if (record.count == (u32)OP1F_RECORD_LINES) return record_none();          // more lines than a record holds
         RecordLine* l = &record.line[record.count];
@@ -2366,6 +2400,8 @@ static int record_read(const Engine* e, u32* version) {
     return 1;
 }
 
+// The adoption's words are set at step 0, where the record is read (one run of stores for all of them compiled to bytes
+// the publication check finds in the firmware).
 static void record_begin(u32 k) {
     record.engine = k + 1u;
     record.step = 0;
@@ -2373,22 +2409,96 @@ static void record_begin(u32 k) {
     record.count = 0;
 }
 
+static int record_has(const char* name) {
+    for (u32 i = 0; i < record.count; ++i)
+        if (same_text(record.line[i].name, name, OP1F_RECORD_NAME)) return 1;
+    return 0;
+}
+
+// The engine's folder listed, in one step: into `adoptable`, at most OP1F_RECORD_LINES names of the sounds the walk takes
+// in it (the hidden-folders unit's rule: five characters or more ending in ".json"; here ".json" in lower case, as a
+// line's name is held to it there), not starting with ".", whose name without ".json" is plain and fits a line, and
+// that have no line yet. The folder opened and closed in the step.
+static void adopt_list(const Engine* e) {
+    record.found = 0;
+    record.next = 0;
+    char path[PATH];
+    folder_path(path, e, 0);                                                        // a folder is opened without the slash
+    void* dir = STOCK_DIR_OPEN(path);
+    if (dir == 0) return;
+    while (record.found < (u32)OP1F_RECORD_LINES) {
+        const char* entry = (const char*)STOCK_DIR_NEXT(dir);
+        if (entry == 0) break;
+        const char* name = entry + DIR_NAME_AT;
+        u32 n = 0;
+        while (n < (u32)ENTRY_NAME_MOST && name[n]) ++n;
+        if (n <= (u32)SUFFIX_BYTES || n >= (u32)ENTRY_NAME_MOST || name[0] == '.') continue;
+        u32 stem = n - (u32)SUFFIX_BYTES;
+        if (stem >= (u32)OP1F_RECORD_NAME || !same_text(name + stem, ".json", (u32)SUFFIX_BYTES + 1u)) continue;
+        char* held = adoptable[record.found];
+        for (u32 c = 0; c < (u32)OP1F_RECORD_NAME; ++c) held[c] = c < stem ? name[c] : 0;
+        if (!plain_name(held, OP1F_RECORD_NAME) || record_has(held)) continue;
+        ++record.found;
+    }
+    STOCK_DIR_CLOSE(dir);
+}
+
+// 1 when the `n` bytes of `text` hold `"op1f_engine": "<the engine's name>"` anywhere.
+static int names_engine(const Engine* e, const char* text, u32 n) {
+    char member[MEMBER_TEXT];
+    u32 m = put(member, 0, MEMBER_TEXT, "\"op1f_engine\": \"");
+    m = put(member, m, MEMBER_TEXT, e->name);
+    m = put(member, m, MEMBER_TEXT, "\"");
+    for (u32 at = 0; at + m <= n; ++at) {
+        u32 i = 0;
+        while (i < m && text[at + i] == member[i]) ++i;
+        if (i == m) return 1;
+    }
+    return 0;
+}
+
+// One name the listing kept, in one step: a line when its file (above 0 bytes, below SOUND_ROOM, read whole) names the
+// engine. The record has room: the caller asks.
+static void adopt_one(const Engine* e, const char* name) {
+    if (record_has(name)) return;
+    char path[PATH];
+    u32 at = folder_path(path, e, 1);
+    at = put(path, at, PATH, name);
+    put(path, at, PATH, ".json");
+    int size = STOCK_FILE_SIZE(path);
+    if (size <= 0 || size >= (int)SOUND_ROOM) return;
+    int handle = STOCK_OPEN(path, READ_MODE);
+    if (handle < 0) return;
+    int got = STOCK_READ(file_text, 1, (u32)size, handle);
+    STOCK_CLOSE(handle);
+    if (got != size || !names_engine(e, file_text, (u32)size)) return;
+    RecordLine* l = &record.line[record.count++];
+    l->size = (u32)size;
+    l->crc = crc_of(file_text, (u32)size);
+    for (u32 c = 0; c < (u32)OP1F_RECORD_NAME; ++c) l->name[c] = name[c];
+    ++record.adopted;
+}
+
 static void record_end(u32 k) {
     settled[k] = 1;                                                                 // nothing more of this engine's sounds this start
     record.engine = 0;
 }
 
-// One step of the record being made; at most one file opened. The steps write no sound and leave the store as it is.
+// One step of the record being made; at most one file or folder opened. The steps write no sound and leave the store as it is.
 static void record_step() {
     u32 k = record.engine - 1u;
     const Engine* e = &engines[k];
     if (record.step == 0) {
-        u32 version = 0;
-        int whole = record_read(e, &version);
+        u32 version = 0, first = 0;
+        int whole = record_read(e, &version, &first);
         if (whole && version == e->version) {                                       // made at this version: nothing more this start
             record_end(k);
             return;
         }
+        record.adopt = first;                                                       // no record yet, or a test build's: the folder's first record
+        record.adopted = 0;
+        record.next = 0;
+        record.found = 0;
         record.step = 1;                                                            // every line kept: those of the pack's sounds are settled at their steps
         return;
     }
@@ -2432,8 +2542,19 @@ static void record_step() {
         for (; c < (u32)OP1F_RECORD_NAME; ++c) l->name[c] = 0;
         return;
     }
+    if (record.step == e->table->sounds + 1u) {                                     // the folder's first record: the folder listed, a step of its own
+        record.step = e->table->sounds + 2u;
+        if (record.adopt && record.count < (u32)OP1F_RECORD_LINES) {
+            adopt_list(e);
+            return;
+        }
+    }
+    if (record.next < record.found && record.count < (u32)OP1F_RECORD_LINES) {      // then a name a step, while the record has room
+        adopt_one(e, adoptable[record.next++]);
+        return;
+    }
     u32 at = put_hex(file_text, 0, RECORD_MOST + 1u, e->version, 1u);
-    at = put(file_text, at, RECORD_MOST + 1u, "\n");
+    at = put(file_text, at, RECORD_MOST + 1u, RECORD_FORM_END);
     for (u32 i = 0; i < record.count; ++i) {
         at = put_decimal(file_text, at, RECORD_MOST + 1u, record.line[i].size);
         at = put(file_text, at, RECORD_MOST + 1u, " ");
@@ -2453,7 +2574,11 @@ static void record_step() {
         record_end(k);
         return;
     }
-    op1f_log(3, LOG_FILE, 26, "engine: '%s' recorded %u sound(s) the base wrote into synth_presets/%s", e->name, record.count, e->name);
+    if (record.adopted)
+        op1f_log(3, LOG_FILE, 26, "engine: '%s' recorded %u sound(s) the base wrote into synth_presets/%s, %u of them found there naming it", e->name,
+                 record.count, e->name, record.adopted);
+    else
+        op1f_log(3, LOG_FILE, 26, "engine: '%s' recorded %u sound(s) the base wrote into synth_presets/%s", e->name, record.count, e->name);
     record_end(k);
 }
 

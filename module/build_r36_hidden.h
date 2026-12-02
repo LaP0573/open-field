@@ -8,11 +8,19 @@
 // every sound of the pack's version is in the folder; read by the hidden-folders unit while that engine is not
 // registered, so that the folder is left out of the sound list only while every sound in it is one the base wrote.
 // The store user/pf/.engines keeps its format: an older base reads it as before and never reads a record. Text:
-//   the first line  the pack's version the record was made at, in hexadecimal, as the store's lines hold it
+//   the first line  the pack's version the record was made at, in hexadecimal, as the store's lines hold it, a space
+//                   and the record's form, OP1F_RECORD_FORM ("2a 1")
 //   every other     SIZE CRC NAME: the file's size in bytes (decimal), the CRC-32 of its bytes (zlib's, eight lowercase
 //                   hexadecimal digits), and its name without ".json" (1 to 23 characters)
 // At most OP1F_RECORD_LINES lines after the first, each ending in a newline. A record that does not read whole is taken
-// as no record: its folder stays in the sound list.
+// as no record: its folder stays in the sound list. A record whose first line is the version alone was made by an
+// unreleased test build (only the owner's unit holds one): both units take it as no record, the engines unit makes it
+// again, and the hidden-folders unit keeps its folder in the list until then.
+//
+// The first record of a folder (no record file, or a test build's of the version alone): besides the pack's sounds, a
+// sound already in the folder whose text holds `"op1f_engine": "<engine>"` (that engine's own name) gets a line, as
+// written by an older base before records were made (the owner's word, 2026-12-02); a sound added after it keeps the
+// folder listed. A record of this form, at any version and whether it reads whole or not, adds none.
 #ifndef OP1F_R36_HIDDEN_H
 #define OP1F_R36_HIDDEN_H
 
@@ -21,6 +29,7 @@
 #endif
 
 #define OP1F_RECORD_PREFIX "user/pf/.sounds-"
+#define OP1F_RECORD_FORM '1'                            // the record's form, after the version and a space
 enum { OP1F_RECORD_LINES = 64, OP1F_RECORD_NAME = 24 };
 
 // zlib's CRC-32, a piece at a time: crc = 0xffffffff, then crc = op1f_crc32_add(crc, bytes, n) for each piece, and the

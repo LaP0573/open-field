@@ -115,7 +115,7 @@ enum {
     STORE_MOST = 8192,                                                             // above it the store is not read: nothing left out
     RECORD_NAME = OP1F_RECORD_NAME, RECORD_LINES = OP1F_RECORD_LINES,
     RECORD_LINE_ROOM = 10 + 1 + 8 + 1 + (RECORD_NAME - 1) + 1,                     // SIZE CRC NAME at its longest, and its end
-    RECORD_MOST = 8 + 1 + RECORD_LINES * RECORD_LINE_ROOM,
+    RECORD_MOST = 8 + 2 + 1 + RECORD_LINES * RECORD_LINE_ROOM,                    // the version's line with the form, and the others
     LINE_ROOM = 220, LOGGER_PREFIX = 36, TAIL = 16, FRAGMENT = 80, FILE_SHOWN = 24
 };
 static_assert(LINE_ROOM - 1 + LOGGER_PREFIX < 260, "a line and the logger's prefix under 260 characters");
@@ -301,12 +301,13 @@ static int candidate_of(const char* name) {
 
 // ---------------------------------------------------------------- a record and a folder (every walk)
 
-// A line of a record (module/build_r36_hidden.h): the version first, then "SIZE CRC NAME".
+// A line of a record (module/build_r36_hidden.h): the version and the record's form first, then "SIZE CRC NAME". A first
+// line of the version alone (an unreleased test build's) does not read: no record, the folder kept.
 static int on_record_line(const char* text, u32 n) {
     u32 at = 0, d = 0;
     if (!record_versioned) {
         while (at < n && at < 8u && lower_hex(text[at], &d)) ++at;
-        if (at == 0 || at != n) return 0;
+        if (at == 0 || at + 2u != n || text[at] != ' ' || text[at + 1] != OP1F_RECORD_FORM) return 0;
         record_versioned = 1;
         return 1;
     }
