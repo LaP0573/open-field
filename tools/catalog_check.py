@@ -54,6 +54,10 @@ repository at the same commit: its size, its SHA-256, and what its IHDR and chun
 names its path alone, and its file is the one at the head of the branch, downloaded with the pack's: held to all of
 that but the size and the SHA-256 it does not name, and to 100 KB at most.
 
+A listed entry may also name `files`, none to eight: extra files of its repository that the install page puts into the
+pack's own folders (`to`, under user/pf/, its first part one of the entry's folders' places). A pinned entry names each
+one's SHA-256 and size, held like the pack's wherever the pack is downloaded; a followed entry's names a path and a `to`.
+
 With `--files`, an author whose file lies in one of the folders is held whole: every entry of theirs that names a file
 is held to it, and one whose file is not there is refused. So the entries whose files a build of this repository
 makes are all held when the folders of that build are given, and an author's own are when their file is. An entry of
@@ -132,7 +136,15 @@ FOLLOWED = ("repository", "path", FOLLOW, "version", "firmware", "needs", "folde
 PINNED = ("commit", "sha256", "bytes", "places") + OPTIONAL     # what a followed entry never says: the page reads it from the file
 FOLLOWING = ("listed", "retired")                               # the statuses that may follow a branch
 PICTURE = "picture"                                             # a listed entry's thumbnail, beside its pack
-KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE))
+FILES = "files"                                                 # a listed entry's extra files, put into the pack's own folders on install
+KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE, FILES))
+FILES_MOST = 8                                                  # items in `files` at most
+FILES_LARGEST = 32 * 1024 * 1024                                # one file at most this many bytes
+FILE_TO_BYTES = (3, 39)                                         # the length of `to`, in bytes, from and to
+FILE_TO_PARTS = (2, 4)                                          # its parts, parted by /
+FILE_PART_MOST = 31                                             # a part's characters at most
+FILE_FIRST_MOST = 15                                            # the first part's, which is a folder's place
+TO_PART = re.compile(r"[A-Za-z0-9 _.-]+")                       # the door's own rule for a part, no more
 TOP_KEYS = {"about", "categories", "packs"}                     # a listing's keys, every one, and no other
 LISTED = "listed"                                               # and a joined file's, written by --join: {id: the date it was first listed}
 DATE_FORM = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -291,6 +303,78 @@ def picture_faults(picture, followed=False):
     return faults
 
 
+def to_faults(to, places):
+    """What is not in order with a file's `to`, the path under user/pf/ on the unit, as texts."""
+    if not isinstance(to, str) or not FILE_TO_BYTES[0] <= len(to.encode("utf-8")) <= FILE_TO_BYTES[1]:
+        return ["a file's `to` is not %d to %d bytes" % FILE_TO_BYTES]
+    parts = to.split("/")
+    if not FILE_TO_PARTS[0] <= len(parts) <= FILE_TO_PARTS[1]:
+        return ["a file's `to` (%s) is not %d to %d parts parted by /" % ((to,) + FILE_TO_PARTS)]
+    for number, part in enumerate(parts):
+        if (not 0 < len(part) <= (FILE_FIRST_MOST if number == 0 else FILE_PART_MOST) or not TO_PART.fullmatch(part)
+                or part[0] in " ." or part[-1] in " ."):
+            return ["a file's `to` (%s) has a part that is not 1 to %d characters of A-Z a-z 0-9 space _ - . , "
+                    "(the first at most %d), beginning or ending with neither a dot nor a space"
+                    % (to, FILE_PART_MOST, FILE_FIRST_MOST)]
+    if parts[0] not in places:
+        return ["a file's `to` (%s) does not begin with one of the entry's folders' places" % to]
+    return []
+
+
+def files_faults(entry, status, followed):
+    """The form of an entry's `files`: a list of none to FILES_MOST of {path, sha256, bytes, to} (pinned) or {path, to}
+    (a followed entry's), each file in the pack's own repository, to go into one of the pack's own folders."""
+    items = entry[FILES]
+    if status != "listed":
+        return ["only a listed entry has files"]
+    if not isinstance(items, list) or len(items) > FILES_MOST:
+        return ["its files are not a list of none to %d" % FILES_MOST]
+    faults, seen = [], {}                                        # each `to` in small letters -> as written
+    folders = entry.get("folders")
+    places = {f["place"] for f in folders if isinstance(f, dict) and isinstance(f.get("place"), str)} if isinstance(folders, list) else set()
+    keys = {"path", "to"} if followed else {"path", "sha256", "bytes", "to"}
+    for item in items:
+        if not isinstance(item, dict) or set(item) != keys:
+            faults.append("a file is not %s" % ("a path and a `to`" if followed else "a path, a sha256, a size in bytes and a `to`"))
+            continue
+        path = item["path"]
+        if not plain(path, 200):
+            faults.append("a file's path is not one to two hundred plain characters")
+        elif any(part in ("", ".", "..") or not PATH_PART.fullmatch(part) for part in path.split("/")):
+            faults.append("a file's path is not a plain path inside the repository: parts of letters, digits, spaces and . _ ( ) + -, parted by /")
+        if not followed:
+            if not (isinstance(item["sha256"], str) and SHA256_FORM.fullmatch(item["sha256"])):
+                faults.append("a file's sha256 is not sixty-four digits of 0-9 and a-f")
+            if not (is_int(item["bytes"]) and 0 < item["bytes"] <= FILES_LARGEST):
+                faults.append("a file's size is not a number of bytes from 1 to %d" % FILES_LARGEST)
+        found = to_faults(item["to"], places)
+        faults += found
+        if not found:
+            to = item["to"].casefold()
+            if to in seen:
+                faults.append("two files go to %s, in small letters or capitals" % item["to"])
+            # a file's place that is another's folder: the unit would stop its change halfway
+            for low, other in seen.items():
+                if to.startswith(low + "/") or low.startswith(to + "/"):
+                    outer, inner = (other, item["to"]) if to.startswith(low + "/") else (item["to"], other)
+                    faults.append("a file goes to %s and another inside it, to %s, in small letters or capitals" % (outer, inner))
+            seen.setdefault(to, item["to"])
+    return faults
+
+
+def file_item_faults(item, data):
+    """What a downloaded file is that its item does not say: a followed item's names no size or SHA-256, so it is held
+    to the largest a file may be."""
+    if len(data) > FILES_LARGEST:
+        return ["the file %s has more than %d bytes" % (item["path"], FILES_LARGEST)]
+    faults = []
+    if "bytes" in item and len(data) != item["bytes"]:
+        faults.append("the file %s has %d bytes, the entry says %d" % (item["path"], len(data), item["bytes"]))
+    if "sha256" in item and hashlib.sha256(data).hexdigest() != item["sha256"]:
+        faults.append("the file %s has the SHA-256 %s, not the entry's" % (item["path"], hashlib.sha256(data).hexdigest()))
+    return faults
+
+
 def png_facts(data):
     """A PNG's (width, height, whether it has transparency), read from its IHDR and its chunks: or a text that says why not."""
     if data[:8] != PNG_SIGNATURE:
@@ -419,6 +503,8 @@ def entry_faults(entry, categories, known_firmwares):
             faults.append("its %s is not a whole number from 1" % key.replace("_", " "))
     if "folders" in entry:
         faults += folder_faults(entry["folders"])
+    if FILES in entry:
+        faults += files_faults(entry, status, followed)
     if PICTURE in entry:
         if status != "listed":                                  # the base row shows no picture
             faults.append("only a listed entry has a picture")
@@ -703,7 +789,7 @@ def changed(entry, before):
     keys = LOCATION + (FOLLOW, "sha256") + (FOLLOWED[3:] if FOLLOW in entry else ())
     for old in before.get("packs", []):
         if isinstance(old, dict) and old.get("id") == entry["id"]:
-            return any(old.get(key) != entry.get(key) for key in keys + (PICTURE,))
+            return any(old.get(key) != entry.get(key) for key in keys + (PICTURE, FILES))
     return True
 
 
@@ -715,13 +801,13 @@ def raw_link(entry, path=None):
     return RAW % (owner, name, at, urllib.parse.quote(path or entry["path"]))
 
 
-def fetch(url):
-    """The file at a link, up to the largest a pack may be."""
+def fetch(url, largest=LARGEST):
+    """The file at a link, up to the largest a pack may be (or `largest`)."""
     request = urllib.request.Request(url, headers={"User-Agent": "open-field-catalog-check"})
     with urllib.request.urlopen(request, timeout=60) as answer:
-        data = answer.read(LARGEST + 1)
-    if len(data) > LARGEST:
-        raise ValueError("it is larger than %d bytes" % LARGEST)
+        data = answer.read(largest + 1)
+    if len(data) > largest:
+        raise ValueError("it is larger than %d bytes" % largest)
     return data
 
 
@@ -808,6 +894,20 @@ def check(listing, known_firmwares, before=None, folders=(), download=False, get
                 if shown is not None:
                     faults += picture_file_faults(picture, shown)
                     held += ", its picture held"
+            if FILES in entry and where is not None and where.startswith("https://"):   # downloaded: its files too, from the same place
+                get_file = (lambda link: fetch(link, FILES_LARGEST)) if get is fetch else get
+                shown = 0
+                for item in entry[FILES]:
+                    link = raw_link(entry, item["path"])
+                    try:
+                        found_file = get_file(link)
+                    except Exception as problem:
+                        faults.append("its file could not be downloaded from %s: %s" % (link, problem))
+                        continue
+                    shown += 1
+                    faults += file_item_faults(item, found_file)
+                if shown:
+                    held += ", %d of its files held" % shown
         if followed:
             held = ", follows %s%s" % (entry[FOLLOW], held)
         if faults:

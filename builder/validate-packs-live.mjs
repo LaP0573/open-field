@@ -390,5 +390,121 @@ const row = (rows, key) => [rows.base, ...rows.listed, ...rows.others].find((r) 
   check("a needed pack whose file stays counts by its header's name", P.resolve(rows, choices, listing, pageBase(R2), [pick("needy", { needs: ["cool"] })]).problems.length === 0);
 }
 
+// ---------- 7. rules 9 to 12: a listed pack's files for its own folders ----------
+
+{
+  const MSB = "ab".repeat(32);
+  const feltEntry = (more = {}) => Object.assign({ id: "felt", author: "someone", status: "listed", categories: ["synths"], description: "a felt piano", repository: "https://github.com/someone/felt", commit: LATER,
+    path: "felt.pack", sha256: "ef".repeat(32), bytes: 30000, version: 3, firmware: OS, places: 0, needs: ["base"], folders: [{ name: "felt", place: "felt" }],
+    files: [{ path: "felt.msb", sha256: MSB, bytes: 721356, to: "felt/felt.msb" }] }, more);
+  const feltFile = { name: "felt.pack", size: 30000, sha256: "ef".repeat(32), isPack: true };
+  const place9 = { baseVersion: 17, release: "0.3", canPlace: true };
+  const rowsWith = (files, hello, placed, base = pageBase(N1), extra = [feltEntry()]) => {
+    const data = listingOf(N1, FIRST, extra);
+    const listing = readListing(data, OS);
+    return { listing, rows: P.readRows({ listing, base, unit: { hello, files, placed }, known: knownVersions(data, OS) }) };
+  };
+  // which paths the page reads when it connects
+  const { listing: L0 } = rowsWith(n1Unit().concat([feltFile]), place9, []);
+  check("the page reads the files of the listed packs on the unit, and no other", JSON.stringify(P.pathsToRead(L0, n1Unit().concat([feltFile]))) === JSON.stringify(["felt/felt.msb"]) && P.pathsToRead(L0, n1Unit()).length === 0);
+  // rule 10: missing, the same, different
+  const missing = rowsWith(n1Unit().concat([feltFile]), place9, [{ path: "felt/felt.msb", missing: true }]);
+  const rm = P.resolve(missing.rows, P.initialChoices(missing.rows), missing.listing, pageBase(N1));
+  const fr = row(missing.rows, "felt.pack");
+  check("rule 10: a file missing on the unit: the row knows it", fr.state === P.STATE.on && fr.files.length === 1 && fr.files[0].state === "missing");
+  check("rule 10: the plan sends it as a repair, with no tick and no pack file", rm.plan.send.length === 0 && rm.plan.remove.length === 0 && rm.plan.place.length === 1 && rm.plan.place[0].to === "felt/felt.msb" && rm.plan.place[0].repair && !rm.plan.place[0].replaces && rm.plan.place[0].sha256 === MSB && P.planWaits(rm) && rm.problems.length === 0);
+  check("rule 10: the row says it in plain words", P.filesWords(fr, rm) === "felt.msb isn't on your OP-1: your next send puts it there", P.filesWords(fr, rm));
+  check("the plan's words name the file and its folder", JSON.stringify(P.changeLines(missing.rows, rm)) === JSON.stringify([{ sign: "+", text: "felt.msb in the felt folder" }]), JSON.stringify(P.changeLines(missing.rows, rm)));
+  check("the sizes and the time count the file", rm.counts.files === 1 && rm.counts.bytes === 721356 && P.secondsFor(rm.counts.bytes, rm.counts.files) > P.secondsFor(rm.counts.bytes) && P.secondsFor(0, 0) === 3);
+  const sameOne = rowsWith(n1Unit().concat([feltFile]), place9, [{ path: "felt/felt.msb", size: 721356, sha256: MSB.toUpperCase() }]);
+  const rs = P.resolve(sameOne.rows, P.initialChoices(sameOne.rows), sameOne.listing, pageBase(N1));
+  check("the same file there (size and SHA-256): nothing to send, nothing said", row(sameOne.rows, "felt.pack").files[0].state === "on" && rs.plan.place.length === 0 && !P.planWaits(rs) && P.filesWords(row(sameOne.rows, "felt.pack"), rs) === "");
+  const sizeOff = rowsWith(n1Unit().concat([feltFile]), place9, [{ path: "felt/felt.msb", size: 721355, sha256: MSB }]);
+  check("the same SHA-256 with another size: different", row(sizeOff.rows, "felt.pack").files[0].state === "different");
+  const other = rowsWith(n1Unit().concat([feltFile]), place9, [{ path: "felt/felt.msb", size: 721356, sha256: "cd".repeat(32) }]);
+  const ro = P.resolve(other.rows, P.initialChoices(other.rows), other.listing, pageBase(N1));
+  check("a different file there: sent again, replacing it, its sign an arrow", ro.plan.place.length === 1 && ro.plan.place[0].replaces && P.changeLines(other.rows, ro)[0].sign === "↑" &&
+    P.filesWords(row(other.rows, "felt.pack"), ro) === "felt.msb on your OP-1 isn't the list's: your next send puts it there", P.filesWords(row(other.rows, "felt.pack"), ro));
+  // rule 9: a pack added brings its files; base.pack still last
+  const fresh = rowsWith(n1Unit(), place9, []);
+  const cf = P.initialChoices(fresh.rows); cf.ticked.add("felt.pack");
+  const ra = P.resolve(fresh.rows, cf, fresh.listing, pageBase(N1));
+  check("rule 9: ticking felt sends its file and the pack, not as a repair", ra.plan.send.map((s) => s.name).join() === "felt.pack" && ra.plan.place.length === 1 && !ra.plan.place[0].repair && ra.counts.bytes === 30000 + 721356 && ra.counts.files === 1);
+  check("rule 9: the bar names the pack and the file", JSON.stringify(P.changeLines(fresh.rows, ra)) === JSON.stringify([{ sign: "+", text: "felt" }, { sign: "+", text: "felt.msb in the felt folder" }]), JSON.stringify(P.changeLines(fresh.rows, ra)));
+  // rule 12: taking a pack off keeps its files
+  const off = P.initialChoices(sameOne.rows); off.ticked.delete("felt.pack");
+  const rr = P.resolve(sameOne.rows, off, sameOne.listing, pageBase(N1));
+  check("rule 12: felt taken off, its file stays: no removal of it, no file sent, said", rr.plan.remove.join() === "felt.pack" && rr.plan.place.length === 0 && rr.plan.later.length === 0 && P.filesWords(row(sameOne.rows, "felt.pack"), rr) === "felt.msb stays on your OP-1, in its folder");
+  const offMissing = P.initialChoices(missing.rows); offMissing.ticked.delete("felt.pack");
+  check("rule 12: a pack coming off with its file missing: nothing sent for it", P.resolve(missing.rows, offMissing, missing.listing, pageBase(N1)).plan.place.length === 0);
+  // rule 8: a picked file in felt's place brings no files
+  const pickedFelt = { name: "felt", file: "felt.pack", version: 4, needs: [], level: null, size: 31000, sha256: "12".repeat(32), data: new Uint8Array(1), from: "felt-mine.pack" };
+  const rp = P.resolve(missing.rows, P.initialChoices(missing.rows), missing.listing, pageBase(N1), [pickedFelt]);
+  check("rule 8: a picked file taking felt's place brings no files for a folder", rp.plan.place.length === 0 && rp.plan.send.some((s) => s.kind === P.ACTION.picked));
+  // rule 11: a door that can't place, the page's newer base comes when its door places files (PLACE_BASE or later)
+  const oldDoor = { baseVersion: 17, release: "0.3", canPlace: false };
+  const placing = Object.assign(pageBase(R2), { version: P.PLACE_BASE }), notPlacing = Object.assign(pageBase(R2), { version: P.PLACE_BASE - 1 });
+  check("PLACE_BASE: the first base whose door places files is 52, and only it and later ones do", P.PLACE_BASE === 52 && P.basePlaces(placing) && !P.basePlaces(notPlacing) && !P.basePlaces(null));
+  const od = rowsWith(n1Unit(), oldDoor, [], placing, [feltEntry()]);
+  const co = P.initialChoices(od.rows); co.ticked.add("felt.pack");
+  const rb = P.resolve(od.rows, co, od.listing, placing);
+  check("rule 11: felt ticked on a door that can't place: the page's base comes in the same change, base.pack last", rb.baseComes && rb.baseFor.join() === "felt" && rb.plan.send[rb.plan.send.length - 1].name === "base.pack" && rb.problems.length === 0, JSON.stringify(rb.problems));
+  check("rule 11: the base ticked and locked for it", rb.view.get("base.pack").locked && rb.view.get("base.pack").action === P.ACTION.update && rb.view.get("base.pack").why === "the files of felt need it");
+  check("rule 11: rule 3 holds with it (the listed packs on the unit locked with the new base)", ["8 tracks.pack", "lfo.pack"].every((k) => rb.view.get(k).locked && rb.view.get(k).why === "already the one that goes with the new base"));
+  check("rule 11: nothing placed now, felt's file named to go on right after the restart", rb.plan.place.length === 0 && JSON.stringify(rb.plan.later) === JSON.stringify([{ id: "felt", files: ["felt/felt.msb"] }]) && rb.counts.later === 1 &&
+    P.changeLines(od.rows, rb).some((l) => l.text === "felt.msb in the felt folder, right after the restart") && P.filesWords(row(od.rows, "felt.pack"), rb) === "felt.msb goes on right after the restart, once the new base is on", P.filesWords(row(od.rows, "felt.pack"), rb));
+  const nothing = P.resolve(od.rows, P.initialChoices(od.rows), od.listing, placing);
+  check("rule 11: nothing ticked with files: the base doesn't come", !nothing.baseComes && !P.planWaits(nothing));
+  const keptOld = rowsWith(n1Unit().concat([feltFile]), oldDoor, [], placing);
+  const rk = P.resolve(keptOld.rows, P.initialChoices(keptOld.rows), keptOld.listing, placing);
+  check("rule 11: felt on a door that can't read its files: no repair, no base forced", row(keptOld.rows, "felt.pack").files[0].state === "unknown" && !rk.baseComes && !P.planWaits(rk));
+  // rule 11: the page's base newer than the unit's but its door can't place either (51, build 8): a problem, no base forced
+  const stuckWords = "felt.msb can't go in its folder yet: neither the open-field on your OP-1 nor this page's can put it there";
+  const n51 = rowsWith(n1Unit(), oldDoor, [], notPlacing, [feltEntry()]);
+  const c51 = P.initialChoices(n51.rows); c51.ticked.add("felt.pack");
+  const r51 = P.resolve(n51.rows, c51, n51.listing, notPlacing);
+  check("rule 11: a page base of 51 on a door that can't place: offered as an update, yet not forced for felt's file", P.updateOffered(n51.rows.base) && !r51.baseComes && r51.baseFor.length === 0 &&
+    r51.view.get("base.pack").action === P.ACTION.keep && r51.view.get("base.pack").why === "every pack runs on it", JSON.stringify(r51.view.get("base.pack")));
+  check("rule 11: a page base of 51: felt's file a problem, named on its row, never said to follow", r51.problems.length === 1 && /^felt has files for its folder .* no newer open-field that can\. Untick felt\.$/.test(r51.problems[0]) &&
+    r51.plan.later.length === 0 && r51.counts.later === 0 && JSON.stringify(r51.stuck) === JSON.stringify([{ id: "felt", files: ["felt/felt.msb"] }]) && P.filesWords(row(n51.rows, "felt.pack"), r51) === stuckWords &&
+    !P.changeLines(n51.rows, r51).some((l) => /after the restart/.test(l.text)), JSON.stringify(r51.problems) + " " + P.filesWords(row(n51.rows, "felt.pack"), r51));
+  c51.updates.add("base.pack");
+  const r51u = P.resolve(n51.rows, c51, n51.listing, notPlacing);
+  check("rule 11: a page base of 51 asked for by its own button: it comes, and felt's file is still a problem, not said to follow", r51u.baseComes && r51u.baseFor.length === 0 && r51u.problems.length === 1 && r51u.plan.later.length === 0 && P.filesWords(row(n51.rows, "felt.pack"), r51u) === stuckWords, JSON.stringify(r51u.problems));
+  const sameBase = rowsWith(n1Unit(), oldDoor, [], pageBase(N1));
+  const cs = P.initialChoices(sameBase.rows); cs.ticked.add("felt.pack");
+  const rn = P.resolve(sameBase.rows, cs, sameBase.listing, pageBase(N1));
+  check("rule 11: no newer base on the page: a problem, never felt without its file, nothing said to follow", !rn.baseComes && rn.problems.length === 1 && /^felt has files for its folder .* Untick felt\.$/.test(rn.problems[0]) &&
+    rn.plan.later.length === 0 && P.filesWords(row(sameBase.rows, "felt.pack"), rn) === stuckWords, JSON.stringify(rn.problems));
+  // entries whose files break the rules: left out and named
+  const badOnes = [
+    ["outside", { files: [{ path: "a.msb", sha256: MSB, bytes: 10, to: "other/a.msb" }] }],
+    ["badto", { files: [{ path: "a.msb", sha256: MSB, bytes: 10, to: "felt/.a" }] }],
+    ["oneto", { files: [{ path: "a.msb", sha256: MSB, bytes: 10, to: "felt" }] }],
+    ["twice", { files: [{ path: "a.msb", sha256: MSB, bytes: 10, to: "felt/a.msb" }, { path: "b.msb", sha256: MSB, bytes: 10, to: "FELT/A.msb" }] }],
+    ["infolder", { files: [{ path: "a.msb", sha256: MSB, bytes: 10, to: "felt/kit" }, { path: "b.wav", sha256: MSB, bytes: 10, to: "felt/kit/a.wav" }] }],
+    ["outfolder", { files: [{ path: "b.wav", sha256: MSB, bytes: 10, to: "felt/Kit/a.wav" }, { path: "a.msb", sha256: MSB, bytes: 10, to: "felt/kit" }] }],
+    ["hashpath", { files: [{ path: "samples/felt#1.msb", sha256: MSB, bytes: 10, to: "felt/a.msb" }] }],
+    ["nine", { files: Array.from({ length: 9 }, (_, i) => ({ path: i + ".msb", sha256: MSB, bytes: 10, to: "felt/" + i + ".msb" })) }],
+    ["nohash", { files: [{ path: "a.msb", bytes: 10, to: "felt/a.msb" }] }],
+    ["toobig", { files: [{ path: "a.msb", sha256: MSB, bytes: 33554433, to: "felt/a.msb" }] }],
+    ["empty", { files: [{ path: "a.msb", sha256: MSB, bytes: 0, to: "felt/a.msb" }] }],
+    ["uppath", { files: [{ path: "../a.msb", sha256: MSB, bytes: 10, to: "felt/a.msb" }] }],
+    ["extra", { files: [{ path: "a.msb", sha256: MSB, bytes: 10, to: "felt/a.msb", note: "x" }] }],
+    ["notalist", { files: { path: "a.msb" } }],
+  ].map(([id, more]) => feltEntry(Object.assign({ id, path: id + ".pack", sha256: (id.length % 10).toString().repeat(64) }, more)));
+  const followedBad = feltEntry({ id: "fol", path: "fol.pack", follow: "main", commit: undefined, sha256: undefined, bytes: undefined, places: undefined });
+  delete followedBad.commit; delete followedBad.sha256; delete followedBad.bytes; delete followedBad.places;
+  const goodOnes = [feltEntry({ id: "deep", path: "deep.pack", sha256: "7".repeat(64), files: [{ path: "kits/one.wav", sha256: MSB, bytes: 33554432, to: "felt/kits/one.wav" }] }), feltEntry({ id: "none", path: "none.pack", sha256: "8".repeat(64), files: [] }),
+    feltEntry({ id: "near", path: "near.pack", sha256: "9".repeat(64), files: [{ path: "a.msb", sha256: MSB, bytes: 10, to: "felt/kit" }, { path: "b.wav", sha256: MSB, bytes: 10, to: "felt/kit2/a.wav" }] })];
+  const LB = readListing(listingOf(N1, FIRST, [...badOnes, ...goodOnes]), OS);
+  check("entries whose files break the rules: each left out and named", badOnes.every((e) => !LB.offered.has(e.id) && LB.problems.some((p) => p.startsWith(e.id + ": "))), JSON.stringify(LB.problems));
+  check("a file's place that is another's folder, either order, any capitals: named in words", ["infolder", "outfolder"].every((id) => LB.problems.some((p) => p.startsWith(id + ": ") && p.includes("and another inside it, to"))) &&
+    LB.problems.some((p) => p.includes('a file goes to "felt/kit" and another inside it, to "felt/Kit/a.wav"')), JSON.stringify(LB.problems.filter((p) => /folder: /.test(p))));
+  check("entries whose files keep them: offered (a folder inside, 32 MiB, none at all, a name that only begins the same)", LB.offered.has("deep") && LB.offered.has("none") && LB.offered.has("near"));
+  const LF = readListing(listingOf(N1, FIRST, [Object.assign({}, followedBad, { files: [{ path: "a.msb", to: "felt/a.msb", sha256: MSB }] })]), OS);
+  check("a followed entry's files name a path and a place only", !LF.offered.has("fol") && LF.problems.some((p) => p.startsWith("fol")), JSON.stringify(LF.problems));
+}
+
 console.log((failed ? "FAILED: " : "OK: ") + passed + " passed, " + failed + " failed");
 process.exitCode = failed ? 1 : 0;

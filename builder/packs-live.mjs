@@ -18,13 +18,27 @@
 // 8. A pack file the owner picked on the computer (catalog.mjs's checkPickedFile) goes on as it is, under its pack's own
 //    name. It takes the place of the unit's file of that name, or of a file whose own header names the same pack, or of a
 //    listed pack of that name; the same file already on the unit is not sent again. The listed packs it needs are ticked
-//    with it (rule 5), and a pack it needs that nothing brings is a problem.
+//    with it (rule 5), and a pack it needs that nothing brings is a problem. A picked file brings no files for a folder.
+// 9. A listed pack's files for its own folders (its entry's `files`, catalog.mjs) go with it: every listed pack on the
+//    unit after the change sends each of its files that is missing there or different (hash 02 of its path; the same
+//    SHA-256 and size is not sent). They go before the pack files, base.pack last, in the same change and its record.
+// 10. A pack on the unit whose file is missing or different says so on its row, and the plan sends it, as a repair: no
+//    tick is needed.
+// 11. A door that cannot place a file (hello 05 not 84 bytes) while a pack with files comes or is updated: when the
+//    page's own base is one whose door places them (PLACE_BASE or later), it comes in the same change, ticked and locked
+//    as rule 3 does, and the pack's files are named to go on right after the restart, in a change the page then offers
+//    at once. When the page has no newer base, or none whose door places files, it is a problem, said on the pack's row
+//    too: a pack with files never goes on without them, and is never offered as if they would follow.
+// 12. Taking a pack off never takes its files off: they stay in its folder.
 
-import { checkName, N1_LOADER } from "./door.mjs";
-import { fileName, withNeeds, neededBy, entryForFile } from "./catalog.mjs";
+import { checkName, N1_LOADER, pathWords } from "./door.mjs";
+import { fileName, withNeeds, neededBy, entryForFile, filesOf } from "./catalog.mjs";
 
 export const MOST_PACKS = N1_LOADER.packsMost;     // the most pack files when the door does not say (the loader N1's 32)
 export const BASE = "base.pack";
+// The first base whose door places files in a pack's folder: the release that brings the door's build 9 (rule 11).
+// Change it with that release if it is another.
+export const PLACE_BASE = 52;
 export const STATE = Object.freeze({ on: "on", update: "update", different: "different", absent: "absent", notListed: "not listed", leftOut: "left out" });
 export const ACTION = Object.freeze({ keep: "keep", add: "add", update: "update", remove: "remove", none: "none", picked: "picked" });
 
@@ -41,9 +55,33 @@ export function unitFiles(list, hashes = []) {
   });
 }
 
-// The rows: { base, listed: [...], others: [...] }. Each row: { key, kind, name, entry, unit, state, unitVersion, offerVersion }.
+// The paths under user/pf/ the page reads with hash 02 when it connects (rule 10): the files of each listed pack whose
+// file is on the unit. listing: readListing's; files: unitFiles's.
+export function pathsToRead(listing, files) {
+  const on = new Set((files || []).map((f) => key(f.name)));
+  const out = [];
+  for (const entry of listing ? listing.offered.values() : []) if (on.has(key(fileName(entry)))) for (const f of filesOf(entry)) out.push(f.to);
+  return out;
+}
+
+// A listed pack's files as the unit has them: [{ path, to, sha256, bytes, state }], state "on" (the same size and
+// SHA-256 at its path), "missing", "different", or "unknown" (not read: the door cannot, or it couldn't).
+// placed: the door's hashPlaced answers ({ path, size, sha256 } or { path, missing } or { path, error }).
+function filesState(entry, placed) {
+  const byPath = new Map((placed || []).map((h) => [key(h.path), h]));
+  return filesOf(entry).map((f) => {
+    const h = byPath.get(key(f.to));
+    let state = "unknown";
+    if (h && h.missing) state = "missing";
+    else if (h && !h.error && h.sha256) state = h.sha256.toLowerCase() === f.sha256 && h.size === f.bytes ? "on" : "different";
+    return { path: f.path, to: f.to, sha256: f.sha256, bytes: f.bytes, state };
+  });
+}
+
+// The rows: { base, listed: [...], others: [...], canPlace }. Each row: { key, kind, name, entry, unit, state, unitVersion, offerVersion }; a
+// listed row also its `files` (filesState's).
 // listing: catalog.mjs's readListing() for the page's firmware. base: the page's own base.pack { sha256, size, version, release }.
-// unit: { hello: { baseVersion, release }, files: unitFiles(...) }. known: catalog.mjs's knownVersions() (with the page's own records added).
+// unit: { hello: { baseVersion, release, canPlace }, files: unitFiles(...), placed: hashPlaced's answers }. known: catalog.mjs's knownVersions() (with the page's own records added).
 export function readRows({ listing, base, unit, known = new Map() }) {
   const files = new Map((unit.files || []).map((f) => [key(f.name), f]));
   const used = new Set();
@@ -79,7 +117,7 @@ export function readRows({ listing, base, unit, known = new Map() }) {
         else state = STATE.different;
       }
       listed.push({ key: k, kind: "listed", name: f ? f.name : fileName(entry), entry, category: category.key, unit: f, state, unitVersion, offerVersion: entry.version,
-        nameProblem: checkName(fileName(entry)), otherFirmware: otherFirmware(f) });
+        nameProblem: checkName(fileName(entry)), otherFirmware: otherFirmware(f), files: filesState(entry, unit.placed) });
     }
   }
   // what is on the unit and not in the listing: the examples, a friend's pack, a test build
@@ -93,7 +131,8 @@ export function readRows({ listing, base, unit, known = new Map() }) {
   }
   // rule 6's count: the most pack files the unit's door says its loader takes
   const most = unit.hello && Number.isInteger(unit.hello.packsMost) && unit.hello.packsMost > 0 ? unit.hello.packsMost : MOST_PACKS;
-  return { base: baseRow, listed, others, packsMost: most };
+  // rules 9 to 11: whether the door places files of packs' folders (hello 05's 84 bytes)
+  return { base: baseRow, listed, others, packsMost: most, canPlace: !!(unit.hello && unit.hello.canPlace) };
 }
 
 // The line for a unit whose loader has less room than the one the page offers: its door says generation 1, or its base
@@ -183,10 +222,27 @@ function placePicked(rows, picked) {
 // plan = { send: [{ key, name, id, version, kind: "add" | "update" | "picked" | "base", entry, bytes, sha256 }], remove: [names] }, base.pack last.
 // picked: the files picked on the computer, each checkPickedFile's answer with its bytes as `data`. placed: Map picked ->
 // { replaces (the unit's file it takes the place of, or null), same (that file is already this one, so nothing is sent) }.
+// plan.place = [{ key, to, path, id, entry, bytes, sha256, replaces, repair }]: the files of packs' folders to send (rules 9
+// and 10); plan.later = [{ id, files: [paths] }]: those that go on right after the restart (rule 11). baseFor: the ids
+// whose files bring the page's base (rule 11). stuck = [{ id, files: [paths] }]: the files no base can place in this
+// change, each a problem (rule 11).
 export function resolve(rows, choices, listing, base, picked = []) {
+  const first = resolveWith(rows, choices, listing, base, picked, false);
+  // rule 11: a pack with files comes while the door can't place them: the page's own base comes too, as rule 3 brings it,
+  // when its door places them
+  if (first.filesNeedBase && !first.baseComes && updateOffered(rows.base) && basePlaces(base)) return resolveWith(rows, choices, listing, base, picked, true);
+  return first;
+}
+
+// Whether the page's own base is one whose door places files in a pack's folder (rule 11).
+export function basePlaces(base) {
+  return !!base && Number.isInteger(base.version) && base.version >= PLACE_BASE;
+}
+
+function resolveWith(rows, choices, listing, base, picked, forceBase) {
   const view = new Map();
   const problems = [];
-  const baseComes = updateOffered(rows.base) && choices.updates.has(BASE);
+  const baseComes = updateOffered(rows.base) && (choices.updates.has(BASE) || forceBase);
   picked = picked.filter((p) => {
     if (key(p.file) !== BASE) return true;
     problems.push("The base only comes with this page, so " + p.file + " from your computer can't go on.");
@@ -234,7 +290,34 @@ export function resolve(rows, choices, listing, base, picked = []) {
     const ticked = choices.ticked.has(r.key);
     view.set(r.key, { ticked, locked: false, why: "", action: ticked ? ACTION.keep : ACTION.remove });
   }
-  view.set(BASE, { ticked: true, locked: true, why: "every pack runs on it", action: baseComes ? ACTION.update : ACTION.keep });
+  // rules 9 to 12: the files of each listed pack on the unit after the change (a row a picked file takes brings none, a
+  // pack coming off leaves its files where they are)
+  const place = [];
+  let later = [], stuck = [];
+  let filesNeedBase = false;
+  for (const r of rows.listed) {
+    const v = view.get(r.key);
+    if (!r.files || !r.files.length || v.picked || ![ACTION.keep, ACTION.add, ACTION.update].includes(v.action)) continue;
+    const coming = v.action !== ACTION.keep;
+    // a pack that stays: its files known missing or different (a door that can read them); one that comes: each not known the same
+    const need = r.files.filter((f) => f.state !== "on" && (coming || rows.canPlace));
+    if (!need.length) continue;
+    if (rows.canPlace) {
+      for (const f of need) place.push({ key: key(f.to), to: f.to, path: f.path, id: r.entry.id, entry: r.entry, bytes: f.bytes, sha256: f.sha256, replaces: f.state === "different", repair: !coming });
+    } else {
+      filesNeedBase = true;
+      later.push({ id: r.entry.id, files: need.map((f) => f.to) });
+    }
+  }
+  // rule 11: no base in this change whose door places them (none comes, or the page's own can't either): a problem, and
+  // nothing named to follow
+  if (filesNeedBase && !(baseComes && basePlaces(base))) {
+    for (const l of later) problems.push(l.id + " has files for its folder that the open-field on your OP-1 can't put there, and this page has no newer open-field that can. Untick " + l.id + ".");
+    stuck = later;
+    later = [];
+  }
+  const baseFor = forceBase ? later.map((l) => l.id) : [];
+  view.set(BASE, { ticked: true, locked: true, why: baseFor.length ? "the files of " + baseFor.join(", ") + " need it" : "every pack runs on it", action: baseComes ? ACTION.update : ACTION.keep });
   // the plan
   const send = [], remove = [], placed = new Map();
   // a picked file keeps the unit's own name for the file it takes the place of, as an update does
@@ -285,10 +368,39 @@ export function resolve(rows, choices, listing, base, picked = []) {
     added: send.filter(isNew).length,
     updated: send.filter((s) => !isNew(s)).length,
     removed: remove.length,
-    bytes: send.reduce((n, s) => n + (s.bytes || 0), 0),
+    files: place.length,
+    later: later.reduce((n, l) => n + l.files.length, 0),
+    bytes: send.reduce((n, s) => n + (s.bytes || 0), 0) + place.reduce((n, f) => n + (f.bytes || 0), 0),
     packsAfter: after.size,
   };
-  return { view, plan: { send, remove }, problems, counts, baseComes, placed };
+  return { view, plan: { send, remove, place, later }, problems, counts, baseComes, placed, baseFor, filesNeedBase, stuck };
+}
+
+// Whether a plan changes anything: files to send, packs to take off, or files of packs' folders to place.
+export function planWaits(resolved) {
+  return !!resolved && !!(resolved.plan.send.length || resolved.plan.remove.length || (resolved.plan.place || []).length);
+}
+
+// The line under a listed pack's tile about its files for its folder (rules 10 to 12), or "".
+export function filesWords(row, resolved) {
+  if (!row || !row.files || !row.files.length || !resolved) return "";
+  const v = resolved.view.get(row.key);
+  const names = (list) => { const n = list.map((f) => f.to.split("/").pop()); return n.length === 1 ? n[0] : n.slice(0, -1).join(", ") + " and " + n[n.length - 1]; };
+  if (v && v.action === ACTION.remove) {
+    const on = row.files.filter((f) => f.state === "on" || f.state === "different");
+    return on.length ? names(on) + (on.length === 1 ? " stays" : " stay") + " on your OP-1, in its folder" : "";
+  }
+  const later = (resolved.plan.later || []).find((l) => l.id === row.entry.id);
+  if (later) return names(later.files.map((to) => ({ to }))) + (later.files.length === 1 ? " goes" : " go") + " on right after the restart, once the new base is on";
+  // rule 11: no base in this change can place them
+  const stuck = (resolved.stuck || []).find((l) => l.id === row.entry.id);
+  if (stuck) return names(stuck.files.map((to) => ({ to }))) + " can't go in its folder yet: neither the open-field on your OP-1 nor this page's can put " + (stuck.files.length === 1 ? "it" : "them") + " there";
+  const mine = (resolved.plan.place || []).filter((p) => p.id === row.entry.id && p.repair);
+  const missing = mine.filter((p) => !p.replaces), other = mine.filter((p) => p.replaces);
+  const parts = [];
+  if (missing.length) parts.push(names(missing) + (missing.length === 1 ? " isn't" : " aren't") + " on your OP-1");
+  if (other.length) parts.push(names(other) + " on your OP-1 " + (other.length === 1 ? "isn't" : "aren't") + " the list's");
+  return parts.length ? parts.join(", and ") + ": your next send puts " + (mine.length === 1 ? "it" : "them") + " there" : "";
 }
 
 // The changes waiting, as short lines for the bar: [{ sign: "+" | "↑" | "−", text }].
@@ -301,13 +413,17 @@ export function changeLines(rows, resolved) {
     else if (s.kind === "base") out.push({ sign: "↑", text: "base " + (s.from ?? "?") + " → " + s.version });
     else out.push({ sign: "↑", text: s.id + (s.from !== null && s.from !== undefined ? " " + s.from + " → " + s.version : " → v" + s.version) });
   }
+  // rules 9 to 11: each file of a pack's folder with its folder, and those that go on after the restart
+  for (const p of resolved.plan.place || []) out.push({ sign: p.replaces ? "↑" : "+", text: pathWords(p.to) });
+  for (const l of resolved.plan.later || []) for (const to of l.files) out.push({ sign: "+", text: pathWords(to) + ", right after the restart" });
   const sent = new Set(resolved.plan.send.map((s) => s.name.toLowerCase()));
   for (const r of resolved.plan.remove) if (!sent.has(r.toLowerCase())) out.push({ sign: "−", text: name(r) });
   return out;
 }
 
-// About how long a change takes over USB, in whole seconds: the files at about 250 kB a second, their check on the unit, and the asking.
-export function secondsFor(bytes) { return Math.max(3, Math.round(bytes / 250000 + bytes / 2000000 + 2)); }
+// About how long a change takes over USB, in whole seconds: the files at about 250 kB a second, their check on the unit,
+// the asking, and a second for each file of a pack's folder (its hash 02 before it goes).
+export function secondsFor(bytes, files = 0) { return Math.max(3, Math.round(bytes / 250000 + bytes / 2000000 + 2 + files)); }
 
 // The short words of a row's state, for its tile.
 export function stateWords(row, v) {

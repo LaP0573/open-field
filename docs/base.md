@@ -360,6 +360,8 @@ folders: 1 folder(s) of 1 card(s): 1 shown in the disk mode, 0 the pack's alone,
 
 Folders remain on disk if a pack is removed. Nothing reads them, and they can be removed from a computer using the bootloader's USB drive mode.
 
+A pack that needs data in its folder from the start (a sample, a set of presets) can have the install page put it there: its catalog entry lists the files, and the page sends them with the pack ([docs/catalog.md](catalog.md#files-for-the-packs-folders)).
+
 ### The disk mode
 
 Users access pack folders through the unit's normal USB disk mode (plug in USB, press COM, and mount the unit as a drive):

@@ -1408,7 +1408,7 @@
   import * as D from "./door.mjs";
   import * as P from "./packs-live.mjs";
   import * as R from "./room.mjs";
-  import { readListing, knownVersions, fileName, download, pictureOf, pictureLink, downloadPicture, checkPickedFile,
+  import { readListing, knownVersions, fileName, download, downloadFile, filesOf, pictureOf, pictureLink, downloadPicture, checkPickedFile,
     listedWords, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince,
     LIKES_NOTE, likesAddress, likeCounts, sendLike, readLiked, likeAfter, likeWords, topLiked } from "./catalog.mjs";
 
@@ -1582,7 +1582,16 @@
       try { hashes.push(await client.hashPack(e.name)); }
       catch (err) { if (err instanceof D.DoorError && ["unreadable", "name", "status"].includes(err.kind)) hashes.push({ name: e.name, error: err.message }); else throw err; }
     }
-    unit = { hello: client.hello, files: P.unitFiles(list, hashes) };
+    const onUnit = P.unitFiles(list, hashes);
+    // the files of the listed packs on the unit, each read with hash 02 (a door of build 9): a missing or different one is
+    // offered again as a repair (packs-live.mjs rule 10)
+    const placed = [];
+    if (client.canPlace() && listing) for (const to of P.pathsToRead(listing, onUnit)) {
+      $("connectSay").textContent = "Reading " + to + " on your OP-1…";
+      try { placed.push(await client.hashPlaced(to)); }
+      catch (err) { if (err instanceof D.DoorError && ["name", "status"].includes(err.kind)) placed.push({ path: to, error: err.message }); else throw err; }
+    }
+    unit = { hello: client.hello, files: onUnit, placed };
     rowsNow = listing ? P.readRows({ listing, base, unit, known }) : null;
     choices = rowsNow ? P.initialChoices(rowsNow) : null;
     $("connectSay").textContent = "";
@@ -1679,7 +1688,7 @@
 
   function momentFor() {
     if (!unit || !rowsNow) return client.hello ? "ours" : "connect";
-    if (resolved && (resolved.plan.send.length || resolved.plan.remove.length)) return "packs";
+    if (P.planWaits(resolved)) return "packs";
     // a unit with less room than the page's loader gives (a base older than 40, or a door that says so): the whole
     // install, firmware file and base.pack together, comes first; a base update alone is for a unit on the page's loader
     if (P.loaderOffered(unit.hello, files && files.manifest)) return "loader";
@@ -1802,7 +1811,10 @@
     const colour = r.state === P.STATE.update ? "var(--ochre)" : r.state === P.STATE.absent ? "var(--grey)" : "var(--blue)";
     st.innerHTML = "";
     st.append(Object.assign(el("span", "dot"), { style: "--c:" + colour }), document.createTextNode(P.baseWords(rowsNow) + (r.unit && r.unit.size ? " · " + kb(r.unit.size) : "")));
-    if (P.updateOffered(r)) {
+    if (P.updateOffered(r) && resolved && resolved.baseFor && resolved.baseFor.length && !choices.updates.has(P.BASE)) {
+      // packs-live.mjs rule 11: a pack's files bring the page's base, locked while that pack comes
+      a.append(act("update queued ↑", "q", null, true, resolved.view.get(P.BASE).why));
+    } else if (P.updateOffered(r)) {
       const on = choices.updates.has(P.BASE);
       a.append(act(on ? "update queued ↑" : "update to " + (base ? base.release : "?") + " ↑", on ? "q" : "up", () => choose(() => { if (on) choices.updates.delete(P.BASE); else choices.updates.add(P.BASE); })));
     }
@@ -1839,7 +1851,9 @@
       const meta = el("div", "meta");
       const ver = "v" + entry.version;   // the listing's file; the version on the unit is in the state line above
       const src = Object.assign(el("a", "src", "docs + source ↗"), { href: entry.repository, target: "_blank", rel: "noopener" });
-      meta.append(el("span", "", ver + " · " + kb(entry.bytes)), src);
+      // its size with the files for its folder (packs-live.mjs rule 9), which go on with it
+      const extra = filesOf(entry).reduce((n, f) => n + (f.bytes || 0), 0);
+      meta.append(el("span", "", ver + " · " + kb(entry.bytes + extra) + (extra ? " with " + (filesOf(entry).length === 1 ? "its file" : "its " + filesOf(entry).length + " files") : "")), src);
       const ft = el("div", "ft");
       const who = el("span", "who", "by " + entry.author);
       const acts = el("span", "acts");
@@ -1872,6 +1886,8 @@
         t.append(st);
         if (r.state === P.STATE.different) t.append(el("div", "why", r.unit && r.unit.hashError ? "Your OP-1 couldn't read it back." : "Not the listing's v" + entry.version + ". A test build or a friend's, maybe."));
         if (v && v.locked && v.why) t.append(el("div", "why", v.why));
+        const filesLine = P.filesWords(r, resolved);   // rules 10 to 12: a file missing, different, after the restart, or staying
+        if (filesLine) t.append(el("div", "why", filesLine));
       }
       t.append(meta);
       if (entry.followed) {   // a file taken from its author's branch when the page opened: every author's alike
@@ -2170,14 +2186,13 @@
     $("roomNote").classList.toggle("hidden", !room);
     // the moment "loader"'s line (the grey note above stays out of that moment)
     $("loaderLine").textContent = P.loaderLine(unit.hello, files && files.manifest) || "";
-    const waiting = resolved && (resolved.plan.send.length || resolved.plan.remove.length);
-    $("oursHead").textContent = waiting ? "changes waiting" : "you're up to date";
+    $("oursHead").textContent = P.planWaits(resolved) ? "changes waiting" : "you're up to date";
   }
 
   function refreshButtons() {
     $("connect").disabled = running;
     $("tryAgain").disabled = running;
-    if (resolved) $("send").disabled = running || !(resolved.plan.send.length || resolved.plan.remove.length) || resolved.problems.length > 0;
+    if (resolved) $("send").disabled = running || !P.planWaits(resolved) || resolved.problems.length > 0;
     logsLink();
   }
 
@@ -2271,6 +2286,7 @@
     if (c.newFiles) parts.push(c.newFiles + " new");
     if (c.replacing) parts.push(c.replacing + " updated");
     if (c.removing) parts.push(c.removing + " removed");
+    if (c.filesComing) parts.push(c.filesComing + (c.filesComing === 1 ? " file" : " files"));   // files of packs' folders (door build 9)
     return parts.join(", ") + (c.baseComes ? ", the base too" : "");
   }
   function strip(at) { for (let i = 1; i <= 5; i++) { $("cs" + i).classList.toggle("done", i < at); $("cs" + i).classList.toggle("now", i === at); } }
@@ -2286,10 +2302,21 @@
     setMoment("asks");
     strip(1);
     $("asksHead").textContent = "sending to your OP-1";
-    $("asksWords").textContent = "Nothing changes until you press T1 on your OP-1.";
+    // packs-live.mjs rule 11: files that wait for the new base are said before anything goes
+    const later = plan.later || [];
+    $("asksWords").textContent = "Nothing changes until you press T1 on your OP-1." +
+      (later.length ? " The files of " + later.map((l) => l.id).join(", ") + " go on right after the restart, once the new base is on: the page offers that change as soon as your OP-1 is back." : "");
     card("change the packs?", "", "", 0, 0);
-    const sent = [];
+    const sent = [], placeFiles = [];
     try {
+      // rule 9: each file of a pack's folder, downloaded and held to its listing as the pack file is (a followed one: the bytes read when the page opened)
+      for (const p of plan.place || []) {
+        const file = filesOf(p.entry).find((f) => f.to === p.to);
+        $("asksSay").textContent = "Downloading " + D.pathWords(p.to) + " for " + p.id + "…";
+        const got = await downloadFile(p.entry, file);
+        say((p.entry.followed ? "took " + p.to + " as the page checked it when it opened, from " : "downloaded " + p.to + " from ") + got.from + (p.entry.followed ? "" : ": its size and SHA-256 are the listing's"), "ok");
+        placeFiles.push({ path: p.to, data: got.bytes, sha256: D.hexBytes(got.sha256), id: p.id });
+      }
       for (const s of plan.send) {
         let bytes;
         if (s.kind === "base") bytes = files.basePack.bytes;
@@ -2307,7 +2334,7 @@
         sent.push({ name: s.name, data: bytes, sha256: D.hexBytes(s.sha256), id: s.kind === P.ACTION.picked ? null : s.id, version: s.version });
       }
     } catch (e) { $("asksSay").textContent = ""; setMoment(momentFor()); $("barProblem").textContent = (e.message || e) + ". Nothing was sent."; return; }
-    const out = await client.changePacks({ files: sent, remove: plan.remove }, {
+    const out = await client.changePacks({ files: sent, remove: plan.remove, place: placeFiles, later }, {
       firmware: FW,
       saveRecord: (r) => D.saveRecord(store(), FW, r),
       onStep: (stage, words) => { $("asksSay").textContent = words + "…"; if (stage === "commit") strip(3); },
@@ -2360,6 +2387,7 @@
     const v = c.verdict;
     for (const f of v.files) { const li = el("li"); li.append(el("b", "", f.name + (f.version ? " v" + f.version : "")), el("span", f.verdict === "installed" ? "ok" : "warn", (f.verdict === "installed" ? "✓ " : "✗ ") + f.words)); list.append(li); }
     for (const r of v.removed) { const li = el("li"); li.append(el("b", "", r.name), el("span", r.verdict === "removed" ? "ok" : "warn", (r.verdict === "removed" ? "✓ " : "✗ ") + r.words)); list.append(li); }
+    for (const f of v.placed || []) { const li = el("li"); li.append(el("b", "", D.pathWords(f.path)), el("span", f.verdict === "installed" ? "ok" : "warn", (f.verdict === "installed" ? "✓ " : "✗ ") + f.words)); list.append(li); }
     const found = reach && reach.hello ? D.startFoundWords(reach.hello.startFound || 0) : "";
     $("afterWords").textContent = (v.allGood ? "Every file is on your OP-1 as the page sent it, and every pack that was meant to come off is off." : "Not everything is as the page sent it. The lines below say which.") + (found ? " " + found : "") +
       " If a pack didn't load, the start screen ends in (1 left out).";
@@ -2403,6 +2431,13 @@
       resolved = null;
       setMoment(momentFor());
       render();
+      // packs-live.mjs rule 11: the files that waited for the new base, offered at once (the plan has them as repairs)
+      const waited = (rec.later || []).map((l) => l.id);
+      if (waited.length && resolved && (resolved.plan.place || []).length) {
+        $("changeSay").textContent = "The new base is on. Now the files of " + waited.join(", ") + ": press send and they go into their folders.";
+      } else if (waited.length && !client.canPlace()) {
+        $("changeSay").textContent = "The base on your OP-1 still can't put the files of " + waited.join(", ") + " in place, so they aren't on it.";
+      }
     });
   }
   $("lookAgain2").addEventListener("click", () => { const rec = D.loadRecord(store(), FW); if (rec && D.recordPending(rec)) backCheck(rec); else guarded(connectNow); });

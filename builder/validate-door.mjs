@@ -117,7 +117,7 @@ for (const [name, to, from] of EX) {
   const n128 = D.commitRefusal(D.STATUS.noRoom, [6, 0x81], 128);
   check("commit refused: 129 pack files on a door that takes 128, its number named", n128.count === 129 && /takes 128 at most/.test(n128.words) && !/32/.test(n128.words), n128.words);
   // hello 04 and its tail (door build 7): [68] the generation, [69] 0, [70..71] the most files, [72..75] the room's bytes
-  check("hello: the page asks 04 (F0 7D 4F 46 20 01 00 04 F7)", same(D.buildMessage(D.CMD.hello, 1, D.payloads.hello()), hex("F0 7D 4F 46 20 01 00 04 F7")) && D.checkMessage(D.buildMessage(D.CMD.hello, 1, D.payloads.hello()), {}) === null);
+  check("hello: the page asks 05 (F0 7D 4F 46 20 01 00 05 F7)", same(D.buildMessage(D.CMD.hello, 1, D.payloads.hello()), hex("F0 7D 4F 46 20 01 00 05 F7")) && D.checkMessage(D.buildMessage(D.CMD.hello, 1, D.payloads.hello()), {}) === null);
   check("hello 03's 68 bytes read as before, the loader N1's numbers", h.loaderSaid === false && h.loaderGeneration === 1 && h.packsMost === 32 && h.packRoom === 2031616 && h.maxRemovals === 32);
   const p68 = Array.from(answers["hello"].payload);
   const p76 = Uint8Array.from([...p68, 2, 0, 128, 0, ...le32(16777216)]);
@@ -126,7 +126,7 @@ for (const [name, to, from] of EX) {
   const h44 = D.parseHello(Uint8Array.from(p68.slice(0, 44))), h60 = D.parseHello(Uint8Array.from(p68.slice(0, 60)));
   check("hello's 44 and 60 bytes: the loader N1's numbers", [h44, h60].every((x) => x.loaderGeneration === 1 && x.packsMost === 32 && x.packRoom === 2031616));
   const refuses = (bytes) => { try { D.parseHello(Uint8Array.from(bytes)); return false; } catch (e) { return e.kind === "protocol"; } };
-  check("hello: any other length refused (43, 67, 69, 72, 75, 77, 84)", [43, 67, 69, 72, 75, 77, 84].every((n) => refuses([...p68, ...new Array(16).fill(0)].slice(0, n))));
+  check("hello: any other length refused (43, 67, 69, 72, 75, 77, 83, 85)", [43, 67, 69, 72, 75, 77, 83, 85].every((n) => refuses([...p68, ...new Array(24).fill(0)].slice(0, n))));
   check("hello: 76 bytes that say protocol 2 refused", refuses([2, ...p76.slice(1)]));
   check("commit refused: the room", /too big/.test(D.commitRefusal(answers["commit 01 refused: the room"].status, answers["commit 01 refused: the room"].payload).words));
   check("commit refused: nothing to apply", /nothing to change/.test(D.commitRefusal(answers["commit 01 refused: nothing to apply"].status, answers["commit 01 refused: nothing to apply"].payload).words));
@@ -142,7 +142,7 @@ for (const [name, to, from] of EX) {
   check("commit with no payload is refused", !ok(D.buildMessage(D.CMD.commit, 1), context3));
   check("commit 02 (a test stop) is refused", !ok(D.buildMessage(D.CMD.commit, 1, [2, 1]), context3));
   check("the speed test's message (0x2A) is refused", !ok(D.buildMessage(0x2A, 1, [1, 2, 3]), context3));
-  check("every command this client does not have is refused", [0x00, 0x10, 0x14, 0x1F, 0x2A, 0x2D, 0x2F, 0x30, 0x3F].every((c) => !ok(D.buildMessage(c, 1), context3)));
+  check("every command this client does not have is refused", [0x00, 0x10, 0x14, 0x1F, 0x2A, 0x2E, 0x2F, 0x30, 0x3F].every((c) => !ok(D.buildMessage(c, 1), context3)));
   check("writes go only to a door that can apply", [D.CMD.begin, D.CMD.data, D.CMD.end, D.CMD.remove, D.CMD.commit].every((c) => !ok(D.buildMessage(c, 1, c === D.CMD.commit ? [1] : [0]), { maxMessage: 131072, maxOther: 128, protocol: 2 })));
   check("hello, list, hash, status and abort go to any door", ok(D.buildMessage(D.CMD.hello, 1, [3]), {}) && ok(D.buildMessage(D.CMD.list, 1, [0]), {}) && ok(D.buildMessage(D.CMD.status, 1, []), {}) && ok(D.buildMessage(D.CMD.abort, 1, []), {}));
   check("before hello, 64 bytes at most", !ok(D.buildMessage(D.CMD.list, 1, new Array(60).fill(0)), {}) && ok(D.buildMessage(D.CMD.hash, 1, D.payloads.hashStart("a".repeat(34) + ".pack")), {}));
@@ -199,6 +199,9 @@ class UnitModel {
     this.logs = options.logs ?? [];        // the log files, newest first: { name, data }
     this.logsNotReady = 0;                 // logs and logread answer 13 this many times
     this.logReads = [];                    // every logread: { name, offset, want }
+    this.pf = new Map(Object.entries(options.pf ?? {}));   // door build 9: the files of packs' folders, path under user/pf/ -> bytes
+    this.pfOther = new Map();              // a path on the disk that is a "file" or a "folder" with no bytes of ours (17.6's refusals)
+    this.placedOrder = [];                 // the paths placed by the last apply, in order
   }
   start() {                                // a start: the waiting folder emptied, the marks forgotten
     this.pkin.clear(); this.removals.clear(); this.state = 0; this.aState = 0; this.aOutcome = 0; this.counts = null; this.t1 = false;
@@ -211,6 +214,9 @@ class UnitModel {
   }
   apply() {                                // the change, as the unit makes it: removals first, then each file, base.pack last
     for (const n of this.removals) this.pk.delete(n);
+    // 17.7: every file for a pack's folder after the removals, before the pack files
+    this.placedOrder = [...this.pkin.keys()].filter((n) => this.pkin.get(n).checked && this.pkin.get(n).forFolder);
+    for (const n of this.placedOrder) { this.pf.set(n, this.pkin.get(n).data); this.pkin.delete(n); }
     const names = [...this.pkin.keys()].filter((n) => this.pkin.get(n).checked).sort((a, b) => (a === "base.pack") - (b === "base.pack"));
     this.order = names.slice();
     for (const n of names) this.pk.set(n, this.pkin.get(n).data);
@@ -220,7 +226,8 @@ class UnitModel {
   }
   listOf(folder) {
     if (folder === 0) return [...this.pk.keys()].sort(byBytes).map((n) => ({ name: n, size: this.pk.get(n).length, flags: isPackName(n) ? 1 : 0 }));
-    if (folder === 1) return [...this.pkin.keys()].sort(byBytes).map((n) => ({ name: n, size: this.pkin.get(n).data.length, flags: (isPackName(n) ? 1 : 0) | (this.pkin.get(n).checked ? 8 : 0) | (this.pk.has(n) ? 64 : 0) }));
+    // 17.5: a file for a pack's folder, its path as the name, bit 7 set and bits 0, 5 and 6 clear
+    if (folder === 1) return [...this.pkin.keys()].sort(byBytes).map((n) => ({ name: n, size: this.pkin.get(n).data.length, flags: this.pkin.get(n).forFolder ? 0x80 | (this.pkin.get(n).checked ? 8 : 0) : (isPackName(n) ? 1 : 0) | (this.pkin.get(n).checked ? 8 : 0) | (this.pk.has(n) ? 64 : 0) }));
     return [...this.removals].sort(byBytes).map((n) => ({ name: n, size: this.pk.get(n).length, flags: 1 }));
   }
   statusPayload(form) {
@@ -256,6 +263,8 @@ class UnitModel {
       const payload = [3, 1, this.base & 255, this.base >> 8, ...rel, ...le32(this.osId), ...le32(131072), ...le32(114681), ...le32(128), ...le32(16384), 8, this.state, 0, 0,
         ...le32(16384), ...le32(4194304), ...le32(8388608), 32, [...this.pkin.values()].filter((f) => f.checked).length, this.build, 0, 32, this.removals.size, 0xDC, 0x05, 0, 0, 0, 0];
       if (this.tail && p.length === 1 && p[0] >= 4) payload.push(this.tail.generation, 0, this.tail.most & 255, this.tail.most >> 8, ...le32(this.tail.room));
+      // 17.2: hello 05 to a door of build 9: 8 bytes more, the largest file place takes, the most bytes and parts of a path, 0
+      if (this.tail && this.build >= 9 && p.length === 1 && p[0] >= 5) payload.push(...le32(33554432), 39, 4, 0, 0);
       return A(this.state === 2 ? 7 : this.state === 6 ? 14 : 0, payload);
     }
     if (cmd === D.CMD.status) {
@@ -280,21 +289,35 @@ class UnitModel {
         const data = this.pk.get(name);
         if (!data) return A(11, [...le32(0xFFFFFFFF), ...le32(0)]);
         this.hashing = { name, size: data.length, done: 0 };
+      } else if (p[0] === 2) {               // 17.4: hash 02, the path of a file of a pack's folder (build 9)
+        if (this.build < 9) return A(1);
+        const path = String.fromCharCode(...p.subarray(1));
+        (this.hashPaths ??= []).push(path);
+        if (D.checkPath(path)) return A(2);
+        const data = this.pf.get(path);
+        if (!data) return A(11, [...le32(0xFFFFFFFF), ...le32(0)]);
+        this.hashing = { name: path, size: data.length, done: 0, pf: true };
       } else if (!this.hashing) return A(5);
-      const h = this.hashing, data = this.pk.get(h.name);
+      const h = this.hashing, data = h.pf ? this.pf.get(h.name) : this.pk.get(h.name);
       h.done = Math.min(h.size, h.done + 16384);
       if (h.done < h.size) return A(9, [...le32(h.size), ...le32(h.done), ...le32(0), ...le32(0)]);
       this.hashing = null;
       return A(0, [...le32(h.size), ...le32(h.done), ...le32(0), ...le32(0), ...sha(data)]);
     }
-    if (cmd === D.CMD.begin) {
-      const size = p[0] | (p[1] << 8) | (p[2] << 16) | (p[3] << 24), want = p.slice(4, 36), name = String.fromCharCode(...p.subarray(36));
-      if (!isPackName(name)) return A(2);
+    if (cmd === D.CMD.begin || cmd === D.CMD.place) {
+      // 17.3: place is begin with a path in place of the name, its size held to hello's field 76
+      if (cmd === D.CMD.place && this.build < 9) return A(4);
+      if (cmd === D.CMD.place && (p.length < 39 || p.length > 75)) return A(1);
+      const size = (p[0] | (p[1] << 8) | (p[2] << 16) | (p[3] << 24)) >>> 0, want = p.slice(4, 36), name = String.fromCharCode(...p.subarray(36));
+      if (cmd === D.CMD.place ? D.checkPath(name) !== null : !isPackName(name)) return A(2);
+      if (cmd === D.CMD.place && size > 33554432) return A(1);
+      (this.opened ??= []).push(name);
       this.removals.delete(name);
+      const replaced = this.pkin.has(name);
       this.pkin.delete(name);
-      this.xfer = { state: 4, name, size, want, data: new Uint8Array(size), received: 0, checked: 0 };
+      this.xfer = { state: 4, name, size, want, data: new Uint8Array(size), received: 0, checked: 0, forFolder: cmd === D.CMD.place };
       this.lastX = this.xfer;
-      return A(0, [...le32(1391116), [...this.pkin.values()].filter((f) => f.checked).length, 0, 0, 0]);
+      return A(0, [...le32(1391116), [...this.pkin.values()].filter((f) => f.checked).length, replaced ? 1 : 0, 0, 0]);
     }
     if (cmd === D.CMD.data) {
       const x = this.xfer, off = p[0] | (p[1] << 8) | (p[2] << 16) | (p[3] << 24);
@@ -313,7 +336,7 @@ class UnitModel {
       this.xfer = null;
       this.lastX = { state: 0, outcome: same(got, x.want) ? 1 : 2, name: x.name, size: x.size, received: x.received, checked: x.checked };
       if (!same(got, x.want)) return A(6, [1, ...le32(x.size), ...le32(x.checked), ...got]);
-      this.pkin.set(x.name, { data: x.data, checked: true });
+      this.pkin.set(x.name, { data: x.data, checked: true, forFolder: !!x.forFolder });
       return A(0, [...le32(x.size), ...le32(x.checked), 0, 0, 0, 0, 0, 0, 0, 0, ...got]);
     }
     if (cmd === D.CMD.remove) {
@@ -337,11 +360,20 @@ class UnitModel {
     if (cmd === D.CMD.commit) {
       const waiting = [...this.pkin.values()].filter((f) => f.checked);
       if (!waiting.length && !this.removals.size) return A(5, [3]);
-      const replacing = [...this.pkin.keys()].filter((n) => this.pk.has(n)).length;
+      // 17.6: for each file of a pack's folder, a part of its path but the last a file (0B), the path itself a folder (0C)
+      for (const [path, f] of this.pkin) {
+        if (!f.forFolder || !f.checked) continue;
+        const parts = path.split("/");
+        for (let k = 1; k < parts.length; k++) if (this.pfOther.get(parts.slice(0, k).join("/")) === "file" || this.pf.has(parts.slice(0, k).join("/"))) return A(15, [0x0B, ...bytesOf(path)]);
+        if (this.pfOther.get(path) === "folder") return A(15, [0x0C, ...bytesOf(path)]);
+      }
+      const packs = [...this.pkin.entries()].filter(([, f]) => f.checked && !f.forFolder), places = [...this.pkin.entries()].filter(([, f]) => f.checked && f.forFolder);
+      const replacing = packs.filter(([n]) => this.pk.has(n)).length;
       const bytes = waiting.reduce((s, f) => s + f.data.length, 0);
       this.counts = { moves: waiting.length, removals: this.removals.size, bytes };
       this.state = 2; this.aState = 1; this.since = 0;
-      return A(0, [waiting.length - replacing, replacing, this.removals.size, this.pkin.has("base.pack") ? 1 : 0, ...le32(bytes)]);
+      const head = [packs.length - replacing, replacing, this.removals.size, this.pkin.has("base.pack") ? 1 : 0, ...le32(bytes)];
+      return A(0, this.build >= 9 ? [...head, places.length, places.filter(([n]) => this.pf.has(n)).length, 0, 0] : head);
     }
     if (cmd === D.CMD.logs || cmd === D.CMD.logread) {
       if (this.build < 6) return A(4);
@@ -404,12 +436,12 @@ function pack3(name, size, seed) {
   const c7 = new D.DoorClient(bench(seven).io);
   const r7 = await c7.connect();
   const sent7 = seven.received.find((m) => m[4] === D.CMD.hello);
-  check("a door of build 7: hello 04 sent, its tail taken into the limits", r7.kind === "door" && sent7 && sent7[7] === 4 && c7.hello.loaderGeneration === 2 && c7.limits.packsMost === 128 && c7.limits.packRoom === 16777216 && c7.protocol === 3,
+  check("a door of build 7: hello 05 sent, answered as 04 with its tail, taken into the limits", r7.kind === "door" && sent7 && sent7[7] === 5 && c7.hello.canPlace === false && c7.hello.loaderGeneration === 2 && c7.limits.packsMost === 128 && c7.limits.packRoom === 16777216 && c7.protocol === 3,
     JSON.stringify(c7.limits));
   const six = new UnitModel(files, { build: 6 });
   const c6 = new D.DoorClient(bench(six).io);
   const r6 = await c6.connect();
-  check("a door before build 7: hello 04 answered with 68 bytes, the loader N1's numbers", r6.kind === "door" && c6.protocol === 3 && c6.hello.loaderSaid === false && c6.limits.packsMost === 32 && c6.limits.packRoom === 2031616);
+  check("a door before build 7: hello 05 answered with 68 bytes, the loader N1's numbers", r6.kind === "door" && c6.protocol === 3 && c6.hello.loaderSaid === false && c6.limits.packsMost === 32 && c6.limits.packRoom === 2031616);
 }
 
 // ---------- 4c. a folder of more than 64 files: door build 8 lists 192, an older door 64 and says the rest ----------
@@ -817,6 +849,138 @@ function pack3(name, size, seed) {
   } catch (e) { check("the page's link functions run against a model", false, e.message); }
   const refresh = part("  function refreshButtons() {");
   check("every start and end of a talk sets the link (refreshButtons)", refresh.includes("logsLink();"));
+}
+
+// ---------- 12. files for a pack's folder (the door's build 9, the protocol's section 17) ----------
+// hello 05 and its 84 bytes, place, hash 02, list's bit 7, commit's 12 bytes and status 15's reasons 0B and 0C, byte
+// for byte; then the whole change against a model of build 9: a missing file sent, the same one not, a different one
+// sent again, each before the pack files and held after the restart; an older door's 76-byte hello: nothing placed.
+
+{
+  const PATH = "felt/felt.msb", ctx9 = Object.assign({}, context3, { place: true });
+  const unpacked = (m) => Array.from(D.unpack(m.subarray(6, m.length - 1)).bytes);
+  // the messages to the unit
+  const h05 = D.buildMessage(D.CMD.hello, 1, D.payloads.hello());
+  check("17.2 hello 05: F0 7D 4F 46 20 01 00 05 F7", same(h05, hex("F0 7D 4F 46 20 01 00 05 F7")) && D.checkMessage(h05, {}) === null);
+  const h02 = D.buildMessage(D.CMD.hash, 1, D.payloads.hashPath(PATH));
+  check("17.4 hash 02 felt/felt.msb, byte for byte", same(h02, hex("F0 7D 4F 46 22 01 00 02 66 65 6C 74 2F 66 00 65 6C 74 2E 6D 73 62 F7")), D.toHex(h02));
+  const sha32 = Uint8Array.from({ length: 32 }, (_, i) => i);
+  const pl = D.buildMessage(D.CMD.place, 2, D.payloads.place(721356, sha32, PATH));
+  check("17.3 place: the size, the SHA-256, the path, byte for byte", same(pl, hex("F0 7D 4F 46 2D 02 01 4C 01 0B 00 00 01 02 00 03 04 05 06 07 08 09 00 0A 0B 0C 0D 0E 0F 10 00 11 12 13 14 15 16 17 00 18 19 1A 1B 1C 1D 1E 00 1F 66 65 6C 74 2F 66 00 65 6C 74 2E 6D 73 62 F7")), D.toHex(pl));
+  check("17.3 place: 49 bytes unpacked (39 to 75)", unpacked(pl).length === 49);
+  // the check: place and hash 02 only to a door that places, with a path of 17.1
+  check("the check lets place and hash 02 through to a door that said it places", D.checkMessage(pl, ctx9) === null && D.checkMessage(h02, ctx9) === null);
+  check("the check refuses place and hash 02 to a door that didn't say so (76 bytes, or before hello)", D.checkMessage(pl, context3) !== null && D.checkMessage(h02, context3) !== null && D.checkMessage(h02, {}) !== null);
+  check("the check refuses place with no path, a short payload, or a path out of 17.1", D.checkMessage(D.buildMessage(D.CMD.place, 1, [...le32(5), ...sha32]), ctx9) !== null &&
+    D.checkMessage(D.buildMessage(D.CMD.place, 1, [...le32(5), ...sha32, ...bytesOf("felt")]), ctx9) !== null && D.checkMessage(D.buildMessage(D.CMD.place, 1, [...le32(5), ...sha32, ...bytesOf("../x/y")]), ctx9) !== null &&
+    D.checkMessage(D.buildMessage(D.CMD.hash, 1, [2, ...bytesOf("felt")]), ctx9) !== null);
+  check("place goes only to a door of protocol 3", D.checkMessage(pl, Object.assign({}, ctx9, { protocol: 2 })) !== null);
+  check("a message for a pack's folder never starts F0 00 20 76", pl[1] === 0x7D && h02[1] === 0x7D);
+  // 17.1's paths
+  const good = ["felt/felt.msb", "a/b", "felt/kits/one/x.wav", "x".repeat(15) + "/" + "y".repeat(23)];
+  const bad = ["felt", "/felt/x", "felt/x/", "felt//x", "a/b/c/d/e", ".felt/x", "felt/.x", "felt/x.", "felt /x", " felt/x", "felt/x y?", "x".repeat(16) + "/y", "felt/" + "y".repeat(32), "x".repeat(15) + "/" + "y".repeat(24), "a\\b/c", "fé/x", 7];
+  check("17.1: the paths taken", good.every((p) => D.checkPath(p) === null), JSON.stringify(good.map(D.checkPath)));
+  check("17.1: the paths refused, each before anything is built", bad.every((p) => D.checkPath(p) !== null && (() => { try { D.payloads.hashPath(p); return false; } catch (e) { return true; } })()), JSON.stringify(bad.filter((p) => D.checkPath(p) === null)));
+  // the answers from the unit
+  const p68 = Array.from(answers["hello"].payload);
+  const h84 = D.parseHello(Uint8Array.from([...p68, 2, 0, 128, 0, ...le32(16777216), ...le32(33554432), 39, 4, 0, 0]));
+  check("17.2 hello's 84 bytes: the door places, 32 MiB, 39 bytes and 4 parts of a path, the tail still read", h84.canPlace === true && h84.placeMost === 33554432 && h84.pathMost === 39 && h84.partsMost === 4 && h84.packsMost === 128 && h84.loaderSaid === true);
+  check("17.2 hello's 76 bytes (builds 7 and 8): the door doesn't place", D.parseHello(Uint8Array.from([...p68, 2, 0, 128, 0, ...le32(16777216)])).canPlace === false && D.parseHello(Uint8Array.from(p68)).canPlace === false);
+  const lst = D.parseAnswer(hex("F0 7D 4F 46 61 03 00 30 01 00 00 01 08 4C 01 00 0B 00 0D 66 65 6C 74 00 2F 66 65 6C 74 2E 6D 00 73 62 F7"));
+  const L = D.parseList(lst.payload, { flags: true });
+  check("17.5 list of user/pkin: bit 7, the path as the name, checked, not a pack", lst.error === null && L.total === 1 && L.entries[0].forFolder && L.entries[0].name === PATH && L.entries[0].size === 721356 && L.entries[0].checked && !L.entries[0].isPack && !L.entries[0].replaces, JSON.stringify(L.entries));
+  const cm = D.parseAnswer(hex("F0 7D 4F 46 68 04 00 10 01 00 00 00 1C 09 0B 00 00 01 00 00 00 F7"));
+  const C = D.parseCommit(cm.payload);
+  check("17.6 commit 01's 12 bytes: 1 new pack, 723,356 bytes to check, 1 file for a folder, none replaced", cm.error === null && cm.payload.length === 12 && C.newFiles === 1 && C.replacing === 0 && C.bytesToCheck === 723356 && C.filesComing === 1 && C.filesReplacing === 0, JSON.stringify(C));
+  check("commit 01's 8 bytes still read, no files counted", D.parseCommit(answers["commit 01"].payload).filesComing === 0);
+  const r0B = D.parseAnswer(hex("F0 7D 4F 46 68 05 0F 00 0B 66 65 6C 74 2F 66 00 65 6C 74 2E 6D 73 62 F7"));
+  const w0B = D.commitRefusal(r0B.status, r0B.payload);
+  check("17.6 status 15 reason 0B: the file and its folder named, a file in the way, nothing changed", r0B.status === 15 && w0B.reason === 11 && w0B.name === PATH &&
+    w0B.words === "Your OP-1 can't put felt.msb in the felt folder, because a file on your OP-1 has the name of a folder on its way there. Take that file off in disk mode, then try again. Nothing changed.", w0B.words);
+  const r0C = D.parseAnswer(hex("F0 7D 4F 46 68 06 0F 00 0C 66 65 6C 74 2F 66 00 65 6C 74 2E 6D 73 62 F7"));
+  const w0C = D.commitRefusal(r0C.status, r0C.payload);
+  check("17.6 status 15 reason 0C: a folder in its place, nothing changed", w0C.reason === 12 && w0C.words === "Your OP-1 can't put felt.msb in the felt folder, because a folder of that name is in its place on your OP-1. Take that folder off in disk mode, then try again. Nothing changed.", w0C.words);
+
+  // the whole change against a door of build 9
+  const tail = { generation: 2, most: 128, room: 16777216 };
+  const msb = pack3("msb", 40000, 11), kit = pack3("kit", 3000, 12), felt = pack3("felt", 6000, 13);
+  const unit = new UnitModel({ "base.pack": pack3("base", 5000, 1) }, { build: 9, tail, pf: { "felt/kit.msb": kit } });
+  unit.autoT1 = true;
+  const b = bench(unit), client = new D.DoorClient(b.io);
+  const c = await client.connect();
+  check("a door of build 9: hello 05 answered with 84 bytes, it places", c.kind === "door" && client.canPlace() && client.limits.placeMost === 33554432 && client.context().place === true);
+  const plan = { files: [{ name: "felt.pack", data: felt, sha256: sha(felt) }], remove: [],
+    place: [{ path: "felt/felt.msb", data: msb, sha256: sha(msb), id: "felt" }, { path: "felt/kit.msb", data: kit, sha256: sha(kit), id: "felt" }] };
+  let kept = null, asked = null;
+  const out = await client.changePacks(plan, { firmware: "1.7.3", saveRecord: (r) => { kept = JSON.parse(JSON.stringify(r)); return true; }, onAsked: (x) => { asked = x; } });
+  check("the change with files: applied, the unit restarts", out.stage === "applied", out.words);
+  check("each path asked with hash 02 first; the same file there (kit.msb) not sent", same(unit.hashPaths, ["felt/felt.msb", "felt/kit.msb"]) && out.placed.some((p) => p.path === "felt/kit.msb" && p.same && p.skipped) && !unit.opened.includes("felt/kit.msb"));
+  check("the missing file sent with place before the pack file", same(unit.opened, ["felt/felt.msb", "felt.pack"]), JSON.stringify(unit.opened));
+  const placeMsgs = b.sent.filter((m) => m[1] === 0x7D && m[4] === D.CMD.place);
+  check("place sent once, with felt.msb's size, SHA-256 and path", placeMsgs.length === 1 && same(unpacked(placeMsgs[0]), [...le32(40000), ...sha(msb), ...bytesOf("felt/felt.msb")]));
+  check("commit's answer counted it: 1 new pack, 1 file, none replaced", asked && asked.newFiles === 1 && asked.filesComing === 1 && asked.filesReplacing === 0, JSON.stringify(asked));
+  check("the apply placed the file before the pack files", same(unit.placedOrder, ["felt/felt.msb"]) && same(unit.pf.get("felt/felt.msb"), msb) && same(unit.pk.get("felt.pack"), felt) && same(unit.pf.get("felt/kit.msb"), kit));
+  check("the record names the file placed, not the one already there", kept && kept.placed.length === 1 && kept.placed[0].path === "felt/felt.msb" && kept.placed[0].sha256 === sha(msb).toString("hex") && !kept.placed[0].replaces && kept.sent.length === 1);
+  check("the pace held, and never a message to the maker's own service", b.breaches.length === 0 && b.sent.every((m) => !(m[0] === 0xF0 && m[1] === 0x00 && m[2] === 0x20 && m[3] === 0x76)));
+  unit.start();
+  await D.reachDoorAgain(client, { takePorts: () => true, setTimer: () => 0, clearTimer: () => {}, onSlow: () => {} });
+  unit.hashPaths.length = 0;
+  const back = await client.checkAfterRestart(kept);
+  check("after the restart: the file held with hash 02, installed byte for byte, all good", back.verdict.allGood && back.verdict.placed.length === 1 && back.verdict.placed[0].verdict === "installed" && same(unit.hashPaths, ["felt/felt.msb"]), JSON.stringify(back.verdict.placed));
+  const held = D.holdToRecord(kept, back.list, back.hashes, [{ path: "felt/felt.msb", missing: true }]);
+  check("a file the record names that isn't there: not installed, not all good", !held.allGood && held.placed[0].words === "not on your OP-1");
+  // a different file there: sent again, replacing it
+  const msb2 = pack3("msb2", 40000, 21);
+  unit.opened.length = 0;
+  const out2 = await client.changePacks({ files: [], remove: [], place: [{ path: "felt/felt.msb", data: msb2, sha256: sha(msb2), id: "felt" }] }, { firmware: "1.7.3", saveRecord: (r) => { kept = JSON.parse(JSON.stringify(r)); return true; }, onAsked: (x) => { asked = x; } });
+  check("a different file at its path: sent again alone, counted as replacing", out2.stage === "applied" && same(unit.opened, ["felt/felt.msb"]) && asked.filesComing === 1 && asked.filesReplacing === 1 && asked.newFiles === 0 && kept.placed[0].replaces && same(unit.pf.get("felt/felt.msb"), msb2), out2.words);
+  unit.start();
+  await D.reachDoorAgain(client, { takePorts: () => true, setTimer: () => 0, clearTimer: () => {}, onSlow: () => {} });
+  // the same file again: nothing sent, nothing asked
+  const before = b.sent.length;
+  const same3 = await client.changePacks({ files: [], remove: [], place: [{ path: "felt/felt.msb", data: msb2, sha256: sha(msb2) }] }, { firmware: "1.7.3", saveRecord: () => true });
+  check("the same file there: nothing sent, no commit, said so", same3.stage === "same" && /already/.test(same3.words) && !b.sent.slice(before).some((m) => m[1] === 0x7D && [D.CMD.place, D.CMD.commit, D.CMD.begin].includes(m[4])), same3.words);
+  // 0B at the commit: the words name the file and its folder
+  unit.pf.delete("felt/felt.msb");
+  unit.pfOther.set("felt", "file");
+  const out4 = await client.changePacks({ files: [], remove: [], place: [{ path: "felt/felt.msb", data: msb, sha256: sha(msb) }] }, { firmware: "1.7.3", saveRecord: () => true });
+  check("a file in the folder's way (0B): refused by the unit, in words, nothing changed", out4.stage === "refused by the unit" && out4.apply.refused.reason === 11 && /felt\.msb in the felt folder/.test(out4.words), out4.words);
+  unit.pfOther.clear();
+  unit.pfOther.set("felt/felt.msb", "folder");
+  unit.pkin.clear();
+  const out5 = await client.changePacks({ files: [], remove: [], place: [{ path: "felt/felt.msb", data: msb, sha256: sha(msb) }] }, { firmware: "1.7.3", saveRecord: () => true });
+  check("a folder in the file's place (0C): refused by the unit, in words", out5.stage === "refused by the unit" && out5.apply.refused.reason === 12, out5.words);
+  // the page's refusals: a path out of 17.1, two files to one path, past the largest file
+  const big = { length: 33554433, subarray: () => new Uint8Array(0) };
+  const r1 = await client.changePacks({ files: [], place: [{ path: "felt", data: msb, sha256: sha(msb) }] }, {});
+  const r2 = await client.changePacks({ files: [], place: [{ path: "felt/a.msb", data: msb, sha256: sha(msb) }, { path: "FELT/A.msb", data: msb, sha256: sha(msb) }] }, {});
+  const r3 = await client.changePacks({ files: [], place: [{ path: "felt/a.msb", data: big, sha256: sha(msb) }] }, {});
+  check("the page refuses a path out of 17.1, two files to one path, a file past 32 MiB, before anything is sent", r1.stage === "refused" && r2.stage === "refused" && /Two files go to/.test(r2.words) && r3.stage === "refused" && /bigger/.test(r3.words), [r1.words, r2.words, r3.words].join(" | "));
+  // a file's place that is another's folder, either order, any capitals, of two packs: refused before anything is sent
+  const sentBefore = b.sent.length;
+  const r4 = await client.changePacks({ files: [], place: [{ path: "felt/kit", data: msb, sha256: sha(msb), id: "felt" }, { path: "Felt/Kit/a.wav", data: msb, sha256: sha(msb), id: "other" }] }, {});
+  const r5 = await client.changePacks({ files: [], place: [{ path: "felt/kit/a.wav", data: msb, sha256: sha(msb) }, { path: "felt/kit", data: msb, sha256: sha(msb) }] }, {});
+  // (a third file out of 17.1 stops this one before anything is sent, past the check of the first two)
+  const r6 = await client.changePacks({ files: [], place: [{ path: "felt/kit", data: msb, sha256: sha(msb) }, { path: "felt/kit2/a.wav", data: msb, sha256: sha(msb) }, { path: "loose", data: msb, sha256: sha(msb) }] }, {});
+  check("the page refuses a file to another's folder, in either order and any capitals, before anything is sent",
+    r4.stage === "refused" && r4.words === "A file goes to felt/kit and another inside it, to Felt/Kit/a.wav." && r5.stage === "refused" && r5.words === "A file goes to felt/kit and another inside it, to felt/kit/a.wav." &&
+    b.sent.length === sentBefore, [r4.words, r5.words].join(" | "));
+  check("a name that only begins the same is no folder: not refused for it", r6.stage === "refused" && /^loose: /.test(r6.words) && !/inside it/.test(r6.words), r6.words);
+
+  // an older door: hello 05 answered with 76 bytes; nothing for a pack's folder is ever sent
+  const old = new UnitModel({ "base.pack": pack3("base", 5000, 1) }, { build: 8, tail });
+  const bo = bench(old), co = new D.DoorClient(bo.io);
+  await co.connect();
+  const sentHello = old.received.find((m) => m[4] === D.CMD.hello);
+  check("a door of build 8: hello 05 sent, answered with 76 bytes, it doesn't place", sentHello[7] === 5 && co.hello.loaderSaid && !co.canPlace() && co.context().place === false);
+  const ro = await co.changePacks({ files: [{ name: "felt.pack", data: felt, sha256: sha(felt) }], remove: [], place: [{ path: "felt/felt.msb", data: msb, sha256: sha(msb) }] }, { firmware: "1.7.3", saveRecord: () => true });
+  check("a change with files to a door that can't place: refused before anything is sent, in words", ro.stage === "refused" && /can't put a pack's own files/.test(ro.words) && !bo.sent.some((m) => m[1] === 0x7D && m[4] !== D.CMD.hello), ro.words);
+  let threw = null;
+  try { await co.hashPlaced("felt/felt.msb"); } catch (e) { threw = e; }
+  check("hash 02 never asked of a door that can't place", threw instanceof D.DoorError && !bo.sent.some((m) => m[1] === 0x7D && m[4] === D.CMD.hash));
+  check("an older door's change without files: as before", (await co.changePacks({ files: [{ name: "felt.pack", data: felt, sha256: sha(felt) }], remove: [] }, { firmware: "1.7.3", saveRecord: () => true, wantsCancel: () => true })).stage !== "refused");
+  const ok9 = b.sent.concat(bo.sent).every((m) => m[1] !== 0x7D || D.checkMessage(m, Object.assign({}, ctx9, { maxMessage: 131072, maxOther: 131072 })) === null);
+  check("every message sent in this section passes the check", ok9);
 }
 
 console.log((failed ? "FAILED: " : "OK: ") + passed + " passed, " + failed + " failed");
