@@ -8,6 +8,7 @@ This directory contains the browser-based install page, platform helper scripts 
 | `open-field-helper.ps1` | Windows PowerShell helper. Because browsers cannot directly access the OP-1 Field drive on Windows, this script dumps your stock firmware and logs, lists the disk, waits for the page's install plan, copies the patched firmware (plus any pad file and `base.pack`) onto the unit, and verifies each copied file by SHA-256. Before listing the disk, it clears `user/pkin` (the base's staging directory) so stale pending pack updates don't interfere with an install. |
 | `open-field-helper.py` | macOS/Linux Python helper. Performs the same workflow (including clearing `user/pkin`) using only the Python 3 standard library and `libusb` over USB MTP. |
 | `door.mjs` | Web MIDI client for the base's pack-management protocol ("door"): lists installed packs, verifies SHA-256 hashes, uploads packs to the staging folder, marks packs for removal, and triggers the on-device confirmation prompt (T1 confirms, T2 cancels). |
+| `ble.mjs` | The door's second way in: Bluetooth MIDI over Web Bluetooth, with the packet framing done in the page. Each message goes whole in one Bluetooth packet; after the unit restarts it connects to the same OP-1 again without asking you to pick it. Chrome and Edge on a computer or Android. |
 | `packs-live.mjs` | Pack manager UI logic: reconciles installed packs against the catalog (installed, update available, modified, unlisted, pending removal) and turns selections into an update batch (applying `base.pack` last). |
 | `room.mjs` | Pack memory budget calculator: estimates memory footprint per pack, simulates loader placement before and after pending changes, and checks file, engine, and effect slot limits. |
 | `after.html` | Wait page displayed while the device reboots; holds no MIDI ports open, then returns and verifies installed files. |
@@ -24,7 +25,7 @@ This directory contains the browser-based install page, platform helper scripts 
 | `build-image.mjs` | CLI firmware patcher using the same patching logic as the web page. |
 | `write-manifest.mjs` | Generates a versioned loader binary and manifest from a local build and stock `os.ldr` (used when updating the loader). |
 | `validate-builder.mjs`, `validate-devmode.mjs`, `validate-install.mjs` | Automated tests for the firmware patcher, bootloader MIDI protocol, and install planner. |
-| `validate-door.mjs`, `validate-packs-live.mjs` | Automated tests for the door protocol (against a mock device) and pack-manager state logic. |
+| `validate-door.mjs`, `validate-packs-live.mjs`, `validate-ble.mjs` | Automated tests for the door protocol (against a mock device, over USB and over Bluetooth), pack-manager state logic, and the Bluetooth MIDI connection (against a simulated Bluetooth stack). |
 | `validate-room.mjs` | Automated tests for the pack memory calculator using synthetic pack files and `base.pack`. |
 | `ferret.LICENSE`, `open-xy.LICENSE` | MIT licenses for reused third-party code. |
 

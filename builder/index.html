@@ -472,7 +472,7 @@
         <div class="sec-h">
           <span class="n">1</span><h2>your OP-1</h2>
           <span class="aside" data-m="connect"><span><span class="dot ring"></span><span id="linkWords">not connected</span></span></span>
-          <span class="aside" data-m="found other ours update loader packs asks back"><span><span class="dot" style="--c:var(--blue)"></span>connected over usb</span><button type="button" class="linkish" id="disconnect">disconnect</button><button type="button" class="linkish hidden" id="saveLogs" title="the log files of your OP-1's last three starts, in one .zip">save logs</button></span>
+          <span class="aside" data-m="found other ours update loader packs asks back"><span><span class="dot" style="--c:var(--blue)"></span><span id="linkWay">connected over usb</span></span><button type="button" class="linkish" id="disconnect">disconnect</button><button type="button" class="linkish hidden" id="saveLogs" title="the log files of your OP-1's last three starts, in one .zip">save logs</button></span>
         </div>
 
         <!-- large: when you have to look at your OP-1 -->
@@ -492,7 +492,8 @@
             <div data-m="connect">
               <h3>plug in your OP-1 field</h3>
               <p>Switch it on as if you were about to play, plug it into this computer and hit connect.</p>
-              <div class="row"><button type="button" class="btn" id="connect">connect</button></div>
+              <p class="hidden" id="bleBefore">No cable? Turn on Bluetooth MIDI on your OP-1 and make sure nothing else is connected to it: not your phone, not a music app, not the computer's own Bluetooth settings. Hit connect over Bluetooth and the browser shows a list: pick your OP-1 there.</p>
+              <div class="row"><button type="button" class="btn" id="connect">connect</button><button type="button" class="btn line hidden" id="connectBle">connect over Bluetooth</button></div>
               <p class="say" id="connectSay"></p>
             </div>
             <div data-m="found">
@@ -1404,8 +1405,11 @@
   // held while the unit restarted into its bootloader kept find my OP-1 from getting an answer, and a reload then froze
   // the browser (the owner's fault of 2026-11-20). On the answer that says the unit restarts, the page gives the port
   // back, drops its MIDI access and leaves for after.html, which holds no MIDI; back here, it finds the unit again
-  // and holds every file to the record it kept in the browser's storage (one record a firmware).
+  // and holds every file to the record it kept in the browser's storage (one record a firmware). The same door answers
+  // over Bluetooth MIDI too (ble.mjs, the Bluetooth part below), one way at a time; over Bluetooth the page stays
+  // through a restart and connects to the same unit again.
   import * as D from "./door.mjs";
+  import * as B from "./ble.mjs";
   import * as P from "./packs-live.mjs";
   import * as R from "./room.mjs";
   import { readListing, knownVersions, fileName, download, downloadFile, filesOf, pictureOf, pictureLink, downloadPicture, checkPickedFile,
@@ -1416,6 +1420,7 @@
   const FW = window.openFieldFirmware;               // the firmware this page is for, from the install's own script
   const say = (msg, cls) => (window.openFieldLog ? window.openFieldLog(msg, cls) : null);
   let access = null, input = null, output = null, stopFlag = false, leaving = false, running = false, cancelAsked = false;
+  let ble = null, bleFollow = false;     // the Bluetooth io in use (null: the page talks over USB); a restart over Bluetooth followed
   let files = null, listing = null, known = new Map(), base = null;
   let unit = null, rowsNow = null, choices = null, resolved = null, filter = "all", onlyMine = false;
   let lastCounts = null;
@@ -1447,7 +1452,8 @@
   function store() { try { return window.localStorage; } catch (e) { return null; } }
   // The install steps, once open, stay until the owner closes them: nothing the unit does takes them away (it goes away
   // and comes back in its bootloader during the install). A restart after a change of packs is the one that may.
-  function setMoment(m, force) { if (document.body.dataset.moment === "install" && !force) return; document.body.dataset.moment = m; }
+  // The moment connect means no unit: a Bluetooth connection still up is closed then.
+  function setMoment(m, force) { if (m === "connect" && ble) endBle(); if (document.body.dataset.moment === "install" && !force) return; document.body.dataset.moment = m; }
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   function kb(bytes) { return Math.max(1, Math.round(bytes / 1024)).toLocaleString("en-US") + " KB"; }
 
@@ -1458,7 +1464,7 @@
   const io = {
     send(bytes) {
       if (!output || !D.isOp1PortName(output.name)) throw new Error("no OP-1 output");
-      const why = D.checkMessage(bytes, client.context());
+      const why = D.checkMessage(bytes, usbClient.context());
       if (why) throw new Error("message refused: " + why);
       output.send(bytes);
     },
@@ -1469,7 +1475,9 @@
     release: () => releasePorts(),
     letGo: (why) => letGo(why),
   };
-  const client = new D.DoorClient(io, { onFault: (f) => say("door: " + f.text) });
+  // the client of the way in use: USB's, or over Bluetooth one of its own for each connection (bleConnect)
+  const usbClient = new D.DoorClient(io, { onFault: (f) => say("door: " + f.text) });
+  let client = usbClient;
 
   function closeQuietly(port) {
     try { const p = port.close(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* already closed */ }
@@ -1512,13 +1520,14 @@
       $("connectSay").textContent = "Your OP-1 went away. Hit connect when it's back.";
     }
   }
-  window.addEventListener("pagehide", () => { stopFlag = true; releasePorts(); dropAccess(); });
+  window.addEventListener("pagehide", () => { stopFlag = true; endBle(); releasePorts(); dropAccess(); });
   // Step 1's find my OP-1 (the install's script) calls this before it talks to the bootloader, and so does the
   // install's own start: the packs section gives back every port and its access, whatever it was doing, and forgets
-  // the unit, which is about to restart into its bootloader.
+  // the unit, which is about to restart into its bootloader. A Bluetooth connection is closed too.
   window.openFieldLetGoOfMidi = () => {
     if (leaving) return;
     stopFlag = true;
+    endBle();
     releasePorts();
     dropAccess();
     forgetUnit();
@@ -1540,11 +1549,177 @@
     if (leaving) return;
     leaving = true; stopFlag = true;
     D.letGoOfMidi({
-      keepRecord: (w) => { const rec = D.loadRecord(store(), FW); if (rec) { rec.phase = w === "power" ? "not finished" : "restarting"; D.saveRecord(store(), FW, rec); } },
+      keepRecord: (w) => keepRecord(w),
       releasePorts: () => releasePorts(),
       dropAccess: () => { if (access) { access.onstatechange = null; access = null; } },
       navigate: (url) => location.replace("./" + url),
     }, why);
+  }
+  // the record of the change, marked as waiting for the unit's restart (or for it to be switched off and on)
+  function keepRecord(w) { const rec = D.loadRecord(store(), FW); if (rec) { rec.phase = w === "power" ? "not finished" : "restarting"; D.saveRecord(store(), FW, rec); } }
+
+  // ---------- Bluetooth: the second way to the door (ble.mjs) ----------
+  // One way at a time: the page talks over USB or over Bluetooth. Over Bluetooth the connection stays up between talks
+  // (it holds no USB port; find my OP-1 and the install steps close it as they give the USB ports back), and disconnect
+  // closes it. The owner picks the unit once; the page never asks again for that unit. A restart is followed on this
+  // page, not on after.html: the record kept as over USB, the "restarting" state shown, then backCheck, which connects to
+  // the same unit again (bleReachAgain) and holds every file to the record. A connection that ends while the page is idle
+  // is said and connect is shown again; the page connects again by itself only after a restart.
+
+  const BLE_DOWN_MS = 4000;              // the door restarts about 1.5 s after its answer: a try before this could reach the unit before it goes down
+  const BLE_POWER_LIMIT_MS = 180000;     // switched off and on by hand: longer than a restart's B.RECONNECT_LIMIT_MS
+  const BLE_ROUNDS = 6;                  // connections again in one return, at most (a hello that answers "restarting", or none)
+  const BLE_WORDS = Object.freeze({
+    pick: "Pick your OP-1 in the browser's list…",
+    noPick: "No OP-1 was picked. Hit connect over Bluetooth to try again.",
+    noBluetooth: "The browser couldn't use Bluetooth. Check that this computer's Bluetooth is on, then try again.",
+    noDoor: "Your OP-1 answers over Bluetooth, but its base.pack is older than the one that installs over Bluetooth. Update it once over USB, then come back.",
+    noUnit: "Your OP-1 didn't answer over Bluetooth. Check that Bluetooth MIDI is on on your OP-1 and that nothing else is connected to it, then hit connect over Bluetooth again.",
+    silent: "Your OP-1 stopped answering over Bluetooth. Check that its Bluetooth MIDI is still on, then hit connect over Bluetooth.",
+    gone: "Your OP-1's Bluetooth connection ended. Hit connect over Bluetooth when it's back.",
+    waiting: "The page waits for it to come back over Bluetooth, then checks every file it sent.",
+    waitingNoRecord: "The page waits for it to come back over Bluetooth.",
+    notBack: "Your OP-1 didn't come back over Bluetooth. Switch Bluetooth MIDI off and on on your OP-1, then hit connect over Bluetooth again. The page remembers what to check.",
+    noDoorBack: "Your OP-1 answers, but open-field doesn't. The base didn't start. Look at its start screen.",
+    power: "Your OP-1 couldn't finish and asked to be switched off and on. Switch it off and on, and once its start screen has gone, hit look again. It finishes the change as it starts.",
+    reloaded: "Your OP-1 was changing its packs over Bluetooth when this page was reloaded. Hit connect over Bluetooth and pick it again: the page then checks every file it sent.",
+  });
+  const bleHere = B.bluetoothAvailable(navigator.bluetooth);
+  $("connectBle").classList.toggle("hidden", !bleHere);
+  $("bleBefore").classList.toggle("hidden", !bleHere);
+
+  // The press: the io made and its pick asked at once, inside the click (requestDevice before any await, or the browser
+  // refuses it for want of the owner's gesture), then one talk like the others.
+  function connectBleClick() {
+    if (running || ble || !B.bluetoothAvailable(navigator.bluetooth)) return;
+    const io = new B.BleDoorIo({ bluetooth: navigator.bluetooth, clock, onFault: (f) => say("bluetooth: " + f.text), onDrop: () => bleDropped(io), onLetGo: (why) => bleLetGo(io, why) });
+    const opening = io.open();
+    opening.catch(() => {});             // what came of the pick is read in bleConnect
+    guarded(() => bleConnect(io, opening));
+  }
+  $("connectBle").addEventListener("click", connectBleClick);
+
+  async function bleConnect(io, opening) {
+    $("connectSay").textContent = BLE_WORDS.pick;
+    try { await opening; }
+    catch (e) {
+      io.release();
+      const cancelled = e && e.name === "NotFoundError" && /cancel/i.test(e.message || "");
+      say("bluetooth: no connection (" + (e && e.message ? e.message : e) + ")", "warn");
+      $("connectSay").textContent = cancelled ? BLE_WORDS.noPick : e && e.name === "NetworkError" ? BLE_WORDS.noUnit : BLE_WORDS.noBluetooth;
+      return;
+    }
+    ble = io;
+    client = new D.DoorClient(io, { onFault: (f) => say("door: " + f.text) });
+    say("connected over Bluetooth", "ok");
+    showWay();
+    // a change not checked yet (its unit didn't come back over Bluetooth before): checked now, once this talk has ended
+    const rec = D.loadRecord(store(), FW);
+    if (D.recordPending(rec)) { whenIdle().then(() => { if (io === ble) backCheck(rec); }); return; }
+    await connectNow();
+  }
+
+  // The Bluetooth way ended: the waits stopped, the connection closed, the USB client back.
+  function endBle() {
+    const io = ble;
+    ble = null; bleFollow = false;
+    client = usbClient;
+    if (io) { io.stop(); io.release(); }
+    showWay();
+  }
+  function showWay() {
+    $("linkWay").textContent = ble ? "connected over bluetooth" : "connected over usb";
+    refreshButtons();
+  }
+  function whenIdle() { return new Promise((resolve) => { const look = () => (running ? setTimeout(look, 100) : resolve()); look(); }); }
+
+  // The unit's side ended the connection. A talk under way finds out by itself (no answer), and a restart is followed;
+  // once the page is idle with the connection still down and no restart followed, it says so and shows connect again.
+  function bleDropped(io) {
+    whenIdle().then(() => {
+      if (io !== ble || bleFollow || io.connected) return;
+      forgetUnit();
+      setMoment("connect");
+      endBle();
+      render();
+      $("connectSay").textContent = BLE_WORDS.gone;
+    });
+  }
+
+  // ble.mjs's letGo: the client closed the connection on the answer that says the unit restarts. The page stays: the
+  // record kept as over USB, the "restarting" state shown, and once this talk has ended, backCheck connects again.
+  function bleLetGo(io, why) {
+    if (io !== ble) return;
+    keepRecord(why);
+    if (why === "power") {
+      // switched off and on by hand: the page waits for look again. A connection made now would find the unit still
+      // asking to be switched off and on, and let go again, every few seconds.
+      bleFollow = false;
+      setMoment("back", true);
+      $("backWords").textContent = BLE_WORDS.power;
+      $("backSay").textContent = "";
+      card("restarting", "", "", 1, 1);
+      refreshButtons();
+      return;
+    }
+    if (bleFollow) return;               // a return under way (bleReachAgain) connects again by itself
+    bleFollow = true;
+    setMoment("back", true);
+    $("backWords").textContent = BLE_WORDS.waiting;
+    $("backSay").textContent = "";
+    card("restarting", "", "", 1, 1);
+    refreshButtons();
+    whenIdle().then(() => {
+      if (io !== ble) return;
+      const rec = D.loadRecord(store(), FW);
+      backCheck(D.recordPending(rec) ? rec : null);
+    });
+  }
+
+  // backCheck's way back over Bluetooth: a switch off and on by hand is given longer than a restart.
+  async function bleBack(io, rec) {
+    bleFollow = true;
+    refreshButtons();
+    try { return await bleReachAgain(io, client, { connected: io.connected, limitMs: rec && rec.phase === "not finished" ? BLE_POWER_LIMIT_MS : B.RECONNECT_LIMIT_MS }); }
+    finally { if (io === ble) bleFollow = false; }
+  }
+
+  // Back over Bluetooth: unless the io is connected already, BLE_DOWN_MS for the unit to go down, then the same unit
+  // connected again (ble.mjs's reconnect: a try every 1.5 s up to limitMs, never a second pick), then hello. A hello that
+  // answers "restarting" has made the client let go again; a hello lost, or a first "no door", may be a start not yet
+  // done: wait and connect again, BLE_ROUNDS times at most. Answers as reachDoorAgain does: { kind, hello, status, tries }.
+  async function bleReachAgain(io, c, options = {}) {
+    const downMs = options.downMs ?? BLE_DOWN_MS, limitMs = options.limitMs ?? B.RECONNECT_LIMIT_MS;
+    let connected = !!options.connected, tries = 0, noDoor = 0;
+    for (let round = 0; round < BLE_ROUNDS; round++) {
+      if (!connected) {
+        await io.sleep(downMs);
+        if (io.stopped()) return { kind: "stopped", tries };
+        try { await io.reconnect({ everyMs: B.RECONNECT_EVERY_MS, limitMs }); }
+        catch (e) { return { kind: io.stopped() ? "stopped" : "no unit", tries, error: e.message }; }
+        if (io.stopped()) { io.release(); return { kind: "stopped", tries }; }
+      }
+      connected = false;
+      tries++;
+      c.resume();
+      let r;
+      try { r = await c.connect(); }
+      catch (e) { if (!(e instanceof D.DoorError) || e.kind === "stopped") throw e; r = { kind: "error", error: e.message }; }
+      if (r.kind === "door") return Object.assign(r, { tries });
+      if (r.kind === "no door" && ++noDoor >= 2) return Object.assign(r, { tries });
+      if (r.kind !== "restarting") io.release();      // and connected again in the next round
+    }
+    return { kind: "no unit", tries };
+  }
+
+  // The unit didn't come back over Bluetooth (or the owner stopped): the way ends, connect is shown again, and the record
+  // stays in the browser's storage for the next connect.
+  function bleNotBack(r) {
+    endBle();
+    forgetUnit();
+    setMoment("connect");
+    render();
+    $("connectSay").textContent = r.kind === "no door" ? BLE_WORDS.noDoorBack : r.kind === "stopped" ? "Stopped." : BLE_WORDS.notBack;
   }
 
   // ---------- the files the install's script loaded: the listing and the page's own base.pack ----------
@@ -1600,7 +1775,7 @@
   function wordsOf(e) {
     if (!(e instanceof D.DoorError)) return "Something went wrong: " + (e && e.message ? e.message : e);
     switch (e.kind) {
-      case "silent": return "Your OP-1 stopped answering. Check the cable, and that it's playing as usual (not in disk mode), then hit connect.";
+      case "silent": return ble ? BLE_WORDS.silent : "Your OP-1 stopped answering. Check the cable, and that it's playing as usual (not in disk mode), then hit connect.";
       case "asking": return "Your OP-1 is asking something on its screen. Answer it there first (T2 for no).";
       case "applying": return "Your OP-1 is changing its packs. Nothing else can happen until it has restarted.";
       case "restarting": return "Your OP-1 is restarting.";
@@ -1610,17 +1785,28 @@
   }
 
   async function connectNow() {
-    $("connectSay").textContent = "Looking for your OP-1…";
-    await midiAccess();
-    if (!takePorts()) {
-      setMoment("connect");
-      $("connectSay").textContent = "No OP-1 here. Is it switched on and plugged in? In disk mode it shows up as a drive, not as MIDI, so leave disk mode first. A music program can hold the port too, so close it and try again.";
-      return;
+    if (ble) {
+      // over Bluetooth (bleConnect): the connection is up already
+      if (!ble.connected) { setMoment("connect"); $("connectSay").textContent = BLE_WORDS.gone; return; }
+    } else {
+      $("connectSay").textContent = "Looking for your OP-1…";
+      await midiAccess();
+      if (!takePorts()) {
+        setMoment("connect");
+        $("connectSay").textContent = "No OP-1 here. Is it switched on and plugged in? In disk mode it shows up as a drive, not as MIDI, so leave disk mode first. A music program can hold the port too, so close it and try again.";
+        return;
+      }
     }
     if (window.openFieldUnitConnected) window.openFieldUnitConnected();
     stopFlag = false;
     client.resume();
     const r = await client.connect();
+    if (ble && (r.kind === "no unit" || r.kind === "no door")) {
+      say(r.kind === "no door" ? "an OP-1 answered over Bluetooth, and no door of open-field that speaks Bluetooth" : "nothing answered over Bluetooth", "warn");
+      setMoment("connect");
+      $("connectSay").textContent = r.kind === "no door" ? BLE_WORDS.noDoor : BLE_WORDS.noUnit;
+      return;
+    }
     if (r.kind === "no unit") { setMoment("connect"); $("connectSay").textContent = "The port is there but nothing answers. Switch your OP-1 off and on, then hit connect again."; return; }
     if (r.kind === "no door") { setMoment("found"); say("an OP-1 answered, and no door of open-field"); return; }
     $("otherInstall").classList.add("hidden");
@@ -1668,7 +1854,7 @@
 
   $("connect").addEventListener("click", () => guarded(connectNow));
   $("tryAgain").addEventListener("click", () => guarded(connectNow));
-  $("disconnect").addEventListener("click", () => { stopFlag = true; releasePorts(); dropAccess(); forgetUnit(); setMoment("connect"); render(); });
+  $("disconnect").addEventListener("click", () => { stopFlag = true; endBle(); releasePorts(); dropAccess(); forgetUnit(); setMoment("connect"); render(); });
 
   // One talk with the unit at a time; at its end, whatever came of it, the ports are closed again.
   async function guarded(fn) {
@@ -2190,7 +2376,9 @@
   }
 
   function refreshButtons() {
-    $("connect").disabled = running;
+    // one way at a time: neither connect while a talk runs or a Bluetooth connection is up
+    $("connect").disabled = running || !!ble;
+    $("connectBle").disabled = running || !!ble;
     $("tryAgain").disabled = running;
     if (resolved) $("send").disabled = running || !P.planWaits(resolved) || resolved.problems.length > 0;
     logsLink();
@@ -2216,7 +2404,8 @@
     logsLink();
   }
   function logsStopWords(e) {
-    if (!output || !(e instanceof D.DoorError)) return !output ? "not saved: your OP-1 went away" : "not saved";
+    const gone = ble ? !ble.connected : !output;
+    if (gone || !(e instanceof D.DoorError)) return gone ? "not saved: your OP-1 went away" : "not saved";
     switch (e.kind) {
       case "gone": case "silent": return "not saved: your OP-1 went away";
       case "name": case "unreadable": case "status": return "not saved: your OP-1 refused";
@@ -2241,8 +2430,11 @@
     if (!client.canLogs()) return;
     logsSay("saving logs…");
     try {
-      await midiAccess();
-      if (!takePorts()) throw new D.DoorError("gone", "Your OP-1 isn't on USB any more.");
+      if (ble) { if (!ble.connected) throw new D.DoorError("gone", "Your OP-1 isn't connected over Bluetooth any more."); }
+      else {
+        await midiAccess();
+        if (!takePorts()) throw new D.DoorError("gone", "Your OP-1 isn't on USB any more.");
+      }
       stopFlag = false;
       const got = await client.collectLogs({ onFile: (i, n) => logsSay("saving logs " + i + " of " + n) });
       if (!got.files.length) { logsSay("no logs on your OP-1", 6000); return; }
@@ -2295,9 +2487,12 @@
     if (!resolved || resolved.problems.length) return;
     const plan = resolved.plan;
     cancelAsked = false;
-    // the ports, closed since connect, taken again for this change
-    await midiAccess();
-    if (!takePorts()) throw new D.DoorError("gone", "Your OP-1 isn't on USB any more. Plug it in and hit connect.");
+    // the ports, closed since connect, taken again for this change (over Bluetooth the connection stayed up)
+    if (ble) { if (!ble.connected) throw new D.DoorError("gone", "Your OP-1 isn't connected over Bluetooth any more. Hit connect over Bluetooth."); }
+    else {
+      await midiAccess();
+      if (!takePorts()) throw new D.DoorError("gone", "Your OP-1 isn't on USB any more. Plug it in and hit connect.");
+    }
     stopFlag = false;
     setMoment("asks");
     strip(1);
@@ -2336,7 +2531,8 @@
     } catch (e) { $("asksSay").textContent = ""; setMoment(momentFor()); $("barProblem").textContent = (e.message || e) + ". Nothing was sent."; return; }
     const out = await client.changePacks({ files: sent, remove: plan.remove, place: placeFiles, later }, {
       firmware: FW,
-      saveRecord: (r) => D.saveRecord(store(), FW, r),
+      // the way the change went is kept with it: a page reloaded before the check asks for Bluetooth again, not USB
+      saveRecord: (r) => { if (ble) r.way = "bluetooth"; else delete r.way; return D.saveRecord(store(), FW, r); },
       onStep: (stage, words) => { $("asksSay").textContent = words + "…"; if (stage === "commit") strip(3); },
       onFile: (name, x) => { $("asksSay").textContent = (x.phase === "check" ? "Your OP-1 checks " : "Sending ") + name + ", " + Math.floor((100 * (x.phase === "check" ? x.checked : x.received)) / Math.max(1, x.size)) + "%"; },
       onTape: (moving) => { if (moving) $("asksSay").textContent = "The tape is moving. Stop it on your OP-1 and the page goes on."; },
@@ -2362,7 +2558,7 @@
       },
       wantsCancel: () => cancelAsked,
     });
-    if (out.stage === "applied") { card("restarting", "", "", 1, 1); return; }      // the page has let go and is leaving for after.html
+    if (out.stage === "applied") { card("restarting", "", "", 1, 1); return; }      // the page has let go: over USB it leaves for after.html, over Bluetooth it stays (bleLetGo)
     say("the change: " + out.words, out.stage === "ended" || out.stage === "refused by the unit" ? "warn" : "");
     card("nothing changed", "", "", 0, 0, "#A2A4A6");
     $("asksHead").textContent = "nothing changed";
@@ -2394,22 +2590,30 @@
     box.classList.remove("hidden");
   }
 
+  // Over Bluetooth (bleLetGo, bleConnect) the page stayed through the restart: the same unit connected again
+  // (bleBack) instead of the USB ports taken, and rec may be null (a restart with no change of this page's).
   async function backCheck(rec) {
+    const viaBle = ble;
     setMoment("back", true);
-    $("backWords").textContent = rec.phase === "not finished" ? "Your OP-1 couldn't finish and asked to be switched off and on. It finishes the change as it starts. The page is looking for it." :
-      "The page is looking for it. Once its start screen has gone, the page checks every file it sent.";
+    $("backWords").textContent = rec && rec.phase === "not finished" ? "Your OP-1 couldn't finish and asked to be switched off and on. It finishes the change as it starts. The page is looking for it." :
+      viaBle ? (rec ? BLE_WORDS.waiting : BLE_WORDS.waitingNoRecord) : "The page is looking for it. Once its start screen has gone, the page checks every file it sent.";
     card("restarting", "", "", 1, 1);
-    try { await midiAccess(); }
-    catch (e) { $("backSay").textContent = e.message + " Then press look again."; return; }
+    if (!viaBle) {
+      try { await midiAccess(); }
+      catch (e) { $("backSay").textContent = e.message + " Then press look again."; return; }
+    }
     stopFlag = false; leaving = false;
     await guarded(async () => {
-      const r = await D.reachDoorAgain(client, { takePorts, setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h), onSlow: () => { $("backSay").textContent = D.QUIT_BROWSER_WORDS; } });
+      const r = viaBle ? await bleBack(viaBle, rec) :
+        await D.reachDoorAgain(client, { takePorts, setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h), onSlow: () => { $("backSay").textContent = D.QUIT_BROWSER_WORDS; } });
       if (r.kind === "restarting" || leaving) return;
       if ((r.kind === "door" || r.kind === "no door") && window.openFieldUnitConnected) window.openFieldUnitConnected();
       if (r.kind !== "door") {
+        if (viaBle) { bleNotBack(r); return; }
         $("backSay").textContent = r.kind === "no door" ? "Your OP-1 answers, but open-field doesn't. The base didn't start. Look at its start screen." : r.kind === "stopped" ? "Stopped. Press look again." : D.QUIT_BROWSER_WORDS;
         return;
       }
+      if (!rec) { await connectNow(); return; }       // over Bluetooth, nothing of this page's to check: connect as usual
       $("backSay").textContent = "Your OP-1 is back. Checking what's on it…";
       const c = await client.checkAfterRestart(rec, { onHash: (name) => { $("backSay").textContent = "Reading " + name + " on your OP-1…"; } });
       if (c.restarting || leaving) return;
@@ -2454,7 +2658,15 @@
   const begin = (f) => {
     takeFiles(f);
     const rec = D.loadRecord(store(), FW);
-    if (D.recordPending(rec)) backCheck(rec);
+    if (!D.recordPending(rec)) return;
+    if (rec.way === "bluetooth" && bleHere && !ble) {
+      // the change went over Bluetooth: the browser forgot the unit with the reload, and only a press may pick it again
+      // (bleConnect then checks the record)
+      setMoment("connect");
+      $("connectSay").textContent = BLE_WORDS.reloaded;
+      return;
+    }
+    backCheck(rec);
   };
   if (window.openFieldFiles) begin(window.openFieldFiles);
   else window.addEventListener("open-field-files", (e) => begin(e.detail), { once: true });

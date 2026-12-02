@@ -16,7 +16,8 @@
 // It never sends a control change or a note, and never a message that begins F0 00 20 76: that prefix is the unit
 // maker's own service, which this page leaves alone. The check refuses such a message before anything else.
 // The pace: one message, its answer, then the next; never a second message before the answer to the first has come or
-// two seconds have passed.
+// two seconds have passed. One exception, over Bluetooth only (the protocol's section 18.4): while a file is sent, up to
+// the window's count of data messages may wait for their answers at once; the window is 1 over USB.
 
 export const PAGE_PROTOCOL = 3;                     // the door's protocol this page speaks: 3, the one that can apply
 // hello's one byte the page sends: 05 asks a door of build 9 or later for protocol 3's 68 bytes, the tail of 8 (the
@@ -25,6 +26,11 @@ export const PAGE_PROTOCOL = 3;                     // the door's protocol this 
 // their 68, build 2 its 60, build 1 always its 44), so 05 is safe with each of them; only an answer of 84 bytes says the
 // door can place a file in a pack's folder.
 export const HELLO_TAIL = 5;
+// Over Bluetooth (an io with way "bluetooth") the page sends 06 instead: a door of build 10 answers with 92 bytes, 05's
+// 84 and 8 more (section 18.3: the way, the most data messages in flight, the longest answer, the connection). Over USB
+// the page keeps sending 05, so nothing it sends there changes.
+export const HELLO_BLUETOOTH = 6;
+export const WINDOW_MOST = 16;                      // the page's own cap on data messages in flight, whatever the door and the io say
 export const PLACE_MOST = 33554432;                 // the largest file of a pack's folder the page sends (hello 05's field 76 in build 9)
 // The loader N1's numbers, taken when hello has no tail (44, 60 or 68 bytes): its generation, the most pack files, the room's bytes.
 export const N1_LOADER = Object.freeze({ loaderGeneration: 1, packsMost: 32, packRoom: 2031616 });
@@ -297,9 +303,12 @@ function text(bytes) {
 // hello's answer: 44 bytes (protocol 1), 60 (protocol 2), 68 (protocol 3), or 76 (protocol 3 and the loader's record,
 // door build 7 to hello 04): [68] the loader's generation, [69] 0, [70..71] the most pack files, [72..75] the room's
 // bytes. Without the tail the loader is taken to be N1 (N1_LOADER). 84 (door build 9 to hello 05): [76..79] the largest
-// file place takes, [80] the most bytes of a path, [81] the most parts, [82..83] 0; only then canPlace.
+// file place takes, [80] the most bytes of a path, [81] the most parts, [82..83] 0; only then canPlace. 92 (door build
+// 10 to hello 06, section 18.3): 84's and [84] the way the hello came (0 USB, 1 Bluetooth), [85] the most data messages
+// in flight on that way, [86..87] the longest answer on that way on the wire (0: section 2.4's), [88] the Bluetooth
+// connection's number, [89..91] 0.
 export function parseHello(p) {
-  if (![44, 60, 68, 76, 84].includes(p.length)) throw new DoorError("protocol", "hello's answer holds " + p.length + " bytes, not 44, 60, 68, 76 or 84");
+  if (![44, 60, 68, 76, 84, 92].includes(p.length)) throw new DoorError("protocol", "hello's answer holds " + p.length + " bytes, not 44, 60, 68, 76, 84 or 92");
   if (p.length === 60 && p[0] < 2) throw new DoorError("protocol", "hello's answer holds 60 bytes but says protocol " + p[0]);
   if (p.length >= 68 && p[0] < 3) throw new DoorError("protocol", "hello's answer holds " + p.length + " bytes but says protocol " + p[0]);
   const h = {
@@ -310,8 +319,9 @@ export function parseHello(p) {
   if (p.length >= 68) Object.assign(h, { maxRemovals: p[60], removalsNoted: p[61], restartMs: rd16(p, 62), startFound: p[64], applyOutcome: p[65] });
   if (p.length >= 76) Object.assign(h, { loaderSaid: true, loaderGeneration: p[68], packsMost: rd16(p, 70), packRoom: rd32(p, 72) });
   else Object.assign(h, { loaderSaid: false }, N1_LOADER);
-  h.canPlace = p.length === 84 && h.protocol >= 3;
-  if (p.length === 84) Object.assign(h, { placeMost: rd32(p, 76), pathMost: p[80], partsMost: p[81] });
+  h.canPlace = (p.length === 84 || p.length === 92) && h.protocol >= 3;
+  if (p.length >= 84) Object.assign(h, { placeMost: rd32(p, 76), pathMost: p[80], partsMost: p[81] });
+  if (p.length === 92) Object.assign(h, { waySaid: true, way: p[84], inFlight: p[85], answerMost: rd16(p, 86), connection: p[88] });
   return h;
 }
 
@@ -661,12 +671,14 @@ export class MessageQueue {
 
 // ---------- the client: one exchange at a time ----------
 // io = { send(bytes), next(timeoutMs) -> Promise<{data, at}|null>, now(), sleep(ms) -> Promise, stopped() -> bool, release(), letGo(why) }
+// An io over Bluetooth also says how it travels: way "bluetooth", maxMessage (the longest message one of its packets
+// carries) and inFlight (the most messages it lets wait for their answers at once). An io without way is USB's.
 // release() closes the MIDI input and output; the client calls it at once on an answer that says the unit restarts.
 // letGo(why) then drops the page's MIDI access and leaves for after.html, which holds no MIDI (letGoOfMidi below), so
 // that the browser keeps nothing of the unit while it goes away and comes back. why is "restart", or "power" when the
 // unit asks to be switched off and on.
 
-const DEFAULT_LIMITS = Object.freeze({ maxMessage: MAX_BEFORE_HELLO, maxOther: MAX_BEFORE_HELLO, slice: 16384, listEntries: 8, packsMost: N1_LOADER.packsMost, packRoom: N1_LOADER.packRoom });
+const DEFAULT_LIMITS = Object.freeze({ maxMessage: MAX_BEFORE_HELLO, maxOther: MAX_BEFORE_HELLO, slice: 16384, listEntries: 8, packsMost: N1_LOADER.packsMost, packRoom: N1_LOADER.packRoom, window: 1 });
 
 export class DoorClient {
   constructor(io, options = {}) {
@@ -693,8 +705,11 @@ export class DoorClient {
 
   statusForm() { return payloads.status(this.protocol); }
   context() { return { maxMessage: this.limits.maxMessage, maxOther: this.limits.maxOther, protocol: this.protocol, place: this.canPlace() }; }
-  // whether the door places files in a pack's folder: it answered hello 05 with 84 bytes (build 9), and speaks protocol 3
+  // whether the door places files in a pack's folder: it answered hello 05 with 84 bytes (build 9) or 06 with 92 (build
+  // 10), and speaks protocol 3
   canPlace() { return this.protocol >= 3 && !!this.hello && this.hello.canPlace === true; }
+  // whether the io travels over Bluetooth (section 18); an io that does not say is USB's
+  bluetooth() { return !!this.io && this.io.way === "bluetooth"; }
 
   fault(text) {
     const f = { at: this.io.now(), text };
@@ -730,10 +745,12 @@ export class DoorClient {
     try { this.io.letGo(why); } catch (e) { this.fault("letting go of MIDI: " + (e && e.message ? e.message : e)); }
   }
 
-  // The only place that hands bytes to io.send: the pace first, then the check.
-  async send(bytes, waitsForAnswer) {
+  // The only place that hands bytes to io.send: the pace first, then the check. inFlight: a data message sent among
+  // pieces in flight (sendPieces, a window above 1), which the window holds instead of the pace.
+  async send(bytes, waitsForAnswer, inFlight = false) {
     if (this.restarting) throw new DoorError("restarting", "the unit is restarting: nothing is sent until it is back");
-    if (this.lastSend && !this.lastSend.answered) {
+    const held = inFlight && bytes[4] === CMD.data && this.limits.window > 1;
+    if (!held && this.lastSend && !this.lastSend.answered) {
       const since = this.io.now() - this.lastSend.at;
       if (since < this.waitMs) await this.io.sleep(Math.ceil(this.waitMs - since) + 1);
     }
@@ -832,8 +849,22 @@ export class DoorClient {
     return a;
   }
 
+  // The door's limits from its hello, held to the page's own and to the io's: an io that says its longest message (one
+  // Bluetooth packet's, section 18.2) holds every message to it, the piece shrinking with it (210 at the door's 252, 200
+  // at 241). The window: hello 06's field 85 and the io's inFlight, the smaller; 1 when either is missing or on USB.
+  // The piece for the next data message: the door's, held to what the io carries now. A Bluetooth io finds a smaller
+  // packet when the browser refuses a long one (ble.mjs), possibly in the middle of a file; on USB this is the piece.
+  pieceNow() {
+    let piece = this.limits.piece;
+    const ioMost = this.io && Number.isInteger(this.io.maxMessage) && this.io.maxMessage > 0 ? this.io.maxMessage : Infinity;
+    const most = Math.min(this.limits.maxMessage, ioMost);
+    while (piece > 1 && messageLength(4 + piece) > most) piece--;
+    return piece;
+  }
+
   applyLimits(h) {
-    const maxMessage = Math.max(MAX_BEFORE_HELLO, Math.min(h.maxMessage, PAGE_MAX_MESSAGE));
+    const ioMost = this.io && Number.isInteger(this.io.maxMessage) && this.io.maxMessage > 0 ? this.io.maxMessage : PAGE_MAX_MESSAGE;
+    const maxMessage = Math.min(Math.max(MAX_BEFORE_HELLO, Math.min(h.maxMessage, PAGE_MAX_MESSAGE)), ioMost);
     this.limits = { maxMessage, maxOther: Math.min(h.maxOther, maxMessage), slice: h.slice, listEntries: h.listEntries || 8 };
     this.protocol = h.protocol >= 3 && h.maxRemovals !== undefined ? 3 : h.protocol >= 2 && h.piece !== undefined ? 2 : 1;
     if (h.piece !== undefined) {
@@ -846,13 +877,15 @@ export class DoorClient {
     Object.assign(this.limits, { packsMost: h.packsMost ?? N1_LOADER.packsMost, packRoom: h.packRoom ?? N1_LOADER.packRoom });
     // what place takes (hello 05's 84 bytes): the largest file, never more than the page's own cap
     if (h.canPlace) this.limits.placeMost = Math.min(h.placeMost, PLACE_MOST);
+    const ioFlight = this.io ? this.io.inFlight : undefined;
+    this.limits.window = this.bluetooth() && Number.isInteger(h.inFlight) && h.inFlight >= 1 && Number.isInteger(ioFlight) && ioFlight >= 1 ? Math.min(h.inFlight, ioFlight, WINDOW_MOST) : 1;
   }
 
   // hello: { status, hello } or { restarting: true }.
   async sayHello() {
     this.limits = Object.assign({}, DEFAULT_LIMITS);
     this.protocol = 1;
-    const r = await this.request(CMD.hello, payloads.hello());
+    const r = await this.request(CMD.hello, payloads.hello(this.bluetooth() ? HELLO_BLUETOOTH : HELLO_TAIL));
     if (r.answer.status === STATUS.restarting) return { restarting: true };
     const a = this.expect(r, CMD.hello, [STATUS.done, STATUS.asking, STATUS.cancelled, STATUS.applying]);
     const h = parseHello(a.payload);
@@ -1110,9 +1143,19 @@ export class DoorClient {
         onStep({ phase, received, checked, size });
         continue;
       }
+      if (phase === "data" && this.limits.window > 1) {
+        // Bluetooth's pieces in flight (section 18.4); with a window of 1 the branch below, one message at a time
+        const o = await this.sendPieces({ name, data, size, received, checked, onStep, tapeWait, tapeOff, wantsStop });
+        if (o.stop) return this.stopTransfer(res, "stopped from the page");
+        if (o.restarting) return this.fileEnd(res, "restarting", "your OP-1 is restarting");
+        if (o.end) return this.fileEnd(res, o.end, o.words);
+        phase = o.phase; received = o.received;
+        if (o.checked !== undefined) checked = o.checked;
+        continue;
+      }
       if (phase === "data") {
         if (received >= size) { phase = "close"; continue; }
-        const piece = data.subarray(received, Math.min(size, received + this.limits.piece));
+        const piece = data.subarray(received, Math.min(size, received + this.pieceNow()));
         const r = await this.xfer(CMD.data, payloads.data(received, piece));
         if (r.restarting) return this.fileEnd(res, "restarting", "your OP-1 is restarting");
         if (r.lost) {
@@ -1178,6 +1221,90 @@ export class DoorClient {
         if (a.status === STATUS.outOfOrder) { phase = "begin"; received = 0; continue; }
         return this.fileEnd(res, "failed", "end answered " + statusWords(a.status));
       }
+    }
+  }
+
+  // sendFile's data phase with a window above 1 (section 18.4): up to the window's count of data messages before their
+  // answers, each at the offset after the piece before it, each through send() and its check, each with its own number;
+  // the answers taken by number, in the order the door gives them. The link keeps the order, so an answer settles every
+  // piece sent before it. A piece dropped (after status 5 or 12) still counts in the window until its answer, or a later
+  // one, has come; its answer is ignored. While the tape moves, one piece at a time. Every other message of the transfer
+  // stays one at a time (sendFile's loop). Returns { phase, received, checked? } for that loop, or { end, words },
+  // { restarting }, { stop }.
+  async sendPieces(f) {
+    const { name, data, size, checked, onStep, tapeWait, tapeOff, wantsStop } = f;
+    const window = this.limits.window;
+    const flight = [];                 // the pieces sent and not settled, oldest first: { number, offset, end, at, live }
+    let received = f.received, next = received, tapeHeld = false;
+    const dropAll = () => { for (const p of flight) p.live = false; next = received; };
+    for (;;) {
+      if (received >= size) return { phase: "close", received };
+      if (this.io.stopped() || wantsStop()) return { stop: true };
+      if (!flight.length) next = received;
+      if (next < size && flight.length < (tapeHeld ? 1 : window)) {
+        const piece = data.subarray(next, Math.min(size, next + this.pieceNow()));
+        const number = this.takeNumber();
+        const at = await this.send(buildMessage(CMD.data, number, payloads.data(next, piece)), true, true);
+        flight.push({ number, offset: next, end: next + piece.length, at, live: true });
+        next += piece.length;
+        continue;
+      }
+      // the oldest piece's answer, at most two seconds after it was sent (what is already in hand is read first)
+      const item = await this.io.next(Math.max(0, flight[0].at + this.waitMs - this.io.now()));
+      if (!item) {
+        // no answer within 2 s: section 12.10's look (status 02, as xfer), and on from the transfer's block
+        this.counts.lostAnswers++;
+        this.fault("no answer to data (number " + flight[0].number + ") within " + this.waitMs / 1000 + " s");
+        flight.length = 0;
+        const st = await this.statusCheck(0);
+        if (st.answer.status === STATUS.restarting) return { restarting: true };
+        if (st.answer.error) throw new DoorError("protocol", st.answer.error);
+        const s = parseStatus(st.answer.payload);
+        if (s.xState === undefined) throw new DoorError("protocol", "status answered without the transfer's block");
+        if (s.xState === 4 && s.xName === name) { received = s.xReceived; continue; }
+        if (s.xState === 5 && s.xName === name) return { phase: "check", received, checked: s.xChecked };
+        return { phase: "begin", received: 0 };
+      }
+      const a = parseAnswer(item.data);
+      if (!a) continue;
+      const k = a.command === CMD.data ? flight.findIndex((p) => p.number === a.number) : -1;
+      if (k < 0) {
+        this.counts.lateIgnored++;
+        if (a.error) this.fault("a message of the door's that could not be read: " + a.error);
+        continue;
+      }
+      const p = flight[k];
+      flight.splice(0, k + 1);         // this piece, and every piece sent before it, settled
+      if (!flight.length && this.lastSend) this.lastSend.answered = true;
+      if (!p.live) { this.counts.lateIgnored++; continue; }   // a dropped piece's answer
+      this.counts.answered++;
+      this.noteAnswer(CMD.data, a);
+      if (a.status === STATUS.restarting) return { restarting: true };
+      if (a.error) throw new DoorError("protocol", a.error);
+      if (a.status === STATUS.tapeMoves) {
+        // the tape moves: every piece in flight dropped, the one at received again about once a second, alone
+        if (a.payload.length === 12) { const r = parseData(a.payload).received; if (r <= size) received = r; }
+        dropAll();
+        tapeHeld = true;
+        await tapeWait();
+        continue;
+      }
+      tapeOff();
+      tapeHeld = false;
+      if (a.status === STATUS.folderNotReady) return { end: "removed", words: "your OP-1 was being switched off" };
+      if (a.status === STATUS.done) {
+        const d = parseData(a.payload);
+        if (d.received <= received || d.received > size) throw new DoorError("protocol", name + ": data answered received " + d.received + " after " + received);
+        received = d.received;
+        // the pieces still in flight follow on from where the unit now stands, or they are dropped
+        if (flight.length ? flight[0].offset !== received : next !== received) dropAll();
+        onStep({ phase: "data", received, checked, size });
+        continue;
+      }
+      if (a.status === STATUS.outOfOrder && a.payload.length === 12) { received = parseData(a.payload).received; dropAll(); continue; }
+      if (a.status === STATUS.outOfOrder) return { phase: "begin", received: 0 };
+      if (a.status === STATUS.noRoom) return { end: "removed", words: "a write on your OP-1 failed" };
+      return { end: "failed", words: "data answered " + statusWords(a.status) };
     }
   }
 
@@ -1538,8 +1665,10 @@ export class DoorClient {
     return p;
   }
 
-  // One log file whole, byte for byte, in pieces of 2,048 bytes, to the size its first piece answered. A file that
-  // ends sooner on the unit (no bytes before that size) is kept as far as it was read, and the client says so.
+  // One log file whole, byte for byte, in pieces of 2,048 bytes, to the size its first piece answered. A door may give
+  // fewer bytes than asked (over Bluetooth, section 18.2): the next piece is asked from where the last one stopped. Each
+  // piece brings at least one byte (none ends the read) and never more than the file has left, so the reads end. A file
+  // that ends sooner on the unit (no bytes before that size) is kept as far as it was read, and the client says so.
   async readLog(name, onProgress = () => {}) {
     const first = await this.readLogPiece(name, 0, LOG_PIECE);
     const size = first.size;
@@ -1547,10 +1676,9 @@ export class DoorClient {
     if (first.bytes.length > size) throw new DoorError("protocol", "logread of " + name + ": " + first.bytes.length + " bytes of a file of " + size);
     const data = new Uint8Array(size);
     data.set(first.bytes, 0);
-    let got = first.bytes.length, pieces = 1;
+    let got = first.bytes.length;
     onProgress({ name, size, got });
     while (got < size) {
-      if (++pieces > Math.ceil(size / LOG_PIECE) + 4) throw new DoorError("protocol", "logread of " + name + ": more pieces than the file can hold");
       const p = await this.readLogPiece(name, got, Math.min(LOG_PIECE, size - got));
       if (!p.bytes.length) break;
       data.set(p.bytes, got);
