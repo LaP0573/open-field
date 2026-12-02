@@ -7,19 +7,13 @@
   ],
   "description": "Drawbar organ with four generator models, percussion, drive and a rotating stereo cabinet.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
-  "commit": "083486c8f7fdd142f93a2533e81e22a297b7f0d7",
+  "follow": "stable",
   "path": "packs/organ.pack",
-  "sha256": "4db08b447cb5175d7d5efef4d147fed7a22d154e77817729e5336da5fa874ec6",
-  "bytes": 161898,
   "version": 7,
   "firmware": "1.7.3",
-  "places": 0,
   "needs": [],
-  "level": 10,
   "folders": [],
   "picture": {
-    "path": "thumbs/organ.png",
-    "sha256": "bbeb3581424d681313a07ca728dce20400068bf666689064924d4eee15bab109",
-    "bytes": 22794
+    "path": "thumbs/organ.png"
   }
 }

@@ -7,19 +7,13 @@
   ],
   "description": "Stereo compressor with adjustable threshold, compression, timing and wet/dry mix.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
-  "commit": "083486c8f7fdd142f93a2533e81e22a297b7f0d7",
+  "follow": "stable",
   "path": "packs/squash.pack",
-  "sha256": "ffafe18bb4aeae63cdc834ca9ab441d459081ed2f3c4795789a4b71b4bdcedc8",
-  "bytes": 59243,
-  "version": 5,
+  "version": 9,
   "firmware": "1.7.3",
-  "places": 0,
   "needs": [],
-  "level": 10,
   "folders": [],
   "picture": {
-    "path": "thumbs/squash.png",
-    "sha256": "20c48d67028831b02a5fe81204a15fc12802decac8cac0a0c3ec9af7b8ec8324",
-    "bytes": 16530
+    "path": "thumbs/squash.png"
   }
 }

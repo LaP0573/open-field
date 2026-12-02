@@ -7,19 +7,13 @@
   ],
   "description": "Stereo delay with Table timing, tempo sync, repeats, stereo spin and input level.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
-  "commit": "083486c8f7fdd142f93a2533e81e22a297b7f0d7",
+  "follow": "stable",
   "path": "packs/pong.pack",
-  "sha256": "a902f79bb6aed1f4c705f17961cc847bf89ba62154ec7d439c2071ba5bc2b31a",
-  "bytes": 703470,
-  "version": 10,
+  "version": 18,
   "firmware": "1.7.3",
-  "places": 0,
   "needs": [],
-  "level": 10,
   "folders": [],
   "picture": {
-    "path": "thumbs/pong.png",
-    "sha256": "df71cb39ce72ef49940a4dea2c891a5ce51c8394345c33e931793d4661c08b41",
-    "bytes": 19609
+    "path": "thumbs/pong.png"
   }
 }
