@@ -26,6 +26,13 @@
 // engine's sounds are weighed by the limits above as before (500, 100 with the classic content, 20 left free); once a
 // pack holds the check, the base asks the check itself when it weighs the room, after the firmware's count was to be
 // had: 1 gives room to all of the engine's missing sounds, 0 none, and the lines say the check is a pack's.
+// R36: an engine pack taken off leaves its sounds' folder, which the hidden-folders unit (module/build_r36_hidden.cpp)
+// leaves out of the sound list while every sound in it is one the base wrote. For each engine whose folder the base made
+// and whose pack's version has all its sounds there, this unit keeps the record user/pf/.sounds-<engine>
+// (module/build_r36_hidden.h): each sound's size, CRC-32 and name as the base wrote it. Made or checked once a start, one
+// engine at a time, a step a frame: the record read (it holds the pack's version: nothing more), then each of the pack's
+// sounds held to its file (a file that is not the text the base writes for it has no line), then the record written whole
+// through the folders unit. The record's steps write no sound, and the store keeps its format.
 // What base 29's unit said follows and holds.
 //
 // Step R6, the base pack of level 9: synth engines (OS 1.7.0+0). A unit of its own, new at R6.
@@ -79,10 +86,12 @@
 // module links no runtime) and nothing is multiplied in 64 bits. With no engine pack and no sound naming one, nothing of
 // this unit runs on the audio thread, and the frame tests one word. Compiled for the PC as it is, with OP1F_HOST
 // defined: the stand-ins come in through a header of the PC's own (base 48: tools/tests/host/mock_engines_r6d.h, for
-// the room of the engines' sounds, tools/tests/test_engines_room.py; the unit's other tests this tree does not hold).
+// the room of the engines' sounds, tools/tests/test_engines_room.py; base 53: the record of the sounds it wrote, with
+// module/build_r36_hidden.cpp, tools/tests/test_engines_hidden.py; the unit's other tests this tree does not hold).
 
 #include "build_r6d_base.h"                             // R6d: level 9's names, and level 10's
 #include "build_r17_sample.h"                           // base 48: op1f_sample_crc8, the CRC-32 of eight bytes as the base's table holds a site's
+#include "build_r36_hidden.h"                           // R36: the records of the sounds the base wrote, and what the hidden-folders unit asks
 #ifdef __GNUC__
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"     // the gate's half for the power popup: this unit is handed no frame to see it by
@@ -359,6 +368,7 @@ struct Candidate { const Op1fEngine* table; u32 slot, ask; };
 static Candidate candidates[ENGINES];
 static u32 candidate_count;
 static u32 checked;                                    // the asks were looked through (once a start)
+static volatile u32 known;                             // R36: 1 once that first look ended, the engines registered or none
 enum { LIST_UNREAD = 1, LIST_NOT_OBJECT = 2, LIST_NOT_ARRAY = 3 };
 static u32 list_state;                                 // 0 when the engines were registered, else why not
 static u32 dsynth_id;                                  // dsynth's catalog id, as the catalog holds it
@@ -846,6 +856,11 @@ static u32 registered_named(const char* name) {
     return 0;
 }
 
+// R36: for the hidden-folders unit (module/build_r36_hidden.h), from any thread.
+extern "C" int op1f_engines_known() { return known ? 1 : 0; }
+
+extern "C" int op1f_engines_is_registered(const char* name) { return known && registered_named(name) ? 1 : 0; }
+
 static void wake() {
     op1f_engines_awake = 1;
     resting = 0;
@@ -1104,15 +1119,22 @@ static void add_row(void* list, u32 n, const void* dsynth) {
     STOCK_JSON_DESTROY(row);
 }
 
+// The first read of a start: the asks looked through and the engines registered, when the catalog holds a list.
+static void first_read(void* document) {
+    look_through();
+    if (candidate_count == 0) return;
+    if (kind(document) != (u32)KIND_OBJECT) list_state = LIST_NOT_OBJECT;
+    else if (kind(STOCK_JSON_MEMBER(document, KEY_LIST)) != (u32)KIND_ARRAY) list_state = LIST_NOT_ARRAY;
+    if (list_state) return;                                                         // no row in the list: no engine of ours either
+    enrol(STOCK_JSON_MEMBER(document, KEY_LIST));
+}
+
 extern "C" void op1f_engines_catalog_read(void* document) {
     if (!checked) {
         checked = 1;
-        look_through();
-        if (candidate_count == 0) return;
-        if (kind(document) != (u32)KIND_OBJECT) list_state = LIST_NOT_OBJECT;
-        else if (kind(STOCK_JSON_MEMBER(document, KEY_LIST)) != (u32)KIND_ARRAY) list_state = LIST_NOT_ARRAY;
-        if (list_state) return;                                                     // no row in the list: no engine of ours either
-        enrol(STOCK_JSON_MEMBER(document, KEY_LIST));
+        first_read(document);
+        BARRIER();                                                                  // R36: the engines registered before the word that says so
+        known = 1;
     }
     u32 n = op1f_engines_registered;
     if (n == 0 || kind(document) != (u32)KIND_OBJECT) return;
@@ -2104,28 +2126,37 @@ static u32 folder_path(char* out, const Engine* e, int slash) {
     return at;
 }
 
-// One sound written into its engine's folder, from its text with the base's member at the top when the text has none:
-// to the base's temporary file, then given its name, only when no file of that name is there. Answers 1 when it landed.
+// The text the base writes for one of an engine's sounds: the pack's own, or, when it has no member "op1f_engine", '{',
+// that member with the engine's name, and what followed the pack's '{', made in file_text. Its size into `bytes`. The
+// sound written and its record (R36) both take it from here, so that the record holds the CRC-32 of what is written.
+static const char* sound_text(const Engine* e, const Op1fSound* sound, u32* bytes) {
+    u32 member = 0;
+    sound_check(e, sound, &member);
+    const char* text = sound->text;
+    u32 n = sound->bytes;
+    if (!member) {                                                                  // '{' and what follows it, with the member between
+        u32 open = 0;
+        while (open < n && text[open] != '{') ++open;
+        u32 rest = open + 1u;
+        while (rest < n && (text[rest] == ' ' || text[rest] == '\t' || text[rest] == '\n' || text[rest] == '\r')) ++rest;
+        u32 at = put(file_text, 0, SOUND_ROOM, "{\"op1f_engine\": \"");
+        at = put(file_text, at, SOUND_ROOM, e->name);
+        at = put(file_text, at, SOUND_ROOM, rest < n && text[rest] == '}' ? "\"" : "\", ");
+        for (u32 k = rest; k < n && at + 1u < (u32)SOUND_ROOM; ++k) file_text[at++] = text[k];
+        text = file_text;
+        n = at;
+    }
+    *bytes = n;
+    return text;
+}
+
+// One sound written into its engine's folder, its text as sound_text makes it: to the base's temporary file, then given
+// its name, only when no file of that name is there. Answers 1 when it landed.
 static u32 temporary_made;
 
 static int write_sound(const Engine* e, const Op1fSound* sound, const char* path) {
-    u32 member = 0;
-    sound_check(e, sound, &member);
-    u32 at = 0;
-    const char* text = sound->text;
-    u32 bytes = sound->bytes;
-    if (!member) {                                                                  // '{' and what follows it, with the member between
-        u32 open = 0;
-        while (open < bytes && text[open] != '{') ++open;
-        u32 rest = open + 1u;
-        while (rest < bytes && (text[rest] == ' ' || text[rest] == '\t' || text[rest] == '\n' || text[rest] == '\r')) ++rest;
-        at = put(file_text, 0, SOUND_ROOM, "{\"op1f_engine\": \"");
-        at = put(file_text, at, SOUND_ROOM, e->name);
-        at = put(file_text, at, SOUND_ROOM, rest < bytes && text[rest] == '}' ? "\"" : "\", ");
-        for (u32 k = rest; k < bytes && at + 1u < (u32)SOUND_ROOM; ++k) file_text[at++] = text[k];
-        text = file_text;
-        bytes = at;
-    }
+    u32 bytes = 0;
+    const char* text = sound_text(e, sound, &bytes);
     if (!temporary_made) temporary_made = STOCK_MAKE_FOLDERS(TEMPORARY_FOLDER) != 0 ? 1u : 0u;   // the firmware's own, there on every unit; made if not
     int handle = STOCK_OPEN(TEMPORARY, WRITE_MODE);
     if (handle < 0) return 0;
@@ -2200,13 +2231,244 @@ static int weigh_room(u32 k, int there) {
     return 1;
 }
 
+// R36: the record of the sounds the base wrote into an engine's folder (module/build_r36_hidden.h), made or checked for
+// one engine at a time, a step a frame from sounds_frame: step 0 the record read, step 1 + i the pack's sound i held to
+// its file, then the record written whole. Its text is read and made in file_text, which no other step uses meanwhile.
+// A sound of the pack's has a line while its file holds the text this version writes, or still the one its line of an
+// earlier version holds (a file never written over). When the record is full, a line of one of the pack's sounds takes
+// the place of a sound the pack no longer holds; a line that still does not fit is dropped, and its file then counts as
+// the owner's: the folder stays in the sound list.
+enum {
+    RECORD_LINE_MOST = 9 + 1 + 8 + 1 + (OP1F_RECORD_NAME - 1) + 1,  // a size of nine digits at most, the CRC, a name, two spaces, the end
+    RECORD_MOST = 8 + 1 + OP1F_RECORD_LINES * RECORD_LINE_MOST,     // the version's line and every other at its longest
+    RECORD_TRIES = 3
+};
+static_assert((u32)TEXT_ROOM >= (u32)RECORD_MOST + 1u, "the buffer holds a record's text and its ending zero");
+static_assert((u32)OP1F_RECORD_NAME == (u32)SOUND_NAME, "a record's name holds a sound's");
+struct RecordLine { u32 size, crc; char name[OP1F_RECORD_NAME]; };
+static struct {
+    u32 engine;                                        // the engine's number + 1 whose record is being made; 0 for none
+    u32 step;
+    u32 failures;                                      // the write's, a refusal while the disk mode is open not counted
+    u32 count;                                         // the lines held
+    RecordLine line[OP1F_RECORD_LINES];
+} record;
+
+static void record_path(char* out, const Engine* e) {
+    u32 at = put(out, 0, PATH, OP1F_RECORD_PREFIX);
+    put(out, at, PATH, e->name);
+}
+
+// zlib's CRC-32 of `n` bytes.
+static u32 crc_of(const char* bytes, u32 n) { return op1f_crc32_add(0xffffffffu, (const unsigned char*)bytes, n) ^ 0xffffffffu; }
+
+// A number in lowercase hexadecimal, `least` digits at least (the store's versions have no leading zero, a CRC eight
+// digits); and in decimal, by divided().
+static u32 put_hex(char* out, u32 at, u32 room, u32 v, u32 least) {
+    u32 started = 0;
+    for (u32 d = 8u; d-- != 0u;) {
+        u32 x = (v >> (4u * d)) & 15u;
+        if (x == 0 && !started && d >= least) continue;
+        started = 1;
+        if (at + 1u < room) out[at++] = (char)(x < 10u ? '0' + x : 'a' + x - 10u);
+    }
+    out[at] = 0;
+    return at;
+}
+
+static u32 put_decimal(char* out, u32 at, u32 room, u32 v) {
+    char digits[10];
+    u32 d = 0;
+    do {
+        u32 q = divided(v, 10u);
+        digits[d++] = (char)('0' + (v - 10u * q));
+        v = q;
+    } while (v != 0 && d < 10u);
+    while (d != 0 && at + 1u < room) out[at++] = digits[--d];
+    out[at] = 0;
+    return at;
+}
+
+// A line copied field by field (the module links no runtime to copy a structure with).
+static void line_copy(RecordLine* to, const RecordLine* from) {
+    to->size = from->size;
+    to->crc = from->crc;
+    for (u32 c = 0; c < (u32)OP1F_RECORD_NAME; ++c) to->name[c] = from->name[c];
+}
+
+// The line at `i` taken out, the others kept in their order.
+static void record_remove(u32 i) {
+    for (; i + 1u < record.count; ++i) line_copy(&record.line[i], &record.line[i + 1u]);
+    --record.count;
+}
+
+static int sound_of_pack(const Engine* e, const char* name) {
+    for (u32 i = 0; i < e->table->sounds; ++i)
+        if (same_text(e->table->sound[i].name, name, SOUND_NAME)) return 1;
+    return 0;
+}
+
+// Room for a line of one of the pack's sounds: in a full record, the last line of a sound the pack no longer holds gives
+// its place, never a line of the pack's. 1 when there is room.
+static int record_room(const Engine* e) {
+    if (record.count < (u32)OP1F_RECORD_LINES) return 1;
+    for (u32 i = record.count; i-- != 0u;)
+        if (!sound_of_pack(e, record.line[i].name)) {
+            record_remove(i);
+            return 1;
+        }
+    return 0;
+}
+
+// A record that does not read whole: taken as none, no line held.
+static int record_none() {
+    record.count = 0;
+    return 0;
+}
+
+// The engine's record read into `record`, its first line into `version`: 1 when it reads whole, else 0 and no line held.
+static int record_read(const Engine* e, u32* version) {
+    record.count = 0;
+    char path[PATH];
+    record_path(path, e);
+    int size = STOCK_FILE_SIZE(path);
+    if (size <= 0 || size > (int)RECORD_MOST) return 0;
+    int handle = STOCK_OPEN(path, READ_MODE);
+    if (handle < 0) return 0;
+    int got = STOCK_READ(file_text, 1, (u32)size, handle);
+    STOCK_CLOSE(handle);
+    if (got != size) return 0;
+    file_text[size] = 0;                                                            // a zero inside stops every field below
+    u32 at = 0, d = 0, digits = 0;
+    *version = 0;
+    while (digits < 8u && hex_digit(file_text[at], &d)) *version = (*version << 4) | d, ++at, ++digits;
+    if (digits == 0 || file_text[at] != '\n') return 0;
+    ++at;
+    while (at < (u32)size) {
+        if (record.count == (u32)OP1F_RECORD_LINES) return record_none();          // more lines than a record holds
+        RecordLine* l = &record.line[record.count];
+        l->size = 0;
+        l->crc = 0;
+        for (digits = 0; digits < 9u && file_text[at] >= '0' && file_text[at] <= '9'; ++digits, ++at) l->size = 10u * l->size + (u32)(file_text[at] - '0');
+        if (digits == 0 || file_text[at] != ' ') return record_none();
+        ++at;
+        for (digits = 0; digits < 8u && hex_digit(file_text[at], &d); ++digits, ++at) l->crc = (l->crc << 4) | d;
+        if (digits != 8u || file_text[at] != ' ') return record_none();
+        ++at;
+        u32 len = 0;
+        while (len < (u32)OP1F_RECORD_NAME && file_text[at + len] && file_text[at + len] != '\n') ++len;
+        if (len == 0 || len == (u32)OP1F_RECORD_NAME || file_text[at + len] != '\n') return record_none();
+        for (u32 c = 0; c < (u32)OP1F_RECORD_NAME; ++c) l->name[c] = c < len ? file_text[at + c] : 0;
+        if (!plain_name(l->name, OP1F_RECORD_NAME)) return record_none();
+        at += len + 1u;
+        ++record.count;
+    }
+    return 1;
+}
+
+static void record_begin(u32 k) {
+    record.engine = k + 1u;
+    record.step = 0;
+    record.failures = 0;
+    record.count = 0;
+}
+
+static void record_end(u32 k) {
+    settled[k] = 1;                                                                 // nothing more of this engine's sounds this start
+    record.engine = 0;
+}
+
+// One step of the record being made; at most one file opened. The steps write no sound and leave the store as it is.
+static void record_step() {
+    u32 k = record.engine - 1u;
+    const Engine* e = &engines[k];
+    if (record.step == 0) {
+        u32 version = 0;
+        int whole = record_read(e, &version);
+        if (whole && version == e->version) {                                       // made at this version: nothing more this start
+            record_end(k);
+            return;
+        }
+        record.step = 1;                                                            // every line kept: those of the pack's sounds are settled at their steps
+        return;
+    }
+    if (record.step <= e->table->sounds) {                                          // a line where the file holds what the base wrote for the sound
+        const Op1fSound* sound = &e->table->sound[record.step - 1u];
+        ++record.step;
+        u32 was = 0, was_size = 0, was_crc = 0;                                     // the line an earlier version left for it, taken out
+        for (u32 i = record.count; i-- != 0u;)
+            if (same_text(record.line[i].name, sound->name, OP1F_RECORD_NAME)) {
+                was = 1;
+                was_size = record.line[i].size;
+                was_crc = record.line[i].crc;
+                record_remove(i);
+            }
+        u32 n = 0;
+        const char* text = sound_text(e, sound, &n);                                // its size known before the CRC is taken
+        u32 crc = crc_of(text, n);
+        char path[PATH];
+        u32 at = folder_path(path, e, 1);
+        at = put(path, at, PATH, sound->name);
+        put(path, at, PATH, ".json");
+        int size = STOCK_FILE_SIZE(path);
+        if (size <= 0 || size >= (int)SOUND_ROOM || ((u32)size != n && (!was || (u32)size != was_size))) return;   // missing, or the size of neither
+        int handle = STOCK_OPEN(path, READ_MODE);
+        if (handle < 0) return;
+        int got = STOCK_READ(file_text, 1, (u32)size, handle);                      // the sound's text is not needed past its CRC
+        STOCK_CLOSE(handle);
+        if (got != size) return;
+        u32 found = crc_of(file_text, (u32)size);
+        if ((u32)size != n || found != crc) {
+            if (!was || (u32)size != was_size || found != was_crc) return;          // neither this version's text nor its earlier line's
+            n = was_size;                                                           // an earlier version's, never written over: its line kept
+            crc = was_crc;
+        }
+        if (!record_room(e)) return;
+        RecordLine* l = &record.line[record.count++];
+        l->size = n;
+        l->crc = crc;
+        u32 c = 0;
+        for (; c + 1u < (u32)OP1F_RECORD_NAME && sound->name[c]; ++c) l->name[c] = sound->name[c];
+        for (; c < (u32)OP1F_RECORD_NAME; ++c) l->name[c] = 0;
+        return;
+    }
+    u32 at = put_hex(file_text, 0, RECORD_MOST + 1u, e->version, 1u);
+    at = put(file_text, at, RECORD_MOST + 1u, "\n");
+    for (u32 i = 0; i < record.count; ++i) {
+        at = put_decimal(file_text, at, RECORD_MOST + 1u, record.line[i].size);
+        at = put(file_text, at, RECORD_MOST + 1u, " ");
+        at = put_hex(file_text, at, RECORD_MOST + 1u, record.line[i].crc, 8u);
+        at = put(file_text, at, RECORD_MOST + 1u, " ");
+        at = put(file_text, at, RECORD_MOST + 1u, record.line[i].name);
+        at = put(file_text, at, RECORD_MOST + 1u, "\n");
+    }
+    char path[PATH];
+    record_path(path, e);
+    int answer = op1f_folders_write_base(path, file_text, at);
+    if (answer == OP1F_NOT_NOW) return;                                             // the disk mode came: again at a later frame
+    if (answer < 0) {
+        if (++record.failures < (u32)RECORD_TRIES) return;
+        op1f_log(2, LOG_FILE, 27, "engine: '%s' keeps no record of the sounds the base wrote into synth_presets/%s this start: %s could not be written (%d)",
+                 e->name, e->name, path, answer);
+        record_end(k);
+        return;
+    }
+    op1f_log(3, LOG_FILE, 26, "engine: '%s' recorded %u sound(s) the base wrote into synth_presets/%s", e->name, record.count, e->name);
+    record_end(k);
+}
+
 // At most one file a frame, after the first frame, never while the disk mode is open: for the next engine whose pack's
-// version has not all its sounds in its folder, the folder made, or one missing sound written.
+// version has not all its sounds in its folder, the folder made, or one missing sound written; R36: once they are all
+// there and the base made the folder, a step of its record, the record's steps alone until it ends.
 static void sounds_frame() {
     u32 n = op1f_engines_registered;
     if (n == 0 || RD32(DISK_OPEN) != 0) return;
     if (store_dirty) {
         store_write();
+        return;
+    }
+    if (record.engine) {                                                            // R36: a record being made goes on, a step a frame
+        record_step();
         return;
     }
     for (u32 tries = 0; tries < n; ++tries) {
@@ -2225,7 +2487,13 @@ static void sounds_frame() {
         }
         if (e->sounds_checked != 1u) { settled[k] = 1; continue; }
         Kept* st = kept_of(e->name);
-        if (st == 0 || st->version == e->version) { settled[k] = 1; continue; }
+        if (st == 0) { settled[k] = 1; continue; }
+        if (st->version == e->version) {                                            // this version's sounds all in the folder
+            if (!st->made) { settled[k] = 1; continue; }
+            record_begin(k);                                                        // R36: a folder the base made: its record made or checked first
+            record_step();
+            return;
+        }
         char folder[PATH];
         folder_path(folder, e, 0);
         int there = STOCK_IS_FOLDER(folder);

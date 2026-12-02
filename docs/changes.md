@@ -4,7 +4,7 @@ Every place where the loader and the base of open-field change OS 1.7.3+0 of the
 
 It holds addresses and our own words. It quotes no instruction of the firmware and gives none of its bytes. For each place the profile keeps a checksum of the firmware's own bytes there, so that the loader can tell the place before it changes it; a unit with another firmware is left as it is.
 
-There are 74 places. 2 of them are changed in the firmware file, by the builder, on the owner's own computer. The others are changed in the running firmware, in memory, at every start: 72 changes in 3 tables. A pack's places are not on this page: it names them in a profile of its own (for `8 tracks`, `fx train`, `lfo` and `sidechain`, `profile.json` in each one's folder in [open-field-packs](https://github.com/LaP0573/open-field-packs)).
+There are 76 places. 2 of them are changed in the firmware file, by the builder, on the owner's own computer. The others are changed in the running firmware, in memory, at every start: 74 changes in 3 tables. A pack's places are not on this page: it names them in a profile of its own (for `8 tracks`, `fx train`, `lfo` and `sidechain`, `profile.json` in each one's folder in [open-field-packs](https://github.com/LaP0573/open-field-packs)).
 
 ## In the firmware file, by the builder
 
@@ -27,7 +27,7 @@ The loader's own three changes: the loader is our small piece inside the firmwar
 | `0x8fcafc0a` | a call | `op1f_base_populate_stub` | In the function that builds the disk mode's folder tree: the call that makes the last of the firmware's own folders, with the step behind it. | A call to our stub, which makes the firmware's folder as before, then the folder `packs` with the pack files in it, then the folders a pack has of its own. |
 | `0x8c0b43e4` | a call | `op1f_base_text_stub` | In the start-up, where the version text is drawn on the start screen: the load of the frame buffer's address. | A call to our stub, which does the load and puts words behind the version text: open-field and the release base.pack offers, or that the unit starts as stock. |
 
-### The base, `base.pack` (69)
+### The base, `base.pack` (71)
 
 The pack `base`, the file base.pack: the shared pack every other pack relies on. Every unit with open-field needs it. Its last five changes hand keys, knobs and a screen to a pack's page (level 2).
 
@@ -102,6 +102,8 @@ The pack `base`, the file base.pack: the shared pack every other pack relies on.
 | `0x8f00ba38` | a jump, with a trampoline of 8 bytes | `op1f_sample_dd_stub` | The entry of the function that puts what the tape has lifted into a drum sound's sample: the drop key on the drum sampler's page asks for it, and the unit runs it later in its own turn, on the task that does its clipboard work. | A jump to our stub. A drop a pack asked for into a drum sound that rides its drum engine (op1f_sample_drop) is done by ours, in the unit's turn; every other, the drum page's own drop key's among them, goes on in the firmware's function through a trampoline. |
 | `0x8d4e42ce` | a call | `op1f_heap_malloc_call` | In the function that hands out memory of the OS heap, the one that writes `op1_heap_malloc error` into the log when it gets none: its call of the heap's internal malloc, made with the heap's lock held. | A call to ours, which makes the firmware's call itself and, when it answers 0, hands the heap a step of the base's reserve and asks again, so that the unit does not stop for want of memory while the reserve lasts. |
 | `0x8d4e4352` | a call | `op1f_heap_memalign_call` | In the function that hands out aligned memory of the OS heap, the one that writes `op1_heap_memalign error` into the log when it gets none: its call of the heap's internal memalign, made with the heap's lock held. | A call to ours, which makes the firmware's call itself and, when it answers 0, hands the heap a step of the base's reserve and asks again, so that the unit does not stop for want of memory while the reserve lasts. |
+| `0x8d4fd55e` | a call | `op1f_hidden_next_stub` | In the function that walks the folders of the sounds to make the unit's sound lists (factory and user, synth and drum): its call that asks the next entry of the top folder it walks. | A call to our stub, which asks the next entry as the firmware did. While the folder walked is user/synth_presets, ours passes over the folder of an engine pack that is not there at this start when every sound in it is one the base wrote (user/pf/.sounds-<engine>), so that the folder is left out of the sound list, and adds its sounds to the count the unit holds against its limit of 500. Nothing on the disk is changed. |
+| `0x8fcaab4a` | a call | `op1f_hidden_disk_count` | In the disk mode's job that goes through the sounds in the list: its call of the function that counts the user sounds, the same count the check against the limit of 500 takes, whose answer the job takes for the total of a percent figure. | A call to ours, which makes the firmware's call and answers its count less the sounds of the folders the last walk left out of the sound list, so that the disk mode's figure counts the sounds it goes through. |
 
 ## Words
 

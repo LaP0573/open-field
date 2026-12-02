@@ -165,6 +165,7 @@ Use `volume` to match your engine's loudness to built-in patches: `pluck`'s pres
 - **Only installed if space remains for all bundled presets plus 20 spare user slots.** The OP-1 Field holds 500 user presets total across synth and drum (100 when set to classic content) and refuses further saves with "full". The base counts existing presets first; if space is insufficient, it writes none, logs a warning, and rechecks on the next boot. Installation is all-or-nothing. From base 48, when a pack has replaced the firmware's check that runs before a preset is added (so that the unit accepts more), the base asks that check instead: if it accepts one more, all bundled presets are installed, with no 20 spare slots kept; if not, none are.
 - Never overwrites existing files, and never writes into a folder of that name that the base did not create (treating it as the user's folder and skipping preset installation for that engine).
 - The base never deletes files from disk.
+- **When the pack is taken off** (from base 53), the sound browser leaves the engine's folder out while the engine is not on the unit, as long as every preset in it is one the base wrote. Nothing is deleted or moved, the presets still count toward the 500, and the folder is back at the first start with the pack on again. A preset the user saved or copied into that folder keeps the folder in the list. The base knows its own presets by a record in `user/pf/.sounds-<engine>` (each file's name, size and CRC-32), made once a version's presets are in the folder, or at the first start with base 53 for a folder an older base wrote. A folder whose pack was taken off before that record existed stays in the list.
 
 **Keep your preset list short.** Every bundled preset uses one of the user's 500 slots; the examples bundle two each.
 
@@ -246,6 +247,10 @@ Synth slots are formatted as `synth 1`–`synth 8`. The log tag is `op1f_engines
 | `engine: '<name>' writes no sounds: ... the check before a sound is added is a pack's, which takes no more` | Base 48: warning: that check refuses; rechecked at next boot |
 | `engine: '<name>' writes no sounds: ...` | Preset installation skipped for another reason (pre-existing user folder, invalid preset file, or write error) |
 | `engine: '<name>' wrote <n> sound(s) into synth_presets/<name>` | Preset installation complete for this pack version (`0` if all files were already present) |
+| `engine: '<name>' recorded <n> sound(s) the base wrote into synth_presets/<name>` | From base 53: the record of the presets the base wrote, made or brought up to this pack version (once per version) |
+| `engine: '<name>' keeps no record of the sounds the base wrote into synth_presets/<name> this start: ...` | From base 53: the record could not be written after three tries; the folder stays in the sound browser while the pack is off; tried again at the next boot |
+| `hidden: <n> folder(s) of engines taken off left out of the sound list, their <m> sound(s) still counted: <name> (<m>)` | From base 53: folders left out of the sound browser. Said after a scan of the sound folders whose result changed, so once at boot and again only when a folder goes or comes back |
+| `hidden: no folder left out of the sound list; kept in the list: <name> (...)` | From base 53: a folder of an engine taken off stays listed, and why: `holds <file>, not the base's` (a preset the base did not write), `<file> changed` (a preset edited since), or `no record`. The same list follows `; kept in the list:` on the line above |
 | `page: '<pack>' stands in for the engine's page of synth <n>, ...` | Engine's T1 page activated |
 | `page: the base's own page says '<name>' is not on this unit, for synth <n>` | Placeholder T1 page shown for an uninstalled engine |
 

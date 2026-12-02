@@ -538,6 +538,20 @@
    "sum": "0xc17ff94c",
    "group": "base",
    "name": "In the function that hands out aligned memory of the OS heap, the one that writes `op1_heap_memalign error` into the log when it gets none: its call of the heap's internal memalign, made with the heap's lock held."
+  },
+  {
+   "address": "0x8d4fd55e",
+   "length": 8,
+   "sum": "0x11c8023c",
+   "group": "base",
+   "name": "In the function that walks the folders of the sounds to make the unit's sound lists (factory and user, synth and drum): its call that asks the next entry of the top folder it walks."
+  },
+  {
+   "address": "0x8fcaab4a",
+   "length": 8,
+   "sum": "0xa2370895",
+   "group": "base",
+   "name": "In the disk mode's job that goes through the sounds in the list: its call of the function that counts the user sounds, the same count the check against the limit of 500 takes, whose answer the job takes for the total of a percent figure."
   }
  ],
  "image": [
@@ -1065,6 +1079,18 @@
      "form": "call",
      "target": "op1f_heap_memalign_call",
      "does": "A call to ours, which makes the firmware's call itself and, when it answers 0, hands the heap a step of the base's reserve and asks again, so that the unit does not stop for want of memory while the reserve lasts."
+    },
+    {
+     "address": "0x8d4fd55e",
+     "form": "call",
+     "target": "op1f_hidden_next_stub",
+     "does": "A call to our stub, which asks the next entry as the firmware did. While the folder walked is user/synth_presets, ours passes over the folder of an engine pack that is not there at this start when every sound in it is one the base wrote (user/pf/.sounds-<engine>), so that the folder is left out of the sound list, and adds its sounds to the count the unit holds against its limit of 500. Nothing on the disk is changed."
+    },
+    {
+     "address": "0x8fcaab4a",
+     "form": "call",
+     "target": "op1f_hidden_disk_count",
+     "does": "A call to ours, which makes the firmware's call and answers its count less the sounds of the folders the last walk left out of the sound list, so that the disk mode's figure counts the sounds it goes through."
     }
    ]
   }
