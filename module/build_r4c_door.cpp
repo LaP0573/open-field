@@ -1,4 +1,15 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
+// The door's build 9 (2026-12-02, step R35): files for a pack's folder. `0x2D place` takes a file named by its path
+// under user/pf/ (pf_path: 2 to 4 parts, 3 to 39 bytes) through begin's checks and data/end unchanged; it waits in
+// user/pkin under a name of the door's own (pfNN.wait, never a pack file's) with its path beside it (Waiting.where).
+// hello 05 answers 84 bytes (the largest such file, the longest path, the most parts); hash 02 hashes user/pf/<path>;
+// list 01 shows such a file by its path with bit 7. commit 01 and 02 count them (no loader test), refuse a part of the
+// path that is a file (status 15, reason 11) or a path that is a folder (reason 12), and answer 12 bytes when any comes
+// (8 as before when none). The apply checks them first, notes them (note format 3, only when any comes), and after the
+// removals makes each missing folder (user/pf, then inward, the maker the waiting folder uses) and renames each into
+// place (place_step), before the pack files and base.pack; a start that finishes places them too. The card's counts
+// add ", 1 file". Lines 58 to 63. Every message of build 8 is answered as before but hello's build byte, 9.
+//
 // The door's build 8 (2026-11-26, step R20, base 42): `list` takes the start index 0 to 191 and lists up to
 // LIST_MOST, now 192 files (KEPT_MOST, the files user/pk may hold under the loader N2: its 128 packs and what else the
 // folder holds), out[0] up to 192 and out[1] the rest (beyond, at most 255). It reads up to RAW_ROOM names, and `order`
@@ -234,7 +245,7 @@ enum {
     RING_WORDS = 0x2000,
     RING_KEEP = 512,                    // words left for the firmware's own MIDI
 
-    PROTOCOL = 1, PROTOCOL_2 = 2, PROTOCOL_3 = 3, HELLO_TAIL = 4, MARK = 1, DOOR_BUILD = 8,   // build 8 (R20): list up to 192; build 7 (R18): the loader's record; build 6 (R10): logs and logread; build 5 (S4a): the card, T-2, the note's window
+    PROTOCOL = 1, PROTOCOL_2 = 2, PROTOCOL_3 = 3, HELLO_TAIL = 4, HELLO_PLACE = 5, MARK = 1, DOOR_BUILD = 9,   // build 9 (R35): files for a pack's folder; build 8 (R20): list up to 192; build 7 (R18): the loader's record; build 6 (R10): logs and logread; build 5 (S4a): the card, T-2, the note's window
     START_SETTLE_MS = 4000,             // the start's window: no disk message taken until this long after its first frame was over
     TOTALS_MS = 300000,                 // the totals line's period: five minutes, through the quiet gate
     LONG_VISIT_MS = 60000,              // a visit that has gone on this long says so once
@@ -252,7 +263,13 @@ enum {
     // Build 7: PACKS_MOST is N1's most pack files (the record's word 4 in its place: packs_most); KEPT_MOST the files of
     // user/pk the door keeps track of for an apply, N2's 128 and what else the folder holds (build 6: 64)
     HEADER3 = 96, PACK_ALIGN = 32, PACKS_MOST = 32, KEPT_MOST = 192, LIST_COUNTS = 6, ENTRY_BYTES = 20, ENTRIES_MOST = 4096,
-    NOTE_MOST = 24 + 40 * REMOVALS_MOST + 76 * WAITING_MOST + 4,  // the note's largest, 3,740 bytes
+    // Build 9: format 3 adds, after the moves, a word of the count P and P places of 116 bytes (the waiting name 40, the
+    // size, the SHA-256, the path 40); moves and places together at most WAITING_MOST: 5,024 bytes at most (build 8 3,740)
+    NOTE_MOST = 24 + 40 * REMOVALS_MOST + 4 + 116 * WAITING_MOST + 4, NOTE_FORMAT_PLACES = 3, NOTE_PLACE = 116,
+    // Build 9 (section 17): a file for a pack's folder, named by its path under user/pf/: the largest `place` takes, the
+    // path's bytes (3 to 39), its parts (2 to 4, each 1 to 31 bytes, the first at most 15)
+    PLACE_LARGEST = 33554432, PF_PATH_LEAST = 3, PF_PATH_MOST = 39, PF_PARTS_MOST = 4, PF_PART_MOST = 31, PF_FIRST_MOST = 15,
+    HELLO_PLACE_BYTES = 84,
     NOTE_LEAST = 24 + 4, NOTE_FORMAT = 2,
     NOTE_HEAD = 24,                     // the review's N-3: the head carries the header sums of the base that wrote it and of the one it moves
     // Build 6 (section 16): a base's names and table entries the S-5 judgement holds (build 5: 96 and 64); offers_of's
@@ -285,6 +302,7 @@ enum {
     CMD_HELLO = 0x20, CMD_LIST = 0x21, CMD_HASH = 0x22, CMD_BEGIN = 0x23, CMD_DATA = 0x24, CMD_END = 0x25,
     CMD_REMOVE = 0x26, CMD_ABORT = 0x27, CMD_COMMIT = 0x28, CMD_STATUS = 0x29, CMD_SINK = 0x2a,
     CMD_LOGS = 0x2b, CMD_LOGREAD = 0x2c,                          // build 6: the log files (section 15)
+    CMD_PLACE = 0x2d,                                             // build 9: a file for a pack's folder (section 17)
     ANSWER = 0x40,
     DONE = 0, BAD = 1, REFUSED = 2, NO_ROOM = 3, NO_SUCH = 4, ORDER = 5, DIFFERS = 6, ASKING = 7, CANCELLED = 8, MORE = 9,
     RESTARTING = 10, UNREADABLE = 11, TAPE = 12, NOT_READY = 13, BUSY_APPLYING = 14, NOT_TAKEN = 15,
@@ -299,6 +317,7 @@ enum {
     N_NONE = 0, N_FINISHING = 1, N_ALL_MADE = 2, N_OTHER_BASE = 3, N_UNREADABLE = 4, N_FAILED = 5,
     // The apply's steps on the display thread
     STEP_NONE = 0, STEP_CHECK = 1, STEP_NOTE = 2, STEP_REMOVE = 3, STEP_MOVE = 4, STEP_END = 5,
+    STEP_PLACE = 6,                                                // build 9: the files for packs' folders, after the removals
     T_NONE = 0, T_RECEIVING = 4, T_CHECKING = 5, T_ENDING = 6,     // the transfer's states (6 is the frame's, never said: 0)
     // How a transfer ended
     X_NONE = 0, X_KEPT = 1, X_DIFFERS = 2, X_SHORT = 3, X_UNREADABLE = 4, X_WRITE = 5, X_ABORT = 6, X_BEGIN = 7, X_COMMIT = 8,
@@ -307,7 +326,11 @@ enum {
     R_NAME = 0, R_SIZE, R_COUNT, R_ROOM, R_FREE, R_OPEN, R_TAPE, R_DISK, R_READY, R_ORDER, R_POWER, R_KINDS,
     // Build 4: the kinds of an apply's refusal (line 37), each with its own eight lines
     Q_POWER = 0, Q_READY, Q_DISK, Q_TAPE, Q_NOTHING, Q_NOT_TAKEN, Q_COUNT, Q_ROOM, Q_FREE, Q_TUNNEL, Q_ENTRIES, Q_BASE_OUT, Q_FOLDER,
-    Q_BASE_LARGE, Q_KINDS,                                         // build 6: a base larger than the door can judge (line 57)
+    Q_BASE_LARGE,                                                  // build 6: a base larger than the door can judge (line 57)
+    Q_PF_FILE, Q_PF_FOLDER, Q_KINDS,                               // build 9: a part of a path is a file (line 61), the path a folder (62)
+    TAKE_PF_FILE = 11, TAKE_PF_FOLDER = 12,                        // build 9: status 15's reasons 0B and 0C
+    // Build 9: the kinds of lines 58 to 60, each with its own eight lines
+    L_PLACE = 0, L_FOLDER, L_PLACED, L_KINDS,
     // The waiting folder at the start
     F_EMPTYING = 0, F_READY = 1, F_FAILED = 2,
     ENDED_T1 = 1, ENDED_T2 = 2, ENDED_TIME = 3, ENDED_ABORT = 4, ENDED_NO_PAGE = 5, ENDED_NO_MESSAGE = 6, ENDED_NO_RESTART = 7,
@@ -817,6 +840,60 @@ static DOOR_APART int pkin_path(char* path, const char* name) {
     return 1;
 }
 
+// Build 9 (section 17.1): a path under user/pf/ as `place` and `hash 02` take it: `n` bytes, 3 to 39, of 2 to 4 parts
+// between single slashes; each part 1 to 31 bytes of A-Z a-z 0-9, space, _, - and ., not beginning with . or a space,
+// not ending with . or a space; the first part at most 15 bytes. 1 when it is one, and `where` holds it ended.
+static const char PF_FOLDER[] = "user/pf";              // the packs' folders' folder, without the slash
+static const char PF_PREFIX[] = "user/pf/";
+static int pf_char(u32 c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '_' || c == '-' || c == '.';
+}
+
+static DOOR_APART int pf_path(const u8* p, u32 n, char* where) {
+    where[0] = 0;
+    if (n < (u32)PF_PATH_LEAST || n > (u32)PF_PATH_MOST) return 0;
+    u32 parts = 0, start = 0;
+    for (u32 i = 0; i <= n; ++i) {
+        if (i < n && p[i] != '/') {
+            if (!pf_char(p[i])) return 0;
+            continue;
+        }
+        u32 len = i - start;                            // a part ends: at a slash or at the path's end
+        if (len == 0 || len > (u32)PF_PART_MOST || ++parts > (u32)PF_PARTS_MOST) return 0;
+        if (parts == 1 && len > (u32)PF_FIRST_MOST) return 0;
+        if (p[start] == '.' || p[start] == ' ' || p[i - 1] == '.' || p[i - 1] == ' ') return 0;
+        start = i + 1;
+    }
+    if (parts < 2) return 0;
+    for (u32 i = 0; i < n; ++i) where[i] = (char)p[i];
+    where[n] = 0;
+    return 1;
+}
+
+// The door's own name of a waiting file for a pack's folder: pf00.wait to pf31.wait (never a pack file's name, never
+// beginning with a dot), written without a division.
+enum { PLACE_NAME_BYTES = 10 };
+static void place_name(char* name, u32 k) {
+    u32 tens = 0;
+    while (k >= 10) {
+        k -= 10;
+        ++tens;
+    }
+    name[0] = 'p'; name[1] = 'f'; name[2] = (char)('0' + tens); name[3] = (char)('0' + k);
+    name[4] = '.'; name[5] = 'w'; name[6] = 'a'; name[7] = 'i'; name[8] = 't'; name[9] = 0;
+}
+
+static int place_name_holds(const char* name) {          // one of the door's names, as a note gives it back
+    for (u32 k = 0; k < (u32)WAITING_MOST; ++k) {
+        char mine[PLACE_NAME_BYTES];
+        place_name(mine, k);
+        u32 i = 0;
+        while (mine[i] && mine[i] == name[i]) ++i;
+        if (mine[i] == 0 && name[i] == 0) return 1;
+    }
+    return 0;
+}
+
 // ---------------------------------------------------------------- hash
 
 static u8 slice[SLICE];                                 // main_task's, and the frame's in the apply's states, when no message reads one
@@ -915,6 +992,29 @@ static DOOR_APART u32 hash(const u8* args, int count, u32* bytes) {
         if (!change(IDLE, HASHING)) return ASKING;     // the state moved meanwhile (it cannot from main_task's own view)
         return hash_slice(bytes);
     }
+    if (args[0] == 2) {                                 // build 9: a file for a pack's folder, user/pf/<path>
+        char where[PF_PATH_MOST + 1];
+        if (!pf_path(args + 1, (u32)count - 1, where)) return REFUSED;
+        u32 n = (u32)count - 1;
+        for (u32 i = 0; i <= n; ++i) hashing.name[i] = where[i];
+        path_in(hashing.path, PF_PREFIX, where);
+        if (state == HASHING) change(HASHING, IDLE);    // a new start ends the hash in progress
+        hashing.done = 0;
+        int size = STOCK_FILE_SIZE(hashing.path);
+        if (size >= 0 && STOCK_IS_FOLDER(hashing.path)) size = -1;   // a folder of that path: no file there (17.4)
+        ++visit.files;
+        if (size < 0) {
+            hashing.size = 0xffffffffu;
+            store32(out, 0xffffffffu);
+            store32(out + 4, 0);
+            *bytes = 8;
+            return UNREADABLE;
+        }
+        hashing.size = (u32)size;
+        sha_start(&hashing.sha);
+        if (!change(IDLE, HASHING)) return ASKING;
+        return hash_slice(bytes);
+    }
     if (args[0] == 1) {                                 // next: the bytes hashed so far
         if (count != 5) return BAD;
         if (state != HASHING) return ORDER;
@@ -937,12 +1037,18 @@ static DOOR_APART u32 hash(const u8* args, int count, u32* bytes) {
 // The files received and checked since the start: they wait in user/pkin/. Written on main_task, and read by the frame
 // only in the apply's states, when no message touches them. Build 4 keeps with each its SHA-256, its header and the
 // reason the loader would not take it (0: it would), all from the check that kept it.
+// Build 9: a file for a pack's folder (`place`) waits under a name of the door's own, its path in `where`; it has no
+// header (it is never held to the loader's tests), so the path takes the header's room.
 struct Waiting {
     char name[NAME_MOST + 1];
     u32 size;
     u8 sha[32];
-    u32 head[HEADER3 / 4];
-    u32 why;                                            // take_reason at its check
+    union {
+        u32 head[HEADER3 / 4];
+        char where[PF_PATH_MOST + 1];                   // build 9: the path under user/pf/, when `place`
+    };
+    u32 why;                                            // take_reason at its check (0 for a file for a pack's folder)
+    u32 place;                                          // build 9: 1 for a file for a pack's folder
 };
 static Waiting waiting[WAITING_MOST];
 static u32 waiting_count;
@@ -955,6 +1061,12 @@ static int same_name(const char* a, const char* b) {
 static int waiting_at(const char* name) {
     for (u32 i = 0; i < waiting_count; ++i)
         if (same_name(waiting[i].name, name)) return (int)i;
+    return -1;
+}
+
+static int place_waiting_at(const char* where) {        // build 9: the waiting file for a pack's folder of that path
+    for (u32 i = 0; i < waiting_count; ++i)
+        if (waiting[i].place && same_name(waiting[i].where, where)) return (int)i;
     return -1;
 }
 
@@ -979,6 +1091,8 @@ static struct {
     u32 free_kb;                                        // read at the last begin
     u32 began_ms, pieces, write_us, slowest_us, slowest_at, close_us, slices, read_us, hash_us;
     Check check;                                        // build 4: the SHA-256, the header and the CRC-32 of the check
+    u32 place;                                          // build 9: a file for a pack's folder, its path in `where`
+    char where[PF_PATH_MOST + 1];
 } xfer;
 
 static struct {
@@ -1082,6 +1196,10 @@ static struct {
     u32 began_ms, changed_ms, tape_since, slices, read_us, hash_us, note_bytes, note_us;
     u32 files_after, room_after;
     u32 base_sum, new_base_sum;                         // the review's N-3: the header sums of the base.pack that runs and of the one it moves
+    // Build 9: the files for packs' folders, in the order they wait: each a Move (its waiting name, size, SHA-256) at
+    // moves[moves_n + j], its path in wheres[j]; checked before the pack files, placed after the removals
+    u32 places_n, places_replaced, places_made;
+    char wheres[WAITING_MOST][PF_PATH_MOST + 1];
 } apply;
 static u32 restart_from_apply;                          // the restart to come follows an apply (5 s with no message: restart all the same)
 static u32 note_looked;                                 // the start has looked for a note
@@ -1165,7 +1283,7 @@ static u32 note_make() {
     u8* p = note_bytes;
     u32 at = 0;
     p[0] = 'O'; p[1] = 'F'; p[2] = 'A'; p[3] = 'P';
-    p[4] = (u8)NOTE_FORMAT; p[5] = 0;
+    p[4] = (u8)(apply.places_n ? NOTE_FORMAT_PLACES : NOTE_FORMAT); p[5] = 0;   // build 9: format 3 only when places come
     p[6] = (u8)op1f_door_base_version; p[7] = (u8)(op1f_door_base_version >> 8);
     store32(p + 8, DOOR_OS_ID);
     p[12] = (u8)apply.removals_n;
@@ -1185,6 +1303,18 @@ static u32 note_make() {
         store32(p + at + 40, apply.moves[i].size);
         for (u32 c = 0; c < 32; ++c) p[at + 44 + c] = apply.moves[i].sha[c];
     }
+    if (apply.places_n) {                               // build 9: P, then each place: its waiting name, size, SHA-256, path
+        store32(p + at, apply.places_n);
+        at += 4;
+        for (u32 j = 0; j < apply.places_n; ++j, at += NOTE_PLACE) {
+            const Move* m = &apply.moves[apply.moves_n + j];
+            for (u32 c = 0; c < (u32)NOTE_PLACE; ++c) p[at + c] = 0;
+            for (u32 c = 0; c < (u32)NAME_MOST && m->name[c]; ++c) p[at + c] = (u8)m->name[c];
+            store32(p + at + 40, m->size);
+            for (u32 c = 0; c < 32; ++c) p[at + 44 + c] = m->sha[c];
+            for (u32 c = 0; c < (u32)PF_PATH_MOST && apply.wheres[j][c]; ++c) p[at + 76 + c] = (u8)apply.wheres[j][c];
+        }
+    }
     if (!crc_made) crc_make();
     store32(p + at, crc_add(0xffffffffu, p, at) ^ 0xffffffffu);
     return at + 4;
@@ -1196,7 +1326,30 @@ struct NoteView {
     u32 version, removals_n, moves_n, base, test_k, base_sum, new_base_sum;
     const u8* removals;
     const u8* moves;
+    u32 places_n;                                       // build 9: format 3's places (0 in format 2)
+    const u8* places;
 };
+
+// Build 9: a place of a note: one of the door's waiting names and a path by 17.1, each zero-padded to 40 bytes.
+static int note_place_holds(const u8* p) {
+    char name[NAME_MOST + 1];
+    u32 n = 0;
+    for (; n < 40 && p[n]; ++n) {
+        if (n == (u32)NAME_MOST) return 0;
+        name[n] = (char)p[n];
+    }
+    name[n] = 0;
+    for (u32 c = n; c < 40; ++c)
+        if (p[c]) return 0;
+    if (!place_name_holds(name)) return 0;
+    const u8* w = p + 76;
+    u32 k = 0;
+    while (k < 40 && w[k]) ++k;
+    for (u32 c = k; c < 40; ++c)
+        if (w[c]) return 0;
+    char where[PF_PATH_MOST + 1];
+    return pf_path(w, k, where);
+}
 
 static int note_name_holds(const u8* p) {
     char name[NAME_MOST + 1];
@@ -1216,7 +1369,8 @@ static int note_parse(const u8* p, u32 n, NoteView* v) {
     if (p[0] != 'O' || p[1] != 'F' || p[2] != 'A' || p[3] != 'P') return 0;
     if (!crc_made) crc_make();
     if ((crc_add(0xffffffffu, p, n - 4) ^ 0xffffffffu) != load32(p + n - 4)) return 0;
-    if ((p[4] | (u32)p[5] << 8) != (u32)NOTE_FORMAT || load32(p + 8) != DOOR_OS_ID) return 0;
+    u32 format = p[4] | (u32)p[5] << 8;
+    if ((format != (u32)NOTE_FORMAT && format != (u32)NOTE_FORMAT_PLACES) || load32(p + 8) != DOOR_OS_ID) return 0;
     v->version = p[6] | (u32)p[7] << 8;
     v->removals_n = p[12];
     v->moves_n = p[13];
@@ -1225,9 +1379,22 @@ static int note_parse(const u8* p, u32 n, NoteView* v) {
     v->base_sum = load32(p + 16);
     v->new_base_sum = load32(p + 20);
     if (v->removals_n > (u32)REMOVALS_MOST || v->moves_n > (u32)WAITING_MOST || v->base > 1) return 0;
-    if (n != NOTE_HEAD + 40 * v->removals_n + 76 * v->moves_n + 4) return 0;
+    u32 head_of_places = NOTE_HEAD + 40 * v->removals_n + 76 * v->moves_n;
+    v->places_n = 0;
+    v->places = p + head_of_places;
+    if (format == (u32)NOTE_FORMAT_PLACES) {            // build 9: a word of P after the moves, then P places
+        if (n < head_of_places + 8) return 0;
+        v->places_n = load32(p + head_of_places);
+        if (v->places_n == 0 || v->places_n + v->moves_n > (u32)WAITING_MOST) return 0;
+        v->places = p + head_of_places + 4;
+        if (n != head_of_places + 4 + NOTE_PLACE * v->places_n + 4) return 0;
+    } else if (n != head_of_places + 4) {
+        return 0;
+    }
     v->removals = p + NOTE_HEAD;
     v->moves = p + NOTE_HEAD + 40 * v->removals_n;
+    for (u32 i = 0; i < v->places_n; ++i)
+        if (!note_place_holds(v->places + NOTE_PLACE * i)) return 0;
     for (u32 i = 0; i < v->removals_n; ++i)
         if (!note_name_holds(v->removals + 40 * i)) return 0;
     for (u32 i = 0; i < v->moves_n; ++i)
@@ -1331,21 +1498,26 @@ static DOOR_APART u32 list(const u8* args, int count, u32* bytes) {
         // again from first + count), and never runs past its room; one entry always goes.
         if (with_header && shown > 0 && (header_cycles >= (u32)HEADER_CYCLES_MOST || at + (u32)LIST_HEADER_MOST > (u32)OUT_BYTES)) break;
         const char* name = raw[order[i]];
-        u32 n = 0;
-        while (name[n]) ++n;
+        const char* shown_name = name;                  // build 9: a file for a pack's folder is shown by its path
         u32 flags = 0;
         if (!raw_long[order[i]] && pack_name(name)) flags |= 1;
         if (pkin && !raw_long[order[i]]) {
             int w = waiting_at(name);
             if (w >= 0) flags |= 8;
-            if ((t == T_RECEIVING || t == T_CHECKING) && same_name(xfer.name, name)) flags |= 16;
-            if (more_bits && w >= 0) {
+            int under_way = (t == T_RECEIVING || t == T_CHECKING) && same_name(xfer.name, name);
+            if (under_way) flags |= 16;
+            if (w >= 0 && waiting[w].place) shown_name = waiting[w].where;
+            else if (under_way && xfer.place) shown_name = xfer.where;
+            if (shown_name != name) flags = (flags & ~1u) | 128;   // bit 7; bits 0, 5 and 6 clear
+            if (more_bits && w >= 0 && !waiting[w].place) {
                 char there[PATH_BYTES];
                 path_in(there, PREFIX, name);
                 if (waiting[w].why != 0) flags |= 32;
                 if (STOCK_FILE_SIZE(there) >= 0) flags |= 64;
             }
         }
+        u32 n = 0;
+        while (shown_name[n]) ++n;
         if (n > NAME_MOST || raw_long[order[i]]) {
             flags |= 4;
             n = n > NAME_MOST ? NAME_MOST : n;
@@ -1355,7 +1527,7 @@ static DOOR_APART u32 list(const u8* args, int count, u32* bytes) {
         int size = raw_long[order[i]] ? -1 : STOCK_FILE_SIZE(path);
         if (size < 0) flags |= 2;
         for (u32 c = 0; c < n; ++c) {
-            u8 ch = (u8)name[c];
+            u8 ch = (u8)shown_name[c];
             if (ch < 0x20 || ch > 0x7e) {
                 ch = '?';
                 flags &= ~1u;
@@ -1628,7 +1800,13 @@ static u32 hello_payload(u32 level) {
     out[70] = (u8)packs_most;
     out[71] = (u8)(packs_most >> 8);
     store32(out + 72, pack_room);
-    return 76;
+    if (level < 5) return 76;
+    store32(out + 76, PLACE_LARGEST);                   // build 9 (17.2): hello 05, the files for packs' folders
+    out[80] = PF_PATH_MOST;
+    out[81] = PF_PARTS_MOST;
+    out[82] = 0;
+    out[83] = 0;
+    return HELLO_PLACE_BYTES;
 }
 
 // status's 36 bytes (protocol 1); for `level` 2, the transfer's block and its name (12.7); for 3, then the apply's
@@ -1650,7 +1828,8 @@ static u32 status_payload(u32 level) {
     store32(out + 32, op1f_door_keys[KEYS_HIGH]);
     if (level < 2) return 36;
     u32 t = tstate, n = 0;
-    while (xfer.name[n]) ++n;
+    const char* xname = xfer.place ? xfer.where : xfer.name;   // build 9: a file for a pack's folder by its path
+    while (xname[n]) ++n;
     out[36] = (u8)(t == T_RECEIVING || t == T_CHECKING ? t : 0);
     out[37] = (u8)xfer.outcome;
     out[38] = (u8)waiting_count;
@@ -1659,16 +1838,16 @@ static u32 status_payload(u32 level) {
     store32(out + 44, n ? xfer.received : 0);
     store32(out + 48, n ? xfer.done : 0);
     store32(out + 52, xfer.free_kb);
-    for (u32 i = 0; i < n; ++i) out[56 + i] = (u8)xfer.name[i];
+    for (u32 i = 0; i < n; ++i) out[56 + i] = (u8)xname[i];
     if (level < 3) return 56 + n;
     u8* b = out + 56 + n;
     b[0] = (u8)apply.astate;
     b[1] = (u8)apply.outcome;
-    b[2] = (u8)apply.moves_n;
+    b[2] = (u8)(apply.moves_n + apply.places_n);        // build 9: the files for packs' folders counted with the pack files
     b[3] = (u8)apply.checked_files;
     b[4] = (u8)apply.removals_n;
     b[5] = (u8)apply.removals_made;
-    b[6] = (u8)apply.moves_made;
+    b[6] = (u8)(apply.moves_made + apply.places_made);
     b[7] = (u8)apply.found;
     store32(b + 8, apply.to_check);
     store32(b + 12, apply.checked);
@@ -1751,57 +1930,75 @@ static int end_transfer(u32 why) {
     return 1;
 }
 
-static DOOR_APART u32 begin(const u8* args, int count, u32* bytes) {
+// Build 9: `begin` (a pack file, `for_place` 0) and `place` (a file for a pack's folder, 1) take a file in the same way,
+// checked in the same order (12.3, 17.3); `place` holds the path by 17.1, the size by PLACE_LARGEST, waits under a name
+// of the door's own (the one of a waiting file of the same path, which it replaces, or the first free pfNN.wait) and
+// says line 58 in place of line 24.
+static u32 place_lines[L_KINDS];
+
+static DOOR_APART u32 take_in(const u8* args, int count, u32 for_place, u32* bytes) {
     *bytes = 0;
-    if (count < 4 + 32 + NAME_LEAST || count > 4 + 32 + NAME_MOST) return BAD;
+    u32 least = for_place ? (u32)PF_PATH_LEAST : (u32)NAME_LEAST, most = for_place ? (u32)PF_PATH_MOST : (u32)NAME_MOST;
+    if ((u32)count < 4 + 32 + least || (u32)count > 4 + 32 + most) return BAD;
+    const char* command = for_place ? "place" : "begin";
     u32 size = load32(args);
     u32 n = (u32)count - 36;
     char name[NAME_MOST + 1];
     for (u32 i = 0; i < n; ++i) name[i] = (char)args[36 + i];
     name[n] = 0;
     if (tstate == T_ENDING) {                           // the frame is ending the last one: its handle is the frame's
-        refuse(R_READY, NOT_READY, "begin", name, size);
+        refuse(R_READY, NOT_READY, command, name, size);
         return NOT_READY;
     }
     if (power_popup()) {                                // review S-1: the unit is being switched off
         end_transfer(X_POWER);
-        refuse(R_POWER, NOT_READY, "begin", name, size);
+        refuse(R_POWER, NOT_READY, command, name, size);
         return NOT_READY;
     }
     if (state == HASHING) change(HASHING, IDLE);        // before the checks: a hash in progress ends
     end_transfer(X_BEGIN);                              // and a transfer under way
     if (folder_state != F_READY) {
-        refuse(R_READY, NOT_READY, "begin", name, size);
+        refuse(R_READY, NOT_READY, command, name, size);
         return NOT_READY;
     }
     if (RD32(DISK_OPEN) != 0) {
-        refuse(R_DISK, ORDER, "begin", name, size);
+        refuse(R_DISK, ORDER, command, name, size);
         return ORDER;
     }
     if (tape_moves()) {
-        refuse(R_TAPE, TAPE, "begin", name, size);
+        refuse(R_TAPE, TAPE, command, name, size);
         return TAPE;
     }
-    int zero_inside = 0;
-    for (u32 i = 0; i < n; ++i) zero_inside |= name[i] == 0;
-    if (zero_inside || !pack_name(name)) {
-        refuse(R_NAME, REFUSED, "begin", "?", size);
-        return REFUSED;
+    char where[PF_PATH_MOST + 1];
+    where[0] = 0;
+    if (for_place) {
+        if (!pf_path(args + 36, n, where)) {
+            refuse(R_NAME, REFUSED, command, "?", size);
+            return REFUSED;
+        }
+    } else {
+        int zero_inside = 0;
+        for (u32 i = 0; i < n; ++i) zero_inside |= name[i] == 0;
+        if (zero_inside || !pack_name(name)) {
+            refuse(R_NAME, REFUSED, command, "?", size);
+            return REFUSED;
+        }
     }
-    if (size == 0 || size > (u32)LARGEST_FILE) {
-        refuse(R_SIZE, BAD, "begin", name, size);
+    if (size == 0 || size > (for_place ? (u32)PLACE_LARGEST : (u32)LARGEST_FILE)) {
+        refuse(R_SIZE, BAD, command, name, size);
         return BAD;
     }
-    int replaces = waiting_at(name) >= 0;
+    int same = for_place ? place_waiting_at(where) : waiting_at(name);
+    int replaces = same >= 0;
     if (waiting_count - (replaces ? 1u : 0u) >= (u32)WAITING_MOST) {
-        refuse(R_COUNT, NO_ROOM, "begin", name, size);
+        refuse(R_COUNT, NO_ROOM, command, name, size);
         out[0] = 2;
         *bytes = 1;
         return NO_ROOM;
     }
     long long free = STOCK_FREE_SPACE(FREE_PATH);
     if (free < 0) {
-        refuse(R_FREE, NO_ROOM, "begin", name, size);
+        refuse(R_FREE, NO_ROOM, command, name, size);
         out[0] = 1;
         store32(out + 1, 0xffffffffu);
         *bytes = 5;
@@ -1811,29 +2008,43 @@ static DOOR_APART u32 begin(const u8* args, int count, u32* bytes) {
     u32 free_kb = (free_bytes >> 10) > 0xffffffffull ? 0xffffffffu : (u32)(free_bytes >> 10);
     xfer.free_kb = free_kb;
     if (free_bytes < (unsigned long long)size + (unsigned long long)MARGIN) {
-        refuse(R_ROOM, NO_ROOM, "begin", name, size);
+        refuse(R_ROOM, NO_ROOM, command, name, size);
         out[0] = 1;
         store32(out + 1, free_kb);
         *bytes = 5;
         return NO_ROOM;
     }
+    if (for_place) {                                    // the door's own name: the replaced file's, or the first free one
+        if (replaces) {
+            copy_name(name, waiting[same].name);
+        } else {
+            for (u32 k = 0; k < (u32)WAITING_MOST; ++k) {
+                place_name(name, k);
+                if (waiting_at(name) < 0) break;
+            }
+        }
+        n = 0;
+        while (name[n]) ++n;
+    }
     char path[PATH_BYTES];
     if (!pkin_path(path, name)) {                       // cannot be after pack_name; held all the same
-        refuse(R_NAME, REFUSED, "begin", "?", size);
+        refuse(R_NAME, REFUSED, command, "?", size);
         return REFUSED;
     }
     int handle = STOCK_FS_OPEN(path, WRITE_MODE);
     if (handle < 0) {
-        refuse(R_OPEN, NO_ROOM, "begin", name, size);
+        refuse(R_OPEN, NO_ROOM, command, name, size);
         out[0] = 3;
         *bytes = 1;
         return NO_ROOM;
     }
     if (replaces) waiting_drop(name);                   // emptied by the open: it no longer waits
-    noted_drop(name);                                   // build 4: the file that comes replaces the one noted for removal (13.3)
+    if (!for_place) noted_drop(name);                   // build 4: the file that comes replaces the one noted for removal (13.3)
     for (u32 i = 0; i <= n; ++i) xfer.name[i] = name[i];
     for (u32 i = 0; i < PATH_BYTES; ++i) xfer.path[i] = path[i];
     for (u32 i = 0; i < 32; ++i) xfer.expected[i] = args[4 + i];
+    xfer.place = for_place;
+    for (u32 i = 0; i <= (u32)PF_PATH_MOST; ++i) xfer.where[i] = where[i];
     xfer.size = size;
     xfer.received = 0;
     xfer.done = 0;
@@ -1843,8 +2054,13 @@ static DOOR_APART u32 begin(const u8* args, int count, u32* bytes) {
     xfer.pieces = xfer.write_us = xfer.slowest_us = xfer.slowest_at = xfer.close_us = xfer.slices = xfer.read_us = xfer.hash_us = 0;
     tstate = T_RECEIVING;
     ++files_total.begun;
-    STOCK_LOG(3, LOG_FILE, 24, "door: a file begins: user/pkin/%s, %u bytes, %u kB free, %u waiting%s, the transport %u, recording %u",
-              name, size, free_kb, waiting_count, replaces ? ", replacing one of that name" : "", tape_word(), recording_byte());
+    if (!for_place) {
+        STOCK_LOG(3, LOG_FILE, 24, "door: a file begins: user/pkin/%s, %u bytes, %u kB free, %u waiting%s, the transport %u, recording %u",
+                  name, size, free_kb, waiting_count, replaces ? ", replacing one of that name" : "", tape_word(), recording_byte());
+    } else if (++place_lines[L_PLACE] <= (u32)FAULTS_SAID) {
+        STOCK_LOG(3, LOG_FILE, 58, "door: place %s, %u bytes, waiting as user/pkin/%s, %u kB free, %u waiting%s, the transport %u, recording %u",
+                  where, size, name, free_kb, waiting_count, replaces ? ", replacing one of that path" : "", tape_word(), recording_byte());
+    }
     store32(out, free_kb);
     out[4] = (u8)waiting_count;
     out[5] = (u8)replaces;
@@ -1853,6 +2069,9 @@ static DOOR_APART u32 begin(const u8* args, int count, u32* bytes) {
     *bytes = 8;
     return DONE;
 }
+
+static u32 begin(const u8* args, int count, u32* bytes) { return take_in(args, count, 0, bytes); }
+static u32 place(const u8* args, int count, u32* bytes) { return take_in(args, count, 1, bytes); }
 
 static u8 piece[4 + PIECE];
 
@@ -1942,6 +2161,12 @@ static u32 check_done(const u8* digest, u32* bytes) {
             if (!xfer.check.have_head)
                 for (u32 w = 0; w < (u32)HEADER3 / 4; ++w) waiting[k].head[w] = 0;
             waiting[k].why = take_reason(xfer.name, xfer.size, &xfer.check, xfer.check.crc ^ 0xffffffffu);
+            waiting[k].place = xfer.place;
+            if (xfer.place) {                           // build 9: no header, no loader test; the path in its room
+                for (u32 w = 0; w < (u32)HEADER3 / 4; ++w) waiting[k].head[w] = 0;
+                for (u32 i = 0; i <= (u32)PF_PATH_MOST; ++i) waiting[k].where[i] = xfer.where[i];
+                waiting[k].why = 0;
+            }
             waiting_count = k + 1;
         }
         ++files_total.kept;
@@ -2156,7 +2381,7 @@ static void count_command(u32 command) {
 static int known(u32 command) {
     return command == CMD_HELLO || command == CMD_LIST || command == CMD_HASH || command == CMD_ABORT || command == CMD_COMMIT ||
            command == CMD_STATUS || command == CMD_SINK || command == CMD_BEGIN || command == CMD_DATA || command == CMD_END ||
-           command == CMD_REMOVE || command == CMD_LOGS || command == CMD_LOGREAD;
+           command == CMD_REMOVE || command == CMD_LOGS || command == CMD_LOGREAD || command == CMD_PLACE;
 }
 
 // An apply's page that closes before T1 (T2, 60 s, abort, no page): nothing changed; the files still wait and the
@@ -2513,7 +2738,8 @@ static const char* const APPLY_REFUSAL_TEXT[Q_KINDS] = {
     "the unit is being switched off", "the waiting folder is not ready", "the disk mode is open", "the tape moves",
     "nothing to apply", "a file the loader would not take", "more than 32 pack files after it", "the room the packs share",
     "too little free space", "the firmware's 0x66 service had a message since the start", "more than 96 entries in user/pk",
-    "a pack ahead of the base", "a folder in the way", "the base is larger than this door can judge"
+    "a pack ahead of the base", "a folder in the way", "the base is larger than this door can judge",
+    "a part of a path under user/pf is a file", "a path under user/pf is a folder"
 };
 static u32 apply_refusals[Q_KINDS];
 static struct {
@@ -2553,6 +2779,33 @@ static DOOR_APART u32 base_too_large(u32 b, u32* bytes) {
     return NOT_TAKEN;
 }
 
+// Build 9 (17.6): a file for a pack's folder that could not be placed: status 15, reason 11 (a part of its path is a
+// file) or 12 (its path is a folder), then its path; lines 61 and 62, under the same eight lines a kind.
+static DOOR_APART u32 pf_refused(u32 kind, u32 reason, const char* where, const char* path, u32* bytes) {
+    ++applies_total.refused;
+    if (++apply_refusals[kind] <= (u32)FAULTS_SAID)
+        STOCK_LOG(3, LOG_FILE, kind == Q_PF_FILE ? 61 : 62, "door: apply refused: %s: %s is %s (status 15, reason %u); %u such refusal(s) since the start",
+                  where, path, kind == Q_PF_FILE ? "a file, not a folder" : "a folder", reason, apply_refusals[kind]);
+    u32 n = 0;
+    out[0] = (u8)reason;
+    for (; where[n] && n < (u32)PF_PATH_MOST; ++n) out[1 + n] = (u8)where[n];
+    *bytes = 1 + n;
+    return NOT_TAKEN;
+}
+
+// Build 9 (17.6): 1 when the path `a`, then a slash, begins the path `b`, capitals aside (base_file_any_case's way):
+// placed, `a` would be a file where `b` needs a folder.
+static int pf_under(const char* a, const char* b) {
+    u32 i = 0;
+    for (; a[i]; ++i) {
+        u8 x = (u8)a[i], y = (u8)b[i];
+        if (x >= 'A' && x <= 'Z') x = (u8)(x + 32);
+        if (y >= 'A' && y <= 'Z') y = (u8)(y + 32);
+        if (x != y) return 0;
+    }
+    return b[i] == '/';
+}
+
 static DOOR_APART u32 commit_apply(u32 k, u32* bytes) {
     *bytes = 0;
     if (tunnel_count != 0) {                            // the review's S-1: until the unit is switched off and on
@@ -2588,6 +2841,7 @@ static DOOR_APART u32 commit_apply(u32 k, u32* bytes) {
     // The moves: the files that wait, in the order of their names, base.pack last; each one the loader would take.
     u32 m = 0, base_at = WAITING_MOST;
     for (u32 w = 0; w < waiting_count; ++w) {
+        if (waiting[w].place) continue;                 // build 9: a file for a pack's folder is no pack file's move
         if (same_name(waiting[w].name, BASE_FILE)) {
             base_at = w;
             continue;
@@ -2604,6 +2858,45 @@ static DOOR_APART u32 commit_apply(u32 k, u32* bytes) {
         const Waiting* f = &waiting[move_w[j]];
         if (f->why != 0) return not_taken(f->why, f->name, bytes);
     }
+    // Build 9 (17.6): each file for a pack's folder, in the order they wait: no part of its path but the last a file on
+    // the disk (user/pf itself held too), and the path itself not a folder. Placed after the moves in apply.moves.
+    u32 p = 0, p_replaced = 0, p_bytes = 0;
+    for (u32 w = 0; w < waiting_count; ++w) {
+        const Waiting* f = &waiting[w];
+        if (!f->place) continue;
+        char path[PATH_BYTES];
+        path_in(path, PF_FOLDER, "");
+        for (u32 c = 0;; ++c) {                         // user/pf, then each folder of the path in turn
+            if (STOCK_FILE_SIZE(path) >= 0 && !STOCK_IS_FOLDER(path)) return pf_refused(Q_PF_FILE, TAKE_PF_FILE, f->where, path, bytes);
+            while (f->where[c] && f->where[c] != '/') ++c;
+            if (!f->where[c]) break;
+            path_in(path, PF_PREFIX, f->where);
+            path[8 + c] = 0;
+        }
+        path_in(path, PF_PREFIX, f->where);
+        if (STOCK_IS_FOLDER(path)) return pf_refused(Q_PF_FOLDER, TAKE_PF_FOLDER, f->where, path, bytes);
+        if (STOCK_FILE_SIZE(path) >= 0) ++p_replaced;
+        Move* mv = &apply.moves[m + p];
+        copy_name(mv->name, f->name);
+        mv->size = f->size;
+        for (u32 c = 0; c < 32; ++c) mv->sha[c] = f->sha[c];
+        for (u32 c = 0; c <= (u32)PF_PATH_MOST; ++c) apply.wheres[p][c] = f->where[c];
+        p_bytes += f->size;
+        ++p;
+    }
+    // Build 9 (17.6): no waiting file's path, then a slash, begins another's (felt/kit and felt/kit/a.wav): reason 0B,
+    // the shorter path, as if felt/kit were a file on the disk already.
+    for (u32 v = 0; v < waiting_count; ++v) {
+        if (!waiting[v].place) continue;
+        for (u32 w = 0; w < waiting_count; ++w)
+            if (w != v && waiting[w].place && pf_under(waiting[v].where, waiting[w].where)) {
+                char path[PATH_BYTES];
+                path_in(path, PF_PREFIX, waiting[v].where);
+                return pf_refused(Q_PF_FILE, TAKE_PF_FILE, waiting[v].where, path, bytes);
+            }
+    }
+    apply.places_n = p;
+    apply.places_replaced = p_replaced;
     // The removals, in the order of their names; then user/pk as it is.
     u32 r = 0;
     for (u32 i = 0; i < noted_count; ++i) {
@@ -2759,8 +3052,9 @@ static DOOR_APART u32 commit_apply(u32 k, u32* bytes) {
     apply.new_n = new_n;
     apply.replaced_n = replaced_n;
     apply.base = base_at != (u32)WAITING_MOST;
-    apply.to_check = to_check;
+    apply.to_check = to_check + p_bytes;                // build 9: field 4 counts every file
     apply.checked = apply.checked_files = apply.removals_made = apply.moves_made = apply.changes = 0;
+    apply.places_made = 0;
     apply.test_k = k;
     apply.finishing = 0;
     apply.astate = A_ASKING;
@@ -2778,12 +3072,22 @@ static DOOR_APART u32 commit_apply(u32 k, u32* bytes) {
     ++applies_total.asked;
     STOCK_LOG(3, LOG_FILE, 36, "door: an apply is asked%s: %u new, %u updated, %u removed, the base %s among them; %u bytes to check; after it %u pack files, %u of %u bytes of the room",
               k ? " as a test (commit 02)" : "", new_n, replaced_n, r, apply.base ? "too" : "not", to_check, files, after, pack_room);
+    if (p)                                              // build 9: line 36 counts the pack files; this, the files for packs' folders
+        STOCK_LOG(3, LOG_FILE, 63, "door: the apply also places %u file(s) in packs' folders, %u of them replacing one, %u bytes; %u bytes to check in all",
+                  p, p_replaced, p_bytes, apply.to_check);
     out[0] = (u8)new_n;
     out[1] = (u8)replaced_n;
     out[2] = (u8)r;
     out[3] = (u8)apply.base;
-    store32(out + 4, to_check);
+    store32(out + 4, apply.to_check);
     *bytes = 8;
+    if (p) {                                            // build 9 (17.6): the files for packs' folders, 12 bytes
+        out[8] = (u8)p;
+        out[9] = (u8)p_replaced;
+        out[10] = 0;
+        out[11] = 0;
+        *bytes = 12;
+    }
     return DONE;
 }
 
@@ -2813,7 +3117,7 @@ static DOOR_APART void message(u32 buffer, int length) {
         // finish, 14; `hello` and `status` read words and make no file call, every other command does nothing at all.
         status = s == RESTARTS ? RESTARTING : BUSY_APPLYING;
         int b = one_byte(in, length);
-        if (command == CMD_HELLO) bytes = hello_payload(b >= HELLO_TAIL ? 4u : b >= PROTOCOL_3 ? 3u : b == PROTOCOL_2 ? 2u : 1u);
+        if (command == CMD_HELLO) bytes = hello_payload(b >= HELLO_PLACE ? 5u : b >= HELLO_TAIL ? 4u : b >= PROTOCOL_3 ? 3u : b == PROTOCOL_2 ? 2u : 1u);
         else if (command == CMD_STATUS) bytes = status_payload(b == PROTOCOL_3 ? 3u : b == PROTOCOL_2 ? 2u : 1u);
     } else if (command >= 0x40 || number >= 0x40) {
         status = BAD;
@@ -2823,7 +3127,7 @@ static DOOR_APART void message(u32 buffer, int length) {
         status = NOT_READY;                             // the review's S-2: the start has not looked for a note yet
     } else if (!start_settled && (command == CMD_LIST || command == CMD_HASH || command == CMD_BEGIN || command == CMD_DATA ||
                                   command == CMD_END || command == CMD_REMOVE || command == CMD_COMMIT ||
-                                  command == CMD_LOGS || command == CMD_LOGREAD)) {
+                                  command == CMD_LOGS || command == CMD_LOGREAD || command == CMD_PLACE)) {
         status = NOT_READY;                             // the start's window: no disk message yet, nothing done
         ++window_refused;
     } else if (s == ASKS && command != CMD_HELLO && command != CMD_STATUS && command != CMD_ABORT) {
@@ -2832,7 +3136,7 @@ static DOOR_APART void message(u32 buffer, int length) {
         status = sink(buffer, length, &bytes);
     } else if (command == CMD_DATA) {
         status = data(buffer, length, &bytes);
-    } else if ((u32)length > (command == CMD_BEGIN ? (u32)COPY_MOST : (u32)OTHER_MOST) || in[length - 1] != 0xf7) {
+    } else if ((u32)length > (command == CMD_BEGIN || command == CMD_PLACE ? (u32)COPY_MOST : (u32)OTHER_MOST) || in[length - 1] != 0xf7) {
         status = BAD;                                   // protocol 1's 64 for every command of its own, as build 2
     } else {
         for (int i = 0; i < length; ++i) copy[i] = in[i];   // a copy: the USB side may start the next message in its buffer
@@ -2842,7 +3146,7 @@ static DOOR_APART void message(u32 buffer, int length) {
         } else if (command == CMD_HELLO) {
             if (count == 1) {
                 status = status_now();
-                bytes = hello_payload(args_of[0] >= HELLO_TAIL ? 4u : args_of[0] >= PROTOCOL_3 ? 3u : args_of[0] == PROTOCOL_2 ? 2u : 1u);
+                bytes = hello_payload(args_of[0] >= HELLO_PLACE ? 5u : args_of[0] >= HELLO_TAIL ? 4u : args_of[0] >= PROTOCOL_3 ? 3u : args_of[0] == PROTOCOL_2 ? 2u : 1u);
             }
         } else if (command == CMD_STATUS) {
             if (count == 0 || (count == 1 && (args_of[0] == PROTOCOL_2 || args_of[0] == PROTOCOL_3))) {
@@ -2856,10 +3160,12 @@ static DOOR_APART void message(u32 buffer, int length) {
         } else if (command == CMD_LOGREAD) {
             status = logread_cmd(args_of, count, &bytes);
         } else if (command == CMD_HASH) {
-            if (count >= 1 && args_of[0] == 0 && tstate != T_NONE) status = ORDER;   // a transfer under way goes on
+            if (count >= 1 && (args_of[0] == 0 || args_of[0] == 2) && tstate != T_NONE) status = ORDER;   // a transfer under way goes on
             else status = hash(args_of, count, &bytes);
         } else if (command == CMD_BEGIN) {
             status = begin(args_of, count, &bytes);
+        } else if (command == CMD_PLACE) {
+            status = place(args_of, count, &bytes);     // build 9 (17.3)
         } else if (command == CMD_END) {
             status = end(args_of, count, &bytes);
         } else if (command == CMD_REMOVE) {
@@ -3156,12 +3462,15 @@ static void check_failed(u32 ms, const char* name, const char* text) {
 // One slice of the second check (or of a start's check before it finishes): open, seek, read, close, then hashed and
 // summed; at a file's end its size, SHA-256 and the loader's tests held to what the apply holds. The power popup stops
 // the apply before any change; the tape moving holds the check, and 10 s of it stops it.
+// Build 9: the files for packs' folders first (apply.at below places_n, no loader test), then the pack files.
+static u32 step_after_removals() { return apply.places_n ? (u32)STEP_PLACE : (u32)STEP_MOVE; }
+
 static DOOR_APART void check_step(u32 ms) {
-    if (apply.at >= apply.moves_n) {
+    if (apply.at >= apply.moves_n + apply.places_n) {
         apply.at = 0;
         apply.done = 0;
         apply.astate = A_CHANGING;
-        apply.step = apply.finishing ? (apply.removals_n ? STEP_REMOVE : STEP_MOVE) : STEP_NOTE;
+        apply.step = apply.finishing ? (apply.removals_n ? (u32)STEP_REMOVE : step_after_removals()) : (u32)STEP_NOTE;
         return;
     }
     if (!apply.finishing) {
@@ -3177,7 +3486,8 @@ static DOOR_APART void check_step(u32 ms) {
         }
         apply.tape_since = 0;
     }
-    const Move* m = &apply.moves[apply.at];
+    u32 is_place = apply.at < apply.places_n;
+    const Move* m = is_place ? &apply.moves[apply.moves_n + apply.at] : &apply.moves[apply.at - apply.places_n];
     char path[PATH_BYTES];
     int size = pkin_path(path, m->name) ? STOCK_FILE_SIZE(path) : -1;
     if (apply.done == 0) {
@@ -3186,7 +3496,7 @@ static DOOR_APART void check_step(u32 ms) {
             return;
         }
         check_start(&apply.check);
-        apply_name(m->name);
+        apply_name(is_place ? apply.wheres[apply.at] : m->name);
     }
     if (size < 0 || (u32)size != m->size) {
         check_failed(ms, m->name, size < 0 ? "is gone at its second check" : "has another size at its second check");
@@ -3217,7 +3527,7 @@ static DOOR_APART void check_step(u32 ms) {
     sha_end(&apply.check.sha, digest);
     int equal = 1;
     for (u32 i = 0; i < 32; ++i) equal &= digest[i] == m->sha[i];
-    u32 reason = take_reason(m->name, m->size, &apply.check, apply.check.crc ^ 0xffffffffu);
+    u32 reason = is_place ? 0u : take_reason(m->name, m->size, &apply.check, apply.check.crc ^ 0xffffffffu);
     if (!equal || reason) {
         check_failed(ms, m->name, !equal ? "differs at its second check" : TAKE_TEXT[reason]);
         return;
@@ -3265,7 +3575,7 @@ static DOOR_APART void note_write(u32 ms) {
               apply.checked_files, apply.slices, ms - apply.began_ms, apply.read_us, apply.hash_us, n, write_us);
     apply.astate = A_CHANGING;
     apply.at = 0;
-    apply.step = apply.removals_n ? STEP_REMOVE : STEP_MOVE;
+    apply.step = apply.removals_n ? (u32)STEP_REMOVE : step_after_removals();
 }
 
 // A change made: counted, and commit 02's test stop after k of them: the note kept and the change half made, as a cut
@@ -3278,14 +3588,14 @@ static void apply_changed(u32 ms) {
     restart_from_apply = 1;
     apply.changed_ms = ms;
     STOCK_LOG(3, LOG_FILE, 48, "door: a test stop after %u change(s) of %u (commit 02): the note kept and the change half made, as a cut leaves them; the restart %u ms after the next answer, or in 5 s",
-              apply.changes, apply.removals_n + apply.moves_n, (u32)RESTART_DELAY_MS);
+              apply.changes, apply.removals_n + apply.moves_n + apply.places_n, (u32)RESTART_DELAY_MS);
     change(APPLYING, RESTARTS);
 }
 
 static DOOR_APART void remove_step(u32 ms) {
     if (apply.at >= apply.removals_n) {
         apply.at = 0;
-        apply.step = STEP_MOVE;
+        apply.step = step_after_removals();
         return;
     }
     const char* name = apply.removals[apply.at];
@@ -3303,6 +3613,66 @@ static DOOR_APART void remove_step(u32 ms) {
         STOCK_LOG(3, LOG_FILE, 41, "door: removed user/pk/%s (%d bytes) in %u us", name, size_before, us);
     }
     ++apply.removals_made;
+    ++apply.at;
+    apply_changed(ms);
+}
+
+// Build 9 (17.7): one file for a pack's folder a frame: each folder of its path made where it is missing (user/pf, then
+// inward, each with the slash the folder maker needs, as user/pkin/ at the start), then the file renamed from
+// user/pkin/ to user/pf/<path>, replacing a file there in one step. No answer is trusted: a folder is made when it is
+// one afterwards, the file is placed when its source is gone and the target has its size. A source already gone (a
+// start that finishes) is judged by the target alone.
+static DOOR_APART void place_step(u32 ms) {
+    if (apply.at >= apply.places_n) {
+        apply.at = 0;
+        apply.step = STEP_MOVE;
+        return;
+    }
+    const Move* m = &apply.moves[apply.moves_n + apply.at];
+    const char* where = apply.wheres[apply.at];
+    apply_name(where);
+    char folder[PATH_BYTES];
+    path_in(folder, PF_FOLDER, "");
+    for (u32 c = 0;; ++c) {
+        if (!STOCK_IS_FOLDER(folder)) {
+            u32 n = 0;
+            while (folder[n]) ++n;
+            folder[n] = '/';                            // the maker makes the last part only when a slash ends it
+            folder[n + 1] = 0;
+            int answered = STOCK_MAKE_FOLDERS(folder);
+            folder[n] = 0;
+            if (!STOCK_IS_FOLDER(folder)) {
+                apply_unfinished("making of the folder", "pf", n > 8 ? folder + 8 : "", answered, STOCK_FILE_SIZE(folder), -1);
+                return;
+            }
+            if (++place_lines[L_FOLDER] <= (u32)FAULTS_SAID)
+                STOCK_LOG(3, LOG_FILE, 59, "door: apply made the folder %s (the maker answered %d)", folder, answered);
+        }
+        while (where[c] && where[c] != '/') ++c;
+        if (!where[c]) break;
+        path_in(folder, PF_PREFIX, where);
+        folder[8 + c] = 0;
+    }
+    char from[PATH_BYTES], to[PATH_BYTES];
+    int answered = 0;
+    u32 started = cycles();
+    if (!pkin_path(from, m->name)) {
+        apply_unfinished("placing", "pf", where, 0, -1, -1);
+        return;
+    }
+    path_in(to, PF_PREFIX, where);
+    int target_before = STOCK_FILE_SIZE(to);
+    if (STOCK_FILE_SIZE(from) >= 0) answered = STOCK_RENAME(from, to);
+    int source_after = STOCK_FILE_SIZE(from), target_after = STOCK_FILE_SIZE(to);
+    u32 us = microseconds(cycles() - started);
+    if (!(source_after < 0 && target_after >= 0 && (u32)target_after == m->size)) {
+        apply_unfinished("placing", "pf", where, answered, source_after, target_after);
+        return;
+    }
+    if (++place_lines[L_PLACED] <= (u32)FAULTS_SAID)
+        STOCK_LOG(3, LOG_FILE, 60, "door: apply placed user/pf/%s (%u bytes from user/pkin/%s, replacing %d, -1 for none; the rename answered %d) in %u us",
+                  where, m->size, m->name, target_before, answered, us);
+    ++apply.places_made;
     ++apply.at;
     apply_changed(ms);
 }
@@ -3372,6 +3742,7 @@ static DOOR_APART void apply_frame(u32 ms) {
     if (step == STEP_CHECK) check_step(ms);
     else if (step == STEP_NOTE) note_write(ms);
     else if (step == STEP_REMOVE) remove_step(ms);
+    else if (step == STEP_PLACE) place_step(ms);
     else if (step == STEP_MOVE) move_step(ms);
     else if (step == STEP_END) end_step(ms);
 }
@@ -3414,7 +3785,10 @@ static DOOR_APART void look_for_note(u32 ms) {
         path_in(path, PREFIX, (const char*)(v.removals + 40 * i));
         if (STOCK_FILE_SIZE(path) >= 0) ++removals_left;
     }
-    int all_made = v.base ? !base_waits : moves_left == 0 && removals_left == 0;
+    u32 places_left = 0;                                // build 9: a place whose waiting file is still there is not made
+    for (u32 j = 0; j < v.places_n; ++j)
+        if (pkin_path(path, (const char*)(v.places + NOTE_PLACE * j)) && STOCK_FILE_SIZE(path) >= 0) ++places_left;
+    int all_made = v.base ? !base_waits : moves_left == 0 && removals_left == 0 && places_left == 0;
     int answered = 0, left = -1;
     if (all_made) {
         pkin_remove(NOTE_NAME, &answered, &left);
@@ -3460,6 +3834,17 @@ static DOOR_APART void look_for_note(u32 ms) {
         for (u32 c = 0; c < 32; ++c) mv->sha[c] = at[44 + c];
         if (pkin_path(path, mv->name) && STOCK_FILE_SIZE(path) >= 0) apply.to_check += mv->size;
     }
+    apply.places_n = v.places_n;                        // build 9: the places after the moves, as commit_apply keeps them
+    apply.places_replaced = apply.places_made = 0;
+    for (u32 j = 0; j < v.places_n; ++j) {
+        const u8* at = v.places + NOTE_PLACE * j;
+        Move* mv = &apply.moves[v.moves_n + j];
+        copy_name(mv->name, (const char*)at);
+        mv->size = load32(at + 40);
+        for (u32 c = 0; c < 32; ++c) mv->sha[c] = at[44 + c];
+        for (u32 c = 0; c < 40; ++c) apply.wheres[j][c] = (char)at[76 + c];
+        if (pkin_path(path, mv->name) && STOCK_FILE_SIZE(path) >= 0) apply.to_check += mv->size;
+    }
     apply.base = v.base;
     apply.new_n = apply.replaced_n = 0;
     apply.test_k = 0;
@@ -3475,7 +3860,7 @@ static DOOR_APART void look_for_note(u32 ms) {
     asking_apply = 1;                                   // the page is an apply's
     apply_name("");
     STOCK_LOG(3, LOG_FILE, 45, "door: at the start, the note of an apply by base %u: %u removal(s) and %u of %u move(s) left; finishing",
-              v.version, removals_left, moves_left, v.moves_n);
+              v.version, removals_left, moves_left + places_left, v.moves_n + v.places_n);
     change(IDLE, APPLYING);
 }
 
@@ -3880,6 +4265,11 @@ static u32 counts_long(char* counts) {
         at = put_number(counts, at, apply.removals_n);
         at = put_text(counts, at, " removed");
     }
+    if (apply.places_n) {                               // build 9 (17.8): the files for packs' folders after the packs
+        if (at) at = put_text(counts, at, ", ");
+        at = put_number(counts, at, apply.places_n);
+        at = put_text(counts, at, apply.places_n == 1 ? " file" : " files");
+    }
     return at;
 }
 
@@ -3890,7 +4280,7 @@ static u32 counts_judged;
 static const char* apply_question(char* counts) {
     u32 at = counts_long(counts);
     if (at > (u32)COUNTS_LONGEST || counts_judged == 2) {
-        u32 files = apply.new_n + apply.replaced_n;
+        u32 files = apply.new_n + apply.replaced_n + apply.places_n;   // build 9: the files for packs' folders too
         at = put_number(counts, 0, files);
         at = put_text(counts, at, files == 1 ? " file" : " files");
         if (apply.removals_n) {
@@ -3913,9 +4303,9 @@ static void with_test(char* note, u32 at) {
 
 // The row of an apply: each check, then each change (a start that finishes: its changes only), and how many are done.
 static void apply_row(CardView* v, u32 changes_done) {
-    u32 changes = apply.removals_n + apply.moves_n;
+    u32 changes = apply.removals_n + apply.moves_n + apply.places_n;     // build 9: the files for packs' folders too
     v->row = 1;
-    v->checks = apply.finishing ? 0u : apply.moves_n;
+    v->checks = apply.finishing ? 0u : apply.moves_n + apply.places_n;
     v->steps = v->checks + changes;
     v->done = v->checks + changes_done;
 }
@@ -3979,7 +4369,8 @@ static void apply_words(u32 s) {
     CardView v;
     view_start(&v);
     title[0] = under[0] = 0;
-    u32 at = 0, changes = apply.removals_n + apply.moves_n;
+    u32 files = apply.moves_n + apply.places_n;         // build 9: the files for packs' folders counted with the pack files
+    u32 at = 0, changes = apply.removals_n + files;
     v.text[TX_QUESTION] = title;
     v.text[TX_UNDER] = under;
     if (s == UNFINISHED) {
@@ -4009,12 +4400,12 @@ static void apply_words(u32 s) {
             // The files checked so far: apply.at while it checks; every one while the note is written (check_step sets
             // apply.at back to 0 for the changes when it hands over to the note: build 4's words said `checking 1 of 2`
             // for that one frame, build 5's say `checking 2 of 2`).
-            u32 checked = apply.step == STEP_NOTE ? apply.moves_n : apply.at < apply.moves_n ? apply.at : apply.moves_n;
+            u32 checked = apply.step == STEP_NOTE ? files : apply.at < files ? apply.at : files;
             at = put_text(title, 0, "checking ");
-            u32 i = checked + 1 > apply.moves_n ? apply.moves_n : checked + 1;
+            u32 i = checked + 1 > files ? files : checked + 1;
             at = put_number(title, at, i);
             at = put_text(title, at, " of ");
-            at = put_number(title, at, apply.moves_n);
+            at = put_number(title, at, files);
             with_test(title, at);
             apply_row(&v, 0);
             v.done = checked;
@@ -4046,7 +4437,7 @@ static void close_page(u32 ms, u32 why) {
         CardView v;
         view_start(&v);
         if (why == ENDED_NO_RESTART) {                  // the change was made, the restart did not come
-            apply_row(&v, apply.removals_n + apply.moves_n);
+            apply_row(&v, apply.removals_n + apply.moves_n + apply.places_n);
             v.text[TX_QUESTION] = "switch off and on";
         } else {                                        // nothing changed: the band grey, no dot lit
             apply_row(&v, 0);
@@ -4331,7 +4722,7 @@ extern "C" void op1f_door_frame(u32 ms) {
                         page.why = ENDED_T1;
                         apply_words(APPLYING);
                         STOCK_LOG(3, LOG_FILE, 38, "door: the apply begins (T1 %u ms after the page came up): %u file(s) to check again, %u bytes, %u removal(s)",
-                                  up_for, apply.moves_n, apply.to_check, apply.removals_n);
+                                  up_for, apply.moves_n + apply.places_n, apply.to_check, apply.removals_n);
                     }
                     return;
                 }

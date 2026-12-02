@@ -10,7 +10,8 @@
 // - the door's messages F0 7D 4F 46 <command> <number> <packed payload> F7, command and number below 0x40, every byte
 //   between F0 and F7 below 0x80, never longer than the unit's largest message (64 bytes before the unit has said hello):
 //   hello, list, hash, status and abort to any door; begin, data, end, remove and commit only to a door that said it
-//   can apply a change (protocol 3), and commit only with its payload 01 (the apply);
+//   can apply a change (protocol 3), and commit only with its payload 01 (the apply); place and hash 02 (a file of a
+//   pack's own folder, by its path under user/pf/) only to a door that answered hello 05 with its 84 bytes (build 9);
 // - the standard identity request F0 7E 7F 06 01 F7, which tells a unit with no door from no unit at all.
 // It never sends a control change or a note, and never a message that begins F0 00 20 76: that prefix is the unit
 // maker's own service, which this page leaves alone. The check refuses such a message before anything else.
@@ -18,10 +19,13 @@
 // two seconds have passed.
 
 export const PAGE_PROTOCOL = 3;                     // the door's protocol this page speaks: 3, the one that can apply
-// hello's one byte the page sends: 04 asks a door of build 7 or later (base 40) for protocol 3's 68 bytes and a tail of
-// 8, the loader's record. Every door before build 7 answers 04 as it answers 03 (build 1 always its 44 bytes, build 2
-// its 60 for 2 or more, builds 3 to 6 their 68 for 3 or more), so 04 is safe with each of them.
-export const HELLO_TAIL = 4;
+// hello's one byte the page sends: 05 asks a door of build 9 or later for protocol 3's 68 bytes, the tail of 8 (the
+// loader's record, build 7 and later) and 8 more (what place takes: the largest file, the most bytes and parts of a
+// path), 84 in all. Every door before build 9 answers 05 as it answers 04 (builds 7 and 8 their 76 bytes, builds 3 to 6
+// their 68, build 2 its 60, build 1 always its 44), so 05 is safe with each of them; only an answer of 84 bytes says the
+// door can place a file in a pack's folder.
+export const HELLO_TAIL = 5;
+export const PLACE_MOST = 33554432;                 // the largest file of a pack's folder the page sends (hello 05's field 76 in build 9)
 // The loader N1's numbers, taken when hello has no tail (44, 60 or 68 bytes): its generation, the most pack files, the room's bytes.
 export const N1_LOADER = Object.freeze({ loaderGeneration: 1, packsMost: 32, packRoom: 2031616 });
 export const HEADER = Object.freeze([0xF0, 0x7D, 0x4F, 0x46]);
@@ -44,11 +48,11 @@ export const RETURN_SLOW_MS = 20000;                // back on the page: no answ
 export const RETURN_GIVE_UP_MS = 120000;            // the page stops looking for the unit after this (the owner can look again)
 export const RECORD_KEY = "open-field-change-";     // the record of a change in the browser's storage, followed by the firmware: one record a firmware
 
-export const CMD = Object.freeze({ hello: 0x20, list: 0x21, hash: 0x22, begin: 0x23, data: 0x24, end: 0x25, remove: 0x26, abort: 0x27, commit: 0x28, status: 0x29, logs: 0x2B, logread: 0x2C });
-const SENDABLE = Object.freeze([CMD.hello, CMD.list, CMD.hash, CMD.begin, CMD.data, CMD.end, CMD.remove, CMD.abort, CMD.commit, CMD.status, CMD.logs, CMD.logread]);
-const WRITES = Object.freeze([CMD.begin, CMD.data, CMD.end, CMD.remove, CMD.commit]); // sent only to a door of protocol 3
+export const CMD = Object.freeze({ hello: 0x20, list: 0x21, hash: 0x22, begin: 0x23, data: 0x24, end: 0x25, remove: 0x26, abort: 0x27, commit: 0x28, status: 0x29, logs: 0x2B, logread: 0x2C, place: 0x2D });
+const SENDABLE = Object.freeze([CMD.hello, CMD.list, CMD.hash, CMD.begin, CMD.data, CMD.end, CMD.remove, CMD.abort, CMD.commit, CMD.status, CMD.logs, CMD.logread, CMD.place]);
+const WRITES = Object.freeze([CMD.begin, CMD.data, CMD.end, CMD.remove, CMD.commit, CMD.place]); // sent only to a door of protocol 3
 const ASKED_AGAIN_ON_13 = Object.freeze([CMD.list, CMD.hash, CMD.remove, CMD.logs, CMD.logread]);
-export const COMMAND_NAMES = Object.freeze({ 0x20: "hello", 0x21: "list", 0x22: "hash", 0x23: "begin", 0x24: "data", 0x25: "end", 0x26: "remove", 0x27: "abort", 0x28: "commit", 0x29: "status", 0x2B: "logs", 0x2C: "logread" });
+export const COMMAND_NAMES = Object.freeze({ 0x20: "hello", 0x21: "list", 0x22: "hash", 0x23: "begin", 0x24: "data", 0x25: "end", 0x26: "remove", 0x27: "abort", 0x28: "commit", 0x29: "status", 0x2B: "logs", 0x2C: "logread", 0x2D: "place" });
 // The unit's own log files, read through logs and logread (a door of build 6 or later): the last three starts, at most
 // twelve files, each read whole in pieces of 2,048 bytes after a look at its first 128.
 export const LOGS_BUILD = 6;
@@ -166,6 +170,30 @@ function nameBytes(name) {
   if (why) throw new DoorError("name", "the name " + JSON.stringify(name) + " is not a pack file's: " + why);
   return Array.from(name, (c) => c.charCodeAt(0));
 }
+// null when `path` names a file of a pack's folder as place and hash 02 take it (the protocol's 17.1), else why not:
+// its path under user/pf/, 3 to 39 bytes; 2 to 4 parts between single slashes (the folder, at most two folders inside
+// it, the file's name); each part 1 to 31 bytes of A-Z a-z 0-9, space, _ - and ., not beginning with a dot or a space
+// and not ending with either; the first part at most 15 bytes.
+export function checkPath(path) {
+  if (typeof path !== "string") return "not a text";
+  if (path.length < 3) return "shorter than 3 bytes";
+  if (path.length > 39) return "longer than 39 bytes";
+  const parts = path.split("/");
+  if (parts.length < 2 || parts.length > 4) return "not 2 to 4 parts between slashes";
+  for (const part of parts) {
+    if (!part.length) return "an empty part";
+    if (part.length > 31) return "a part longer than 31 bytes";
+    if (!/^[A-Za-z0-9 _.-]+$/.test(part)) return "a character other than A-Z a-z 0-9 space _ - . in " + JSON.stringify(part);
+    if (/^[. ]|[. ]$/.test(part)) return "a part beginning or ending with a dot or a space";
+  }
+  if (parts[0].length > 15) return "its folder is longer than 15 bytes";
+  return null;
+}
+function pathBytes(path) {
+  const why = checkPath(path);
+  if (why) throw new DoorError("name", "the path " + JSON.stringify(path) + " is not a pack folder's file's: " + why);
+  return Array.from(path, (c) => c.charCodeAt(0));
+}
 // null when the page takes `name` as a log file's name, sends it back in logread and puts it into the .zip as it is,
 // else why not: 1 to 64 printable bytes, not beginning with a dot or a space, none of / \ : * ? " < > |.
 export function checkLogName(name) {
@@ -223,8 +251,17 @@ export const payloads = Object.freeze({
   },
   hashStart: (name) => [0x00, ...nameBytes(name)],
   hashNext: (done) => [0x01, ...u32(done)],
+  // hash 02: the SHA-256 of user/pf/<path> (a door of build 9)
+  hashPath: (path) => [0x02, ...pathBytes(path)],
   begin: (size, sha256, name) => {
     const n = nameBytes(name);
+    if (!Number.isInteger(size) || size < 1 || size > 0xFFFFFFFF) throw new Error("size out of range");
+    if (!sha256 || sha256.length !== 32) throw new Error("a SHA-256 is 32 bytes");
+    return [...u32(size), ...Array.from(sha256), ...n];
+  },
+  // place: begin's form with the path of a file of a pack's folder in place of the name (a door of build 9)
+  place: (size, sha256, path) => {
+    const n = pathBytes(path);
     if (!Number.isInteger(size) || size < 1 || size > 0xFFFFFFFF) throw new Error("size out of range");
     if (!sha256 || sha256.length !== 32) throw new Error("a SHA-256 is 32 bytes");
     return [...u32(size), ...Array.from(sha256), ...n];
@@ -259,9 +296,10 @@ function text(bytes) {
 
 // hello's answer: 44 bytes (protocol 1), 60 (protocol 2), 68 (protocol 3), or 76 (protocol 3 and the loader's record,
 // door build 7 to hello 04): [68] the loader's generation, [69] 0, [70..71] the most pack files, [72..75] the room's
-// bytes. Without the tail the loader is taken to be N1 (N1_LOADER).
+// bytes. Without the tail the loader is taken to be N1 (N1_LOADER). 84 (door build 9 to hello 05): [76..79] the largest
+// file place takes, [80] the most bytes of a path, [81] the most parts, [82..83] 0; only then canPlace.
 export function parseHello(p) {
-  if (p.length !== 44 && p.length !== 60 && p.length !== 68 && p.length !== 76) throw new DoorError("protocol", "hello's answer holds " + p.length + " bytes, not 44, 60, 68 or 76");
+  if (![44, 60, 68, 76, 84].includes(p.length)) throw new DoorError("protocol", "hello's answer holds " + p.length + " bytes, not 44, 60, 68, 76 or 84");
   if (p.length === 60 && p[0] < 2) throw new DoorError("protocol", "hello's answer holds 60 bytes but says protocol " + p[0]);
   if (p.length >= 68 && p[0] < 3) throw new DoorError("protocol", "hello's answer holds " + p.length + " bytes but says protocol " + p[0]);
   const h = {
@@ -270,8 +308,10 @@ export function parseHello(p) {
   };
   if (p.length >= 60) Object.assign(h, { piece: rd32(p, 44), maxFile: rd32(p, 48), margin: rd32(p, 52), maxWaiting: p[56], waiting: p[57], build: p[58] });
   if (p.length >= 68) Object.assign(h, { maxRemovals: p[60], removalsNoted: p[61], restartMs: rd16(p, 62), startFound: p[64], applyOutcome: p[65] });
-  if (p.length === 76) Object.assign(h, { loaderSaid: true, loaderGeneration: p[68], packsMost: rd16(p, 70), packRoom: rd32(p, 72) });
+  if (p.length >= 76) Object.assign(h, { loaderSaid: true, loaderGeneration: p[68], packsMost: rd16(p, 70), packRoom: rd32(p, 72) });
   else Object.assign(h, { loaderSaid: false }, N1_LOADER);
+  h.canPlace = p.length === 84 && h.protocol >= 3;
+  if (p.length === 84) Object.assign(h, { placeMost: rd32(p, 76), pathMost: p[80], partsMost: p[81] });
   return h;
 }
 
@@ -285,7 +325,8 @@ export function parseList(p, options = {}) {
     const flags = p[o], size = rd32(p, o + 1), L = p[o + 5];
     if (L < 1 || L > 39 || o + 6 + L > p.length) throw new DoorError("protocol", "list's entry " + k + " has a name length of " + L);
     const name = String.fromCharCode(...p.subarray(o + 6, o + 6 + L));
-    const e = { flags, size, name, isPack: !!(flags & 1), sizeUnknown: !!(flags & 2), nameCut: !!(flags & 4), checked: !!(flags & 8), underWay: !!(flags & 16) };
+    // bit 7 (a door of build 9, the waiting folder): a file for a pack's folder, its path as the name
+    const e = { flags, size, name, isPack: !!(flags & 1), sizeUnknown: !!(flags & 2), nameCut: !!(flags & 4), checked: !!(flags & 8), underWay: !!(flags & 16), forFolder: !!(flags & 128) };
     if (options.flags) Object.assign(e, { unitRefuses: !!(flags & 32), replaces: !!(flags & 64) });
     o += 6 + L;
     if (options.header) {
@@ -363,9 +404,11 @@ export function parseRemove(p) {
   if (p.length !== 4) throw new DoorError("protocol", "remove's answer holds " + p.length + " bytes, not 4");
   return { noted: p[0], waiting: p[1], flag: p[2] };
 }
+// commit 01's answer: 8 bytes, or 12 from a door of build 9: [8] the files for packs' folders that come, [9] those of
+// them that replace a file there, [10..11] 0.
 export function parseCommit(p) {
-  if (p.length !== 8) throw new DoorError("protocol", "commit 01's answer holds " + p.length + " bytes, not 8");
-  return { newFiles: p[0], replacing: p[1], removing: p[2], baseComes: p[3] === 1, bytesToCheck: rd32(p, 4) };
+  if (p.length !== 8 && p.length !== 12) throw new DoorError("protocol", "commit 01's answer holds " + p.length + " bytes, not 8 or 12");
+  return { newFiles: p[0], replacing: p[1], removing: p[2], baseComes: p[3] === 1, bytesToCheck: rd32(p, 4), filesComing: p.length === 12 ? p[8] : 0, filesReplacing: p.length === 12 ? p[9] : 0 };
 }
 // logs' answer: count (2), first, n (at most 8), then n entries newest first, each its size (4), its name's length and the name.
 export function parseLogs(p) {
@@ -432,6 +475,17 @@ const UNIT_REFUSES_WORDS = Object.freeze({
   9: "a folder of that name is in the way in your OP-1's packs folder",
   10: "that base is larger than the open-field on your OP-1 can check. Update open-field first, then try again",   // door build 6 (protocol notes, section 16)
 });
+// status 15 with 0B or 0C (door build 9, the protocol's 17.6): a file of a pack's folder that can't go where its path
+// says; the name is its path under user/pf/. Said with the file's name and its folder.
+const PLACE_REFUSES_WORDS = Object.freeze({
+  11: "a file on your OP-1 has the name of a folder on its way there. Take that file off in disk mode, then try again",
+  12: "a folder of that name is in its place on your OP-1. Take that folder off in disk mode, then try again",
+});
+// "felt.msb in the felt folder" for the path felt/felt.msb: the file's name and the folders before it.
+export function pathWords(path) {
+  const parts = String(path).split("/");
+  return parts[parts.length - 1] + " in the " + parts.slice(0, -1).join("/") + " folder";
+}
 export const SWITCH_OFF_AND_ON_WORDS = "Switch your OP-1 off and on, then try again. Nothing changed.";
 // status 13 with 03 (the protocol's 13.8): since it started, the unit got a message of Teenage Engineering's own MIDI service,
 // from another program or a Bluetooth MIDI device, and changes no pack until it restarts (the review of base 25, S-1)
@@ -446,6 +500,7 @@ export function commitRefusal(status, payload, packsMost = N1_LOADER.packsMost) 
   switch (status) {
     case STATUS.loaderRefuses:
       Object.assign(r, { reason: p[0], name: String.fromCharCode(...p.subarray(1)) });
+      if (PLACE_REFUSES_WORDS[r.reason]) return said("Your OP-1 can't put " + pathWords(r.name) + ", because " + PLACE_REFUSES_WORDS[r.reason] + ". Nothing changed.");
       return said("Your OP-1 won't use " + r.name + ", because " + (UNIT_REFUSES_WORDS[r.reason] ?? "of reason " + r.reason) + ". Nothing changed.");
     case STATUS.noRoom:
       if (p[0] === 6 && p.length === 2) { r.count = p[1]; return said("That would leave " + r.count + " pack files on your OP-1, and it takes " + packsMost + " at most. Untick a few. Nothing changed."); }
@@ -523,7 +578,8 @@ export function applyProgressWords(s) {
 // ---------- the check every send goes through ----------
 
 // null when the message may be sent, else why it is refused.
-// context = { maxMessage (the unit's largest message; 64 before hello), maxOther (the largest of any command but data), protocol (the door's, from its hello) }.
+// context = { maxMessage (the unit's largest message; 64 before hello), maxOther (the largest of any command but data), protocol (the door's, from its hello),
+// place (the door answered hello 05 with 84 bytes) }.
 export function checkMessage(bytes, context = {}) {
   if (!(bytes instanceof Uint8Array) && !Array.isArray(bytes)) return "not a byte array";
   const n = bytes.length;
@@ -558,6 +614,11 @@ export function checkMessage(bytes, context = {}) {
   if (bytes[4] === CMD.hello && p.length !== 1) return "hello with a payload other than one byte";
   if (bytes[4] === CMD.logs && p.length !== 1) return "logs with a payload other than one byte";
   if (bytes[4] === CMD.logread && !(p.length >= 7 && rd16(p, 4) >= 1 && rd16(p, 4) <= LOG_PIECE)) return "logread with no name, or asking for none or more than " + LOG_PIECE + " bytes";
+  // place and hash 02: only to a door that said with hello 05's 84 bytes that it places files, and only with a path of 17.1
+  const pathForm = bytes[4] === CMD.place || (bytes[4] === CMD.hash && p[0] === 2);
+  if (pathForm && !context.place) return "a file for a pack's folder, sent only to a door that said it can place one";
+  if (bytes[4] === CMD.place && !(p.length >= 39 && p.length <= 75 && checkPath(String.fromCharCode(...p.subarray(36))) === null)) return "place without a size, a SHA-256 and a path of a pack's folder";
+  if (bytes[4] === CMD.hash && p[0] === 2 && checkPath(String.fromCharCode(...p.subarray(1))) !== null) return "hash 02 without a path of a pack's folder";
   return null;
 }
 
@@ -631,7 +692,9 @@ export class DoorClient {
   }
 
   statusForm() { return payloads.status(this.protocol); }
-  context() { return { maxMessage: this.limits.maxMessage, maxOther: this.limits.maxOther, protocol: this.protocol }; }
+  context() { return { maxMessage: this.limits.maxMessage, maxOther: this.limits.maxOther, protocol: this.protocol, place: this.canPlace() }; }
+  // whether the door places files in a pack's folder: it answered hello 05 with 84 bytes (build 9), and speaks protocol 3
+  canPlace() { return this.protocol >= 3 && !!this.hello && this.hello.canPlace === true; }
 
   fault(text) {
     const f = { at: this.io.now(), text };
@@ -781,6 +844,8 @@ export class DoorClient {
     if (this.protocol === 3) Object.assign(this.limits, { maxRemovals: h.maxRemovals, restartMs: h.restartMs });
     // the loader's room, from hello's tail (N1's numbers when it has none)
     Object.assign(this.limits, { packsMost: h.packsMost ?? N1_LOADER.packsMost, packRoom: h.packRoom ?? N1_LOADER.packRoom });
+    // what place takes (hello 05's 84 bytes): the largest file, never more than the page's own cap
+    if (h.canPlace) this.limits.placeMost = Math.min(h.placeMost, PLACE_MOST);
   }
 
   // hello: { status, hello } or { restarting: true }.
@@ -855,8 +920,22 @@ export class DoorClient {
   }
 
   // hash: the SHA-256 of one file of user/pk, slice by slice, computed on the unit.
-  async hashPack(name, onProgress = () => {}) {
-    const start = payloads.hashStart(name);
+  hashPack(name, onProgress = () => {}) { return this.hashWith(name, payloads.hashStart(name), onProgress); }
+
+  // hash 02: the SHA-256 of user/pf/<path>, a file of a pack's folder (a door of build 9): { path, size, sha256 }, or
+  // { path, missing: true } when the unit has no such file (status 11: its size can't be read).
+  async hashPlaced(path, onProgress = () => {}) {
+    if (!this.canPlace()) throw new DoorError("protocol", "the door on this unit can't read a pack folder's file: it is older than build 9");
+    try {
+      const h = await this.hashWith(path, payloads.hashPath(path), onProgress);
+      return { path, size: h.size, sha256: h.sha256 };
+    } catch (e) {
+      if (e instanceof DoorError && e.kind === "unreadable") return { path, missing: true };
+      throw e;
+    }
+  }
+
+  async hashWith(name, start, onProgress = () => {}) {
     const resend = (s) => (s.state === 1 ? payloads.hashNext(s.hashDone) : start);
     let payload = start, slices = 0, done = -1, starts = 0;
     for (;;) {
@@ -952,7 +1031,16 @@ export class DoorClient {
     return this.fileEnd(res, "stopped", why);
   }
 
-  fileRefusal(name, size) {
+  // placing: a file of a pack's folder, `name` its path (place), held to 17.1 and hello 05's largest file
+  fileRefusal(name, size, placing = false) {
+    if (placing) {
+      if (!this.canPlace()) return "the open-field on your OP-1 can't put a file into a pack's folder yet";
+      const pathWhy = checkPath(name);
+      if (pathWhy) return "its path won't do on your OP-1 (" + pathWhy + ")";
+      if (size === 0) return "the file is empty";
+      if (size > (this.limits.placeMost ?? PLACE_MOST)) return "the file is bigger than your OP-1 takes";
+      return null;
+    }
     const nameWhy = checkName(name);
     if (nameWhy) return "its name won't do on your OP-1 (" + nameWhy + ")";
     if (size === 0) return "the file is empty";
@@ -969,16 +1057,21 @@ export class DoorClient {
   }
 
   // One file: begin, the pieces, end, the unit's own check of what arrived. file = { name, data: Uint8Array, sha256: Uint8Array(32) };
+  // a file of a pack's folder has `path` (under user/pf/) in place of `name`: place opens it instead of begin, and the
+  // rest is the same (the status block names it by its path).
   // ui = { onStep({phase, received, checked, size}), onTape(moving), wantsStop() }.
   async sendFile(file, ui = {}) {
     this.needs3("take files");
     const onStep = ui.onStep ?? (() => {});
     const wantsStop = ui.wantsStop ?? (() => false);
-    const name = file.name, data = file.data, size = data.length;
+    const placing = file.path !== undefined;
+    const name = placing ? file.path : file.name, data = file.data, size = data.length;
     const res = { name, size, sha256: digestHex(file.sha256), outcome: null, kept: false, words: "", begins: 0, removedRetries: 0, notReadyWaits: 0 };
-    const refusal = this.fileRefusal(name, size);
+    if (placing) res.path = name;
+    const refusal = this.fileRefusal(name, size, placing);
     if (refusal) return this.fileEnd(res, "refused", refusal);
-    const begin = payloads.begin(size, file.sha256, name);
+    const opener = placing ? CMD.place : CMD.begin;
+    const begin = placing ? payloads.place(size, file.sha256, name) : payloads.begin(size, file.sha256, name);
     this.kept.delete(name);
     let phase = "begin", received = 0, checked = 0, tapeShown = false;
     const tapeOff = () => { if (tapeShown && ui.onTape) ui.onTape(false); tapeShown = false; };
@@ -995,7 +1088,7 @@ export class DoorClient {
       if (phase === "begin") {
         if (res.begins >= 6) return this.fileEnd(res, "failed", "your OP-1 never took the start of it");
         res.begins++;
-        const r = await this.xfer(CMD.begin, begin);
+        const r = await this.xfer(opener, begin);
         if (r.restarting) return this.fileEnd(res, "restarting", "your OP-1 is restarting");
         if (r.lost) {
           const s = r.s;
@@ -1218,16 +1311,20 @@ export class DoorClient {
 
   // The whole change: what the unit holds read, files that waited from before taken away, the removals marked, the
   // files sent (base.pack last), both lists read back and held to the plan, the record kept, commit 01 and the watch.
-  // plan = { files: [{ name, data: Uint8Array, sha256: Uint8Array(32), id?, version? }], remove: [names] }.
+  // plan = { files: [{ name, data: Uint8Array, sha256: Uint8Array(32), id?, version? }], remove: [names],
+  //   place: [{ path, data, sha256: Uint8Array(32), id? }] (files of packs' folders, a door of build 9) }.
   // hooks = { onStep(stage, words), onFile(name, step), onTape(moving), wantsStop(), saveRecord(record) -> bool, onAsked(counts), onState(fields), wantsCancel(), firmware }.
-  // { stage, words, files, record, recordKept, apply }: stage "applied" when the unit restarts (or asks to be switched off and on), else where it stopped.
+  // { stage, words, files, placed, record, recordKept, apply }: stage "applied" when the unit restarts (or asks to be switched off and on), else where it stopped.
+  // A file of a pack's folder is asked first with hash 02: the same size and SHA-256 already there is not sent again.
+  // The others go before the pack files, base.pack last, in the same commit 01.
   async changePacks(plan, hooks = {}) {
     this.needs3("change its packs");
     const say = hooks.onStep ?? (() => {});
-    const out = { stage: null, words: "", files: [], record: null, recordKept: null, apply: null, warnings: [] };
+    const out = { stage: null, words: "", files: [], placed: [], record: null, recordKept: null, apply: null, warnings: [] };
     const stop = (stage, words) => Object.assign(out, { stage, words });
     const files = (plan.files ?? []).slice().sort((a, b) => (a.name.toLowerCase() === "base.pack") - (b.name.toLowerCase() === "base.pack"));
     const remove = plan.remove ?? [];
+    const place = plan.place ?? [];
     // 1. the page's own refusals: nothing is sent
     const names = files.map((f) => f.name);
     for (const f of files) {
@@ -1235,22 +1332,48 @@ export class DoorClient {
       const why = this.fileRefusal(f.name, f.data.length);
       if (why) return stop("refused", f.name + ": " + why + ". Nothing was sent.");
     }
+    if (place.length && !this.canPlace()) return stop("refused", "The open-field on your OP-1 can't put a pack's own files in its folder yet. Nothing was sent.");
+    const paths = place.map((f) => String(f.path).toLowerCase());
+    for (const f of place) {
+      if (paths.indexOf(f.path.toLowerCase()) !== paths.lastIndexOf(f.path.toLowerCase())) return stop("refused", "Two files go to " + f.path + ".");
+      // a file's place that is another's folder (any capitals), of one pack or of two: the unit would stop the change halfway
+      const inside = paths.findIndex((p) => p.startsWith(String(f.path).toLowerCase() + "/"));
+      if (inside >= 0) return stop("refused", "A file goes to " + f.path + " and another inside it, to " + place[inside].path + ".");
+      const why = this.fileRefusal(f.path, f.data.length, true);
+      if (why) return stop("refused", f.path + ": " + why + ". Nothing was sent.");
+    }
     for (const name of remove) {
       if (checkName(name)) return stop("refused", name + " isn't a pack file's name, so it can't come off from here.");
       if (name.toLowerCase() === "base.pack") return stop("refused", "The base never comes off.");
       if (names.includes(name)) return stop("refused", name + " can't come off and go on in the same change.");
     }
-    if (!files.length && !remove.length) return stop("refused", "Nothing to change.");
+    if (!files.length && !remove.length && !place.length) return stop("refused", "Nothing to change.");
     if (remove.length > (this.limits.maxRemovals ?? 32)) return stop("refused", "At most " + (this.limits.maxRemovals ?? 32) + " packs can come off in one go.");
-    // the door's waiting folder takes so many files for one change (hello's byte 56, 32 in every door so far): with a
-    // loader of 128 files a change can now want more, and the door would stop it halfway
-    if (files.length > (this.limits.maxWaiting ?? 32)) return stop("refused", "At most " + (this.limits.maxWaiting ?? 32) + " packs can go on in one go. Untick a few, send, and then send the rest.");
+    // the door's waiting folder takes so many files for one change (hello's byte 56, 32 in every door so far), the
+    // files of packs' folders counted with the pack files: with a loader of 128 files a change can now want more, and
+    // the door would stop it halfway
+    if (files.length + place.length > (this.limits.maxWaiting ?? 32)) return stop("refused", "At most " + (this.limits.maxWaiting ?? 32) + (place.length ? " files" : " packs") + " can go on in one go. Untick a few, send, and then send the rest.");
     // 2. what the unit holds now
     say("read", "Reading what's on your OP-1");
     const pk = await this.listPacks(0);
     for (const name of remove) if (!pk.entries.some((e) => e.name === name)) return stop("refused", name + " isn't on your OP-1 any more. Connect again to read it afresh.");
+    // 2b. each file of a pack's folder asked with hash 02: the same one already there is not sent again
+    const toPlace = [];
+    for (const f of place) {
+      say("read", "Reading " + f.path + " on your OP-1");
+      let h;
+      try { h = await this.hashPlaced(f.path); }
+      catch (e) { if (e instanceof DoorError && ["name", "status"].includes(e.kind)) return stop("refused", f.path + ": " + e.message + ". Nothing changed."); throw e; }
+      const sha = digestHex(f.sha256);
+      if (!h.missing && h.size === f.data.length && h.sha256 === sha) {
+        out.placed.push({ path: f.path, size: f.data.length, sha256: sha, outcome: "kept", kept: true, words: "already on your OP-1", skipped: true, same: true });
+        continue;
+      }
+      toPlace.push(Object.assign({}, f, { replaces: !h.missing }));
+    }
+    if (!files.length && !remove.length && !toPlace.length) return stop("same", "Every file is on your OP-1 already. Nothing changed.");
     // 3. the waiting folder holds only files sent from here with the same fingerprint; anything else goes first
-    const chosen = new Map(files.map((f) => [f.name, digestHex(f.sha256)]));
+    const chosen = new Map([...toPlace.map((f) => [f.path, digestHex(f.sha256)]), ...files.map((f) => [f.name, digestHex(f.sha256)])]);
     const waitsRight = (e) => e.checked && !e.underWay && chosen.has(e.name) && this.kept.get(e.name) === chosen.get(e.name);
     let waiting = await this.listPacks(1, true);
     if (waiting.entries.some((e) => !waitsRight(e))) {
@@ -1272,7 +1395,18 @@ export class DoorClient {
       const r = await this.noteRemoval(name);
       if (!r.ok) return stop("remove", name + ": " + r.words + ". Nothing changed.");
     }
-    // 5. the files, each kept and checked by the unit, base.pack last
+    // 5. the files, each kept and checked by the unit: the files of packs' folders first, then the pack files, base.pack last
+    for (const f of toPlace) {
+      if (waiting.entries.some((e) => e.name === f.path && waitsRight(e))) {
+        out.placed.push({ path: f.path, size: f.data.length, sha256: chosen.get(f.path), outcome: "kept", kept: true, words: "already waiting on your OP-1", skipped: true });
+        continue;
+      }
+      if (this.io.stopped() || (hooks.wantsStop && hooks.wantsStop())) return stop("stopped", "Stopped before your OP-1 was asked. Nothing changed.");
+      say("send", "Sending " + pathWords(f.path));
+      const res = await this.sendFile({ path: f.path, data: f.data, sha256: f.sha256 }, { onStep: (x) => hooks.onFile && hooks.onFile(f.path, x), onTape: hooks.onTape, wantsStop: hooks.wantsStop });
+      out.placed.push(res);
+      if (!res.kept) return stop(res.outcome === "restarting" ? "restarting" : "send", pathWords(f.path) + " didn't go: " + res.words + ". Nothing changed.");
+    }
     for (const f of files) {
       if (waiting.entries.some((e) => e.name === f.name && waitsRight(e))) {
         out.files.push({ name: f.name, size: f.data.length, sha256: chosen.get(f.name), outcome: "kept", kept: true, words: "already waiting on your OP-1", skipped: true });
@@ -1289,7 +1423,8 @@ export class DoorClient {
     const nowWaiting = await this.listPacks(1, true);
     const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
     const waitNames = nowWaiting.entries.filter((e) => e.checked).map((e) => e.name).sort();
-    if (!same(waitNames, names.slice().sort())) return stop("check", "The files waiting on your OP-1 aren't the ones chosen here. Nothing changed.");
+    if (!same(waitNames, [...names, ...toPlace.map((f) => f.path)].sort())) return stop("check", "The files waiting on your OP-1 aren't the ones chosen here. Nothing changed.");
+    if (nowWaiting.entries.some((e) => e.checked && toPlace.some((f) => f.path === e.name) !== e.forFolder)) return stop("check", "The files waiting on your OP-1 aren't the ones chosen here. Nothing changed.");
     const markNames = nowMarked.entries.map((e) => e.name).sort();
     if (!same(markNames, remove.slice().sort())) return stop("check", "The packs marked to come off aren't the ones unticked here. Nothing changed.");
     for (const e of nowWaiting.entries) if (e.unitRefuses) out.warnings.push(e.name);
@@ -1298,6 +1433,8 @@ export class DoorClient {
       firmware: hooks.firmware ?? firmwareOf(this.hello ? this.hello.osId : 0), hello: this.hello,
       sent: files.map((f) => ({ name: f.name, size: f.data.length, sha256: chosen.get(f.name), replaces: pk.entries.some((e) => e.name === f.name), id: f.id ?? null, version: f.version ?? null })),
       removed: remove.map((name) => ({ name, size: (pk.entries.find((e) => e.name === name) || {}).size ?? null })),
+      placed: toPlace.map((f) => ({ path: f.path, size: f.data.length, sha256: chosen.get(f.path), replaces: f.replaces, id: f.id ?? null })),
+      later: plan.later ?? [],
     });
     out.record = record;
     out.recordKept = hooks.saveRecord ? !!hooks.saveRecord(record) : false;
@@ -1339,7 +1476,18 @@ export class DoorClient {
         else throw err;
       }
     }
-    out.verdict = holdToRecord(record, out.list, out.hashes);
+    // the files of packs' folders the record names, each asked with hash 02 (a door that cannot: not read, so not held)
+    out.placedHashes = [];
+    for (const f of (record && record.placed) || []) {
+      if (!this.canPlace()) break;
+      if (hooks.onHash) hooks.onHash(f.path);
+      try { out.placedHashes.push(await this.hashPlaced(f.path)); }
+      catch (err) {
+        if (err instanceof DoorError && ["name", "status"].includes(err.kind)) out.placedHashes.push({ path: f.path, error: err.message });
+        else throw err;
+      }
+    }
+    out.verdict = holdToRecord(record, out.list, out.hashes, out.placedHashes);
     return out;
   }
 
@@ -1518,12 +1666,16 @@ export function logsZip(files) {
 export const PENDING_PHASES = Object.freeze(["before commit", "asking", "applying", "restarting", "not finished"]);
 export function recordKey(firmware) { return RECORD_KEY + String(firmware); }
 
-export function makeRecord({ firmware = null, hello = null, sent = [], removed = [], at = null } = {}) {
+// placed: the files of packs' folders sent in the change ({ path, size, sha256, replaces, id }); later: the packs whose
+// files go on in the change after the restart, the door on the unit not placing them yet ({ id, files: [paths] }).
+export function makeRecord({ firmware = null, hello = null, sent = [], removed = [], placed = [], later = [], at = null } = {}) {
   return {
     version: 1, firmware, madeAt: at ?? new Date().toISOString(), phase: "before commit",
     unit: hello ? { osId: hello.osId, baseVersion: hello.baseVersion, release: hello.release, build: hello.build ?? null } : null,
     sent: sent.map((f) => ({ name: f.name, size: f.size, sha256: String(f.sha256).toLowerCase(), replaces: !!f.replaces, id: f.id ?? null, version: f.version ?? null })),
     removed: removed.map((r) => ({ name: r.name, size: r.size ?? null })),
+    placed: placed.map((f) => ({ path: f.path, size: f.size, sha256: String(f.sha256).toLowerCase(), replaces: !!f.replaces, id: f.id ?? null })),
+    later: later.map((l) => ({ id: l.id, files: (l.files ?? []).slice() })),
     counts: null, outcome: null, words: "", checked: null,
   };
 }
@@ -1545,7 +1697,8 @@ export function forgetRecord(storage, firmware) {
 export function recordPending(record) { return !!record && PENDING_PHASES.includes(record.phase); }
 
 // The unit as it is after the restart, held to the record: "installed" when the name, the size and the SHA-256 agree.
-export function holdToRecord(record, list, hashes = []) {
+// A file of a pack's folder (the record's placed) is held to its hash 02 the same way (placedHashes: hashPlaced's answers).
+export function holdToRecord(record, list, hashes = [], placedHashes = []) {
   const on = new Map(((list && list.entries) || []).map((e) => [e.name, e]));
   const files = ((record && record.sent) || []).map((f) => {
     const e = on.get(f.name), h = hashes.find((x) => x.name === f.name);
@@ -1559,7 +1712,17 @@ export function holdToRecord(record, list, hashes = []) {
     return v("installed", "on your OP-1, byte for byte");
   });
   const removed = ((record && record.removed) || []).map((r) => Object.assign({}, r, on.has(r.name) ? { verdict: "still there", words: "still on your OP-1" } : { verdict: "removed", words: "off" }));
-  return { files, removed, allGood: files.every((f) => f.verdict === "installed") && removed.every((r) => r.verdict === "removed") };
+  const placed = ((record && record.placed) || []).map((f) => {
+    const h = placedHashes.find((x) => x.path === f.path);
+    const v = (verdict, words) => Object.assign({}, f, { verdict, words });
+    if (!h) return v("not installed", "its open-field couldn't read it back");
+    if (h.error) return v("not installed", "there, but its fingerprint couldn't be read");
+    if (h.missing) return v("not installed", "not on your OP-1");
+    if (h.size !== f.size) return v("not installed", "there, with another size");
+    if (String(h.sha256).toLowerCase() !== f.sha256) return v("not installed", "there, with other bytes");
+    return v("installed", "on your OP-1, byte for byte");
+  });
+  return { files, removed, placed, allGood: files.every((f) => f.verdict === "installed") && removed.every((r) => r.verdict === "removed") && placed.every((f) => f.verdict === "installed") };
 }
 
 // ---------- letting go of MIDI before the restart, and coming back ----------

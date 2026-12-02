@@ -22,10 +22,17 @@
 // names one, is a path alone, taken from the same branch: with no SHA-256 to hold it to, it is held to its size, the
 // PNG signature and the PNG's own width and height (downloadPicture).
 //
+// A listed entry may name files besides its pack file (`files`, 0 to 8: a sample bank, say), each going into one of the
+// pack's own folders under user/pf/ (`to`, its path there, whose first part is one of the entry's folders' places). A
+// pinned entry's are {path, sha256, bytes, to}, each downloaded from the same repository at the same commit and held to
+// its size and SHA-256 as the pack file is (downloadFile); a followed entry's are {path, to}, downloaded from the same
+// branch with its pack when the page opens (resolveFollowed) and kept, held to PLACE_MOST bytes. An entry whose files are
+// out of form is left out and named in `problems`, as any entry out of form.
+//
 // Runs in the browser and in Node (no Node APIs in this file), so that validate-install.mjs runs the same code.
 
 import { sha256 } from "./install.mjs";
-import { firmwareOf, checkName } from "./door.mjs";
+import { firmwareOf, checkName, checkPath, PLACE_MOST } from "./door.mjs";
 
 export const LISTING_FILE = "packs.json";                     // beside the page, put there by the host's pages
 export const RAW = "https://raw.githubusercontent.com/";       // the only site the page downloads from
@@ -78,6 +85,55 @@ export function rawLink(entry) {
 // The name the pack's file takes in the folder's packs and on the unit.
 export const fileName = (entry) => entry.id + ".pack";
 
+// ---- a listed entry's files for its folders ----
+
+export const FILES_MOST = 8;                                   // the most files an entry may name besides its pack file
+const FILE_PINNED = ["bytes", "path", "sha256", "to"], FILE_FOLLOWED = ["path", "to"];
+
+// Why an entry's `files` are out of form, or null (none named is in form). A followed entry's files are {path, to}
+// until resolveFollowed has taken them, then with the sha256, bytes and kept bytes it read.
+export function filesFault(entry) {
+  if (!entry || entry.files === undefined) return null;
+  const list = entry.files, follows = entry.follow !== undefined;
+  if (!Array.isArray(list) || list.length > FILES_MOST) return "its files are not a list of 0 to " + FILES_MOST;
+  const places = new Set((Array.isArray(entry.folders) ? entry.folders : []).filter((f) => f && typeof f.place === "string").map((f) => f.place));
+  const seen = new Map();                                       // each `to` in small letters -> as written
+  for (const f of list) {
+    if (!f || typeof f !== "object" || Array.isArray(f)) return "a file is not {path, to, ...}";
+    const keys = Object.keys(f).sort().join();
+    const resolved = follows && f.kept instanceof Uint8Array;
+    if (keys !== (resolved ? "bytes,kept,path,sha256,to" : (follows ? FILE_FOLLOWED : FILE_PINNED).join())) return "a file names other fields than " + (follows ? FILE_FOLLOWED : FILE_PINNED).join(", ");
+    if (typeof f.path !== "string" || !f.path.split("/").every((part) => part && part !== "." && part !== ".." && PATH_PART.test(part))) return "a file's path is not a path in its repository";
+    const why = checkPath(f.to);
+    if (why) return "the file " + JSON.stringify(String(f.path)) + " goes to " + JSON.stringify(f.to) + ", which won't do on the unit (" + why + ")";
+    if (!places.has(f.to.split("/")[0])) return "the file " + JSON.stringify(f.path) + " goes to " + JSON.stringify(f.to) + ", outside the pack's own folders";
+    if (seen.has(f.to.toLowerCase())) return "two files go to " + JSON.stringify(f.to);
+    // a file's place that is another's folder (any capitals): the unit would stop its change halfway
+    for (const [low, to] of seen) {
+      const [outer, inner] = f.to.toLowerCase().startsWith(low + "/") ? [to, f.to] : low.startsWith(f.to.toLowerCase() + "/") ? [f.to, to] : [];
+      if (outer !== undefined) return "a file goes to " + JSON.stringify(outer) + " and another inside it, to " + JSON.stringify(inner);
+    }
+    seen.set(f.to.toLowerCase(), f.to);
+    if ((!follows || resolved) && (!SHA256.test(f.sha256 ?? "") || !Number.isInteger(f.bytes) || f.bytes < 1 || f.bytes > PLACE_MOST)) return "the file " + JSON.stringify(f.path) + " has no SHA-256 or a size outside 1 to " + PLACE_MOST;
+  }
+  return null;
+}
+
+// An entry's files ([] for none), each {path, to, sha256, bytes} (a followed entry's once resolveFollowed took them).
+export function filesOf(entry) {
+  return entry && Array.isArray(entry.files) ? entry.files : [];
+}
+
+// The link of one of an entry's files: the same repository as its pack, at the same commit or the head of the branch
+// it follows.
+export function fileLink(entry, file) {
+  const found = REPOSITORY.exec(entry.repository);
+  if (!found) throw new Error(entry.id + ": its repository is not a GitHub repository's address");
+  const at = entry.follow !== undefined ? "refs/heads/" + branchOf(entry) : entry.commit;
+  if (entry.follow === undefined && !COMMIT.test(at ?? "")) throw new Error(entry.id + ": no commit for its files");
+  return RAW + found[1] + "/" + found[2] + "/" + at + "/" + file.path.split("/").map(encodeURIComponent).join("/");
+}
+
 // What the page offers from a listing, for the unit's firmware (the loader's manifest names it, "1.7.3"):
 // {base, offered: Map id -> entry, categories: [{key, label, entries}], labels: Map key -> label, otherFirmware,
 // problems}. Every author's entry is read alike: the page sets no pack apart by who made it.
@@ -104,6 +160,8 @@ export function readListing(data, firmware) {
       Array.isArray(entry.categories) && entry.categories.length > 0 && entry.categories.every((c) => c in data.categories) &&
       typeof entry.description === "string" && typeof entry.author === "string" && Array.isArray(entry.needs ?? []);
     if (!fine) { problems.push((typeof entry.id === "string" ? entry.id : "an entry") + ": not in form, left out"); continue; }
+    const filesWhy = filesFault(entry);
+    if (filesWhy) { problems.push(entry.id + ": " + filesWhy + ", left out"); continue; }
     if ([...offered.keys()].some((id) => id.toLowerCase() === entry.id.toLowerCase()) || heldBack.has(entry.id.toLowerCase())) { problems.push(entry.id + ": named twice, left out"); continue; }
     if (entry.firmware !== firmware) { otherFirmware++; continue; }
     // a followed file left out still holds its id: no later entry of the same name takes its place
@@ -263,6 +321,25 @@ export async function download(entry, get = fetchRaw, baseLevel) {
   const digest = await sha256(bytes);
   if (digest !== entry.sha256) throw new Error(entry.id + ": the file downloaded is not the one the listing names (its SHA-256 differs): refused");
   return { id: entry.id, name: fileName(entry), bytes, sha256: digest, from: url };
+}
+
+// One of a listed entry's files (filesOf), downloaded and held to the entry: {path, to, bytes, sha256, from}, or an
+// error that names the pack and the file. A pinned entry's is held to its size and SHA-256; a followed entry's taken
+// when the page opened gives back the bytes kept then, held to their SHA-256 again; one not taken yet is downloaded from
+// its branch and held to PLACE_MOST bytes.
+export async function downloadFile(entry, file, get = fetchRaw) {
+  const url = fileLink(entry, file), said = entry.id + ": its file " + file.path;
+  let bytes;
+  if (file.kept instanceof Uint8Array) bytes = file.kept.slice();
+  else try { bytes = await fileAt(url, get, entry.follow !== undefined ? PLACE_MOST : file.bytes, " for a pack's folder"); } catch (e) { throw new Error(said + " " + e.message); }
+  const digest = await sha256(bytes);
+  if (entry.follow !== undefined && !(file.kept instanceof Uint8Array)) {
+    if (!bytes.length) throw new Error(said + " is empty: refused");
+    return { path: file.path, to: file.to, bytes, sha256: digest, from: url };
+  }
+  if (bytes.length !== file.bytes) throw new Error(said + " has " + bytes.length + " bytes, the listing says " + file.bytes + ": refused");
+  if (digest !== file.sha256) throw new Error(said + " is not the one the listing names (its SHA-256 differs): refused");
+  return { path: file.path, to: file.to, bytes, sha256: digest, from: url };
 }
 
 // ---- followed entries: a pack file's facts, the check of a followed file, and the entries resolved at load ----
@@ -431,7 +508,7 @@ function followedFault(entry) {
   if (!Number.isInteger(entry.version) || entry.version < 0) return "its version is not a whole number";
   if (!Array.isArray(entry.needs ?? []) || !(entry.needs ?? []).every((n) => typeof n === "string")) return "its needs are not a list of names";
   if (!Array.isArray(entry.folders ?? []) || !(entry.folders ?? []).every((f) => f && typeof f.name === "string" && typeof f.place === "string")) return "its folders are not a list of names and places";
-  return null;
+  return filesFault(entry);
 }
 
 export const FOLLOWED_WAIT = 20000;                     // how long the page waits for a followed file, in milliseconds
@@ -453,9 +530,12 @@ export async function resolveFollowed(data, firmware, get, wait = FOLLOWED_WAIT)
     let timer;
     const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(followedSaid(entry) + " did not come within " + wait / 1000 + " s, left out")), wait); });
     try {
-      const got = await Promise.race([download(entry, get, baseLevel), late]);
+      // the pack file and its files for its folders, from the same branch, together: a pack whose files didn't come is left out
+      const both = async () => [await download(entry, get, baseLevel), await Promise.all(filesOf(entry).map((f) => downloadFile(entry, f, get)))];
+      const [got, files] = await Promise.race([both(), late]);
+      const named = entry.files === undefined ? {} : { files: files.map((f) => ({ path: f.path, to: f.to, sha256: f.sha256, bytes: f.bytes.length, kept: f.bytes })) };
       return { ...entry, sha256: got.sha256, bytes: got.bytes.length, version: got.facts.version, places: got.facts.places, needs: got.facts.needs,
-        ...(got.facts.level === null ? {} : { level: got.facts.level }), followed: true, kept: got.bytes };
+        ...(got.facts.level === null ? {} : { level: got.facts.level }), ...named, followed: true, kept: got.bytes };
     } catch (e) { problems[n] = e.message || String(e); return entry; }
     finally { clearTimeout(timer); }
   }));

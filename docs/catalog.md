@@ -29,9 +29,12 @@ Each entry lives in `catalog/packs/<id>.json`, named identically to its `id`. Ex
   "places": 0,
   "needs": [],
   "level": 3,
-  "folders": [{"name": "notes", "place": "notes"}]
+  "folders": [{"name": "notes", "place": "notes"}],
+  "files": [{"path": "start.txt", "sha256": "the file's SHA-256", "bytes": 120, "to": "notes/start.txt"}]
 }
 ```
+
+(`files` is optional: see [Files for the pack's folders](#files-for-the-packs-folders).)
 
 | Field | Description |
 | --- | --- |
@@ -50,6 +53,7 @@ Each entry lives in `catalog/packs/<id>.json`, named identically to its `id`. Ex
 | `level` | Required base level for card-based packs, `1`–`10` ([docs/base.md](base.md)). |
 | `folders` | 0–8 disk folders declared by the card under `user/pf/`, each with `name` (shown in disk mode) and `place` (subdirectory name). In branch-tracking entries: allowlist of folders the pack may request. |
 | `picture` | Optional thumbnail for `listed` entries: `{"path": ..., "sha256": ..., "bytes": ...}` (pinned) or `{"path": ...}` (branch-tracking). See [A picture](#a-picture). |
+| `files` | Optional extra files for the pack's own folders, 0–8 items, `listed` entries only: `{"path": ..., "sha256": ..., "bytes": ..., "to": ...}` (pinned) or `{"path": ..., "to": ...}` (branch-tracking). See [Files for the pack's folders](#files-for-the-packs-folders). |
 
 `base.pack`'s entry uses `offers_level` instead of `level` to advertise the highest base level it provides. Entries requiring a higher level are rejected.
 
@@ -72,11 +76,39 @@ Example branch-tracking entry (following `main`):
   "version": 1,
   "firmware": "1.7.3",
   "needs": [],
-  "folders": [{"name": "notes", "place": "notes"}]
+  "folders": [{"name": "notes", "place": "notes"}],
+  "files": [{"path": "start.txt", "to": "notes/start.txt"}]
 }
 ```
 
 Branch-tracking entries omit `commit`, `sha256`, `bytes`, `places`, and `level`—the install page inspects those dynamically from the downloaded binary.
+
+## Files for the pack's folders
+
+Some packs need data beside the pack file: a sample, a set of presets. An entry may list such files in `files`, and the install page puts them into the pack's own folders when it installs the pack. For example, a pack called `felt` that keeps a sample in its folder `felt`:
+
+```json
+"files": [{"path": "felt.msb", "sha256": "the file's SHA-256", "bytes": 721356, "to": "felt/felt.msb"}]
+```
+
+A branch-tracking entry names the path and the destination only, as the file at the head of the branch moves:
+
+```json
+"files": [{"path": "felt.msb", "to": "felt/felt.msb"}]
+```
+
+The rules:
+
+- `files` holds 0 to 8 items and only `listed` entries may have it (`reserved`, `bundled` and `retired` entries may not).
+- `path` is repo-relative in the pack's own `repository`, at the entry's `commit` (or the head of its branch): 1–200 characters in parts separated by single `/`, each part of `A-Z a-z 0-9`, space, `.`, `_`, `(`, `)`, `+` and `-`, and none `.` or `..`.
+- `bytes` is 1 to 33,554,432 (32 MiB). A pinned item has `sha256` and `bytes`; a branch-tracking item has neither.
+- `to` is the path under `user/pf/` on the unit: 3 to 39 bytes in 2 to 4 parts separated by single `/`. Each part is 1 to 31 characters of `A-Z a-z 0-9`, space, `_`, `-` and `.`, and does not begin or end with a dot or a space. The first part is at most 15 characters and is one of the entry's `folders[].place`, so a pack puts files nowhere but in its own folders.
+- No two items have the same `to`, ignoring capitals.
+- No item's `to` is a folder on another's: `felt/kit` and `felt/kit/a.wav` in one entry are refused, ignoring capitals.
+
+The install page downloads each file from your repository at the entry's commit, checks its size and SHA-256, and puts it in place in the same change as the pack, making the folders it needs. `catalog_check.py --fetch` holds the files the same way as the pack. A file whose SHA-256 changes in an update is sent again.
+
+Files need a base newer than release 0.33 (its door places files in a pack's folder). On a unit with an older base, the install page puts its own base on first and sends the files right after the restart, once its own base is one that places them; until then it does not install the pack there. Files stay on the unit when the pack is removed.
 
 ## A picture
 

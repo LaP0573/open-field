@@ -871,6 +871,147 @@ class TheFormOfAnEntry(unittest.TestCase):
                 self.refused(entry_for(pack(), **change), words)
 
 
+class FilesForThePacksFolders(unittest.TestCase):
+    CONTENT = b"sample data" * 10
+
+    def item(self, **change):
+        item = {"path": "felt.msb", "sha256": hashlib.sha256(self.CONTENT).hexdigest(), "bytes": len(self.CONTENT), "to": "felt/felt.msb"}
+        item.update(change)
+        return item
+
+    def entry(self, *items, **change):
+        return entry_for(pack(), folders=[{"name": "felt", "place": "felt"}], files=list(items), **change)
+
+    def refused(self, entry, words):
+        said, in_order = run(listing(entry))
+        self.assertFalse(in_order, said)
+        self.assertIn(words, said)
+
+    def test_a_pinned_and_a_followed_entry_with_files_are_in_order(self):
+        said, in_order = run(listing(self.entry(self.item())))
+        self.assertTrue(in_order, said)
+        data = pack()
+        followed = followed_for(data, folders=[{"name": "felt", "place": "felt"}], files=[{"path": "felt.msb", "to": "felt/felt.msb"}])
+        said, in_order = run(listing(followed))
+        self.assertTrue(in_order, said)
+        said, in_order = run(listing(self.entry()))                       # none is in order too
+        self.assertTrue(in_order, said)
+
+    def test_each_form_of_to(self):
+        for to in ("felt", "f", "felt/", "felt//x.msb", "felt/a/b/c/d.msb", "other/x.msb", "felt/.x", "felt/ x", "felt/x.", "felt/x ",
+                   "felt/x:y", "felt/x,y", "felt/é", "felt/" + "x" * 32, "felt/" + "x" * 35, "/felt/x"):
+            with self.subTest(to=to):
+                self.refused(self.entry(self.item(to=to)), "a file's `to`")
+        self.refused(entry_for(pack(), folders=[{"name": "sixteen letters16", "place": "sixteen letters16"}],
+                               files=[self.item(to="sixteen letters16/x")]), "a file's `to`")
+        for to in ("felt/a.msb", "felt/sub dir/x y_z-1.msb", "felt/a/b/c.msb", "felt/" + "x" * 31):
+            with self.subTest(to=to):
+                self.assertEqual(check.entry_faults(self.entry(self.item(to=to)), {"tools": "tools"}, FIRMWARES), [])
+
+    def test_the_first_part_is_one_of_the_entry_s_places_and_the_entry_has_to_have_one(self):
+        self.refused(self.entry(self.item(to="felt2/felt.msb")), "does not begin with one of the entry's folders' places")
+        self.refused(entry_for(pack(), files=[self.item()]), "does not begin with one of the entry's folders' places")
+        self.refused(entry_for(pack(), folders=[{"name": "felt", "place": "felt"}], files=[self.item(to="Felt/felt.msb")]),
+                     "does not begin with one of")
+
+    def test_no_two_files_go_to_one_place_in_small_letters_or_capitals(self):
+        self.refused(self.entry(self.item(), self.item(path="other.msb", to="felt/FELT.msb")), "two files go to")
+
+    def test_no_file_goes_to_another_s_folder_in_small_letters_or_capitals(self):
+        for first, second in (("felt/kit", "felt/kit/a.wav"), ("felt/kit/a.wav", "felt/kit"), ("felt/Kit", "felt/kit/A.wav")):
+            with self.subTest(first=first, second=second):
+                self.refused(self.entry(self.item(to=first), self.item(path="other.msb", to=second)), "and another inside it")
+        said, in_order = run(listing(self.entry(self.item(to="felt/kit"), self.item(path="other.msb", to="felt/kit2/a.wav"))))
+        self.assertTrue(in_order, said)                                 # a name that only begins the same is no folder
+
+    def test_at_most_eight_files(self):
+        many = [self.item(path="f%d.msb" % n, to="felt/f%d.msb" % n) for n in range(9)]
+        self.refused(self.entry(*many), "its files are not a list of none to 8")
+        said, in_order = run(listing(self.entry(*many[:8])))
+        self.assertTrue(in_order, said)
+
+    def test_the_size_form(self):
+        for size in (0, -1, 33554433, True, "5"):
+            with self.subTest(size=size):
+                self.refused(self.entry(self.item(bytes=size)), "a file's size is not")
+        said, in_order = run(listing(self.entry(self.item(bytes=33554432))))
+        self.assertTrue(in_order, said)
+
+    def test_the_path_form(self):
+        for path in ("/felt.msb", "a\\b.msb", "../felt.msb", "a/../b", "a//b", "", "x" * 201, "a/./b", "samples/felt#1.msb", "a?b.msb", "a:b.msb"):
+            with self.subTest(path=path):
+                self.refused(self.entry(self.item(path=path)), "a file's path is not")
+        self.assertEqual(check.entry_faults(self.entry(self.item(path="samples/felt (one)_2+x-y.msb")), {"tools": "tools"}, FIRMWARES), [])
+
+    def test_the_keys_of_an_item(self):
+        self.refused(self.entry(self.item(extra=1)), "a file is not a path, a sha256")
+        item = self.item()
+        del item["sha256"]
+        self.refused(self.entry(item), "a file is not a path, a sha256")
+        self.refused(self.entry(self.item(sha256="A" * 64)), "a file's sha256 is not")
+        data = pack()
+        self.refused(followed_for(data, folders=[{"name": "felt", "place": "felt"}], files=[self.item()]), "a file is not a path and a `to`")
+
+    def test_only_a_listed_entry_has_files(self):
+        for status in ("reserved", "retired"):
+            with self.subTest(status=status):
+                entry = self.entry(self.item(), status=status)
+                for key in ("repository", "commit"):
+                    if status == "reserved":
+                        del entry[key]
+                said, in_order = run(listing(entry))
+                self.assertFalse(in_order, said)
+                self.assertIn("only a listed entry has files", said)
+        bundled = dict(base_entry(), status="bundled", path="builder/base.pack", files=[])
+        self.assertIn("only a listed entry has files", " ".join(check.entry_faults(bundled, {"library": "library"}, FIRMWARES)))
+
+    def test_the_files_are_downloaded_from_the_same_repository_and_held_to_their_size_and_sha256(self):
+        data = card_pack(folders=(("felt", "felt"),))
+        entry = entry_for(data, files=[self.item()], folders=[{"name": "felt", "place": "felt"}], level=3)
+        asked = []
+
+        def get(url, content=self.CONTENT):
+            asked.append(url)
+            return data if url.endswith(".pack") else content
+        said, in_order = run(listing(entry), download=True, get=get)
+        self.assertTrue(in_order, said)
+        self.assertIn("1 of its files held", said)
+        self.assertEqual(asked[1], "https://raw.githubusercontent.com/someone/some-pack/%s/felt.msb" % COMMIT)
+        for content, words in ((self.CONTENT + b"x", "the entry says"), (b"X" * len(self.CONTENT), "not the entry's")):
+            said, in_order = run(listing(entry), download=True, get=lambda url, c=content: data if url.endswith(".pack") else c)
+            self.assertFalse(in_order, words)
+            self.assertIn(words, said)
+
+        def gone(url):
+            if url.endswith(".pack"):
+                return data
+            raise OSError("404")
+        said, in_order = run(listing(entry), download=True, get=gone)
+        self.assertFalse(in_order, said)
+        self.assertIn("its file could not be downloaded", said)
+
+    def test_a_followed_entry_s_files_are_downloaded_from_the_head_of_its_branch(self):
+        data = pack()
+        entry = followed_for(data, folders=[{"name": "felt", "place": "felt"}], files=[{"path": "felt.msb", "to": "felt/felt.msb"}])
+        asked = []
+
+        def get(url):
+            asked.append(url)
+            return data if url.endswith(".pack") else self.CONTENT
+        said, in_order = run(listing(entry), download=True, get=get)
+        self.assertTrue(in_order, said)
+        self.assertEqual(asked[1], "https://raw.githubusercontent.com/someone/some-pack/refs/heads/main/felt.msb")
+
+    def test_with_the_listing_before_a_change_of_files_is_downloaded_again(self):
+        data = pack()
+        old, new = self.entry(self.item()), self.entry(self.item(sha256="1" * 64))
+        asked = []
+        run(listing(old), before=listing(old), download=True, get=lambda url: asked.append(url))
+        self.assertEqual(asked, [])
+        run(listing(new), before=listing(old), download=True, get=lambda url: asked.append(url) or data)
+        self.assertTrue(asked)
+
+
 class TheListingAsAWhole(unittest.TestCase):
     def test_two_entries_never_share_an_id_in_small_letters_or_capitals(self):
         said, in_order = run(listing(entry_for(pack()), entry_for(pack(), id="Tester")))
