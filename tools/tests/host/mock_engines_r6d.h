@@ -40,6 +40,9 @@ int mock_read(void* buffer, unsigned size, unsigned count, int handle);
 int mock_write(const void* data, unsigned size, unsigned count, int handle);
 void mock_close(int handle);
 int mock_rename(const char* from, const char* to);
+void* mock_dir_open(const char* path);               // R36
+void* mock_dir_next(void* handle);
+int mock_dir_close(void* handle);
 int mock_user_sounds();
 unsigned int mock_classic();
 unsigned int mock_may_add();
@@ -75,6 +78,9 @@ static inline unsigned int cycles_now() { return mock_cycles(); }
 #define STOCK_WRITE mock_write
 #define STOCK_CLOSE mock_close
 #define STOCK_RENAME mock_rename
+#define STOCK_DIR_OPEN mock_dir_open
+#define STOCK_DIR_NEXT mock_dir_next
+#define STOCK_DIR_CLOSE mock_dir_close
 #define STOCK_USER_SOUNDS mock_user_sounds
 #define STOCK_CLASSIC mock_classic
 #define STOCK_MAY_ADD mock_may_add

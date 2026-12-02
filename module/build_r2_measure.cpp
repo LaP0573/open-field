@@ -52,6 +52,9 @@ extern "C" void op1f_cards_frame() asm("op1f_cards_frame");                     
 // that unit links as before but for line 13.
 extern "C" void __attribute__((weak)) op1f_heap_line() asm("op1f_heap_line");
 extern "C" void __attribute__((weak)) op1f_heap_frame(u16* fb) asm("op1f_heap_frame");
+// R36, the hidden-folders unit (module/build_r36_hidden.cpp): once a frame, a line for a walk of the sound folders whose
+// result differs from the last said. Weak, so that a base without that unit links as before.
+extern "C" void __attribute__((weak)) op1f_hidden_frame() asm("op1f_hidden_frame");
 
 typedef void (*LogFn)(int level, const char* file, int line, const char* format, ...);
 typedef void (*DrawCharFn)(u16* framebuffer, int character);
@@ -230,6 +233,7 @@ extern "C" void op1f_on_frame(u16* fb) {
     if (elapsed >= CORE_CLOCK_DEFAULT) end_of_window(now, elapsed);
     op1f_cards_frame();                                           // Step M1: each card's frame function, in the order of the packs' file names
     if (&op1f_heap_frame != 0) op1f_heap_frame(fb);               // after it, so that the heap's notice lies over everything
+    if (&op1f_hidden_frame != 0) op1f_hidden_frame();             // R36: paints nothing
     if (SHOW_MEASUREMENT_TEXT) {                     // Build E3: off; the numbers stay in the log every 16th second
         draw_text(fb, 236, 2, state.line1);
         draw_text(fb, 236, 18, state.line2);
