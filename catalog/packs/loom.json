@@ -1,0 +1,25 @@
+{
+  "id": "loom",
+  "author": "atticusmas",
+  "status": "listed",
+  "categories": [
+    "sequencing"
+  ],
+  "description": "ENDLESS with a step back: shift + ochre walks to a step to play over, plus a 16-slot bank, transpose, step velocity and undo.",
+  "repository": "https://github.com/atticusmas/open-field-loom",
+  "commit": "d85c58992b76bcaf77a8c7b2513005b06c029939",
+  "path": "loom.pack",
+  "sha256": "e254746bd036243912f885a8d0bc4d761ef30f647414835f07fb673c559376b8",
+  "bytes": 47014,
+  "version": 3,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 6,
+  "folders": [
+    {
+      "name": "loom",
+      "place": "loom"
+    }
+  ]
+}
