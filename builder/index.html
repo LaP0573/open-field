@@ -1748,22 +1748,24 @@
 
   // ---------- reading the unit ----------
 
-  async function readUnit() {
+  // sayTo: the line of the screen in front, which shows how far the reading is (connect, back after a restart, asks)
+  async function readUnit(sayTo = "connectSay") {
     const list = await client.listPacks(0, false, client.canHeader());   // with each file's own version from a door of build 5 or later
     const hashes = [];
-    for (const e of list.entries) {
-      if (!e.isPack || e.sizeUnknown || e.nameCut) continue;
-      $("connectSay").textContent = "Reading " + e.name + " on your OP-1…";
+    const packs = list.entries.filter((e) => e.isPack && !e.sizeUnknown && !e.nameCut);
+    for (const e of packs) {
+      $(sayTo).textContent = "Reading " + e.name + " on your OP-1 (" + (hashes.length + 1) + " of " + packs.length + ")…";
       try { hashes.push(await client.hashPack(e.name)); }
       catch (err) { if (err instanceof D.DoorError && ["unreadable", "name", "status"].includes(err.kind)) hashes.push({ name: e.name, error: err.message }); else throw err; }
     }
     const onUnit = P.unitFiles(list, hashes);
-    // the files of the listed packs on the unit, each read with hash 02 (a door of build 9): a missing or different one is
-    // offered again as a repair (packs-live.mjs rule 10)
+    // the files of the listed packs on the unit, each looked for with hash 02's first answer (a door of build 9): a missing
+    // one, or one of another size, is offered again as a repair (packs-live.mjs rule 10). Its whole SHA-256 is read only
+    // when the file is about to be sent: a bank of 3 MB took about 20 s over Bluetooth on every connect.
     const placed = [];
     if (client.canPlace() && listing) for (const to of P.pathsToRead(listing, onUnit)) {
-      $("connectSay").textContent = "Reading " + to + " on your OP-1…";
-      try { placed.push(await client.hashPlaced(to)); }
+      $(sayTo).textContent = "Looking for " + to + " on your OP-1…";
+      try { placed.push(await client.sizePlaced(to)); }
       catch (err) { if (err instanceof D.DoorError && ["name", "status"].includes(err.kind)) placed.push({ path: to, error: err.message }); else throw err; }
     }
     unit = { hello: client.hello, files: onUnit, placed };
@@ -2566,7 +2568,7 @@
     $("asksSay").textContent = "";
     // read the unit again and go back to the list, the owner's ticks kept for another go
     const kept = choices;
-    try { await readUnit(); } catch (e) { /* the list stays as it was */ }
+    try { await readUnit("asksSay"); } catch (e) { /* the list stays as it was */ }
     if (kept && choices) choices = { ticked: new Set(kept.ticked), updates: new Set(kept.updates) };
     resolved = null;
     setMoment("ours");
@@ -2629,8 +2631,8 @@
       rec.checked = { at: new Date().toISOString(), allGood: c.verdict.allGood };
       D.saveRecord(store(), FW, rec);
       for (const s of rec.sent) if (s.id && Number.isInteger(s.version)) known.set(s.sha256, { id: s.id, version: s.version });
+      await readUnit("backSay");                       // the screen in front says how far the reading is
       $("backSay").textContent = "";
-      await readUnit();
       showStart(r.hello);
       resolved = null;
       setMoment(momentFor());

@@ -969,6 +969,15 @@ function pack3(name, size, seed) {
   unit.hashPaths.length = 0;
   const back = await client.checkAfterRestart(kept);
   check("after the restart: the file held with hash 02, installed byte for byte, all good", back.verdict.allGood && back.verdict.placed.length === 1 && back.verdict.placed[0].verdict === "installed" && same(unit.hashPaths, ["felt/felt.msb"]), JSON.stringify(back.verdict.placed));
+  // sizePlaced: hash 02's first answer alone (the page's read of the unit), its SHA-256 only when the file fits one slice
+  const hashesBefore = b.sent.filter((m) => m[1] === 0x7D && m[4] === D.CMD.hash).length;
+  const sized = await client.sizePlaced("felt/felt.msb"), small = await client.sizePlaced("felt/kit.msb"), none = await client.sizePlaced("felt/none.msb");
+  const hashesAsked = b.sent.filter((m) => m[1] === 0x7D && m[4] === D.CMD.hash).length - hashesBefore;
+  check("sizePlaced: one hash 02 message a file, its size; the SHA-256 only of a file within one slice; a missing one said",
+    hashesAsked === 3 && sized.size === 40000 && sized.sha256 === null && small.size === 3000 && small.sha256 === sha(kit).toString("hex") && none.missing === true,
+    JSON.stringify({ hashesAsked, sized, small, none }));
+  const afterSized = await client.hashPlaced("felt/felt.msb");
+  check("a hash 02 left after its first answer holds nothing: the next one reads the whole file", afterSized.size === 40000 && afterSized.sha256 === sha(msb).toString("hex"));
   const held = D.holdToRecord(kept, back.list, back.hashes, [{ path: "felt/felt.msb", missing: true }]);
   check("a file the record names that isn't there: not installed, not all good", !held.allGood && held.placed[0].words === "not on your OP-1");
   // a different file there: sent again, replacing it

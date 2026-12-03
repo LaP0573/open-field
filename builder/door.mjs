@@ -968,6 +968,19 @@ export class DoorClient {
     }
   }
 
+  // hash 02's first answer alone: { path, size, sha256 } (sha256 null unless the file fits one slice), or { path, missing:
+  // true }. Enough to tell a missing or resized file when the page reads the unit; the whole hash is read only when
+  // the file is about to be sent (changePacks). A hash left unfinished holds nothing on the unit: the next start replaces it.
+  async sizePlaced(path) {
+    if (!this.canPlace()) throw new DoorError("protocol", "the door on this unit can't read a pack folder's file: it is older than build 9");
+    const start = payloads.hashPath(path);
+    const a = this.expect(await this.request(CMD.hash, start, () => start), CMD.hash, [STATUS.done, STATUS.more, STATUS.nameRefused, STATUS.fileUnreadable]);
+    if (a.status === STATUS.nameRefused) throw new DoorError("name", "your OP-1 refused the name " + path);
+    if (a.status === STATUS.fileUnreadable) return { path, missing: true };
+    const h = parseHash(a.status, a.payload);
+    return { path, size: h.size, sha256: a.status === STATUS.done && h.done === h.size ? digestHex(h.digest) : null };
+  }
+
   async hashWith(name, start, onProgress = () => {}) {
     const resend = (s) => (s.state === 1 ? payloads.hashNext(s.hashDone) : start);
     let payload = start, slices = 0, done = -1, starts = 0;

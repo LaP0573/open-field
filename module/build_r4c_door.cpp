@@ -184,7 +184,9 @@ typedef LabelBox (*LabelBoundsFn)(void* label);                                 
 #define MASK_OFF(mask) ((void)(mask = 0))
 #define MASK_ON(mask) ((void)(mask))
 #define DOOR_APART
+#define ADDRESS_OF(p) host_address_of(p)
 #else
+#define ADDRESS_OF(p) ((u32)(p))
 #define STOCK_LOG ((LogFn)0x8c053a20u)
 #define STOCK_MIDI_OUT ((MidiOutFn)0x8d4e5cb8u)
 #define STOCK_RESTART ((RestartFn)0x8c0df868u)
@@ -3411,6 +3413,9 @@ static int door_claim() {
     return taken;
 }
 
+// Build 10: a message from Bluetooth without the timestamp byte its link leaves before F7 (op1f_door_sysex_from).
+static u8 ble_message[BLE_LARGEST];
+
 // Build 10: one message of the door's, by either way, under the claim; dropped unanswered and counted when the other
 // way's message holds it.
 static void door_message(u32 buffer, int length, u32 by, u32 port) {
@@ -3440,11 +3445,22 @@ extern "C" int op1f_door_sysex_from(u32 buffer, int length, u32 port) {
     int asking = s == ASKS || s == RESTARTS || s == APPLYING || s == UNFINISHED;   // the page is up: every other SysEx is dropped
     tunnel_seen(buffer, length);
     if (buffer != USB_SYSEX_BUFFER) {
-        if ((port & BLE_PORT_MASK) == BLE_PORT_TOP && length >= 7 && length <= (int)BLE_LARGEST) {
+        if ((port & BLE_PORT_MASK) == BLE_PORT_TOP && length >= 7 && length <= (int)BLE_LARGEST + 1) {
             const volatile u8* in = BYTES(buffer);
             if (in[0] == 0xf0 && in[1] == 0x7d && in[2] == 0x4f && in[3] == 0x46) {
-                door_message(buffer, length, WAY_BLE, port);
-                return 1;
+                // The link hands the message over with Bluetooth MIDI's timestamp byte still in it, just before F7 (a
+                // byte with its top bit set, which no byte of a door's message has): the door reads a copy without it.
+                // Only this thread hands Bluetooth messages over, one at a time, so one copy serves.
+                if (length >= 8 && in[length - 1] == 0xf7 && (in[length - 2] & 0x80) != 0) {
+                    for (int i = 0; i < length - 2; ++i) ble_message[i] = in[i];
+                    ble_message[length - 2] = 0xf7;
+                    door_message(ADDRESS_OF(ble_message), length - 1, WAY_BLE, port);
+                    return 1;
+                }
+                if (length <= (int)BLE_LARGEST) {
+                    door_message(buffer, length, WAY_BLE, port);
+                    return 1;
+                }
             }
         }
         if (!asking) return 0;
