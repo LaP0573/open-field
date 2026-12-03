@@ -1,4 +1,19 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
+// The door's build 10 (2026-12-02, step R37): the door's messages by Bluetooth MIDI too (door_protocol.md section 18).
+// The stub hands the handler's sixth argument, the port (op1f_door_sysex_from): a message not in the USB poll's buffer
+// whose port's top half is 0xb1e0 (BLE_PORT_TOP), F0 7D 4F 46 and at most BLE_LARGEST bytes is handled where it came,
+// on the thread that runs the Bluetooth MIDI link (the highest task), by the same message(), and answered on that
+// connection with the firmware's Bluetooth send (STOCK_BLE_SEND: one link message, never split, never more than
+// BLE_ANSWER_MOST bytes; it fills a shared buffer, so it is called only on that thread, inside the message). One message
+// at a time across both ways: `busy` is a claim taken masked (door_claim); a message that finds it taken is dropped
+// unanswered and counted (the other way's message runs: main_task can run while that thread waits in a file call). On
+// that way: hello's fields 24, 28, 36 and 44 are its own (252, 214, 4096, 210); hash and end 01 read slices of
+// BLE_SLICE; list and logs end an answer before it passes BLE_ANSWER_MOST on the wire (one entry always goes); logread
+// gives fewer bytes; data's largest message is 252; the restart after a status 10 answer is asked by the next frame
+// (restart_pending), never on that thread. hello 06 answers 92 bytes (the way, the pieces in flight, the longest answer,
+// the connection). Lines 64 (an answer not sent there) and 65 (a visit's counts of that way). Every message by USB is
+// answered as build 9 answers it but hello's build byte, 10, and hello 06.
+//
 // The door's build 9 (2026-12-02, step R35): files for a pack's folder. `0x2D place` takes a file named by its path
 // under user/pf/ (pf_path: 2 to 4 parts, 3 to 39 bytes) through begin's checks and data/end unchanged; it waits in
 // user/pkin under a name of the door's own (pfNN.wait, never a pack file's) with its path beside it (Waiting.where).
@@ -137,6 +152,10 @@ typedef unsigned char u8;
 typedef void (*LogFn)(int level, const char* file, int line, const char* format, ...);
 typedef void (*MidiOutFn)(int index, const void* packets, u32 bytes);           // 0x8d4e5cb8: USB MIDI packets into the output ring
 typedef void (*RestartFn)(int code, int delay_ms);                              // 0x8c0df868: records a code and a delay; the main loop restarts
+// Build 10: one SysEx message, F0 to F7, into one link message on one Bluetooth MIDI connection (0x8fca481c): the
+// object BLE_OBJECT, the port as the handler was handed it, the bytes, their count (the fourth, on the stack). Nothing
+// answered; no lock; a static buffer of its own: called only on the thread that handed the door that message.
+typedef void (*BleSendFn)(void* object, u32 port, const void* bytes, u32 length);
 typedef int (*FileOpenFn)(const char* path, const char* mode);                  // 0x8fc8a9d8: a descriptor, negative on a failure
 typedef int (*FileReadFn)(void* buffer, int size, int count, int descriptor);   // 0x8fc8a9a8: the count read
 typedef int (*FileCloseFn)(int descriptor);                                     // 0x8fc8a994
@@ -165,10 +184,13 @@ typedef LabelBox (*LabelBoundsFn)(void* label);                                 
 #define MASK_OFF(mask) ((void)(mask = 0))
 #define MASK_ON(mask) ((void)(mask))
 #define DOOR_APART
+#define ADDRESS_OF(p) host_address_of(p)
 #else
+#define ADDRESS_OF(p) ((u32)(p))
 #define STOCK_LOG ((LogFn)0x8c053a20u)
 #define STOCK_MIDI_OUT ((MidiOutFn)0x8d4e5cb8u)
 #define STOCK_RESTART ((RestartFn)0x8c0df868u)
+#define STOCK_BLE_SEND ((BleSendFn)0x8fca481cu)
 #define STOCK_FILE_OPEN ((FileOpenFn)0x8fc8a9d8u)
 #define STOCK_FILE_READ ((FileReadFn)0x8fc8a9a8u)
 #define STOCK_FILE_CLOSE ((FileCloseFn)0x8fc8a994u)
@@ -236,7 +258,12 @@ enum : u32 {
     // Build 7: these two (and PACKS_MOST) are the loader N1's, the values the door takes when no loader offers the
     // record op1f_loader_2 (limits_take); after the door's start it uses pack_base, pack_room and packs_most.
     PACK_BASE = 0x8d2f4234u,
-    PACK_ROOM = 0x001f0000u
+    PACK_ROOM = 0x001f0000u,
+    // Build 10: a Bluetooth MIDI connection's port, as the handler's sixth argument names it (the connection's number
+    // in the low half); the object STOCK_BLE_SEND takes, and its byte at BLE_LINK_AT, 0 while no link stands (the
+    // send then sends nothing)
+    BLE_PORT_TOP = 0xb1e00000u, BLE_PORT_MASK = 0xffff0000u,
+    BLE_OBJECT = 0x84985a94u, BLE_LINK_AT = 0x8240u
 };
 
 enum {
@@ -245,7 +272,7 @@ enum {
     RING_WORDS = 0x2000,
     RING_KEEP = 512,                    // words left for the firmware's own MIDI
 
-    PROTOCOL = 1, PROTOCOL_2 = 2, PROTOCOL_3 = 3, HELLO_TAIL = 4, HELLO_PLACE = 5, MARK = 1, DOOR_BUILD = 9,   // build 9 (R35): files for a pack's folder; build 8 (R20): list up to 192; build 7 (R18): the loader's record; build 6 (R10): logs and logread; build 5 (S4a): the card, T-2, the note's window
+    PROTOCOL = 1, PROTOCOL_2 = 2, PROTOCOL_3 = 3, HELLO_TAIL = 4, HELLO_PLACE = 5, HELLO_WAY = 6, MARK = 1, DOOR_BUILD = 10,   // build 10 (R37): Bluetooth MIDI; build 9 (R35): files for a pack's folder; build 8 (R20): list up to 192; build 7 (R18): the loader's record; build 6 (R10): logs and logread; build 5 (S4a): the card, T-2, the note's window
     START_SETTLE_MS = 4000,             // the start's window: no disk message taken until this long after its first frame was over
     TOTALS_MS = 300000,                 // the totals line's period: five minutes, through the quiet gate
     LONG_VISIT_MS = 60000,              // a visit that has gone on this long says so once
@@ -270,6 +297,14 @@ enum {
     // path's bytes (3 to 39), its parts (2 to 4, each 1 to 31 bytes, the first at most 15)
     PLACE_LARGEST = 33554432, PF_PATH_LEAST = 3, PF_PATH_MOST = 39, PF_PARTS_MOST = 4, PF_PART_MOST = 31, PF_FIRST_MOST = 15,
     HELLO_PLACE_BYTES = 84,
+    // Build 10 (section 18): the two ways; on Bluetooth the largest message (the firmware hands the door at most 252
+    // bytes of one packet), sink's payload ((252 - 7) packed bytes), the hash slice (about 3 ms of the thread), the
+    // piece (a `data` at 210 is 252 bytes), the longest answer on the wire (one packet of 244 bytes) and the most payload
+    // an answer of that length carries (8 + 203 + 29 = 240; 204 would be 242), the `data` messages a page may have in
+    // flight; hello 06's 92 bytes
+    WAY_USB = 0, WAY_BLE = 1,
+    BLE_LARGEST = 252, BLE_SINK_MOST = 214, BLE_SLICE = 4096, BLE_PIECE = 210, BLE_ANSWER_MOST = 241, BLE_PAYLOAD_MOST = 203,
+    BLE_IN_FLIGHT = 6, HELLO_WAY_BYTES = 92,
     NOTE_LEAST = 24 + 4, NOTE_FORMAT = 2,
     NOTE_HEAD = 24,                     // the review's N-3: the head carries the header sums of the base that wrote it and of the one it moves
     // Build 6 (section 16): a base's names and table entries the S-5 judgement holds (build 5: 96 and 64); offers_of's
@@ -344,6 +379,10 @@ enum {
     RESTART_CODE = 20, RESTART_DELAY_MS = 1500,     // build 4: every restart 1,500 ms after the answer with status 10 (build 3 200)
     FAULTS_SAID = 8, DIR_NAME_AT = 11
 };
+static_assert(8 + BLE_PAYLOAD_MOST + (BLE_PAYLOAD_MOST + 6) / 7 <= BLE_ANSWER_MOST &&
+              8 + (BLE_PAYLOAD_MOST + 1) + (BLE_PAYLOAD_MOST + 7) / 7 > BLE_ANSWER_MOST, "the most payload of an answer on Bluetooth");
+static_assert(7 + (4 + BLE_PIECE) + (4 + BLE_PIECE + 6) / 7 == BLE_LARGEST, "a data message at the piece on Bluetooth");
+static_assert(BLE_LARGEST - 7 - (BLE_LARGEST - 7 + 7) / 8 == BLE_SINK_MOST, "sink's payload on Bluetooth");
 static const u32 LONGEST = 0x0fffffffu;                // a time is counted as two thirds of a second at most
 
 static const char LOG_FILE[] = "../src/main/op1f_door.cpp";
@@ -454,12 +493,14 @@ static struct {
     u32 messages, answers, unsent, dropped;            // since the start (the status answer)
     u32 not_f0, visits;                                 // build 2: for the totals line
     u32 last_command, last_number, last_length;
+    u32 ble, busy, ble_unsent;                          // build 10: messages by Bluetooth, dropped as the door was busy, answers not sent there
 } total;
 
 static struct {
     u32 messages, hello, list, hash, slices, files, sink, sink_bytes, commit, status, abort;
     u32 sent, unsent, longest, slowest_us, slowest_command, dropped, not_f0, refused;
     u32 logs, logread, log_bytes;                       // build 6: the two commands of the log files, and the bytes logread gave
+    u32 ble, busy, ble_unsent;                          // build 10: as total's
 } visit;
 
 static volatile u32 keys_taken, turns_taken, t1_not_held;   // door_keys, while the page is up (the input threads)
@@ -510,9 +551,51 @@ static u32 load32_be(const u8* at) {                    // a fingerprint's first
     return (u32)at[0] << 24 | (u32)at[1] << 16 | (u32)at[2] << 8 | at[3];
 }
 
+// Build 10: the way of the message being handled, and its Bluetooth port; written by op1f_door_sysex_from under the
+// claim, before message(), and read only within it.
+static volatile u32 way, ble_port;
+static u32 ble_words[(BLE_ANSWER_MOST + 3) / 4];        // an answer on Bluetooth, its plain bytes F0 to F7
+static u32 faults_ble = FAULTS_SAID;
+
+// Build 10: the answer on Bluetooth: the same bytes as the USB packets carry, plain, into one link message on the
+// message's own connection; never more than BLE_ANSWER_MOST (a longer one is a fault: not sent, counted, said).
+static int answer_ble(u32 command, u32 number, u32 status, u32 count) {
+    u32 wire = 8 + count;                               // F0 7D 4F 46, command, number, status, F7, and a head a group
+    for (u32 at = 0; at < count; at += 7) ++wire;
+    int link = RD8(BLE_OBJECT + BLE_LINK_AT) != 0;
+    if (wire > (u32)BLE_ANSWER_MOST || !link) {
+        ++total.ble_unsent;
+        ++visit.ble_unsent;
+        if (faults_ble) {
+            --faults_ble;
+            STOCK_LOG(1, LOG_FILE, 64, "door: an answer of %u bytes to command 0x%02x is not sent over Bluetooth on connection %u: %s (%u not sent there)",
+                      wire, command, ble_port & 0xffffu, link ? "longer than 241" : "no link", total.ble_unsent);
+        }
+        return 0;
+    }
+    u8* b = (u8*)ble_words;
+    u32 n = 0;
+    b[n++] = 0xf0; b[n++] = 0x7d; b[n++] = 0x4f; b[n++] = 0x46;
+    b[n++] = (u8)(command | ANSWER);
+    b[n++] = (u8)number;
+    b[n++] = (u8)status;
+    for (u32 at = 0; at < count; at += 7) {
+        u32 group = count - at < 7 ? count - at : 7, tops = 0;
+        for (u32 i = 0; i < group; ++i) tops |= (u32)(out[at + i] >> 7) << i;
+        b[n++] = (u8)tops;
+        for (u32 i = 0; i < group; ++i) b[n++] = out[at + i] & 0x7f;
+    }
+    b[n++] = 0xf7;
+    STOCK_BLE_SEND((void*)BLE_OBJECT, ble_port, b, n);
+    ++total.answers;
+    ++visit.sent;
+    return 1;
+}
+
 // The answer: the head, the status, `count` bytes of `out` packed, the end; handed to the output when the ring has
-// room for it and the firmware's share. 1 when it was handed over.
+// room for it and the firmware's share. 1 when it was handed over. Build 10: on Bluetooth, answer_ble.
 static int answer(u32 command, u32 number, u32 status, u32 count) {
+    if (way == WAY_BLE) return answer_ble(command, number, status, count);
     packet_count = 0;
     held_count = 0;
     put(0xf0); put(0x7d); put(0x4f); put(0x46);
@@ -924,7 +1007,8 @@ static DOOR_APART u32 hash_slice(u32* bytes) {
         *bytes = 8;
         return UNREADABLE;
     }
-    u32 want = hashing.size - hashing.done < SLICE ? hashing.size - hashing.done : SLICE;
+    u32 most = way == WAY_BLE ? (u32)BLE_SLICE : (u32)SLICE;   // build 10: that way's slice, from where the hash stands
+    u32 want = hashing.size - hashing.done < most ? hashing.size - hashing.done : most;
     if (want > 0) {
         u32 started = cycles();
         int descriptor = STOCK_FILE_OPEN(hashing.path, STOCK_READ_MODE);
@@ -1522,6 +1606,9 @@ static DOOR_APART u32 list(const u8* args, int count, u32* bytes) {
             flags |= 4;
             n = n > NAME_MOST ? NAME_MOST : n;
         }
+        // Build 10: on Bluetooth the answer ends before this entry at its longest (its header's most too) would pass
+        // BLE_ANSWER_MOST on the wire; one entry always goes
+        if (way == WAY_BLE && shown > 0 && at + 6 + n + (with_header ? (u32)(LIST_HEADER_MOST - 6 - NAME_MOST) : 0u) > (u32)BLE_PAYLOAD_MOST) break;
         char path[PATH_BYTES];
         path_in(path, prefix, name);
         int size = raw_long[order[i]] ? -1 : STOCK_FILE_SIZE(path);
@@ -1681,6 +1768,7 @@ static DOOR_APART u32 logs_cmd(const u8* args, int count, u32* bytes) {
     for (u32 i = skip; i < held && shown < (u32)LIST_PAGE; ++i, ++shown) {
         const char* name = raw[order[i]];
         u32 n = length_of(name, NAME_MOST);
+        if (way == WAY_BLE && shown > 0 && at + 5 + n > (u32)BLE_PAYLOAD_MOST) break;   // build 10: within one packet, one entry always
         char path[LOG_PATH_BYTES];
         int size = log_path(path, name, n) ? STOCK_FILE_SIZE(path) : -1;
         store32(out + at, size < 0 ? 0xffffffffu : (u32)size);
@@ -1703,6 +1791,7 @@ static DOOR_APART u32 logread_cmd(const u8* args, int count, u32* bytes) {
     if (count < 6) return BAD;
     u32 offset = load32(args), want = args[4] | (u32)args[5] << 8;
     if (want == 0 || want > (u32)LOG_PIECE) return BAD;
+    if (way == WAY_BLE && want > (u32)(BLE_PAYLOAD_MOST - LOG_HEAD)) want = BLE_PAYLOAD_MOST - LOG_HEAD;   // build 10: one packet's
     u32 n = (u32)count - 6;
     if (n > (u32)NAME_MOST) return REFUSED;
     char name[NAME_MOST + 1];
@@ -1760,24 +1849,28 @@ static u32 said_state() {
 // today's pages' parseHello (builder/door.mjs, and the PC's own copy of it) throw on any length but 44,
 // 60 and 68. A door before build 7 answers hello 04 with its plain 68 bytes (its test is >= 3), so a page that asks 04
 // and reads 68 bytes knows the loader N1's numbers: generation 1, 2,031,616 bytes, 32 files.
+// Build 10 (18.3): on Bluetooth every form gives that way's fields 24, 28, 36 and 44; for 6 (hello's byte 6 or more)
+// hello 05's 84 bytes and 8: the way, the `data` messages in flight, the longest answer on the wire (0: section 2.4's),
+// the connection's number, 3 reserved.
 static u32 hello_payload(u32 level) {
     u32 version = op1f_door_base_version;
+    u32 ble = way == WAY_BLE;
     out[0] = (u8)(level >= 3 ? PROTOCOL_3 : level == 2 ? PROTOCOL_2 : PROTOCOL);
     out[1] = MARK;
     out[2] = (u8)version;
     out[3] = (u8)(version >> 8);
     for (u32 i = 0; i < 16; ++i) out[4 + i] = (u8)op1f_release[i];
     store32(out + 20, DOOR_OS_ID);
-    store32(out + 24, LARGEST);
-    store32(out + 28, SINK_MOST);
+    store32(out + 24, ble ? (u32)BLE_LARGEST : (u32)LARGEST);
+    store32(out + 28, ble ? (u32)BLE_SINK_MOST : (u32)SINK_MOST);
     store32(out + 32, level >= 2 ? COPY_MOST : OTHER_MOST);
-    store32(out + 36, SLICE);
+    store32(out + 36, ble ? (u32)BLE_SLICE : (u32)SLICE);
     out[40] = LIST_PAGE;
     out[41] = (u8)said_state();
     out[42] = 0;
     out[43] = 0;
     if (level < 2) return 44;
-    store32(out + 44, PIECE);
+    store32(out + 44, ble ? (u32)BLE_PIECE : (u32)PIECE);
     store32(out + 48, LARGEST_FILE);
     store32(out + 52, MARGIN);
     out[56] = WAITING_MOST;
@@ -1806,7 +1899,17 @@ static u32 hello_payload(u32 level) {
     out[81] = PF_PARTS_MOST;
     out[82] = 0;
     out[83] = 0;
-    return HELLO_PLACE_BYTES;
+    if (level < 6) return HELLO_PLACE_BYTES;
+    u32 longest = ble ? (u32)BLE_ANSWER_MOST : 0u;
+    out[84] = (u8)ble;                                  // build 10 (18.3): the way this hello came
+    out[85] = (u8)(ble ? BLE_IN_FLIGHT : 1);
+    out[86] = (u8)longest;
+    out[87] = (u8)(longest >> 8);
+    out[88] = (u8)(ble ? ble_port : 0u);                // the connection's number (the port's low bits)
+    out[89] = 0;
+    out[90] = 0;
+    out[91] = 0;
+    return HELLO_WAY_BYTES;
 }
 
 // status's 36 bytes (protocol 1); for `level` 2, the transfer's block and its name (12.7); for 3, then the apply's
@@ -2086,7 +2189,7 @@ static DOOR_APART u32 data(u32 buffer, int length, u32* bytes) {
     *bytes = 0;
     u32 started = cycles();
     const volatile u8* in = BYTES(buffer);
-    if ((u32)length > (u32)DATA_MOST || length < 8 || in[length - 1] != 0xf7) return BAD;
+    if ((u32)length > (way == WAY_BLE ? (u32)BLE_LARGEST : (u32)DATA_MOST) || length < 8 || in[length - 1] != 0xf7) return BAD;   // build 10: 252 on Bluetooth
     int count = unpack(in + 6, (u32)length - 7, piece, sizeof piece);
     u32 unpack_cycles = cycles() - started;
     if (count < 5) return BAD;
@@ -2215,7 +2318,8 @@ static u32 check_unreadable(u32 now, u32* bytes) {
 static DOOR_APART u32 check_slice(u32* bytes) {
     int size = STOCK_FILE_SIZE(xfer.path);
     if (size < 0 || (u32)size != xfer.size) return check_unreadable((u32)size, bytes);
-    u32 want = xfer.size - xfer.done < SLICE ? xfer.size - xfer.done : SLICE;
+    u32 most = way == WAY_BLE ? (u32)BLE_SLICE : (u32)SLICE;   // build 10: that way's slice
+    u32 want = xfer.size - xfer.done < most ? xfer.size - xfer.done : most;
     u32 read_cycles = 0, hash_cycles = 0;
     if (want > 0) {
         u32 started = cycles();
@@ -2354,7 +2458,8 @@ static u32 empty_from_page(u32* removed_out) {
 static u8 copy[COPY_MOST];
 static u8 args_of[COPY_MOST];
 static u32 restart_asked;
-static volatile u32 restart_ms;                         // the cards' clock when the restart was asked (mend 1)
+static volatile u32 restart_pending;                    // build 10: a message by Bluetooth asked the restart; the next frame calls it
+static volatile u32 restart_ms;                        // the cards' clock when the restart was asked (mend 1)
 static u32 ask_slow, restart_slow;                      // slow_clock() when the asking began and when the restart was asked (mend 3)
 static u32 asking_apply;                                // build 4: the page asks for an apply (commit 01 or 02), not a plain restart
 
@@ -3117,7 +3222,7 @@ static DOOR_APART void message(u32 buffer, int length) {
         // finish, 14; `hello` and `status` read words and make no file call, every other command does nothing at all.
         status = s == RESTARTS ? RESTARTING : BUSY_APPLYING;
         int b = one_byte(in, length);
-        if (command == CMD_HELLO) bytes = hello_payload(b >= HELLO_PLACE ? 5u : b >= HELLO_TAIL ? 4u : b >= PROTOCOL_3 ? 3u : b == PROTOCOL_2 ? 2u : 1u);
+        if (command == CMD_HELLO) bytes = hello_payload(b >= HELLO_WAY ? 6u : b >= HELLO_PLACE ? 5u : b >= HELLO_TAIL ? 4u : b >= PROTOCOL_3 ? 3u : b == PROTOCOL_2 ? 2u : 1u);
         else if (command == CMD_STATUS) bytes = status_payload(b == PROTOCOL_3 ? 3u : b == PROTOCOL_2 ? 2u : 1u);
     } else if (command >= 0x40 || number >= 0x40) {
         status = BAD;
@@ -3146,7 +3251,7 @@ static DOOR_APART void message(u32 buffer, int length) {
         } else if (command == CMD_HELLO) {
             if (count == 1) {
                 status = status_now();
-                bytes = hello_payload(args_of[0] >= HELLO_PLACE ? 5u : args_of[0] >= HELLO_TAIL ? 4u : args_of[0] >= PROTOCOL_3 ? 3u : args_of[0] == PROTOCOL_2 ? 2u : 1u);
+                bytes = hello_payload(args_of[0] >= HELLO_WAY ? 6u : args_of[0] >= HELLO_PLACE ? 5u : args_of[0] >= HELLO_TAIL ? 4u : args_of[0] >= PROTOCOL_3 ? 3u : args_of[0] == PROTOCOL_2 ? 2u : 1u);
             }
         } else if (command == CMD_STATUS) {
             if (count == 0 || (count == 1 && (args_of[0] == PROTOCOL_2 || args_of[0] == PROTOCOL_3))) {
@@ -3262,7 +3367,14 @@ static DOOR_APART void message(u32 buffer, int length) {
         restart_slow = slow_clock();
         STOCK_LOG(3, LOG_FILE, 6, "door: the firmware's restart is asked (code 20, in %u ms), after the answer to command 0x%02x number %u (%s)",
                   (u32)RESTART_DELAY_MS, command, number, sent ? "handed to the output" : "not sent");
-        STOCK_RESTART(RESTART_CODE, RESTART_DELAY_MS);
+        if (way == WAY_BLE) {                           // build 10: never on the Bluetooth link's thread: the next frame asks it
+            u32 mask;
+            MASK_OFF(mask);
+            restart_pending = 1;
+            MASK_ON(mask);
+        } else {
+            STOCK_RESTART(RESTART_CODE, RESTART_DELAY_MS);
+        }
     }
 }
 
@@ -3288,12 +3400,69 @@ static void tunnel_seen(u32 buffer, int length) {
     MASK_ON(mask);
 }
 
-extern "C" int op1f_door_sysex(u32 buffer, int length) {
+// Build 10: the claim of the door for one message, taken masked (a test and a set): 0 when another message holds it.
+static int door_claim() {
+    u32 mask;
+    int taken = 0;
+    MASK_OFF(mask);
+    if (!busy) {
+        busy = 1;
+        taken = 1;
+    }
+    MASK_ON(mask);
+    return taken;
+}
+
+// Build 10: a message from Bluetooth without the timestamp byte its link leaves before F7 (op1f_door_sysex_from).
+static u8 ble_message[BLE_LARGEST];
+
+// Build 10: one message of the door's, by either way, under the claim; dropped unanswered and counted when the other
+// way's message holds it.
+static void door_message(u32 buffer, int length, u32 by, u32 port) {
+    if (!door_claim()) {
+        ++total.busy;
+        ++visit.busy;
+        return;
+    }
+    way = by;                                           // the frame keeps its hands off the transfer meanwhile (4.3)
+    ble_port = port;
+    message(buffer, length);
+    if (by == WAY_BLE) {                                // counted after: a message that begins a visit begins its counts
+        ++total.ble;
+        ++visit.ble;
+    }
+    way = WAY_USB;
+    busy = 0;
+}
+
+// Build 10: the stub's call, with the handler's sixth argument, the port. The USB poll's buffer is the USB way; a
+// message elsewhere whose port is a Bluetooth connection's, F0 7D 4F 46 and at most BLE_LARGEST bytes, the Bluetooth
+// way, handled here on the thread that handed it over and answered on its connection.
+extern "C" int op1f_door_sysex_from(u32 buffer, int length, u32 port) OP1F_NAMED("op1f_door_sysex_from");
+extern "C" int op1f_door_sysex_from(u32 buffer, int length, u32 port) {
     limits_take();                                      // build 7: the loader's limits, before any judgement
     u32 s = state;
     int asking = s == ASKS || s == RESTARTS || s == APPLYING || s == UNFINISHED;   // the page is up: every other SysEx is dropped
     tunnel_seen(buffer, length);
     if (buffer != USB_SYSEX_BUFFER) {
+        if ((port & BLE_PORT_MASK) == BLE_PORT_TOP && length >= 7 && length <= (int)BLE_LARGEST + 1) {
+            const volatile u8* in = BYTES(buffer);
+            if (in[0] == 0xf0 && in[1] == 0x7d && in[2] == 0x4f && in[3] == 0x46) {
+                // The link hands the message over with Bluetooth MIDI's timestamp byte still in it, just before F7 (a
+                // byte with its top bit set, which no byte of a door's message has): the door reads a copy without it.
+                // Only this thread hands Bluetooth messages over, one at a time, so one copy serves.
+                if (length >= 8 && in[length - 1] == 0xf7 && (in[length - 2] & 0x80) != 0) {
+                    for (int i = 0; i < length - 2; ++i) ble_message[i] = in[i];
+                    ble_message[length - 2] = 0xf7;
+                    door_message(ADDRESS_OF(ble_message), length - 1, WAY_BLE, port);
+                    return 1;
+                }
+                if (length <= (int)BLE_LARGEST) {
+                    door_message(buffer, length, WAY_BLE, port);
+                    return 1;
+                }
+            }
+        }
         if (!asking) return 0;
         ++total.dropped;
         ++visit.dropped;
@@ -3308,9 +3477,7 @@ extern "C" int op1f_door_sysex(u32 buffer, int length) {
         return 1;
     }
     if (length >= 7 && in[1] == 0x7d && in[2] == 0x4f && in[3] == 0x46) {
-        busy = 1;                                       // the frame keeps its hands off the transfer meanwhile (4.3)
-        message(buffer, length);
-        busy = 0;
+        door_message(buffer, length, WAY_USB, 0);
         return 1;
     }
     if (asking) {
@@ -3319,6 +3486,11 @@ extern "C" int op1f_door_sysex(u32 buffer, int length) {
         return 1;
     }
     return 0;
+}
+
+// Build 9's call, kept: a message with no port (the USB way, or the firmware's elsewhere).
+extern "C" int op1f_door_sysex(u32 buffer, int length) {
+    return op1f_door_sysex_from(buffer, length, 0);
 }
 
 // ---------------------------------------------------------------- the waiting folder at the start, and a transfer ended by the frame
@@ -4544,6 +4716,9 @@ static void say_visit_end() {
     if (visit.logs || visit.logread)                    // build 6: only after a visit that asked of the log files
         STOCK_LOG(3, LOG_FILE, 56, "door: in that visit %u logs and %u logread messages, %u bytes of logs/ read",
                   visit.logs, visit.logread, visit.log_bytes);
+    if (visit.ble || visit.busy || visit.ble_unsent)    // build 10: only after a visit with a message by Bluetooth or one dropped
+        STOCK_LOG(3, LOG_FILE, 65, "door: in that visit %u messages by Bluetooth, %u answers not sent there, %u messages dropped as the door was busy with another; since the start %u, %u and %u",
+                  visit.ble, visit.ble_unsent, visit.busy, total.ble, total.ble_unsent, total.busy);
 }
 
 // Build 4: the restart asked from the frame: no message within 5 s of an apply's change, its test stop or a start's finishing.
@@ -4613,6 +4788,14 @@ static DOOR_APART void start_window(u32 ms) {
 extern "C" void op1f_door_frame(u32 ms) OP1F_NAMED("op1f_door_frame");
 extern "C" void op1f_door_frame(u32 ms) {
     limits_take();                                      // build 7: the loader's limits, before any judgement
+    if (restart_pending) {                              // build 10: the restart a message by Bluetooth asked, asked here
+        u32 mask, pending;
+        MASK_OFF(mask);
+        pending = restart_pending;
+        restart_pending = 0;
+        MASK_ON(mask);
+        if (pending) STOCK_RESTART(RESTART_CODE, RESTART_DELAY_MS);
+    }
     if (!start_settled) start_window(ms);
     if (!busy) {                                        // build 4: no file work while a message runs (4.3)
         if (!note_looked) start_note(ms);
@@ -4622,7 +4805,7 @@ extern "C" void op1f_door_frame(u32 ms) {
     }
     if (!page.said_ready) {
         page.said_ready = 1;
-        STOCK_LOG(3, LOG_FILE, 1, "door: ready: build %u, protocol %u, base %u from %s, release %s; messages F0 7D 4F 46 are the door's at the SysEx handler, at most %u bytes",
+        STOCK_LOG(3, LOG_FILE, 1, "door: ready: build %u, protocol %u, base %u from %s, release %s; messages F0 7D 4F 46 are the door's at the SysEx handler, by USB and Bluetooth, at most %u bytes",
                   (u32)DOOR_BUILD, (u32)PROTOCOL_3, op1f_door_base_version, op1f_door_base_from, op1f_release, (u32)LARGEST);
         totals_next_ms = ms + (u32)TOTALS_MS;
         quiet_period(&totals_gate, totals_signature(), 0);   // the start's totals: the first five minutes are held to them

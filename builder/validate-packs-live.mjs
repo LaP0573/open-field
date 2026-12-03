@@ -425,6 +425,21 @@ const row = (rows, key) => [rows.base, ...rows.listed, ...rows.others].find((r) 
   const ro = P.resolve(other.rows, P.initialChoices(other.rows), other.listing, pageBase(N1));
   check("a different file there: sent again, replacing it, its sign an arrow", ro.plan.place.length === 1 && ro.plan.place[0].replaces && P.changeLines(other.rows, ro)[0].sign === "↑" &&
     P.filesWords(row(other.rows, "felt.pack"), ro) === "felt.msb on your OP-1 isn't the list's: your next send puts it there", P.filesWords(row(other.rows, "felt.pack"), ro));
+  // the page reads a bank's size alone when it reads the unit (sizePlaced: sha256 null), its SHA-256 only before it sends
+  const bySize = rowsWith(n1Unit().concat([feltFile]), place9, [{ path: "felt/felt.msb", size: 721356, sha256: null }]);
+  const rz = P.resolve(bySize.rows, P.initialChoices(bySize.rows), bySize.listing, pageBase(N1));
+  check("size alone, the list's size: on, nothing sent while the pack stays, nothing said", row(bySize.rows, "felt.pack").files[0].state === "on" && row(bySize.rows, "felt.pack").files[0].checked === false && rz.plan.place.length === 0 && !P.planWaits(rz) && P.filesWords(row(bySize.rows, "felt.pack"), rz) === "");
+  const bySizeOff = rowsWith(n1Unit().concat([feltFile]), place9, [{ path: "felt/felt.msb", size: 700000, sha256: null }]);
+  const rzo = P.resolve(bySizeOff.rows, P.initialChoices(bySizeOff.rows), bySizeOff.listing, pageBase(N1));
+  check("size alone, another size: different, sent again as a repair replacing it", row(bySizeOff.rows, "felt.pack").files[0].state === "different" && rzo.plan.place.length === 1 && rzo.plan.place[0].replaces && rzo.plan.place[0].repair);
+  const feltOlder = { name: "felt.pack", size: 29000, sha256: "aa".repeat(32), isPack: true };
+  const upd = rowsWith(n1Unit().concat([feltOlder]), place9, [{ path: "felt/felt.msb", size: 721356, sha256: null }]);
+  const cu = P.initialChoices(upd.rows); cu.updates.add("felt.pack"); cu.ticked.add("felt.pack");
+  const ru = P.resolve(upd.rows, cu, upd.listing, pageBase(N1));
+  check("a pack sent whose bank was found by its size alone: the bank goes on the list, for the change to read its SHA-256 first", ru.plan.send.some((s) => s.name === "felt.pack") && ru.plan.place.length === 1 && ru.plan.place[0].to === "felt/felt.msb" && !ru.plan.place[0].repair, JSON.stringify(ru.plan));
+  const updChecked = rowsWith(n1Unit().concat([feltOlder]), place9, [{ path: "felt/felt.msb", size: 721356, sha256: MSB }]);
+  const cc = P.initialChoices(updChecked.rows); cc.updates.add("felt.pack"); cc.ticked.add("felt.pack");
+  check("a pack sent whose bank's SHA-256 was read and is the list's: the bank stays off the list", P.resolve(updChecked.rows, cc, updChecked.listing, pageBase(N1)).plan.place.length === 0);
   // rule 9: a pack added brings its files; base.pack still last
   const fresh = rowsWith(n1Unit(), place9, []);
   const cf = P.initialChoices(fresh.rows); cf.ticked.add("felt.pack");
