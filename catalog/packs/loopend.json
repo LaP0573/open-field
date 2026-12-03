@@ -1,0 +1,20 @@
+{
+  "id": "loopend",
+  "author": "atticusmas",
+  "status": "listed",
+  "categories": [
+    "tape"
+  ],
+  "description": "Shift + STOP twice puts the tape head at the loop's end: the mirror of TE's double STOP, which goes to the loop's start.",
+  "repository": "https://github.com/atticusmas/open-field-loopend",
+  "commit": "8e12e39adec018454a4a5747ac96a26c2e62e65a",
+  "path": "loopend.pack",
+  "sha256": "2c9e5b19527052645ec2b74fd54147a9a055e36c70c5e707ac60dce8bd52a639",
+  "bytes": 1848,
+  "version": 1,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 2,
+  "folders": []
+}
