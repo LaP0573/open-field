@@ -26,14 +26,16 @@
 // Once more, at the first frame 12 s after the base's first one (op1f_device_cplb_again): the four pages read again
 // and one line that says how many are I/O device space now. The first lines come about 4 s into the start, and with
 // many packs the firmware's log ring goes round before its first write to the disk (about 10 s in), so they can be
-// lost from the start's log file; the later line is kept. It also shows a pack that put a page back.
+// lost from the start's log file; the later line is kept. It also shows a pack that put a page back. Since R32 the
+// lines go through the log's room (module/build_r32_logroom.cpp), which holds them while that ring is nearly full.
 
 typedef unsigned int u32;
 
 typedef void (*LogFn)(int level, const char* file, int line, const char* format, ...);
 static const char LOG_FILE[] = "../src/main/op1f_cplb.cpp";
 
-#define STOCK_LOG ((LogFn)0x8c053a20u)                 // the firmware's log call, as module/build_r2_cost.cpp binds it
+extern "C" void op1f_log(int level, const char* file, int line, const char* format, ...) asm("op1f_log");
+#define STOCK_LOG op1f_log                             // R32: the log's room (module/build_r32_logroom.cpp) before the firmware's logger
 extern "C" void op1f_dcplb_read(u32* out) asm("op1f_dcplb_read");   // module/build_r22_device_cplb.s
 extern "C" void op1f_dcplb_write(const u32* job) asm("op1f_dcplb_write");
 
