@@ -884,6 +884,8 @@ extern "C" int op1f_text_base_set(void* document, const char* part, const char* 
 // M3: the folders unit (M3's folders unit), asked once at the first frame, after the check and before any
 // card's frame function: it settles the cards' folders and makes them on the disk.
 extern "C" void op1f_folders_settle() OP1F_NAMED("op1f_folders_settle");
+extern "C" void op1f_device_cplb_settle();             // R22: module/build_r22_device_cplb.cpp
+extern "C" void op1f_device_cplb_again(u32 ms);        // R22: the same pages read again 12 s on, one line
 
 extern "C" u32 op1f_frame_counter OP1F_NAMED("op1f_frame_counter");         // the measuring unit's count of frames
 
@@ -3761,8 +3763,10 @@ extern "C" void op1f_cards_frame() {
     state.last_cycles = cycles;
     if (!state.settled) {                                   // M3: the cards' folders settled and made, once, before any frame function
         state.settled = 1;
+        op1f_device_cplb_settle();                          // R22: the device pages' data CPLBs made I/O device space, before any pack's sound is called
         op1f_folders_settle();
     }
+    op1f_device_cplb_again(state.ms);                       // R22: once, 12 s on: the pages read again, one line the log ring keeps
     op1f_door_frame(state.ms);                              // S1: the door's frame work
     u32 top_was = top.shown;                                // R16 (base 38): the picture of this frame, drawn before, still shows the top page
     top_frame(op1f_frame_counter, RD32(CURRENT_MODE));      // S1: the base's top page put up, kept, taken off
