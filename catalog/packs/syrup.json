@@ -7,19 +7,13 @@
   ],
   "description": "Driven filter with frequency, resonance, drive and wet/dry mix.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
-  "commit": "083486c8f7fdd142f93a2533e81e22a297b7f0d7",
+  "follow": "stable",
   "path": "packs/syrup.pack",
-  "sha256": "4be2788cab1446e8028f4680901167bb9ed4e34eb4941617ebd45eb46390a33b",
-  "bytes": 271885,
-  "version": 11,
+  "version": 12,
   "firmware": "1.7.3",
-  "places": 0,
   "needs": [],
-  "level": 10,
   "folders": [],
   "picture": {
-    "path": "thumbs/syrup.png",
-    "sha256": "3f72e317497b5b9a7ffbd47482ca24af1c40d39f4916037509a391e6261d4ba8",
-    "bytes": 22718
+    "path": "thumbs/syrup.png"
   }
 }

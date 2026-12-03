@@ -7,19 +7,13 @@
   ],
   "description": "Percussion synthesizer with wavefolding, tuned oscillator ratios and short or long spring decay.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
-  "commit": "083486c8f7fdd142f93a2533e81e22a297b7f0d7",
+  "follow": "stable",
   "path": "packs/plonk.pack",
-  "sha256": "fd8a04e80fd5543959de5d0ff956c3548bcb08b69c2ecaa3d7cb78752df814c2",
-  "bytes": 58582,
-  "version": 8,
+  "version": 11,
   "firmware": "1.7.3",
-  "places": 0,
   "needs": [],
-  "level": 10,
   "folders": [],
   "picture": {
-    "path": "thumbs/plonk.png",
-    "sha256": "5e23f47339c01c525e3b5c9e1f03c63109acf00ffab49508b544eca2831d4ef4",
-    "bytes": 22926
+    "path": "thumbs/plonk.png"
   }
 }

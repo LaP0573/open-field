@@ -7,19 +7,13 @@
   ],
   "description": "Stereo resonator with a geometric chamber and an animated resonant object.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
-  "commit": "083486c8f7fdd142f93a2533e81e22a297b7f0d7",
+  "follow": "stable",
   "path": "packs/cube.pack",
-  "sha256": "0af690a65017443f9eb172d5a6b308e6d34e8cf5dafda6f56a3223faadf421d5",
-  "bytes": 18290,
-  "version": 7,
+  "version": 9,
   "firmware": "1.7.3",
-  "places": 0,
   "needs": [],
-  "level": 10,
   "folders": [],
   "picture": {
-    "path": "thumbs/cube.png",
-    "sha256": "bc9f76b1effcdde6a5711c982eab55ac1646a6f1a147d860f5c51451fff338d6",
-    "bytes": 54159
+    "path": "thumbs/cube.png"
   }
 }
