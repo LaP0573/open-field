@@ -982,7 +982,9 @@ export class DoorClient {
   }
 
   async hashWith(name, start, onProgress = () => {}) {
-    const resend = (s) => (s.state === 1 ? payloads.hashNext(s.hashDone) : start);
+    // The unit's open hash is this one only once it has answered: before that it may be another file's (a size lookup
+    // leaves its file's hash open), so a lost start is sent again, never continued.
+    const resend = (s) => (s.state === 1 && done >= 0 ? payloads.hashNext(s.hashDone) : start);
     let payload = start, slices = 0, done = -1, starts = 0;
     for (;;) {
       if (this.io.stopped()) throw new DoorError("stopped", "stopped");

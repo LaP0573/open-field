@@ -2568,7 +2568,7 @@
     $("asksSay").textContent = "";
     // read the unit again and go back to the list, the owner's ticks kept for another go
     const kept = choices;
-    try { await readUnit("asksSay"); } catch (e) { /* the list stays as it was */ }
+    try { await readUnit("asksSay"); } catch (e) { $("asksSay").textContent = ""; /* the list stays as it was */ }
     if (kept && choices) choices = { ticked: new Set(kept.ticked), updates: new Set(kept.updates) };
     resolved = null;
     setMoment("ours");

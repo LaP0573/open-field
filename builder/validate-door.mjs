@@ -254,7 +254,7 @@ class UnitModel {
     return [...this.removals].sort(byBytes).map((n) => ({ name: n, size: this.pk.get(n).length, flags: 1 }));
   }
   statusPayload(form) {
-    const p = [this.state, this.outcome, 0, 0, ...le32(this.hashing ? this.hashing.size : 0), ...le32(this.hashing ? this.hashing.done : 0), ...le32(this.messages), ...le32(this.answers), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const p = [this.state === 0 && this.hashing ? 1 : this.state, this.outcome, 0, 0, ...le32(this.hashing ? this.hashing.size : 0), ...le32(this.hashing ? this.hashing.done : 0), ...le32(this.messages), ...le32(this.answers), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     if (form < 2) return p;
     const x = this.xfer || this.lastX, xname = bytesOf(x.name || "");
     p.push(this.xfer ? this.xfer.state : 0, this.lastX.outcome, [...this.pkin.values()].filter((f) => f.checked).length, xname.length, ...le32(x.size || 0), ...le32(x.received || 0), ...le32(x.checked || 0), ...le32(1391116), ...xname);
@@ -264,6 +264,7 @@ class UnitModel {
     return p;
   }
   receive(m) {
+    if (this.swallowNext && this.swallowNext(m)) { this.swallowNext = null; return []; }   // one message lost whole
     if (this.bt) {
       this.linkCount++;
       if (this.lose.has(this.linkCount)) { this.lostOnLink.push(Uint8Array.from(m)); return []; }
@@ -978,6 +979,13 @@ function pack3(name, size, seed) {
     JSON.stringify({ hashesAsked, sized, small, none }));
   const afterSized = await client.hashPlaced("felt/felt.msb");
   check("a hash 02 left after its first answer holds nothing: the next one reads the whole file", afterSized.size === 40000 && afterSized.sha256 === sha(msb).toString("hex"));
+  // a hash start lost on the way after a size lookup left another file's hash open: the retry starts this file's hash
+  // again, never continues the other one's (the review of 2026-12-03)
+  await client.sizePlaced("felt/felt.msb");
+  unit.swallowNext = (m) => m[1] === 0x7D && m[4] === D.CMD.hash;
+  const kitAfterLost = await client.hashPlaced("felt/kit.msb");
+  check("a hash start lost after a size lookup left another file's hash open: this file's own hash, never the other's",
+    kitAfterLost.size === 3000 && kitAfterLost.sha256 === sha(kit).toString("hex") && unit.swallowNext === null, JSON.stringify(kitAfterLost));
   const held = D.holdToRecord(kept, back.list, back.hashes, [{ path: "felt/felt.msb", missing: true }]);
   check("a file the record names that isn't there: not installed, not all good", !held.allGood && held.placed[0].words === "not on your OP-1");
   // a different file there: sent again, replacing it
