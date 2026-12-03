@@ -885,6 +885,8 @@ extern "C" int op1f_text_base_set(void* document, const char* part, const char* 
 // M3: the folders unit (M3's folders unit), asked once at the first frame, after the check and before any
 // card's frame function: it settles the cards' folders and makes them on the disk.
 extern "C" void op1f_folders_settle() OP1F_NAMED("op1f_folders_settle");
+extern "C" void op1f_device_cplb_settle();             // R22: module/build_r22_device_cplb.cpp
+extern "C" void op1f_device_cplb_again(u32 ms);        // R22: the same pages read again 12 s on, one line
 
 extern "C" u32 op1f_frame_counter OP1F_NAMED("op1f_frame_counter");         // the measuring unit's count of frames
 
@@ -2748,13 +2750,24 @@ static OP1F_APART int ahead_of(u32 mode, Op1fStanding* out, u32* screen) {
 // op1f_effects_ahead says), or the unit went to another mode, where it cannot be asked (with op1f_effects_ahead
 // offered), its entry and its document under 77 stay, kept ready for the screen asked again; else the entry is taken
 // back, then the document of before goes back. The firmware's screen asked again either way.
+// 2026-12-02, base 54: where the place still rides that effect's same card and ask, of the same kind, in the same mode,
+// and only its effect's screen moved (a layer's page, when the type under the layer changed: a pack wrote the slot's
+// type, with no pick in the unit's list to write the entry first), the entry follows it: written for the new screen,
+// masked as entry_write writes it, and kept ready with the page's document, the layer's own whatever type is under it.
+// So the firmware's request of the new screen answers 77, and no frame of that type's own page is drawn.
 static OP1F_APART void effect_off_top(u32 mode) {
     Op1fStanding a;
     u32 screen = 0;
     op1f_page_screen_mode = 0;                                                      // left by a page over it that went in this frame
     u32 keep = mode != stand.mode && &op1f_effects_ahead != 0 ? 1u : 0u;            // left for another mode: kept as it is until the unit is back
-    if (!keep && ahead_of(mode, &a, &screen) && a.slot == stand.slot && a.ask == stand.ask && fx.held_mode1 == mode + 1u && fx.held_screen == screen &&
-        fx.ahead_engine == fx.placed_engine) keep = 1;                             // R6: and of the same kind
+    if (!keep && ahead_of(mode, &a, &screen) && a.slot == stand.slot && a.ask == stand.ask && fx.held_mode1 == mode + 1u &&
+        fx.ahead_engine == fx.placed_engine) {                                      // R6: and of the same kind
+        if (fx.held_screen == screen) keep = 1;
+        else if (fx.held != 0 && fx.placed_engine == 0) {                           // base 54: an effect's, its screen moved: the entry follows it
+            entry_write(mode, screen, 0);
+            keep = 1;
+        }
+    }
     if (keep && fx.held != 0) {
         fx.ready = 1;
         fx.ready_document = (void*)state.screen[SCREEN_DOCUMENT];
@@ -3751,8 +3764,10 @@ extern "C" void op1f_cards_frame() {
     state.last_cycles = cycles;
     if (!state.settled) {                                   // M3: the cards' folders settled and made, once, before any frame function
         state.settled = 1;
+        op1f_device_cplb_settle();                          // R22: the device pages' data CPLBs made I/O device space, before any pack's sound is called
         op1f_folders_settle();
     }
+    op1f_device_cplb_again(state.ms);                       // R22: once, 12 s on: the pages read again, one line the log ring keeps
     op1f_door_frame(state.ms);                              // S1: the door's frame work
     u32 top_was = top.shown;                                // R16 (base 38): the picture of this frame, drawn before, still shows the top page
     top_frame(op1f_frame_counter, RD32(CURRENT_MODE));      // S1: the base's top page put up, kept, taken off

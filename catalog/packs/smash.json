@@ -1,0 +1,25 @@
+{
+  "id": "smash",
+  "author": "shiibe",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "A compressor that works on the lows, mids and highs separately, pushing loud parts down and pulling quiet parts up.",
+  "repository": "https://github.com/shiibe/open-field-packs",
+  "commit": "65ddd77d4473e652702fc6515c1607b7fecb039f",
+  "path": "site/public/packs/smash.pack",
+  "sha256": "19a2cd27110e581d3069cec4e48811ec0fc60989af079203b13c511030156d6e",
+  "bytes": 126233,
+  "version": 1,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": [],
+  "picture": {
+    "path": "thumbs/smash.png",
+    "sha256": "9fad8d2916f3c5987f9b76c1fac7e192140777e323a74c8334cee25bf01858c4",
+    "bytes": 4213
+  }
+}

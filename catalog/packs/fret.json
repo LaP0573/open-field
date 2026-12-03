@@ -7,19 +7,13 @@
   ],
   "description": "Electric bass with four playing techniques, switchable pickups, damping and amplifier circuits.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
-  "commit": "083486c8f7fdd142f93a2533e81e22a297b7f0d7",
+  "follow": "stable",
   "path": "packs/fret.pack",
-  "sha256": "cffdb9701357144dbe80958ac010055c9d32be118413c0a871eb3991d27f11fd",
-  "bytes": 64220,
-  "version": 9,
+  "version": 12,
   "firmware": "1.7.3",
-  "places": 0,
   "needs": [],
-  "level": 10,
   "folders": [],
   "picture": {
-    "path": "thumbs/fret.png",
-    "sha256": "a4fc571092c9fbbd1f01d40519f127fa28647da5d38f6fabb8a2a6772ba0a502",
-    "bytes": 39013
+    "path": "thumbs/fret.png"
   }
 }

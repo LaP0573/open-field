@@ -14,7 +14,12 @@
  *      the handler at 0x8fc8daae: its first eight bytes are three whole instructions, none of them relative to its
  *      own place, so the room can run them; the room then jumps back to 0x8fc8dab6.
  *
- * op1f_door_sysex is handed the buffer's address and the message's length and answers 1 for a message the door took
+ * Build 10 (step R37): the stub hands a third argument, the handler's sixth (a6, the port: 0xb1e00000 with the
+ * connection's number for a Bluetooth MIDI message, OS 1.7.3's caller 0x8fca3d60), read at [SP + 0x24] after the four
+ * pushes (at the handler's first instruction it stands at [SP + 0x14]), to op1f_door_sysex_from; op1f_door_sysex stays
+ * as build 9's call for the USB way.
+ *
+ * op1f_door_sysex_from is handed the buffer's address, the message's length and the port and answers 1 for a message the door took
  * (answered, or dropped): this routine then returns to the handler's caller as if the handler had run (what the three
  * callers do with the answer: none uses it, the third's own caller at 0x8fca2814 writes R0
  * at once; R0 is left 0, as the test bench's stub left it). For every other message it puts back the three argument registers
@@ -33,10 +38,11 @@ op1f_door_entry:
     [--SP] = R0;
     [--SP] = R1;
     [--SP] = R2;
-    SP += -12;                          /* the argument space of the call */
     R0 = R1;                            /* the buffer's address */
     R1 = R2;                            /* the message's length */
-    CALL op1f_door_sysex;               /* int (u32 buffer, int length): 1 when the door took it */
+    R2 = [SP + 0x24];                   /* build 10: the handler's sixth argument, the port */
+    SP += -12;                          /* the argument space of the call */
+    CALL op1f_door_sysex_from;          /* int (u32 buffer, int length, u32 port): 1 when the door took it */
     SP += 12;
     CC = R0 == 0;
     R2 = [SP++];

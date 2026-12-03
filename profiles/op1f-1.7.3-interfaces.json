@@ -795,6 +795,12 @@
    "what": "Hands USB MIDI packets, four bytes each, to the MIDI output: `index` is the port, `packets` the packets, `bytes` their length in bytes. In some states of the USB connection nothing is sent and nothing is said, and it gives nothing back: our code looks at the output's room and at the USB mode first, and sends only in the mode 1.",
    "thread": "Ours: the main task when it handles a SysEx message."
   },
+  "0x8fca481c": {
+   "name": "ble_send",
+   "group": "unit",
+   "what": "Sends one MIDI message to one Bluetooth MIDI connection: `object` is the Bluetooth link's object, at `0x84985a94`; `port` is `0xb1e00000` with the connection's number in its low bits, the same number the SysEx handler hands over as its sixth argument for a message that came by Bluetooth; `bytes` and `length` the message, a SysEx from `F0` to `F7`. It goes out whole as one message of the link, never cut: keep a SysEx at 251 bytes or fewer, since a longer one does not arrive whole. It gives nothing back, and sends nothing when no Bluetooth connection is up (the byte at `0x84985a94 + 0x8240` is 0 then: our code reads it first and counts an answer it could not send).",
+   "thread": "Ours: the thread that handed the SysEx handler the Bluetooth message, inside that call, and no other: it shares a buffer with the firmware's own Bluetooth MIDI output on that thread."
+  },
   "0x8c0df868": {
    "name": "restart",
    "group": "unit",

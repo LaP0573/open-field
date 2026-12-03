@@ -64,9 +64,10 @@ export function pathsToRead(listing, files) {
   return out;
 }
 
-// A listed pack's files as the unit has them: [{ path, to, sha256, bytes, state }], state "on" (the same size and
-// SHA-256 at its path), "missing", "different", or "unknown" (not read: the door cannot, or it couldn't).
-// placed: the door's hashPlaced answers ({ path, size, sha256 } or { path, missing } or { path, error }).
+// A listed pack's files as the unit has them: [{ path, to, sha256, bytes, state }], state "on" (the same size, and the
+// same SHA-256 when it was read, at its path), "missing", "different", or "unknown" (not read: the door cannot, or it
+// couldn't). placed: the door's answers ({ path, size, sha256 } or { path, missing } or { path, error }): the page reads
+// the size alone (sizePlaced, sha256 null) when it reads the unit, and the whole SHA-256 before it sends the file.
 function filesState(entry, placed) {
   const byPath = new Map((placed || []).map((h) => [key(h.path), h]));
   return filesOf(entry).map((f) => {
@@ -74,7 +75,9 @@ function filesState(entry, placed) {
     let state = "unknown";
     if (h && h.missing) state = "missing";
     else if (h && !h.error && h.sha256) state = h.sha256.toLowerCase() === f.sha256 && h.size === f.bytes ? "on" : "different";
-    return { path: f.path, to: f.to, sha256: f.sha256, bytes: f.bytes, state };
+    else if (h && !h.error && Number.isInteger(h.size)) state = h.size === f.bytes ? "on" : "different";
+    const checked = !!(h && !h.error && h.sha256);       // "on" by its SHA-256, not by its size alone
+    return { path: f.path, to: f.to, sha256: f.sha256, bytes: f.bytes, state, checked };
   });
 }
 
@@ -299,8 +302,10 @@ function resolveWith(rows, choices, listing, base, picked, forceBase) {
     const v = view.get(r.key);
     if (!r.files || !r.files.length || v.picked || ![ACTION.keep, ACTION.add, ACTION.update].includes(v.action)) continue;
     const coming = v.action !== ACTION.keep;
-    // a pack that stays: its files known missing or different (a door that can read them); one that comes: each not known the same
-    const need = r.files.filter((f) => f.state !== "on" && (coming || rows.canPlace));
+    // a pack that stays: its files known missing or different (a door that can read them); one that comes: each not known
+    // the same by its SHA-256 (one found by its size alone goes on the list, and the change reads its SHA-256 before it
+    // sends it: the same file is not sent again)
+    const need = r.files.filter((f) => (f.state !== "on" || (coming && f.checked === false)) && (coming || rows.canPlace));
     if (!need.length) continue;
     if (rows.canPlace) {
       for (const f of need) place.push({ key: key(f.to), to: f.to, path: f.path, id: r.entry.id, entry: r.entry, bytes: f.bytes, sha256: f.sha256, replaces: f.state === "different", repair: !coming });

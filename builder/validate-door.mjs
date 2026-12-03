@@ -13,7 +13,10 @@
 //   twice, the pace (never a second message before the answer to the first or two seconds), no unit and no door;
 // - what the client leaves out: no message for the speed test, no other form of commit, no key press over MIDI;
 // - the page (index.html) holds the OP-1's ports only while it talks to the unit, drops its MIDI access when the unit
-//   goes away while it is idle, and gives everything back before find my OP-1 and before the install steps open.
+//   goes away while it is idle, and gives everything back before find my OP-1 and before the install steps open;
+// - Bluetooth (the door's build 10, the protocol's section 18): hello 06 and its 92 bytes, the limits held to one
+//   packet, a file sent with several data messages in flight, a piece lost, the last answer lost, the tape moving, and
+//   list and logread read whole under answers of 241 bytes; over USB every byte as before.
 // Exit 0 when every check passes.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -202,6 +205,25 @@ class UnitModel {
     this.pf = new Map(Object.entries(options.pf ?? {}));   // door build 9: the files of packs' folders, path under user/pf/ -> bytes
     this.pfOther = new Map();              // a path on the disk that is a "file" or a "folder" with no bytes of ours (17.6's refusals)
     this.placedOrder = [];                 // the paths placed by the last apply, in order
+    // section 18 (door build 10): the messages come by Bluetooth. hello 06 answered with 92 bytes (way 1, 6 in flight,
+    // answers of 241 at most); the largest message 252, sink's 214, the piece 210; every answer at most 241 bytes on the
+    // wire (list and logs give fewer entries, logread fewer bytes); a message above 252 never reaches the door.
+    this.bt = options.way === "bluetooth";
+    this.connection = options.connection ?? 1;
+    this.lose = new Set(options.lose ?? []); // the link loses the k-th message it is sent (from 1); the answers keep their order
+    this.linkCount = 0; this.lostOnLink = [];
+    this.loseAnswer = null;                // (message, answer) -> true: that answer never reaches the page
+    this.tooLongIn = 0; this.tooLongOut = []; // Bluetooth: messages above 252 bytes, answers above 241
+    this.gave = [];                        // every answer given: { cmd, status }
+    this.tape = null;                      // { at, ms }: the tape moves for ms from the first piece at or past offset at
+    this.clock = 0;                        // the model's time, moved by tick
+  }
+  // the most entries of a list or logs answer (at least one), or the most bytes of a logread, within 241 bytes on the wire
+  fit(head, items) {
+    if (!this.bt || !items.length) return items.length;
+    let n = 0, total = head;
+    while (n < items.length && 8 + D.packedLength(total + items[n]) <= 241) total += items[n++];
+    return Math.max(1, n);
   }
   start() {                                // a start: the waiting folder emptied, the marks forgotten
     this.pkin.clear(); this.removals.clear(); this.state = 0; this.aState = 0; this.aOutcome = 0; this.counts = null; this.t1 = false;
@@ -209,6 +231,7 @@ class UnitModel {
   }
   tick(ms) {
     this.since += ms;
+    this.clock += ms;
     if (this.state === 2 && this.autoT1 && this.since >= 600) { this.state = 6; this.aState = 2; this.since = 0; }
     else if (this.state === 6 && this.since >= 250) { this.apply(); }
   }
@@ -231,7 +254,7 @@ class UnitModel {
     return [...this.removals].sort(byBytes).map((n) => ({ name: n, size: this.pk.get(n).length, flags: 1 }));
   }
   statusPayload(form) {
-    const p = [this.state, this.outcome, 0, 0, ...le32(this.hashing ? this.hashing.size : 0), ...le32(this.hashing ? this.hashing.done : 0), ...le32(this.messages), ...le32(this.answers), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const p = [this.state === 0 && this.hashing ? 1 : this.state, this.outcome, 0, 0, ...le32(this.hashing ? this.hashing.size : 0), ...le32(this.hashing ? this.hashing.done : 0), ...le32(this.messages), ...le32(this.answers), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     if (form < 2) return p;
     const x = this.xfer || this.lastX, xname = bytesOf(x.name || "");
     p.push(this.xfer ? this.xfer.state : 0, this.lastX.outcome, [...this.pkin.values()].filter((f) => f.checked).length, xname.length, ...le32(x.size || 0), ...le32(x.received || 0), ...le32(x.checked || 0), ...le32(1391116), ...xname);
@@ -241,6 +264,12 @@ class UnitModel {
     return p;
   }
   receive(m) {
+    if (this.swallowNext && this.swallowNext(m)) { this.swallowNext = null; return []; }   // one message lost whole
+    if (this.bt) {
+      this.linkCount++;
+      if (this.lose.has(this.linkCount)) { this.lostOnLink.push(Uint8Array.from(m)); return []; }
+      if (m.length > 252) { this.tooLongIn++; return []; }
+    }
     this.received.push(Uint8Array.from(m));
     if (this.noUnit) return [];
     if (same(m, D.IDENTITY_REQUEST)) return [Uint8Array.from([0xF0, 0x7E, 0x00, 0x06, 0x02, 0x7D, 0x00, 0x00, 0x00, 0xF7])];   // an identity answer (a made-up maker)
@@ -251,6 +280,9 @@ class UnitModel {
     this.messages++;
     const out = this.answerFor(cmd, num, p);
     if (!out) return [];
+    if (this.bt && out.length > 241) this.tooLongOut.push(out.length);
+    this.gave.push({ cmd, status: out[6] });
+    if (this.loseAnswer && this.loseAnswer(m, out)) return [];
     if (this.drop.has(num) && this.dropOnce !== num) { this.dropOnce = num; return []; }
     this.answers++;
     return [out];
@@ -260,11 +292,14 @@ class UnitModel {
     if (this.state === 3) { this.restartAsked = true; return A(10); }
     if (cmd === D.CMD.hello) {
       const rel = [...bytesOf("0.7")]; while (rel.length < 16) rel.push(0);
-      const payload = [3, 1, this.base & 255, this.base >> 8, ...rel, ...le32(this.osId), ...le32(131072), ...le32(114681), ...le32(128), ...le32(16384), 8, this.state, 0, 0,
-        ...le32(16384), ...le32(4194304), ...le32(8388608), 32, [...this.pkin.values()].filter((f) => f.checked).length, this.build, 0, 32, this.removals.size, 0xDC, 0x05, 0, 0, 0, 0];
+      const bt = this.bt;                  // 18.3: over Bluetooth fields 24, 28 and 44 are that way's
+      const payload = [3, 1, this.base & 255, this.base >> 8, ...rel, ...le32(this.osId), ...le32(bt ? 252 : 131072), ...le32(bt ? 214 : 114681), ...le32(128), ...le32(16384), 8, this.state, 0, 0,
+        ...le32(bt ? 210 : 16384), ...le32(4194304), ...le32(8388608), 32, [...this.pkin.values()].filter((f) => f.checked).length, this.build, 0, 32, this.removals.size, 0xDC, 0x05, 0, 0, 0, 0];
       if (this.tail && p.length === 1 && p[0] >= 4) payload.push(this.tail.generation, 0, this.tail.most & 255, this.tail.most >> 8, ...le32(this.tail.room));
       // 17.2: hello 05 to a door of build 9: 8 bytes more, the largest file place takes, the most bytes and parts of a path, 0
       if (this.tail && this.build >= 9 && p.length === 1 && p[0] >= 5) payload.push(...le32(33554432), 39, 4, 0, 0);
+      // 18.3: hello 06 to a door of build 10: 8 bytes more, the way, the most in flight, the longest answer, the connection
+      if (this.tail && this.build >= 10 && p.length === 1 && p[0] >= 6) payload.push(bt ? 1 : 0, bt ? 6 : 1, bt ? 241 : 0, 0, bt ? this.connection : 0, 0, 0, 0);
       return A(this.state === 2 ? 7 : this.state === 6 ? 14 : 0, payload);
     }
     if (cmd === D.CMD.status) {
@@ -277,7 +312,8 @@ class UnitModel {
       const whole = this.listOf(p.length >= 2 ? p[1] : 0), cap = (this.build ?? 0) >= 8 ? 192 : 64, all = whole.slice(0, cap), first = p[0];
       (this.listFirsts ??= []).push(first);
       if (first > cap - 1) return A(2);
-      const page = all.slice(first, first + 8);
+      let page = all.slice(first, first + 8);
+      page = page.slice(0, this.fit(4, page.map((e) => 6 + e.name.length)));   // 18.2: fewer entries over Bluetooth
       const payload = [all.length, whole.length - all.length, first, page.length];
       for (const e of page) { const nb = bytesOf(e.name); payload.push(e.flags, ...le32(e.size), nb.length, ...nb); }
       return A(0, payload);
@@ -323,6 +359,10 @@ class UnitModel {
       const x = this.xfer, off = p[0] | (p[1] << 8) | (p[2] << 16) | (p[3] << 24);
       if (!x || x.state !== 4) return A(5);
       if (off !== x.received) return A(5, [...le32(x.received), 0, 0, 0, 0, 0, 0, 0, 0]);
+      if (this.tape && x.received >= this.tape.at) {    // the tape moves: 12 with received, nothing written
+        if (this.tape.until === undefined) this.tape.until = this.clock + this.tape.ms;
+        if (this.clock < this.tape.until) return A(12, [...le32(x.received), 0, 0, 0, 0, 0, 0, 0, 0]);
+      }
       x.data.set(p.subarray(4), off); x.received += p.length - 4;
       return A(0, [...le32(x.received), 0, 0, 0, 0, 0, 0, 0, 0]);
     }
@@ -380,7 +420,9 @@ class UnitModel {
       if (this.logsNotReady > 0) { this.logsNotReady--; return A(13); }
     }
     if (cmd === D.CMD.logs) {
-      const first = p[0], page = this.logs.slice(first, first + 8);
+      const first = p[0];
+      let page = this.logs.slice(first, first + 8);
+      page = page.slice(0, this.fit(4, page.map((f) => 5 + f.name.length)));    // 18.2: fewer names over Bluetooth
       const payload = [this.logs.length & 255, this.logs.length >> 8, first, page.length];
       for (const f of page) { const nb = bytesOf(f.name); payload.push(...le32(f.data.length), nb.length, ...nb); }
       return A(0, payload);
@@ -391,8 +433,9 @@ class UnitModel {
       const f = this.logs.find((x) => x.name === name);
       if (!f) return A(11, [...le32(0xFFFFFFFF), ...le32(offset)]);    // a log not there: its size unreadable
       this.logReads.push({ name, offset, want });
-      const from = Math.min(offset, f.data.length);
-      return A(0, [...le32(f.data.length), ...le32(offset), ...f.data.subarray(from, Math.min(f.data.length, offset + want))]);
+      const from = Math.min(offset, f.data.length), to = Math.min(f.data.length, offset + want);
+      const n = to > from ? this.fit(8, new Array(to - from).fill(1)) : 0;      // 18.2: fewer bytes over Bluetooth
+      return A(0, [...le32(f.data.length), ...le32(offset), ...f.data.subarray(from, from + n)]);
     }
     return A(4);
   }
@@ -927,6 +970,22 @@ function pack3(name, size, seed) {
   unit.hashPaths.length = 0;
   const back = await client.checkAfterRestart(kept);
   check("after the restart: the file held with hash 02, installed byte for byte, all good", back.verdict.allGood && back.verdict.placed.length === 1 && back.verdict.placed[0].verdict === "installed" && same(unit.hashPaths, ["felt/felt.msb"]), JSON.stringify(back.verdict.placed));
+  // sizePlaced: hash 02's first answer alone (the page's read of the unit), its SHA-256 only when the file fits one slice
+  const hashesBefore = b.sent.filter((m) => m[1] === 0x7D && m[4] === D.CMD.hash).length;
+  const sized = await client.sizePlaced("felt/felt.msb"), small = await client.sizePlaced("felt/kit.msb"), none = await client.sizePlaced("felt/none.msb");
+  const hashesAsked = b.sent.filter((m) => m[1] === 0x7D && m[4] === D.CMD.hash).length - hashesBefore;
+  check("sizePlaced: one hash 02 message a file, its size; the SHA-256 only of a file within one slice; a missing one said",
+    hashesAsked === 3 && sized.size === 40000 && sized.sha256 === null && small.size === 3000 && small.sha256 === sha(kit).toString("hex") && none.missing === true,
+    JSON.stringify({ hashesAsked, sized, small, none }));
+  const afterSized = await client.hashPlaced("felt/felt.msb");
+  check("a hash 02 left after its first answer holds nothing: the next one reads the whole file", afterSized.size === 40000 && afterSized.sha256 === sha(msb).toString("hex"));
+  // a hash start lost on the way after a size lookup left another file's hash open: the retry starts this file's hash
+  // again, never continues the other one's (the review of 2026-12-03)
+  await client.sizePlaced("felt/felt.msb");
+  unit.swallowNext = (m) => m[1] === 0x7D && m[4] === D.CMD.hash;
+  const kitAfterLost = await client.hashPlaced("felt/kit.msb");
+  check("a hash start lost after a size lookup left another file's hash open: this file's own hash, never the other's",
+    kitAfterLost.size === 3000 && kitAfterLost.sha256 === sha(kit).toString("hex") && unit.swallowNext === null, JSON.stringify(kitAfterLost));
   const held = D.holdToRecord(kept, back.list, back.hashes, [{ path: "felt/felt.msb", missing: true }]);
   check("a file the record names that isn't there: not installed, not all good", !held.allGood && held.placed[0].words === "not on your OP-1");
   // a different file there: sent again, replacing it
@@ -981,6 +1040,189 @@ function pack3(name, size, seed) {
   check("an older door's change without files: as before", (await co.changePacks({ files: [{ name: "felt.pack", data: felt, sha256: sha(felt) }], remove: [] }, { firmware: "1.7.3", saveRecord: () => true, wantsCancel: () => true })).stage !== "refused");
   const ok9 = b.sent.concat(bo.sent).every((m) => m[1] !== 0x7D || D.checkMessage(m, Object.assign({}, ctx9, { maxMessage: 131072, maxOther: 131072 })) === null);
   check("every message sent in this section passes the check", ok9);
+}
+
+// ---------- 13. Bluetooth MIDI (the door's build 10, the protocol's section 18) ----------
+// The page's side over Bluetooth: the io says its way, its longest message (241, one packet's) and its most in flight
+// (8); the link keeps the order. At each data message the bench counts the data messages still waiting: sent, with no
+// answer handed to the page for it or for a message sent after it (the order kept, an answer missing then is lost).
+// Any other message sent while one waits, within two seconds of the last one sent, breaks the pace.
+
+function btBench(unit, io = {}) {
+  const b = { t: 0, queue: [], sent: [], log: [], waiting: [], seq: 0, breaches: [], tooLong: 0, mostInFlight: 0, released: 0, letGo: [], stop: false };
+  b.io = Object.assign({
+    way: "bluetooth", maxMessage: 241, inFlight: 8,
+    send(bytes) {
+      const m = Uint8Array.from(bytes), seq = ++b.seq, isData = m[0] === 0xF0 && m[1] === 0x7D && m[4] === D.CMD.data;
+      if (isData) b.mostInFlight = Math.max(b.mostInFlight, b.waiting.filter((e) => e.data).length + 1);
+      else if (b.waiting.length && b.t - b.waiting[b.waiting.length - 1].at < 2000) b.breaches.push("a message " + (b.t - b.waiting[b.waiting.length - 1].at) + " ms after one with no answer");
+      if (m.length > b.io.maxMessage) b.tooLong++;
+      const e = { seq, at: b.t, data: isData, m };
+      b.sent.push(m); b.log.push(e); b.waiting.push(e);
+      for (const a of unit.receive(m)) b.queue.push({ data: a, at: b.t, seq });
+    },
+    async next(ms) {
+      if (b.queue.length) {
+        const it = b.queue.shift();
+        while (b.waiting.length && b.waiting[0].seq <= it.seq) b.waiting.shift();
+        return { data: it.data, at: it.at };
+      }
+      b.t += ms; unit.tick(ms);
+      return null;
+    },
+    now: () => b.t,
+    async sleep(ms) { b.t += ms; unit.tick(ms); },
+    stopped: () => b.stop,
+    release() { b.released++; },
+    letGo(why) { b.letGo.push(why); },
+  }, io);
+  return b;
+}
+
+{
+  const tail = { generation: 2, most: 128, room: 16777216 };
+  const btUnit = (files, more = {}) => new UnitModel(files, Object.assign({ build: 10, tail, way: "bluetooth" }, more));
+  const unpacked = (m) => D.unpack(m.subarray(6, m.length - 1)).bytes;
+  const offsetOf = (m) => { const p = unpacked(m); return (p[0] | (p[1] << 8) | (p[2] << 16) | (p[3] << 24)) >>> 0; };
+  const door = (msgs) => msgs.filter((m) => m[1] === 0x7D);
+  const dataOf = (msgs) => door(msgs).filter((m) => m[4] === D.CMD.data);
+  const startOf = (b) => b.sent.length;
+
+  // hello 06 and its 92 bytes
+  const h06 = D.buildMessage(D.CMD.hello, 1, D.payloads.hello(D.HELLO_BLUETOOTH));
+  check("18.3 hello 06: F0 7D 4F 46 20 01 00 06 F7, and the check lets it through", same(h06, hex("F0 7D 4F 46 20 01 00 06 F7")) && D.checkMessage(h06, {}) === null);
+  const p84 = [...Array.from(answers["hello"].payload), 2, 0, 128, 0, ...le32(16777216), ...le32(33554432), 39, 4, 0, 0];
+  const h92 = D.parseHello(Uint8Array.from([...p84, 1, 6, 241, 0, 3, 0, 0, 0]));
+  check("18.3 hello's 92 bytes: way 1, 6 in flight, answers of 241 at most, connection 3; it places, 84's fields still read",
+    h92.waySaid === true && h92.way === 1 && h92.inFlight === 6 && h92.answerMost === 241 && h92.connection === 3 && h92.canPlace === true && h92.placeMost === 33554432 && h92.pathMost === 39 && h92.packsMost === 128 && h92.protocol === 3, JSON.stringify(h92));
+  const u92 = D.parseHello(Uint8Array.from([...p84, 0, 1, 0, 0, 0, 0, 0, 0]));
+  check("18.3 hello's 92 bytes from USB: way 0, 1 in flight, answers of section 2.4", u92.way === 0 && u92.inFlight === 1 && u92.answerMost === 0 && u92.canPlace === true);
+  check("hello's 84 bytes say no way", D.parseHello(Uint8Array.from(p84)).waySaid === undefined && D.parseHello(Uint8Array.from(p84)).canPlace === true);
+  const refuses = (n) => { try { D.parseHello(Uint8Array.from([...p84, 1, 6, 241, 0, 3, 0, 0, 0, 0]).slice(0, n)); return false; } catch (e) { return e.kind === "protocol"; } };
+  check("hello: 85, 91 and 93 bytes refused", refuses(85) && refuses(91) && refuses(93));
+
+  // over USB, a door of build 10: hello 05 as before, its 84 bytes, one message at a time
+  const usb = new UnitModel({ "base.pack": pack3("base", 5000, 1) }, { build: 10, tail });
+  const bu = bench(usb), cu = new D.DoorClient(bu.io);
+  await cu.connect();
+  check("over USB to a door of build 10: hello 05 sent (F0 7D 4F 46 20 00 00 05 F7), 84 bytes, the window 1, the USB limits (the page caps 65,536)",
+    same(usb.received.find((m) => m[4] === D.CMD.hello), hex("F0 7D 4F 46 20 00 00 05 F7")) && cu.hello.waySaid === undefined && cu.canPlace() && cu.limits.window === 1 && cu.limits.piece === 16384 && cu.limits.maxMessage === D.PAGE_MAX_MESSAGE, JSON.stringify(cu.limits));
+  const fu = pack3("u", 40000, 3);
+  const ru = await cu.sendFile({ name: "u.pack", data: fu, sha256: sha(fu) });
+  check("over USB: a file sent one message at a time in pieces of 16,384, kept, the pace held",
+    ru.kept && dataOf(bu.sent).length === 3 && same(usb.pkin.get("u.pack").data, fu) && bu.breaches.length === 0);
+
+  // over Bluetooth: hello 06, the limits held to one packet, the window
+  const unit = btUnit({ "base.pack": pack3("base", 5000, 1) });
+  const b = btBench(unit), client = new D.DoorClient(b.io);
+  const c = await client.connect();
+  const sentHello = unit.received.find((m) => m[4] === D.CMD.hello);
+  check("over Bluetooth: hello 06 sent, answered with 92 bytes, way 1, 6 in flight, it places",
+    c.kind === "door" && same(sentHello, hex("F0 7D 4F 46 20 00 00 06 F7")) && client.hello.way === 1 && client.hello.inFlight === 6 && client.hello.answerMost === 241 && client.hello.maxMessage === 252 && client.hello.piece === 210 && client.canPlace());
+  check("the limits: the largest message 241 (the io's, below the door's 252), the piece 200, the window 6 (the door's 6, the io's 8)",
+    client.limits.maxMessage === 241 && client.limits.piece === 200 && client.limits.window === 6 && client.limits.maxOther === 128, JSON.stringify(client.limits));
+  const limitsOf = (io) => { const x = new D.DoorClient(Object.assign({ send() {}, now: () => 0, sleep: async () => {}, stopped: () => false }, io)); x.applyLimits(client.hello); return x.limits; };
+  const l252 = limitsOf({ way: "bluetooth", inFlight: 8 });
+  check("an io that says no longest message: the door's 252 and its piece 210", l252.maxMessage === 252 && l252.piece === 210 && l252.window === 6);
+  check("an io of 4 in flight: the window 4; an io that says none: 1", limitsOf({ way: "bluetooth", maxMessage: 241, inFlight: 4 }).window === 4 && limitsOf({ way: "bluetooth", maxMessage: 241 }).window === 1);
+  check("a hello without field 85 over Bluetooth: the window 1", (() => { const x = new D.DoorClient({ way: "bluetooth", maxMessage: 241, inFlight: 8 }); x.applyLimits(Object.assign({}, client.hello, { inFlight: undefined })); return x.limits.window === 1 && x.limits.piece === 200; })());
+  check("an io without way (USB) given the 92 bytes: the window 1", limitsOf({ inFlight: 8 }).window === 1 && limitsOf({}).window === 1);
+
+  // a file of 413,137 bytes over Bluetooth with the window
+  const big = pack3("big", 413137, 5);
+  let from = startOf(b);
+  const t0 = b.t;
+  const steps = [];
+  const r1 = await client.sendFile({ name: "big.pack", data: big, sha256: sha(big) }, { onStep: (x) => steps.push(x.received) });
+  const m1 = door(b.sent.slice(from)), d1 = dataOf(m1);
+  check("over Bluetooth: a file of 413,137 bytes kept, the unit's copy byte for byte and its SHA-256", r1.kept && same(unit.pkin.get("big.pack").data, big) && sha(unit.pkin.get("big.pack").data).equals(sha(big)) && r1.sha256 === sha(big).toString("hex"));
+  check("the window used: 6 data messages waiting, never more", b.mostInFlight === 6, String(b.mostInFlight));
+  check("no message longer than 241 bytes; every data but the last at the piece, 241 bytes", b.tooLong === 0 && m1.every((m) => m.length <= 241) && d1.slice(0, -1).every((m) => m.length === 241) && unit.tooLongIn === 0);
+  check("every message passes the check with the Bluetooth limits", m1.every((m) => D.checkMessage(m, client.context()) === null));
+  check("each data at the offset after the one before, its own number", d1.every((m, i) => offsetOf(m) === i * 200) && d1.every((m, i) => i === 0 || m[5] === ((d1[i - 1][5] + 1) & 0x3F)));
+  check("every other message one at a time (the pace held), no look needed, the answers under 241 bytes", b.breaches.length === 0 && !m1.some((m) => m[4] === D.CMD.status) && unit.tooLongOut.length === 0, b.breaches.slice(0, 3).join("; "));
+  check("the progress said piece by piece up to the size", steps.length > 2066 && steps[steps.length - 1] === 413137);
+  check("on a link that loses nothing, no wait at all: end 00 goes as soon as the last piece is answered", b.t === t0, String(b.t - t0) + " ms");
+  const count = (cmd, first) => m1.filter((m) => m[4] === cmd && (first === undefined || unpacked(m)[0] === first)).length;
+  const n1 = { begin: count(D.CMD.begin), data: count(D.CMD.data), close: count(D.CMD.end, 0), check: count(D.CMD.end, 1) };
+  check("the messages: 1 begin, 2,066 data, 1 end 00, 26 end 01", n1.begin === 1 && n1.data === 2066 && n1.close === 1 && n1.check === 26 && m1.length === 2094, JSON.stringify(n1));
+  console.log("Bluetooth: a file of 413,137 bytes, window 6, pieces of 200: " + m1.length + " messages (" + n1.begin + " begin, " + n1.data + " data, " + n1.close + " end 00, " + n1.check + " end 01)");
+
+  // a piece lost on the link mid-file: the next piece's status 5 and its received, the pieces in flight dropped
+  const u2 = btUnit({ "base.pack": pack3("base", 5000, 1) }), b2 = btBench(u2), c2 = new D.DoorClient(b2.io);
+  await c2.connect();
+  const f2 = pack3("f2", 30000, 6);
+  u2.lose.add(u2.linkCount + 1 + 40);                            // the begin, then the 40th piece lost
+  from = startOf(b2);
+  const r2 = await c2.sendFile({ name: "f2.pack", data: f2, sha256: sha(f2) });
+  const m2 = door(b2.sent.slice(from)), d2 = dataOf(m2);
+  const lostAt = u2.lostOnLink.length === 1 && u2.lostOnLink[0][4] === D.CMD.data ? offsetOf(u2.lostOnLink[0]) : -1;
+  const fives = u2.gave.filter((g) => g.cmd === D.CMD.data && g.status === 5).length;
+  check("a piece lost mid-file: the file kept, its SHA-256 the unit's", r2.kept && lostAt === 7800 && same(u2.pkin.get("f2.pack").data, f2) && sha(u2.pkin.get("f2.pack").data).equals(sha(f2)), JSON.stringify({ kept: r2.kept, lostAt }));
+  check("recovered from the status 5 answer: the pieces in flight dropped, their answers ignored, sent again from its received (the lost piece and the 5 behind it), no look",
+    fives === 5 && c2.counts.lateIgnored === 4 && d2.filter((m) => offsetOf(m) === 7800).length === 2 && !m2.some((m) => m[4] === D.CMD.status) && d2.length === 150 + 6, JSON.stringify({ fives, late: c2.counts.lateIgnored, data: d2.length }));
+  check("a piece lost: never more than 6 waiting, no message over 241 bytes, the pace held", b2.mostInFlight <= 6 && b2.tooLong === 0 && b2.breaches.length === 0 && u2.tooLongOut.length === 0, b2.breaches.join("; "));
+
+  // the answer to the last piece lost: two seconds, the status look, then end
+  const u3 = btUnit({ "base.pack": pack3("base", 5000, 1) }), b3 = btBench(u3), c3 = new D.DoorClient(b3.io);
+  await c3.connect();
+  const f3 = pack3("f3", 10050, 7);
+  u3.loseAnswer = (m) => { if (u3.lastLost || m[4] !== D.CMD.data) return false; const p = unpacked(m); return offsetOf(m) + p.length - 4 === f3.length && (u3.lastLost = true); };
+  from = startOf(b3);
+  const r3 = await c3.sendFile({ name: "f3.pack", data: f3, sha256: sha(f3) });
+  const l3 = b3.log.slice(from).filter((e) => e.m[1] === 0x7D);
+  const lastData = l3.map((e) => e.m[4]).lastIndexOf(D.CMD.data);
+  check("the last piece's answer lost: the file kept, its SHA-256 the unit's", r3.kept && u3.lastLost && same(u3.pkin.get("f3.pack").data, f3));
+  check("the look: status 2 s after the last piece, then end 00, no piece sent again",
+    l3[lastData + 1].m[4] === D.CMD.status && l3[lastData + 1].at - l3[lastData].at >= 2000 && l3[lastData + 2].m[4] === D.CMD.end && dataOf(l3.map((e) => e.m)).length === 51 && c3.counts.lostAnswers === 1 && b3.breaches.length === 0, JSON.stringify(l3.slice(lastData, lastData + 3).map((e) => [e.m[4], e.at])));
+
+  // the tape moving mid-file: status 12, the pieces in flight dropped, the one at received again about once a second, alone
+  const u4 = btUnit({ "base.pack": pack3("base", 5000, 1) }), b4 = btBench(u4), c4 = new D.DoorClient(b4.io);
+  await c4.connect();
+  const f4 = pack3("f4", 20000, 8);
+  u4.tape = { at: 10000, ms: 2500 };
+  const tapeSaid = [];
+  from = startOf(b4);
+  const r4 = await c4.sendFile({ name: "f4.pack", data: f4, sha256: sha(f4) }, { onTape: (on) => tapeSaid.push(on) });
+  const l4 = b4.log.slice(from).filter((e) => e.data);
+  const at10k = l4.filter((e) => offsetOf(e.m) === 10000);
+  const twelves = u4.gave.filter((g) => g.cmd === D.CMD.data && g.status === 12).length;
+  const firstAgain = l4.indexOf(at10k[1]), lastAgain = l4.indexOf(at10k[at10k.length - 1]);
+  check("the tape moving mid-file: the file kept, its SHA-256 the unit's", r4.kept && same(u4.pkin.get("f4.pack").data, f4) && sha(u4.pkin.get("f4.pack").data).equals(sha(f4)));
+  check("status 12 three times, the piece at received sent again a second apart, alone while the tape moved, the page told stop then go",
+    twelves === 3 && at10k.length === 4 && at10k.slice(1).every((e, i) => e.at - at10k[i].at >= 1000) && l4.slice(firstAgain, lastAgain + 1).every((e) => offsetOf(e.m) === 10000) &&
+    tapeSaid[0] === true && tapeSaid[tapeSaid.length - 1] === false && b4.mostInFlight <= 6 && b4.breaches.length === 0, JSON.stringify({ twelves, sends: at10k.map((e) => e.at), tapeSaid }));
+
+  // list and logread read whole under answers of 241 bytes (fewer entries and fewer bytes than asked)
+  const files20 = {};
+  for (let i = 0; i < 20; i++) files20["a-pack-with-a-rather-long-name-" + String(i).padStart(2, "0") + ".pack"] = pack3("p" + i, 100 + i, i);
+  const logName = "log_2026-12-02_12.00.00_0.txt", body = Uint8Array.from({ length: 5000 }, (_, i) => (i * 13 + 5) & 255);
+  const logs11 = [{ name: logName, data: body }, ...Array.from({ length: 10 }, (_, k) => ({ name: "log_2026-12-01_1" + k + ".00.00_0.txt", data: pack3("l", 50, k) }))];
+  const u5 = btUnit(files20, { logs: logs11 }), b5 = btBench(u5), c5 = new D.DoorClient(b5.io);
+  await c5.connect();
+  const L5 = await c5.listPacks(0);
+  check("a list of 20 files: 4 entries an answer under 241 bytes, asked again from first + count, all 20 read",
+    L5.total === 20 && L5.entries.length === 20 && L5.entries.map((e) => e.name).join() === Object.keys(files20).sort(byBytes).join() && same(u5.listFirsts, [0, 4, 8, 12, 16]) && u5.tooLongOut.length === 0, JSON.stringify(u5.listFirsts));
+  const LL = await c5.listLogs();
+  const logsFirsts = door(b5.sent).filter((m) => m[4] === D.CMD.logs).map((m) => unpacked(m)[0]);
+  check("logs: 5 names an answer, all 11 read", LL.count === 11 && LL.entries.length === 11 && LL.entries.every((e, i) => e.name === logs11[i].name) && same(logsFirsts, [0, 5, 10]), JSON.stringify(logsFirsts));
+  u5.logReads.length = 0;
+  const g5 = await c5.readLog(logName);
+  check("a log of 5,000 bytes: 195 bytes an answer, read on from offset + bytes received, whole",
+    same(g5.data, body) && !g5.cut && u5.logReads.length === 26 && u5.logReads.every((r, i) => r.offset === i * 195) && u5.tooLongOut.length === 0, JSON.stringify(u5.logReads.slice(0, 3)));
+  // the io's packet shrinks mid-file (a Bluetooth stack that refuses a long packet: ble.mjs steps down): the pieces follow it
+  const u6 = btUnit({ "base.pack": pack3("base", 5000, 1) }), b6 = btBench(u6), c6 = new D.DoorClient(b6.io);
+  await c6.connect();
+  const f6 = pack3("shrink", 30000, 7);
+  let sentData6 = 0;
+  const send6 = b6.io.send;
+  b6.io.send = (bytes) => { const r = send6(bytes); if (bytes[1] === 0x7D && bytes[4] === D.CMD.data && ++sentData6 === 40) b6.io.maxMessage = 179; return r; };
+  const r6 = await c6.sendFile({ name: "shrink.pack", data: f6, sha256: sha(f6) });
+  const d6 = dataOf(b6.sent);
+  check("the io's packet shrinks mid-file (messages of 241, then 179): every later piece fits it, the file kept whole",
+    r6.kept && same(u6.pkin.get("shrink.pack").data, f6) && b6.tooLong === 0 && d6.length > 40 && d6.slice(0, 40).every((m) => m.length === 241) && d6.slice(40).every((m) => m.length <= 179) && d6.slice(40, -1).some((m) => m.length === 179),
+    JSON.stringify(d6.slice(38, 44).map((m) => m.length)));
+  check("every answer of this section's Bluetooth units at most 241 bytes, no message over 241 sent", [unit, u2, u3, u4, u5].every((u) => u.tooLongOut.length === 0 && u.tooLongIn === 0) && [b, b2, b3, b4, b5].every((x) => x.tooLong === 0));
 }
 
 console.log((failed ? "FAILED: " : "OK: ") + passed + " passed, " + failed + " failed");

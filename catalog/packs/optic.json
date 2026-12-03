@@ -1,0 +1,92 @@
+{
+  "id": "optic",
+  "author": "midnightops94",
+  "status": "listed",
+  "categories": [
+    "synths"
+  ],
+  "description": "Tape-colored sampler with Choir, C5 Grand, Felt Upright, Spanish Nylon and Wurlitzer EP200.",
+  "repository": "https://github.com/midnightops94/open-field-midnight94",
+  "path": "packs/optic.pack",
+  "version": 21,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "Optic - 1",
+      "place": "optic-1"
+    },
+    {
+      "name": "Optic - 2",
+      "place": "optic-2"
+    },
+    {
+      "name": "Optic - 3",
+      "place": "optic-3"
+    },
+    {
+      "name": "Optic - 4",
+      "place": "optic-4"
+    }
+  ],
+  "files": [
+    {
+      "path": "companions/optic-3/C5 Grand Single.sfz",
+      "to": "optic-3/C5 Grand Single.sfz",
+      "bytes": 3292,
+      "sha256": "9d68f2b0a816091fe4605c7ae6c2539baddb3c4456efe2c87cfdf3ee3d608858"
+    },
+    {
+      "path": "companions/optic-3/C5 Grand Single.wav",
+      "to": "optic-3/C5 Grand Single.wav",
+      "bytes": 11366444,
+      "sha256": "0547974225617adfa88c02f88bac6a622bd83529b71b2bfbd820188d2df21f4f"
+    },
+    {
+      "path": "companions/optic-3/Felt Upright.sfz",
+      "to": "optic-3/Felt Upright.sfz",
+      "bytes": 4842,
+      "sha256": "75028e6f442a40599f931d2577b86712ebc03c514a0fc8e94144b661f671cfdc"
+    },
+    {
+      "path": "companions/optic-3/Felt Upright.wav",
+      "to": "optic-3/Felt Upright.wav",
+      "bytes": 11957480,
+      "sha256": "cb77da1daa7d2b243ca162bd783a22177aba67cf83cb8553aab92ef434d7ba7f"
+    },
+    {
+      "path": "companions/optic-3/Spanish Nylon.sfz",
+      "to": "optic-3/Spanish Nylon.sfz",
+      "bytes": 1476,
+      "sha256": "35c37ad9553373db52745610329363dc5f684d49d0234b66c209388c6bc82452"
+    },
+    {
+      "path": "companions/optic-3/Spanish Nylon.wav",
+      "to": "optic-3/Spanish Nylon.wav",
+      "bytes": 2419468,
+      "sha256": "d340b2e3efadec2f249a40a01136885ac1e45d5af7102b1ac26debe5f52551f4"
+    },
+    {
+      "path": "companions/optic-3/Wurlitzer EP200.sfz",
+      "to": "optic-3/Wurlitzer EP200.sfz",
+      "bytes": 2591,
+      "sha256": "9f214833b250b955920b5ab43887aec3f319070904ccf7c85857c0499a467760"
+    },
+    {
+      "path": "companions/optic-3/Wurlitzer EP200.wav",
+      "to": "optic-3/Wurlitzer EP200.wav",
+      "bytes": 2857100,
+      "sha256": "723b7f2c4ac9b06c93e7d2a306280597ceb3330fad45d70d4841f5de4a8160e9"
+    }
+  ],
+  "picture": {
+    "path": "thumbs/optic.png",
+    "bytes": 33442,
+    "sha256": "b4f586c9e9713b81aa7fde5817abbc1c4cbdd798a42423d0b8d3b83f6c14e964"
+  },
+  "commit": "9307f5376d834edc1b3c2aa8f571033fa352aea0",
+  "bytes": 163340,
+  "sha256": "f744646797fb14474c39a9b8c3e6faacc429baf90d6876a490b83725b6b2c3ae",
+  "places": 0,
+  "level": 10
+}
