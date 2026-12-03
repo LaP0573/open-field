@@ -107,7 +107,8 @@ typedef int (*FileCloseFn)(int descriptor);
 #include "mock_seq_r5.h"                                // the PC's stand-ins: the firmware's memory and calls, the mask
 #define SEQ_APART
 #else
-#define STOCK_LOG ((LogFn)0x8c053a20u)
+extern "C" void op1f_log(int level, const char* file, int line, const char* format, ...) asm("op1f_log");
+#define STOCK_LOG op1f_log                             // R32: the log's room (module/build_r32_logroom.cpp) before the firmware's logger
 #define STOCK_NOTE_ON ((NoteOnFn)0x8f008388u)
 #define STOCK_NOTE_OFF ((NoteOffFn)0x8f008518u)
 #define STOCK_NOTE_RECORD ((NoteRecordFn)0x8f007d68u)

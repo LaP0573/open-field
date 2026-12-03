@@ -77,7 +77,8 @@ static const char LOG_FILE[] = "../src/main/op1f_cost.cpp";
 #ifdef OP1F_HOST
 #include "mock_cost.h"                                 // the PC's stand-ins: a clock, the two stock calls, the screen id, the popup's byte, the logger
 #else
-#define STOCK_LOG ((LogFn)0x8c053a20u)
+extern "C" void op1f_log(int level, const char* file, int line, const char* format, ...) asm("op1f_log");
+#define STOCK_LOG op1f_log                             // R32: the log's room (module/build_r32_logroom.cpp) before the firmware's logger
 #define STOCK_TICK ((Call3)0x8fca6940u)                // (the object 0x84d20f64): the frame loop's call at 0x8c0b1904
 #define STOCK_DRAW ((Call3)0x8fc27678u)                // (the frame buffer): the frame loop's call at 0x8c0b1914
 #define RD32(a) (*(volatile u32*)(a))

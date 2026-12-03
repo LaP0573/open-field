@@ -187,7 +187,8 @@ typedef LabelBox (*LabelBoundsFn)(void* label);                                 
 #define ADDRESS_OF(p) host_address_of(p)
 #else
 #define ADDRESS_OF(p) ((u32)(p))
-#define STOCK_LOG ((LogFn)0x8c053a20u)
+extern "C" void op1f_log(int level, const char* file, int line, const char* format, ...) asm("op1f_log");
+#define STOCK_LOG op1f_log                             // R32: the log's room (module/build_r32_logroom.cpp) before the firmware's logger
 #define STOCK_MIDI_OUT ((MidiOutFn)0x8d4e5cb8u)
 #define STOCK_RESTART ((RestartFn)0x8c0df868u)
 #define STOCK_BLE_SEND ((BleSendFn)0x8fca481cu)

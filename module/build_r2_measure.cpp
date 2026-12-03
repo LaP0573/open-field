@@ -59,7 +59,8 @@ extern "C" void __attribute__((weak)) op1f_hidden_frame() asm("op1f_hidden_frame
 typedef void (*LogFn)(int level, const char* file, int line, const char* format, ...);
 typedef void (*DrawCharFn)(u16* framebuffer, int character);
 typedef u32 (*HeapFreeFn)(int heap_index);
-#define STOCK_LOG ((LogFn)0x8c053a20u)              // log(level, file, line, fmt, ...), level 3 = I
+extern "C" void op1f_log(int level, const char* file, int line, const char* format, ...) asm("op1f_log");
+#define STOCK_LOG op1f_log                             // R32: the log's room (module/build_r32_logroom.cpp) before the firmware's logger
 #define STOCK_DRAW_CHAR ((DrawCharFn)0x8c0dd2ccu)   // bitmapfont draw_char(framebuffer, c) at the cursor
 #define STOCK_HEAP_FREE ((HeapFreeFn)0x8fcc51fc)    // ADI runtime heap_space_unused(index): heap 0 at 0x80000000, 1 at 0x82000000
 // J5i: the OS's own heap (TE's op1_heap): one dlmalloc space of 20 MiB, made at 0x8d4e36cc with its base at
@@ -213,10 +214,12 @@ static void end_of_window(u32 now, u32 elapsed) {
 
 #define SHOW_MEASUREMENT_TEXT 0                       // Build E3: the three on-screen lines are not drawn any more
 
+extern "C" void op1f_logroom_frame() asm("op1f_logroom_frame");
 extern "C" void op1f_on_frame(u16* fb) asm("op1f_on_frame");
 extern "C" void op1f_on_frame(u16* fb) {
     if (&op1f_cost_frame_in != 0) op1f_cost_frame_in();           // P3b: the stamp at the start of our own frame work
     ++op1f_frame_counter;
+    op1f_logroom_frame();                                         // R32: held log lines into the firmware's ring while it has room
     u32 now = cycles();
     if (!state.started) {
         state.started = 1;
