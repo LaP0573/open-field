@@ -1,0 +1,25 @@
+{
+  "id": "laundromat",
+  "author": "shiibe",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "A delay where each echo comes back a little more washed out than the last, until the tail turns into reverb.",
+  "repository": "https://github.com/shiibe/open-field-packs",
+  "commit": "1687eb4c55bff5569b55deb05c82c3dcdcdd877e",
+  "path": "docs/packs/laundromat.pack",
+  "sha256": "0ebd8210cac939f8a34079be65fe20a33d4029d3626ed3c360fd5811ad13c094",
+  "bytes": 188832,
+  "version": 1,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": [],
+  "picture": {
+    "path": "thumbs/laundromat.png",
+    "sha256": "7fc720533c838e3824ae1a76d23a7eb3378437e6e7f4b3a00292660fd4e822bf",
+    "bytes": 9792
+  }
+}
