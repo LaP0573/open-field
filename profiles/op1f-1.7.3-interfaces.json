@@ -73,7 +73,7 @@
    "name": "log_format",
    "group": "log",
    "what": "Puts a text together as the logger does: `(buffer, size, format, arguments)`, the arguments as a `va_list` from `__builtin_va_start`; writes at most `size` bytes with the closing zero and answers the length of the text. The logger itself calls it for every line.",
-   "thread": "Any thread but the audio thread. Ours: the threads that log (the display thread, the key thread)."
+   "thread": "Any thread but the audio thread. Ours: the threads that log (the display thread, the key thread, and, for the door's lines, the main task and the Bluetooth MIDI link's thread while the door handles a SysEx message)."
   },
   "0x8c051f9c": {
    "name": "file_size",

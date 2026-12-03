@@ -27,10 +27,10 @@
 //     to the firmware's logger, the oldest first, as long as the ring has room for each, at most RELEASE_MOST a frame.
 //     Once all are out, one line says how many were held, for how long, and how many could not be held.
 //
-// A line can be held from any thread that logs (the display thread, the key thread); the place in `held` is taken with
-// the interrupts masked (its ready word cleared), and the text copied there with the interrupts on; the ready word set
-// last. Only the display thread gives lines out and makes `held` empty
-// again, so a line being read is never written. When `held` has no room, the line goes to the firmware at once (counted
+// A line can be held from any thread that logs (the display thread, the key thread, and for the door's lines the main
+// task and the Bluetooth MIDI link's thread); the place in `held` is taken with the interrupts masked (its ready word
+// cleared), and the text copied there with the interrupts on; the ready word set last. Only the display thread gives
+// lines out and makes `held` empty again, so a line being read is never written. When `held` has no room, the line goes to the firmware at once (counted
 // as passed). When the object does not look like the disk log's (a handle other than -1 or a small number), or no file
 // is open, nothing is held. A line held when the unit switches off before the ring had room is not written.
 //
