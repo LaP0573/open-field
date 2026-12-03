@@ -1,7 +1,7 @@
 {
   "id": "snowtrain",
   "author": "hasis",
-  "status": "listed",
+  "status": "retired",
   "categories": [
     "effects"
   ],
@@ -21,8 +21,5 @@
       "name": "snow tracks",
       "place": "snowtracks"
     }
-  ],
-  "picture": {
-    "path": "packs/snowtrain/picture.png"
-  }
+  ]
 }
