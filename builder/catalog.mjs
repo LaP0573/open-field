@@ -33,6 +33,8 @@
 
 import { sha256 } from "./install.mjs";
 import { firmwareOf, checkName, checkPath, PLACE_MOST } from "./door.mjs";
+import { readManual, MANUAL_LARGEST, MANUAL_CARDS_MOST, MANUAL_BLOCKS_MOST, MANUAL_PICTURES_MOST, MANUAL_PICTURE_LARGEST, MANUAL_PICTURE_SIDE_MOST,
+  MANUAL_TABLE_COLUMNS_MOST, MANUAL_TABLE_ROWS_MOST } from "./manual.mjs";
 
 export const LISTING_FILE = "packs.json";                     // beside the page, put there by the host's pages
 export const RAW = "https://raw.githubusercontent.com/";       // the only site the page downloads from
@@ -668,6 +670,82 @@ export async function downloadChanges(entry, get = fetchRaw) {
   catch { throw new Error(entry.id + ": the notes file is not JSON"); }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !Array.isArray(parsed.changes)) throw new Error(entry.id + ": the notes file has no list of changes");
   return readChanges(parsed.changes, entry.version);
+}
+
+// ---- a pack's manual: a Markdown file in its repository ----
+//
+// A listed entry, pinned or followed, may name its manual, `manual: {path}`, a Markdown file (.md) in its own
+// repository, read where its notes file is read (the head of the branch it follows, or of the default branch), so its
+// author changes it without a pull request here. The page reads it into a tree (manual.mjs: readManual) and draws only
+// that; the pictures it names come from the same repository at the same place, each held to the PNG signature and its
+// size. No entry needs a manual.
+
+export { readManual, MANUAL_LARGEST, MANUAL_CARDS_MOST, MANUAL_BLOCKS_MOST, MANUAL_PICTURES_MOST, MANUAL_PICTURE_LARGEST, MANUAL_PICTURE_SIDE_MOST,
+  MANUAL_TABLE_COLUMNS_MOST, MANUAL_TABLE_ROWS_MOST };
+
+// A path of the repository a manual or its picture may have: 1 to 200 characters, parts in form, none `.` or `..`,
+// ending in `ending`.
+function filePathOk(path, ending) {
+  if (typeof path !== "string" || path.length < 1 || path.length > 200 || !ending.test(path)) return false;
+  return path.split("/").every((part) => part && part !== "." && part !== ".." && PATH_PART.test(part));
+}
+
+// The path of a listed entry's manual in its repository, if it names one in form (ending in .md), or null (the base's
+// entry and a reserved one have none).
+export function manualPath(entry) {
+  const m = entry && entry.status === "listed" ? entry.manual : null;
+  if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+  return filePathOk(m.path, /\.md$/i) ? m.path : null;
+}
+
+// Where a listed entry's manual is read: the head of the branch a followed entry follows, the head of the default
+// branch (HEAD) for a pinned one, never its commit.
+function manualPlace(entry) {
+  const found = REPOSITORY.exec(entry.repository);
+  if (!found || !manualPath(entry)) throw new Error(entry.id + ": no manual in form");
+  return RAW + found[1] + "/" + found[2] + "/" + (entry.follow !== undefined ? "refs/heads/" + branchOf(entry) : "HEAD") + "/";
+}
+
+// The link of a listed entry's manual (built as changesLink builds its notes file's).
+export function manualLink(entry) {
+  return manualPlace(entry) + manualPath(entry).split("/").map(encodeURIComponent).join("/");
+}
+
+// A listed entry's manual, downloaded from its repository (manualLink) and read (readManual): the tree, or an error
+// that names the pack when the file cannot be had, is larger than MANUAL_LARGEST or is not UTF-8 text.
+export async function downloadManual(entry, get = fetchRaw) {
+  const url = manualLink(entry);
+  let bytes;
+  try { bytes = await fileAt(url, get, MANUAL_LARGEST, " for its manual"); } catch (e) { throw new Error(entry.id + ": the manual " + e.message); }
+  let text;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { throw new Error(entry.id + ": the manual is not UTF-8 text"); }
+  return readManual(text, manualPath(entry));
+}
+
+// The link of one picture of an entry's manual: `path` a repository path as readManual gives it (parts in form, ending
+// in .png), in the same repository at the same place as the manual.
+export function manualPictureLink(entry, path) {
+  const at = manualPlace(entry);
+  if (!filePathOk(path, /\.png$/i)) throw new Error(entry.id + ": no picture of its manual in form");
+  return at + path.split("/").map(encodeURIComponent).join("/");
+}
+
+// One picture of an entry's manual, downloaded and held to MANUAL_PICTURE_LARGEST bytes, the PNG signature and the width
+// and height its header (IHDR) gives, each 1 to MANUAL_PICTURE_SIDE_MOST pixels: the bytes, or an error that names the
+// pack.
+export async function downloadManualPicture(entry, path, get = fetchRaw) {
+  const url = manualPictureLink(entry, path);
+  let bytes;
+  try { bytes = await fileAt(url, get, MANUAL_PICTURE_LARGEST, " for a manual's picture"); } catch (e) { throw new Error(entry.id + ": the manual's picture " + e.message); }
+  if (![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => bytes[i] === b)) throw new Error(entry.id + ": the manual's picture is not a PNG");
+  // the first chunk of a PNG is its header: 13 bytes long, named IHDR, its width and its height first (big-endian)
+  if (bytes.length < 24 || ![0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52].every((b, i) => bytes[8 + i] === b)) throw new Error(entry.id + ": the manual's picture's PNG has no header where it should be");
+  const read = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), width = read.getUint32(16), height = read.getUint32(20);
+  if (!width || !height || width > MANUAL_PICTURE_SIDE_MOST || height > MANUAL_PICTURE_SIDE_MOST) {
+    throw new Error(entry.id + ": the manual's picture is " + width + " by " + height + " pixels, not 1 to " + MANUAL_PICTURE_SIDE_MOST + " each side");
+  }
+  return bytes;
 }
 
 // The notes of the versions after `from` up to `to` (from < version <= to), newest first: what is new for a unit that

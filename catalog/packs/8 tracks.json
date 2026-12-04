@@ -18,5 +18,8 @@
   },
   "changes": {
     "path": "8 tracks/changes.json"
+  },
+  "manual": {
+    "path": "8 tracks/manual.md"
   }
 }

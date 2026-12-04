@@ -27,5 +27,8 @@
   },
   "changes": {
     "path": "maestro/changes.json"
+  },
+  "manual": {
+    "path": "maestro/manual.md"
   }
 }

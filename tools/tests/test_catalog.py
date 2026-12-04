@@ -701,6 +701,148 @@ class TheChangesOfEachVersion(unittest.TestCase):
                 self.assertFalse(in_order, said)
 
 
+MANUAL = {"path": "docs/manual.md"}                             # a listed entry's manual: a Markdown file in its own repository
+MANUAL_TEXT = ("# Tester\n\nA pack that tests.\n\n![The page](page.png)\n\n## Play\n\n`shift` + `T3`\n\n"
+               "- `blue`: the speed\n\n> A tip.\n").encode("utf-8")
+
+
+class TheManual(unittest.TestCase):
+    """`manual`: a listed entry's manual, a Markdown file in its own repository, which the install page shows in a
+    panel. Named and read as a listed entry's changes file is. The entries and files are made up."""
+
+    def faults(self, entry):
+        return "\n".join(check.entry_faults(entry, {"tools": "tools", "library": "library"}, FIRMWARES))
+
+    def test_a_listed_entry_s_manual_names_a_path_alone_pinned_or_followed(self):
+        data = pack()
+        for made in (entry_for, followed_for):
+            with self.subTest(entry=made.__name__):
+                entry = made(data, changes=dict(NOTES), manual={"path": "help/the manual (1).MD"})
+                self.assertEqual(self.faults(entry), "")
+                said, in_order = run(listing(entry))
+                self.assertTrue(in_order, said)
+                for manual, words in (({"path": "a.md", "sha256": "0" * 64}, "its manual is not a path alone"),
+                                      ({}, "its manual is not a path alone"), ("a.md", "its manual is not a path alone"),
+                                      ([{"path": "a.md"}], "its manual is not a path alone"),
+                                      ({"path": "a.txt"}, "ending in .md"), ({"path": "a.json"}, "ending in .md"),
+                                      ({"path": 5}, "ending in .md"), ({"path": "x" * 198 + ".md"}, "ending in .md"),
+                                      ({"path": "aé.md"}, "ending in .md"),
+                                      ({"path": "../a.md"}, "not a plain path inside the repository"),
+                                      ({"path": "/a.md"}, "not a plain path inside the repository"),
+                                      ({"path": "a//b.md"}, "not a plain path inside the repository"),
+                                      ({"path": "./a.md"}, "not a plain path inside the repository"),
+                                      ({"path": "a/b#c.md"}, "not a plain path inside the repository")):
+                    with self.subTest(manual=manual):
+                        said, in_order = run(listing(made(data, manual=manual)))
+                        self.assertFalse(in_order, said)
+                        self.assertIn(words, said)
+                self.assertEqual(self.faults(made(data, manual={"path": "x" * 197 + ".md"})), "")
+
+    def test_only_a_listed_entry_has_a_manual(self):
+        for status in ("reserved", "retired"):
+            with self.subTest(status=status):
+                said, in_order = run(listing(dict(reserved("later"), status=status, manual=dict(MANUAL))))
+                self.assertFalse(in_order, said)
+                self.assertIn("only a listed entry has a manual", said)
+        said = self.faults(made_up_base(manual=dict(MANUAL)))
+        self.assertIn("only a listed entry has a manual", said)
+        said, in_order = run(listing(dict(followed_for(pack()), status="retired", manual=dict(MANUAL))))
+        self.assertFalse(in_order, said)
+        self.assertIn("only a listed entry has a manual", said)
+
+    def test_a_followed_entry_s_manual_is_downloaded_from_the_head_of_its_branch_and_held(self):
+        data = pack(version=3)
+        entry = followed_for(data, version=2, changes=dict(NOTES), manual=dict(MANUAL))
+        notes = json.dumps({"changes": [{"version": 3, "items": ["x"]}]}).encode("utf-8")
+        asked = []
+
+        def get(url):
+            asked.append(url)
+            return MANUAL_TEXT if url.endswith(".md") else notes if url.endswith(".json") else data
+        said, in_order = run(listing(entry), download=True, get=get)
+        self.assertTrue(in_order, said)
+        self.assertIn("ok: tester (listed, follows main, its file held, its changes held, its manual held)", said)
+        self.assertEqual(asked[2], "https://raw.githubusercontent.com/someone/some-pack/refs/heads/main/docs/manual.md")
+        self.assertEqual(check.manual_link(entry), asked[2])
+        self.assertFalse(any(url.endswith(".png") for url in asked))          # its pictures are counted, not downloaded
+        largest = MANUAL_TEXT + b" " * (check.MANUAL_LARGEST - len(MANUAL_TEXT))
+        twelve = b"".join(b"![%d](shots/%d.png)\n\n" % (n, n) for n in range(12))
+        fenced = twelve + b"```\n![in a fence](x.png)\n```\n" + b"Text ![inline](y.png) is no picture alone.\n"
+        for text in (largest, b"", twelve, fenced, MANUAL_TEXT.replace(b"\n", b"\r\n")):
+            with self.subTest(text=text[:40]):
+                said, in_order = run(listing(entry), download=True, get=lambda url, t=text: t if url.endswith(".md") else notes if url.endswith(".json") else data)
+                self.assertTrue(in_order, said)
+        for text, words in ((largest + b" ", "its manual file has 65537 bytes, and a manual file has at most 65536"),
+                            (b"\xff\xfe", "its manual file is not text in UTF-8"),
+                            (b"# A\n\x00\n", "its manual file holds a NUL character"),
+                            (twelve + b"  ![thirteen](13.png)  \n", "its manual file names 13 pictures, and a manual names at most 12")):
+            with self.subTest(words=words):
+                said, in_order = run(listing(entry), download=True, get=lambda url, t=text: t if url.endswith(".md") else notes if url.endswith(".json") else data)
+                self.assertFalse(in_order, said)
+                self.assertIn("REFUSED: tester: " + words, said)
+
+        def lost(url):
+            if url.endswith(".md"):
+                raise OSError("nobody home")
+            return notes if url.endswith(".json") else data
+        said, in_order = run(listing(entry), download=True, get=lost)
+        self.assertFalse(in_order, said)
+        self.assertIn("REFUSED: tester: its manual could not be downloaded from https://raw.githubusercontent.com/someone/some-pack/refs/heads/main/docs/manual.md", said)
+
+    def test_a_pinned_entry_s_manual_is_read_from_its_default_branch(self):
+        data = pack(version=2)
+        entry = entry_for(data, manual={"path": "the manual.md"})
+        asked = []
+
+        def get(url):
+            asked.append(url)
+            return MANUAL_TEXT if url.endswith(".md") else data
+        said, in_order = run(listing(entry), download=True, get=get)
+        self.assertTrue(in_order, said)
+        self.assertIn("its file held, its manual held", said)
+        self.assertEqual(asked[1], "https://raw.githubusercontent.com/someone/some-pack/HEAD/the%20manual.md")
+        self.assertEqual(check.manual_link(entry), asked[1])
+        self.assertNotIn(COMMIT, asked[1])
+        said, in_order = run(listing(entry), download=True, get=lambda url: b"\xc3" if url.endswith(".md") else data)
+        self.assertFalse(in_order, said)
+        self.assertIn("its manual file is not text in UTF-8", said)
+        said, in_order = run(listing(entry), download=True, get=lambda url: (_ for _ in ()).throw(OSError("nobody home")) if url.endswith(".md") else data)
+        self.assertFalse(in_order, said)
+        self.assertIn("its manual could not be downloaded from https://raw.githubusercontent.com/someone/some-pack/HEAD/the%20manual.md", said)
+
+    def test_with_the_listing_before_a_new_manual_is_a_change(self):
+        data = pack(version=3)
+        old = followed_for(data)
+        asked = []
+
+        def get(url):
+            asked.append(url)
+            return MANUAL_TEXT if url.endswith(".md") else data
+        said, in_order = run(listing(old), before=listing(old), download=True, get=get)
+        self.assertTrue(in_order, said)
+        self.assertEqual(asked, [])
+        named = dict(old, manual=dict(MANUAL))
+        for new, then in ((named, old), (dict(old, manual={"path": "other.md"}), named)):   # named, or named otherwise
+            with self.subTest(new=new):
+                del asked[:]
+                said, in_order = run(listing(new), before=listing(then), download=True, get=get)
+                self.assertTrue(in_order, said)
+                self.assertEqual(len(asked), 2, said)
+                self.assertTrue(asked[1].endswith("/" + new[check.MANUAL]["path"]))
+        del asked[:]
+        said, in_order = run(listing(named), before=listing(named), download=True, get=get)   # the same manual: nothing read
+        self.assertTrue(in_order, said)
+        self.assertEqual(asked, [])
+
+    def test_the_join_carries_it_unchanged(self):
+        entry = entry_for(pack(), manual=dict(MANUAL))
+        joined, faults = check.join(files_of(listing(entry)))
+        self.assertEqual(faults, [])
+        self.assertEqual(next(e for e in joined["packs"] if e["id"] == "tester")["manual"], MANUAL)
+        self.assertEqual(json.loads(check.joined_text(joined))["packs"][1]["manual"], MANUAL)
+
+
+
 class AFollowedEntry(unittest.TestCase):
     """An entry that follows a branch of its author's repository: the install page reads its file at the head of the
     branch each time it opens, so a new version needs no pull request."""
