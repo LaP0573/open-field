@@ -173,7 +173,7 @@ A pack that calls either one imports it as a required symbol, so a base older th
 A save writes two files into the folder:
 
 - `<name>.json`: the slot's sound in the form the unit gives a sound it saves, with the values packs keep on that slot as members, as a preset the user saves carries them.
-- `<name>.raw`: the slot's recording, only for a sound that has one (a sampler or a drum kit). When the slot has no recording, a `<name>.raw` left by an earlier save under the same name is removed.
+- `<name>.raw`: the slot's recording. It is written for a sampler (synth) or a drum kit (drum) sound only. For a sound of any other engine, no `<name>.raw` is written, even when the slot still holds a recording from an earlier sampler or kit, and a `<name>.raw` left by an earlier save under the same name is removed.
 
 Each file is written to a temporary file under `tmp/` and renamed over yours, as `op1f_write` does, so neither is ever half-written. Both are ordinary files of your folder: `op1f_list` lists them, `op1f_remove` deletes them, and disk mode shows them if the folder is shown. They do not appear in the unit's sound list. A load reads `<name>.json` and, for a sampler or drum sound, `<name>.raw` beside it; a sound file the unit wrote itself loads the same way once it sits in your folder with its recording beside it under the same name.
 
@@ -184,7 +184,8 @@ Each file is written to a temporary file under `tmp/` and renamed over yours, as
 | Answer | Meaning |
 | --- | --- |
 | `1` | Written |
-| `0` | Not now, nothing written: disk mode is open; the unit's sound list is loading a sound (yours or the user's, on any slot); a load of this slot is waiting or has not reached the slot yet; the slot's recording is not yet in the slot's own file (just after a load, or a recording into the slot); the unit is still writing a change of this slot (a knob just turned) into its own record of the slots, or that record holds no sound for the slot |
+| `0` | Not now, nothing written: disk mode is open; the unit's sound list is loading a sound (yours or the user's, on any slot), or was in the last two frames; a load of this slot is waiting or has not reached the slot yet; the slot's recording is not yet in the slot's own file (just after a load, or a recording into the slot); the unit is still writing a change of this slot (a knob just turned) into its own record of the slots, or that record holds no sound for the slot; another save already copied a recording in this frame |
+| `OP1F_NO_FILE` | The slot holds a sampler or drum kit whose recording file on the unit is missing or empty. Nothing is written or removed; the line on the log says which file |
 | `OP1F_NOT_NOW` | Called from somewhere other than your frame function |
 | `OP1F_BAD_VALUE` | `kind` is neither `OP1F_KEEP_SYNTH` nor `OP1F_KEEP_DRUM`, or `slot` is above `7` |
 | `OP1F_BAD_NAME` | `name` is empty, longer than 34 characters, starts with `.`, or holds `/` or a character outside printable ASCII |
@@ -193,7 +194,7 @@ Each file is written to a temporary file under `tmp/` and renamed over yours, as
 
 **`0` is normal; ask again at the next frame.** Right after a batch of loads, every save waits until the last recording is in place. Do not log it or fall back to anything else.
 
-**The frame waits for the copy.** The recording is copied inside the call, and a recording can run to megabytes. `OP1F_SOUND_KEEP_RECORDING` skips the copy when the base knows the slot's recording already is the one in `<name>.raw`: the slot was last loaded from that file or last saved into it, nothing has changed the recording since (no other load onto the slot, no recording into it), and both are still the same size. The line on the log then says `kept`. Without the flag, every save copies the recording. The base sees a recording changed on the unit, but not one brought in from a computer: such a recording of exactly the same size would be taken as unchanged. Leave the flag off when your pack cannot rule that out.
+**The frame waits for the copy.** The recording is copied inside the call, and a recording can run to megabytes. A recording's copy takes a frame of its own: in the same frame, a second save that would copy one answers `0`, and goes through at a later frame. `OP1F_SOUND_KEEP_RECORDING` skips the copy when the base knows the slot's recording already is the one in `<name>.raw`: the slot was last loaded from that file or last saved into it, nothing has changed the recording since (no other load onto the slot, no recording into it), and both are still the same size. The line on the log then says `kept`. Without the flag, every save copies the recording. The base sees a recording changed on the unit, but not one brought in from a computer: such a recording of exactly the same size would be taken as unchanged. Leave the flag off when your pack cannot rule that out.
 
 **A save tells nothing.** The unit's own sound was not saved, so no `OP1F_KEPT_SAVED` comes.
 
@@ -285,6 +286,7 @@ op1f_page_show(&op1f_card_mine, document, OP1F_PAGE_STAYS);
 | `sounds: <n> posted (<slots>), <n> applied (<slots>), <n> stopped (<slots>), the screen asked: <n>` | The same, when some loads never reached their slot: a newer load of that slot took their place, or the file could not be read |
 | `sounds: saved <synth or drum> <slot> as <path>, <n> bytes, <n> member(s) of the base; its recording <copied, kept or none>, <n> bytes, <n> cycles (400 a microsecond)` | A save written: the size of `<name>.json` and how many pack values it carries; whether the recording was copied, kept (`OP1F_SOUND_KEEP_RECORDING`) or there was none, its size, and how long the save took to copy it |
 | `sounds: could NOT save <path>: <step> (<n>)` | `OP1F_FAILED`, with the step that failed |
+| `sounds: <synth or drum> <slot> is a <sampler or drum>, its recording <path> missing or empty: NOT saved` | `OP1F_NO_FILE`: the slot's sound has a recording, but the slot's own recording file is missing or empty; nothing was written or removed. Said once a start |
 | `sounds: the slots file gave no sound for <synth or drum> <slot>: not now` | A save answered `0` because the unit's record of the slots held no sound for that slot; said once a start |
 | `sounds: the list jobs' busy byte stood set 3 s with no job running (a stopped job's): saves go on` | The unit's sound list looked busy for 3 seconds with nothing loading (a load was stopped); saves no longer wait for it. Said once a start |
 | `sounds: <n> draw(s) of an engine page kept its knob words: the slot's engine is not the page's` | While the slot on screen was changing engine, the old engine's page was drawn `<n>` times with its last knob values rather than the new engine's, until the new engine's page came up |

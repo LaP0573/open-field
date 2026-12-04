@@ -6,10 +6,11 @@
 // Six places of the firmware (profiles/op1f-1.7.3.json, group base; the stubs in module/build_b55_sounds.s):
 //   - the key loop, the last instruction before its call of the consumer of the jobs' apply flag when its queue of
 //     events is empty (0x8c0b26f4, the load of the flag word's address): every wake of the key loop passes there
-//     before it waits again. Ours calls the consumer, posts the queued loads, applies the slots the base listed in
+//     before it waits again. When that byte is set, the loop's own call before the consumer (0x8f0091d8) first, in
+//     the loop's order; then ours calls the consumer, posts the queued loads, applies the slots the base listed in
 //     the firmware's own bracket (the active instrument's current slot last) and asks for the screen when it applied
 //     the shown slot; then the firmware's load, then its own call of the consumer (a second pass of it, as after
-//     any key event: with no flag set it only redraws what it always redraws).
+//     any key event).
 //   - the synth and drum jobs' calls of their apply flag (0x8d4ece6c, 0x8d4ec598): the slot of a job whose path
 //     begins with user/pf/ goes into the base's list, then the firmware's flag as before.
 //   - the synth and drum jobs' calls of their recording load (0x8d4ecf28, 0x8d4ec522): for a job whose path begins
@@ -116,6 +117,11 @@ extern "C" void op1f_log(int level, const char* file, int line, const char* form
 #define STOCK_FILE_REMOVE ((RemoveFn)0x8fcbefb4u)
 #define STOCK_MAKE_FOLDERS ((MakeFoldersFn)0x8c05206cu)
 #define STOCK_FILE_COPY ((FileCopyFn)0x8d4ea984u)              // the jobs' copy (destination, source): opens the source first
+#define RD32(a) (*(volatile u32*)(a))
+#define RD8(a) (*(volatile u8*)(a))
+#define MASK_OFF(mask) asm volatile("cli %0;" : "=d"(mask) : : "memory")
+#define MASK_ON(mask) asm volatile("sti %0;" : : "d"(mask) : "memory")
+#define BARRIER() asm volatile("" : : : "memory")
 #define CYCLES_NOW() cycles_now()
 static inline u32 cycles_now() {
     u32 c;
@@ -123,18 +129,16 @@ static inline u32 cycles_now() {
     return c;
 }
 // The core's cycle counter, its 64 bits in units of 2^24 cycles (41.9 ms at 400 MHz), as the door unit reads it
-// (module/build_r4c_door.cpp, slow_clock): CYCLES alone wraps in 10.7 s, too soon for a wait of three seconds.
+// (module/build_r4c_door.cpp, slow_clock): CYCLES alone wraps in 10.7 s, too soon for a wait of three seconds. Its two
+// halves read with the interrupts masked, so that no other thread's turn comes between them.
 #define SLOW_NOW() slow_now()
 static inline u32 slow_now() {
-    u32 low, high;
+    u32 low, high, mask;
+    MASK_OFF(mask);
     asm volatile("%0 = CYCLES; %1 = CYCLES2;" : "=d"(low), "=d"(high) : : "memory");
+    MASK_ON(mask);
     return high << 8 | low >> 24;
 }
-#define RD32(a) (*(volatile u32*)(a))
-#define RD8(a) (*(volatile u8*)(a))
-#define MASK_OFF(mask) asm volatile("cli %0;" : "=d"(mask) : : "memory")
-#define MASK_ON(mask) asm volatile("sti %0;" : : "d"(mask) : "memory")
-#define BARRIER() asm volatile("" : : : "memory")
 #endif
 
 static const char LOG_FILE[] = "op1f/build_b55_sounds.cpp";
@@ -154,25 +158,24 @@ static const u32 NO_SCREEN = 0x8fc274c8u;              // the map's case of a ty
 static const u32 KNOBS_MADE = 0x84ab3d98u;             // not 0 once the read's static vector is made (its first call makes it)
 static const u32 KNOBS = 0x849c14d0u;                  // the read's static vector, which it fills and hands back
 
-// The save: the firmware's busy byte of the list's jobs (a job runs), and the slots' recording bytes (set while a
-// slot's recording is not yet written to its file: synth slot s at +0xe+s, drum slot s at +6+s).
+// The save: a byte set while a list job is busy (0x08022ffc; not enough alone, see jobs_busy), and the slots' recording
+// bytes (set while a slot's recording is not yet written to its file: synth slot s at +0xe+s, drum slot s at +6+s).
 static const u32 JOBS_BUSY = 0x08022ffcu;
 static const u32 RECORDING = 0x08023214u, RECORDING_DRUM = 6u, RECORDING_SYNTH = 0xeu;
 static const u32 JOB_SLOT = 4u;                         // the job's slot (the word its flag call is handed)
 static const u32 LOST_TICKS = 72u;                      // three seconds (and 0.02) of the slow clock: a wait given up
 static const u32 IDLE_TICKS = 2u;                       // the background worker seen with no job at every frame this long
-// The background worker (its loop 0x8d4eadbc): the job it runs (0 between jobs; the list's posters read it to stop a
-// job of the same kind and slot), and its ring of the jobs posted, 128 pointers, the next to run at +0x200, the next
-// free at +0x204. A slot's change (the record's change notice, the knob words' and effect setters' last call) posts a
-// job of its own that writes the slot's element into the slots file: its table SLOT_WRITE_JOB, its kind byte at +4
-// (0 synth, 1 drum), its slot at +8 (0x8d4eb488, run 0x8d4ea120).
+// The background worker (read in its loop 0x8d4eadbc): the word of the job it runs (0 between jobs), and its ring of
+// the jobs posted, 128 pointers, the index of the next to run at +0x200, of the next free at +0x204. A job's first
+// word is its table. SLOT_WRITE_JOB is the table of the job that writes a slot's element into the slots file, its
+// kind byte at +4 (0 synth, 1 drum), its slot at +8 (read in its poster 0x8d4eb488).
 static const u32 JOB_RUNNING = 0x08022788u;
 static const u32 JOB_RING = 0x08023000u, RING_NEXT = 0x200u, RING_FREE = 0x204u, RING = 128u;
 static const u32 SLOT_WRITE_JOB = 0x8401e940u;
-// The list jobs' tables (the synth list's poster 0x8d4eb200 makes its job with 0x8d4e95f0, the drum list's 0x8d4eb0c8
-// with 0x8d4e935e), the slot at +4 (JOB_SLOT). A list job flags its apply before it has written the slot's recording
-// file (the drum job before it loads and copies the recording, the synth job before its copy), so the save holds a
-// slot while such a job of that slot runs or waits.
+// The list jobs' tables (read in the synth list's poster 0x8d4eb200, which makes its job with 0x8d4e95f0, and the drum
+// list's 0x8d4eb0c8 with 0x8d4e935e), the slot at +4 (JOB_SLOT). Such a job may flag its apply before it has read or
+// written a recording file (read in the jobs, 0x8d4ecb04 synth, 0x8d4ec194 drum), so the save waits while any runs or
+// waits.
 static const u32 LIST_JOB_SYNTH = 0x8401e88cu, LIST_JOB_DRUM = 0x8401e760u;
 static const u32 LIST_CLEAR = 2u;                       // frames in a row that found no list job of a slot: then clear
 static const char SAVE_TEMPORARY_JSON[] = "tmp/op1f_sound.json";
@@ -220,6 +223,8 @@ static struct {
     // running or waiting; the line of a recording missing said.
     u32 list_clear[2][SLOTS];
     u32 recording_said;
+    // The display thread's: a save copied a recording in this frame (cleared by the frame's call, op1f_sounds_frame).
+    u32 copied_this_frame;
 } sounds;
 
 extern "C" const unsigned op1f_sounds_1 = 1;
@@ -462,13 +467,11 @@ extern "C" const void* op1f_sounds_copy_synth(const void* job, const FwString* s
 extern "C" const void* op1f_sounds_copy_drum(const void* job, const FwString* stock) OP1F_NAMED("op1f_sounds_copy_drum");
 extern "C" const void* op1f_sounds_copy_drum(const void* job, const FwString* stock) { return copy_source(DRUM, job, stock); }
 
-// A post of ours whose job never flagged, given up (the key thread; the display thread asks the same to wake it). A
-// list job flags its apply only when the worker's stop byte is 0 after its put (0x8d4ec314 drum, 0x8d4eccb4 synth): the
-// byte is set by a list poster that finds the job it runs of the same kind and slot (each kind's stop, one of five,
-// known only from the kind's table), and the worker keeps only the newest of the queued jobs of one kind and slot. So a
-// job of ours that never flags was stopped or dropped for a newer one of that slot (the pack's own, or the list turned
-// on that slot), or could not read its file: posting it again would undo the newer one, or fail again. Given up once
-// nothing of ours was posted or flagged for LOST_TICKS and the worker has run no job for IDLE_TICKS (a job of the
+// A post of ours whose job never flagged, given up (the key thread; the display thread asks the same to wake it). Seen
+// in the jobs (their flag calls are skipped at 0x8d4ec314 drum, 0x8d4eccb4 synth) and on the unit: a job of ours may
+// never flag when a newer load of the same slot comes (the pack's own, or the list turned on that slot), or when its
+// file could not be read; posting it again would undo the newer one, or fail again. Given up once nothing of ours was
+// posted or flagged for LOST_TICKS and the worker's job word (JOB_RUNNING) has been 0 for IDLE_TICKS (a job of the
 // unit's own, a long one, holds the count). Answers whether a slot has such posts; with `take`, counts them gone.
 static int stall(int take) {
     u32 now = SLOW_NOW();
@@ -495,14 +498,16 @@ static int stall(int take) {
     return any;
 }
 
-// Once a frame (the display thread, from the cards unit): a slot whose recording byte is set has a recording not yet
-// written to its file: what the base knew of it is forgotten. The worker's job and the list jobs' busy byte looked at
-// (a drum list job stopped skips its clear of the byte: with no job running, it stays set until the next job); a stall
-// of our posts wakes the key loop once, so that its turn gives them up and says the batch's line. The list jobs of each
-// slot looked for: a slot's count of frames in a row with none, for the save.
+// Once a frame (the display thread, from the cards unit, before any pack's frame function): a slot whose recording
+// byte is set has a recording not yet written to its file: what the base knew of it is forgotten. The worker's job
+// word and the busy byte looked at (seen on the unit: the byte may stay set with no job running after a drum job that
+// never flagged, until the next job); a stall of our posts wakes the key loop once, so that its turn gives them up and
+// says the batch's line. The list jobs of each slot looked for: a slot's count of frames in a row with none, for the
+// save. A new frame: a save may copy a recording again.
 static u32 jobs_holding(int writes);
 extern "C" void op1f_sounds_frame() OP1F_NAMED("op1f_sounds_frame");
 extern "C" void op1f_sounds_frame() {
+    sounds.copied_this_frame = 0;
     u32 lists = jobs_holding(0);
     for (u32 kind = 0; kind < 2u; ++kind)
         for (u32 slot = 0; slot < (u32)SLOTS; ++slot) {
@@ -531,8 +536,10 @@ extern "C" void op1f_sounds_frame() {
     }
 }
 
-// The list jobs' busy byte, for the save (the display thread): set means a job runs or waits, except when it has stood
-// set with no job running for LOST_TICKS (a stopped drum job's, left until the next job clears it): said once a start.
+// The busy byte, for the save (the display thread): set holds the save, except when it has stood set with no job
+// running for LOST_TICKS (seen after a drum job that never flagged): said once a start. Clear is not enough: it may be
+// clear while a list job has yet to read or copy a recording file (read in the jobs 0x8d4ecb04, 0x8d4ec194), so the
+// save also looks for the list jobs themselves (jobs_holding).
 static int jobs_busy() {
     if (!RD8(JOBS_BUSY)) return 0;
     if (!sounds.busy_idle || SLOW_NOW() - sounds.busy_since < LOST_TICKS) return 1;
@@ -625,11 +632,16 @@ extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char
     int at = op1f_cards_slot(card);
     if (at < 0 || op1f_cards_calling() != (u32)at + 1u) return OP1F_NOT_NOW;     // the pack's frame function only
     u32 k = kind == (unsigned)OP1F_KEEP_DRUM ? (u32)DRUM : (u32)SYNTH;
-    // A list job of the slot (the unit's own or one the base posted) running or waiting, or seen at either of the last
-    // two frames: its apply may have come, but not yet its write of the slot's recording file.
+    // A list job of any slot (the unit's own or one the base posted) running or waiting, or seen at either of the last
+    // two frames: it may still read a recording file, a pack's <name>.raw among them, that the save would rename over;
+    // and a job that writes this slot's element into the slots file.
     u32 bit = 1u << (slot + (u32)SLOTS * k);
+    int lists_seen = 0;
+    for (u32 kk = 0; kk < 2u; ++kk)
+        for (u32 ss = 0; ss < (u32)SLOTS; ++ss)
+            if (sounds.list_clear[kk][ss] < LIST_CLEAR) lists_seen = 1;
     if (RD32(DISK_OPEN) || jobs_busy() || RD8(RECORDING + (k == (u32)DRUM ? RECORDING_DRUM : RECORDING_SYNTH) + slot) || load_pending(k, slot)
-        || sounds.list_clear[k][slot] < LIST_CLEAR || (jobs_holding(1) & bit))
+        || lists_seen || jobs_holding(0) != 0u || (jobs_holding(1) & bit))
         return 0;
 
     // The document first, as the unit's own save takes it: the slot's element of the slots file, with the base's
@@ -653,23 +665,23 @@ extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char
     int recorded = type[t] == recorded_type[t];
     int plain = type[0] != 0 && !recorded;
 
-    // The recording first: the slot's own file, copied when it is there and not empty and not the one the base knows.
-    // A sound that has a recording and whose file is missing or empty: not now, and nothing written or removed.
+    // The recording first: the slot's own file, copied when the type has one (or is not said), it is there and not
+    // empty, and it is not the one the base knows. A sound that has a recording and whose file is missing or empty,
+    // once nothing above holds the save: refused (OP1F_NO_FILE), nothing written or removed, one line a start.
     char source[PATH];
     u32 s = text_put(source, 0, k == (u32)DRUM ? "user/audio/drum/drum_" : "user/audio/synth/synth_");
     source[s++] = (char)('0' + slot);
     text_put(source, s, ".raw");
-    int size = STOCK_FILE_SIZE(source);
+    int size = plain ? -1 : STOCK_FILE_SIZE(source);           // a type with none: a slot's file left from before is not its
     if (recorded && size <= 0) {
         STOCK_JSON_DESTROY(document);
         if (!sounds.recording_said) {
             sounds.recording_said = 1;
-            if (may_say()) STOCK_LOG(3, LOG_FILE, 8, "sounds: %s %u is a %s, its recording %s missing or empty: not now", k == (u32)DRUM ? "drum" : "synth", slot,
+            if (may_say()) STOCK_LOG(3, LOG_FILE, 8, "sounds: %s %u is a %s, its recording %s missing or empty: NOT saved", k == (u32)DRUM ? "drum" : "synth", slot,
                                      recorded_type, source);
         }
-        return 0;
+        return OP1F_NO_FILE;
     }
-    if (!sounds.temporary_made) sounds.temporary_made = STOCK_MAKE_FOLDERS("tmp/") != 0 ? 1u : 0u;
     int kept = 0, copied = 0;
     u32 took = 0;
     if (size > 0 && (flags & (unsigned)OP1F_SOUND_KEEP_RECORDING)) {
@@ -684,7 +696,16 @@ extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char
         MASK_ON(mask);
         kept = same && STOCK_FILE_SIZE(raw_path_text) == size;
     }
-    if (size > 0 && !kept) {
+    // A recording's copy takes a frame of its own (up to a few hundred KB, on the display thread): a second save that
+    // would copy one in the same frame is not now, and the pack asks again at a later frame.
+    int copy = size > 0 && !plain && !kept;
+    if (copy && sounds.copied_this_frame) {
+        STOCK_JSON_DESTROY(document);
+        return 0;
+    }
+    if (!sounds.temporary_made) sounds.temporary_made = STOCK_MAKE_FOLDERS("tmp/") != 0 ? 1u : 0u;
+    if (copy) {
+        sounds.copied_this_frame = 1;
         u32 from[7], to[7];
         with_string(source, from);
         with_string(SAVE_TEMPORARY_RAW, to);
@@ -697,7 +718,7 @@ extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char
         if (landed != size) return save_failed(json_path, "the recording was not copied whole", landed, document);
         if (!STOCK_RENAME(SAVE_TEMPORARY_RAW, raw_path_text)) return save_failed(json_path, "the recording could not be renamed over the pack's file", 0, document);
         copied = 1;
-    } else if (size <= 0 && plain && STOCK_FILE_SIZE(raw_path_text) >= 0) {
+    } else if (plain && STOCK_FILE_SIZE(raw_path_text) >= 0) {
         STOCK_FILE_REMOVE(raw_path_text);                         // a stale recording of an earlier save: only for a type with none
     }
     // What is known: no slot's recording is the pack's file now but this slot's, when it has one.
@@ -711,7 +732,7 @@ extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char
                 while (i < (u32)PATH && o->path[i] == raw_path_text[i] && raw_path_text[i]) ++i;
                 if (o->valid && i < (u32)PATH && o->path[i] == raw_path_text[i]) o->valid = 0;
             }
-        if (size > 0) {
+        if (size > 0 && !plain) {
             Known* mine = &sounds.known[k][slot];
             text_put(mine->path, 0, raw_path_text);
             mine->size = size;
@@ -759,8 +780,9 @@ static void apply(u32 kind, u32 slot) {
 // The key thread's turn, at every wake of the key loop before it waits again.
 extern "C" void op1f_sounds_key_turn() OP1F_NAMED("op1f_sounds_key_turn");
 extern "C" void op1f_sounds_key_turn() {
-    // What the consumer is about to apply, read as it reads it: a flag set, the active instrument the flag's, and its
-    // slot the one the voices play and the one shown. The counts are read after the flag: a job counts before it flags.
+    // Whether the consumer applies a flag this pass, by the words it was found to test (read in 0x8c0b1ef8): the
+    // flag's byte, the two active words, the slot word against the playing and the shown slot. The counts are read
+    // after the flag: a job counts before it flags.
     u32 active_a = RD32(ACTIVE_A), active_b = RD32(ACTIVE_B);
     u32 word = RD32(FLAG_SLOT);
     int stock_kind = -1;

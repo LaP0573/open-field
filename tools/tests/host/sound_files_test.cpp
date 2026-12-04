@@ -664,6 +664,11 @@ static void save_cases() {
     check("keep: a recording the save wrote is not copied again with the flag", a == 1 && picked("copy").empty(), joined(events));
     sizes["user/audio/synth/synth_3.raw"] = 5002;
     events.clear();
+    a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, OP1F_SOUND_KEEP_RECORDING);
+    check("frame: a second save that would copy a recording in the same frame answers 0, nothing written",
+          a == 0 && picked("copy").empty() && picked("rename").empty() && picked("json").empty(), format("%d: ", a) + joined(events));
+    frames(1);
+    events.clear();
     op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, OP1F_SOUND_KEEP_RECORDING);
     check("keep: another size copies again", picked("copy").size() == 1, joined(events));
     events.clear();
@@ -712,6 +717,7 @@ static void save_cases() {
 
     // The slots file gave no sound: not now, before anything is written.
     fresh("save document");
+    document_type[0] = "sampler";
     sizes["user/audio/synth/synth_3.raw"] = 5000;
     document_answer = -1;
     a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
@@ -797,8 +803,10 @@ static void list_job_cases() {
     words[A_RING_FREE] = 6;
     check("not now: a drum list job of the slot waiting in the worker's ring, found at the save",
           op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 6, 0) == 0);
-    check("save: a list job of another slot or kind holds nothing", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 6, 0) == 1
-          && op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 5, 0) == 1);
+    words[A_RUNNING] = 0;
+    frames(2);                                                         // the synth job gone two frames, the drum job still waiting
+    check("not now: a list job of another slot or kind holds every save", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 6, 0) == 0
+          && op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 5, 0) == 0 && op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 0);
     frames(1);                                                         // the frame sees the drum job in the ring
     words[A_RING_NEXT] = 6;                                            // taken from the ring, not yet the worker's job
     check("not now: a list job seen at the last frame and missed at the save", op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 6, 0) == 0);
@@ -806,8 +814,17 @@ static void list_job_cases() {
     frames(1);
     check("not now: a slot clear of list jobs one frame only", op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 6, 0) == 0);
     frames(1);
-    check("save: a slot clear of list jobs two frames in a row saved", op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 6, 0) == 1
-          && op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 1);
+    int first = op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 6, 0);
+    frames(1);
+    check("save: a slot clear of list jobs two frames in a row saved", first == 1 && op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 1);
+    // Another slot's list job seen at the last frame only: every save waits.
+    words[A_RING + 4 * 6] = list_job_at(0x0a000900u, LIST_SYNTH, 1);
+    words[A_RING_FREE] = 7;
+    frames(1);
+    words[A_RING_NEXT] = 7;                                            // gone from the ring at the save
+    check("not now: another slot's list job seen at the last frame", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 0);
+    frames(2);
+    check("save: every slot clear two frames, saved", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 1);
 
     // Round 6: a drum load of the base's own flags its apply, then loads and copies the recording into drum_6.raw; a
     // save asked between the apply and the copy found no recording, said "none" and removed the pack's kit.raw.
@@ -853,18 +870,18 @@ static void type_cases() {
     document_type[0] = "sampler";
     sizes["user/pf/tp/pad.raw"] = 5000;
     int a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
-    check("type: a sampler whose recording file is missing answers 0, nothing written or removed", a == 0 && sizes.count("user/pf/tp/pad.raw")
+    check("type: a sampler whose recording file is missing refused, OP1F_NO_FILE, nothing written or removed", a == OP1F_NO_FILE && sizes.count("user/pf/tp/pad.raw")
           && picked("json").empty() && picked("remove").empty() && picked("copy").empty() && picked("rename").empty(), format("%d: ", a) + joined(events));
     sizes["user/audio/synth/synth_3.raw"] = 0;
     a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
-    check("type: a sampler whose recording file is empty answers 0", a == 0 && sizes.count("user/pf/tp/pad.raw"), format("%d: ", a) + joined(events));
+    check("type: a sampler whose recording file is empty refused, OP1F_NO_FILE", a == OP1F_NO_FILE && sizes.count("user/pf/tp/pad.raw"), format("%d: ", a) + joined(events));
     size_t said = 0;
-    for (const std::string& l : lines) said += l.find("sounds: synth 3 is a sampler, its recording user/audio/synth/synth_3.raw missing or empty: not now") != std::string::npos;
+    for (const std::string& l : lines) said += l.find("sounds: synth 3 is a sampler, its recording user/audio/synth/synth_3.raw missing or empty: NOT saved") != std::string::npos;
     check("type: the line of a recording missing said once", said == 1 && lines.size() == 1, joined(lines));
     document_type[1] = "drum";
     sizes["user/pf/tp/kit.raw"] = 9;
     a = op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 2, 0);
-    check("type: a drum kit whose recording file is missing answers 0", a == 0 && sizes.count("user/pf/tp/kit.raw"), format("%d: ", a) + joined(events));
+    check("type: a drum kit whose recording file is missing refused, OP1F_NO_FILE", a == OP1F_NO_FILE && sizes.count("user/pf/tp/kit.raw"), format("%d: ", a) + joined(events));
     sizes.erase("user/audio/synth/synth_3.raw");
     document_type[0] = "";
     a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
@@ -875,6 +892,25 @@ static void type_cases() {
     document_type[1] = "dbox";
     a = op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 2, 0);
     check("type: a drum type with no recording removes a stale one", a == 1 && !sizes.count("user/pf/tp/kit.raw"), format("%d: ", a) + joined(events));
+    // A type with no recording and a recording left in the slot's file from an earlier sampler: not copied.
+    sizes["user/audio/synth/synth_3.raw"] = 4000;
+    sizes["user/pf/tp/pad.raw"] = 5000;
+    document_type[0] = "fm";
+    frames(1);
+    events.clear();
+    a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
+    check("type: a type with no recording copies none left in the slot's file, the pack's stale one removed",
+          a == 1 && picked("copy").empty() && !sizes.count("user/pf/tp/pad.raw") && !sounds.known[0][3].valid, format("%d: ", a) + joined(events));
+    document_type[0] = "";
+    frames(1);
+    events.clear();
+    a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
+    check("type: no type said: a recording in the slot's file copied as before", a == 1 && picked("copy").size() == 1 && sizes["user/pf/tp/pad.raw"] == 4000,
+          format("%d: ", a) + joined(events));
+    // A save with nothing to copy goes in a frame where another save copied.
+    document_type[1] = "dbox";
+    a = op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 2, 0);
+    check("frame: a save with no recording to copy goes in the frame of a copy", a == 1, format("%d: ", a) + joined(events));
 }
 
 // ---------------------------------------------------------------- a sound file's own original_folder

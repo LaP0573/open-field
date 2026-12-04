@@ -5,8 +5,10 @@
  *
  *   K   0x8c0b26f4  the key loop, its queue of events empty: the load of the address of the byte it tests before
  *                   its call of the consumer (that call cannot take eight bytes: a branch lands six bytes into them).
- *                   Every wake passes here before the loop waits. The stub calls ours, then makes the load itself.
- *                   Compiled code keeps the registers the loop holds across it.         -> op1f_sounds_key_stub
+ *                   Every wake passes here before the loop waits. When the byte is set the loop calls 0x8f0091d8
+ *                   before the consumer, so the stub does too before ours (the loop's own call after it is then
+ *                   made again, as after any pass of the loop); then ours, then the load itself. Compiled code and
+ *                   0x8f0091d8 keep the registers the loop holds across it; R0 and P1 it loads anew. -> op1f_sounds_key_stub
  *   FS  0x8d4ece6c  the synth job's call of its apply flag (the slot in R0, the job in P5)
  *   FD  0x8d4ec598  the drum job's call of its apply flag (the same)
  *                   The stub hands the job in R1 and jumps to the C function, which makes the firmware's call itself
@@ -46,6 +48,15 @@
 op1f_sounds_key_stub:
     [--SP] = RETS;
     SP += -12;
+    P1.H = 0x0802;                          /* the byte the loop tests next: 0x0802bdec */
+    P1.L = 0xbdec;
+    R0 = B[P1] (Z);
+    CC = R0 == 0;
+    IF CC JUMP .Lkey_turn;
+    P1.H = 0x8f00;                          /* set: the loop's own call 0x8f0091d8 first, as the loop makes it */
+    P1.L = 0x91d8;
+    CALL (P1);
+.Lkey_turn:
     CALL op1f_sounds_key_turn;              /* the consumer, the posts, the applies */
     SP += 12;
     RETS = [SP++];

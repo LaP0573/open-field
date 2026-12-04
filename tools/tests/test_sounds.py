@@ -70,6 +70,7 @@ CHECKS = [
     "save: the json through the temporary file renamed over the pack's",
     "save: the recording copied whole through its temporary file",
     "keep: a recording the save wrote is not copied again with the flag",
+    "frame: a second save that would copy a recording in the same frame answers 0, nothing written",
     "keep: another size copies again",
     "keep: the recording byte seen set at a frame forgets",
     "not now: the slot's recording byte set answers 0",
@@ -95,21 +96,26 @@ CHECKS = [
     # the save and the list jobs (the fault of round 6)
     "not now: a synth list job of the slot running",
     "not now: a drum list job of the slot waiting in the worker's ring, found at the save",
-    "save: a list job of another slot or kind holds nothing",
+    "not now: a list job of another slot or kind holds every save",
     "not now: a list job seen at the last frame and missed at the save",
     "not now: a slot clear of list jobs one frame only",
     "save: a slot clear of list jobs two frames in a row saved",
+    "not now: another slot's list job seen at the last frame",
+    "save: every slot clear two frames, saved",
     "fault of round 6: a save after the drum job's apply and before its recording answers 0, the pack's recording kept",
     "fault of round 6: saved two frames after the job's end, its recording copied whole",
     "fault of round 6: an older recording in the slot's file not copied while the job runs",
     # the save and the slot's type
-    "type: a sampler whose recording file is missing answers 0, nothing written or removed",
-    "type: a sampler whose recording file is empty answers 0",
+    "type: a sampler whose recording file is missing refused, OP1F_NO_FILE, nothing written or removed",
+    "type: a sampler whose recording file is empty refused, OP1F_NO_FILE",
     "type: the line of a recording missing said once",
-    "type: a drum kit whose recording file is missing answers 0",
+    "type: a drum kit whose recording file is missing refused, OP1F_NO_FILE",
     "type: no type said: saved, the pack's recording kept",
     "type: a type with no recording removes a stale one",
     "type: a drum type with no recording removes a stale one",
+    "type: a type with no recording copies none left in the slot's file, the pack's stale one removed",
+    "type: no type said: a recording in the slot's file copied as before",
+    "frame: a save with no recording to copy goes in the frame of a copy",
     # a sound file's own original_folder (module/build_b55_folder.h)
     "folder: a pack's file keeps its own at the synth list job's read and put",
     "folder: and at the drum list job's",
@@ -228,6 +234,22 @@ class SoundFilesTheCopyIntoTheSlotsFile(unittest.TestCase):
             self.assertIn("CALL %s;" % asks, code, stub)
             self.assertEqual(code[-3:], ["P1.H = 0x8d4e;", "P1.L = 0xa984;", "JUMP (P1);"], stub)
             self.assertEqual(code[code.index("CALL %s;" % asks) - 1], "R0 = P5;", stub)
+
+
+class SoundFilesTheKeyLoopsOrder(unittest.TestCase):
+    """The key loop's stub: while the byte the loop tests next (0x0802bdec) is set, the loop's own call 0x8f0091d8 is
+    made before ours, which calls the consumer, as the loop orders them; then the stub redoes the load it replaced."""
+
+    def test_the_stub_calls_the_loops_own_call_first_when_the_byte_is_set_and_redoes_its_load(self):
+        with open(os.path.join(MODULE, "build_b55_sounds.s"), encoding="ascii") as f:
+            source = f.read()
+        body = re.search(r"^op1f_sounds_key_stub:\n(.*?)^\.size", source, re.M | re.S)
+        self.assertIsNotNone(body)
+        code = [line.split("/*")[0].strip() for line in body.group(1).splitlines() if line.split("/*")[0].strip()]
+        self.assertEqual(code[:9], ["[--SP] = RETS;", "SP += -12;", "P1.H = 0x0802;", "P1.L = 0xbdec;", "R0 = B[P1] (Z);", "CC = R0 == 0;",
+                                    "IF CC JUMP .Lkey_turn;", "P1.H = 0x8f00;", "P1.L = 0x91d8;"])
+        self.assertLess(code.index("CALL (P1);"), code.index("CALL op1f_sounds_key_turn;"))
+        self.assertEqual(code[-5:], ["SP += 12;", "RETS = [SP++];", "P1.H = 0x0802;", "P1.L = 0xbdec;", "RTS;"])
 
 
 class SoundFilesTheFolderInTheKeepsUnit(unittest.TestCase):
