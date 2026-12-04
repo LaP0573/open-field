@@ -552,6 +552,62 @@
    "sum": "0xa2370895",
    "group": "base",
    "name": "In the disk mode's job that goes through the sounds in the list: its call of the function that counts the user sounds, the same count the check against the limit of 500 takes, whose answer the job takes for the total of a percent figure."
+  },
+  {
+   "address": "0x8c0b26f4",
+   "length": 8,
+   "sum": "0x5949e140",
+   "group": "base",
+   "name": "In the key thread's loop, after its queue of events is found empty: the load of the address of the byte it reads before its call of the function that applies the slot a sound list's load job flagged."
+  },
+  {
+   "address": "0x8d4ece6c",
+   "length": 8,
+   "sum": "0x477563de",
+   "group": "base",
+   "name": "In the synth sound list's load job: its call of the function that flags the slot for the key thread to apply."
+  },
+  {
+   "address": "0x8d4ec598",
+   "length": 8,
+   "sum": "0x669c7cfa",
+   "group": "base",
+   "name": "In the drum sound list's load job: its call of the function that flags the slot for the key thread to apply."
+  },
+  {
+   "address": "0x8d4ecf28",
+   "length": 8,
+   "sum": "0xe038cae8",
+   "group": "base",
+   "name": "In the synth sound list's load job: its call that loads a sampler sound's recording from the path it made of the sound's folder and name, with the two moves of its arguments before it."
+  },
+  {
+   "address": "0x8d4ec522",
+   "length": 8,
+   "sum": "0x6a9406e6",
+   "group": "base",
+   "name": "In the drum sound list's load job: its call that loads a kit's recording from the path it made of the kit's folder and name, with the move of its argument before it and the load behind it."
+  },
+  {
+   "address": "0x8d4ecdce",
+   "length": 8,
+   "sum": "0xd6b55c55",
+   "group": "base",
+   "name": "In the synth sound list's load job, after the recording's load: its call that copies the recording into the slot's own file from the path it made of the sound's folder and name, with the moves of its arguments before it."
+  },
+  {
+   "address": "0x8d4ec42c",
+   "length": 8,
+   "sum": "0x40e060be",
+   "group": "base",
+   "name": "In the drum sound list's load job, after the recording's load: its call that copies the recording into the slot's own file from the path it made of the kit's folder and name, with the moves of its arguments before it."
+  },
+  {
+   "address": "0x8d514790",
+   "length": 8,
+   "sum": "0x6d7644d6",
+   "group": "base",
+   "name": "The entry of the function every synth engine page asks, on the display thread, for a slot's eight knob words scaled by the row of the slot's engine type: it fills a vector of its own and hands it back."
   }
  ],
  "image": [
@@ -1091,6 +1147,56 @@
      "form": "call",
      "target": "op1f_hidden_disk_count",
      "does": "A call to ours, which makes the firmware's call and answers its count less the sounds of the folders the last walk left out of the sound list, so that the disk mode's figure counts the sounds it goes through."
+    },
+    {
+     "address": "0x8c0b26f4",
+     "form": "call",
+     "target": "op1f_sounds_key_stub",
+     "does": "A call to our stub, which calls the firmware's function that applies a flagged slot, posts the sound files packs asked for (op1f_sound_load) with the sound list's own load jobs, applies every slot such a job loaded as the firmware applies the slot shown (the instrument's playing slot last) and asks for the screen when it applied the slot shown; then the load as it was."
+    },
+    {
+     "address": "0x8d4ece6c",
+     "form": "call",
+     "target": "op1f_sounds_flag_synth_at",
+     "does": "A call to our stub, which lists the slot of a job whose sound file is in a pack's folder (user/pf/) for the key thread to apply, then makes the firmware's call as it was."
+    },
+    {
+     "address": "0x8d4ec598",
+     "form": "call",
+     "target": "op1f_sounds_flag_drum_at",
+     "does": "A call to our stub, which lists the slot of a job whose sound file is in a pack's folder (user/pf/) for the key thread to apply, then makes the firmware's call as it was."
+    },
+    {
+     "address": "0x8d4ecf28",
+     "form": "call",
+     "target": "op1f_sounds_raw_synth_at",
+     "does": "A call to our stub, which for a job whose sound file is in a pack's folder (user/pf/) loads the recording from beside that file (its name with .raw for .json), and for every other job from the path the job made; then the job goes on as before."
+    },
+    {
+     "address": "0x8d4ec522",
+     "form": "call",
+     "target": "op1f_sounds_raw_drum_at",
+     "does": "A call to our stub, which for a job whose kit file is in a pack's folder (user/pf/) loads the recording from beside that file (its name with .raw for .json), and for every other job from the path the job made; then the job goes on as before."
+    },
+    {
+     "address": "0x8d4ecdce",
+     "form": "call",
+     "target": "op1f_sounds_copy_synth_at",
+     "does": "A call to our stub, which for a job whose sound file is in a pack's folder (user/pf/) copies into the slot's own file the recording it loaded from beside that file, so that the slot keeps it through a restart, and for every other job from the path the job made; then the job goes on as before."
+    },
+    {
+     "address": "0x8d4ec42c",
+     "form": "call",
+     "target": "op1f_sounds_copy_drum_at",
+     "does": "A call to our stub, which for a job whose kit file is in a pack's folder (user/pf/) copies into the slot's own file the recording it loaded from beside that file, so that the slot keeps it through a restart, and for every other job from the path the job made; then the job goes on as before."
+    },
+    {
+     "address": "0x8d514790",
+     "form": "jump",
+     "target": "op1f_sounds_page_entry",
+     "room": "op1f_sounds_page_room",
+     "copies": 8,
+     "does": "A jump to our stub, which, while the screen the unit shows is the page of another engine than the slot's type (a sound's engine applied, the screen request not yet made), hands the function's vector back as it stands, unfilled, so that a page never draws another engine's knob words; every other time the function goes on as before, from the instructions under the jump."
     }
    ]
   }

@@ -29,6 +29,8 @@
     "module/build_r31_heap.cpp",
     "module/build_r36_hidden.cpp",
     "module/build_r36_hidden.s",
+    "module/build_b55_sounds.cpp",
+    "module/build_b55_sounds.s",
     "module/build_r32_logroom.cpp",
     "module/build_r6d_effects.cpp",
     "module/build_r5_effects.s",
@@ -145,7 +147,10 @@
     "op1f_hosted_1",
     "op1f_wave_1",
     "op1f_note_on_at",
-    "op1f_note_at_1"
+    "op1f_note_at_1",
+    "op1f_sound_load",
+    "op1f_sound_save",
+    "op1f_sounds_1"
   ],
   "pictures": [
     {

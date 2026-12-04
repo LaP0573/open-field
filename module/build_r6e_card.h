@@ -2286,4 +2286,34 @@ static_assert(sizeof(Op1fWaveBlock) == OP1F_WAVE_BYTES && OP1F_PLACE_IN(Op1fWave
 // the word), so that a base before 47 leaves the pack out.
 extern "C" const unsigned op1f_wave_1 OP1F_NAMED("op1f_wave_1");
 
+// Level 7, from base 55. A sound file of one of the pack's folders put on a synth or drum slot as the unit's own sound
+// list puts a sound: user/pf/<place>/<name>.json read by the list's own load job, and, for a sampler or drum kit, its
+// recording <name>.raw beside it. `kind` OP1F_KEEP_SYNTH or OP1F_KEEP_DRUM, `slot` 0 to 7, `name` one to thirty-four
+// characters by the folders' rules for a file's name (the base adds .json). The engine and its page follow on every
+// slot, not only the one shown. From any of the pack's callbacks that the frame, input and changed calls are: it only
+// queues (sixteen at most) and the key thread posts the job. Answers 1 queued; 0 not now (the queue is full, or the
+// disk mode is open); or less than 0: OP1F_NO_FILE (no such file), OP1F_BAD_NAME, OP1F_NO_FOLDER, OP1F_BAD_VALUE (a
+// kind or slot out of range). The job's end is told as for a sound the user picks: changed(kind, slot,
+// OP1F_KEPT_LOADED).
+extern "C" int op1f_sound_load(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot) OP1F_NAMED("op1f_sound_load");
+
+// Level 7, from base 55. The sound of a synth or drum slot written into one of the pack's folders as
+// <name>.json (the slot's document with the base's members: the packs' values kept with the sound) and, for a sampler
+// (synth) or drum kit (drum) only, its recording <name>.raw beside it, so that op1f_sound_load puts it back as it was;
+// for any other type a stale <name>.raw is removed. Each file is written to a temporary file and renamed over the
+// pack's. A recording's copy takes a frame of its own. `flags` OP1F_SOUND_KEEP_RECORDING: the recording is not copied
+// again when the base knows the slot's recording is the one it loaded from that same <name>.raw and nothing has written
+// it since. From the pack's own frame function only. Answers 1 written; 0 not now, nothing written: ask again at a
+// later frame (the disk mode open; a load of that slot queued, or posted and not yet applied; a list job of any slot,
+// the unit's or the base's, running or waiting, or seen at either of the last two frames; the unit writing that slot's
+// entry of its slots file; the slot's recording not yet written to its file; the slots file giving no sound for the
+// slot; another save copied a recording in this frame); or less than 0: OP1F_NO_FILE (a sampler or drum kit whose
+// recording file is missing or empty: nothing written or removed), OP1F_NOT_NOW (not from the pack's frame function),
+// OP1F_BAD_NAME, OP1F_NO_FOLDER, OP1F_BAD_VALUE, OP1F_FAILED (the line says which step).
+enum { OP1F_SOUND_KEEP_RECORDING = 1 };
+extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot, unsigned flags) OP1F_NAMED("op1f_sound_save");
+
+// The mark of a base that offers op1f_sound_load and op1f_sound_save (a constant 1).
+extern "C" const unsigned op1f_sounds_1 OP1F_NAMED("op1f_sounds_1");
+
 #endif

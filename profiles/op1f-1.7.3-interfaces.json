@@ -441,6 +441,12 @@
    "what": "Renames a file: `from` and `to` are paths as `file_size` takes them. Both must be counted from the top of the disk or both begin with a slash: one of each stops the unit. Not 0 when the rename was made. The file system behind it replaces a target that is there in one step.",
    "thread": "Not the audio thread. Ours: the display thread, the main task when it handles a SysEx message."
   },
+  "0x8d4ea984": {
+   "name": "file_copy",
+   "group": "files",
+   "what": "Copies a file: `source` to `destination`, both text objects of the firmware (`string_ctor`), which it reads and never frees. It opens the source first and leaves the destination alone when the source does not open; it gives nothing back. It stops early, leaving the destination short, when a sound list's load is stopped meanwhile by a newer one: compare the destination's size with the source's afterwards. The sound list's loads call it to keep a loaded recording in the slot's own file.",
+   "thread": "Not the audio thread. Ours: the background worker (inside a sound list's load), the display thread."
+  },
   "0x8c052054": {
    "name": "is_folder",
    "group": "files",

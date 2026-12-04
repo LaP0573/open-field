@@ -786,6 +786,15 @@ static void (*const r17_none_sample_frame)() = 0;
 extern "C" void op1f_sample_frame() OP1F_NAMED("op1f_sample_frame") __attribute__((weak));
 #endif
 
+// Base 55: the sound files unit's (module/build_b55_sounds.cpp): once a frame, a slot's recording seen being written
+// forgets what the base knew of it. Weak: away, nothing of it is done.
+#if defined(OP1F_HOST)
+static void (*const b55_none_sounds_frame)() = 0;
+#define op1f_sounds_frame (*b55_none_sounds_frame)
+#else
+extern "C" void op1f_sounds_frame() OP1F_NAMED("op1f_sounds_frame") __attribute__((weak));
+#endif
+
 // R11 (base 35): the kind of ask of a layer of a sound's list of LFOs, its one flag, the size of its table and how many
 // the packs may register, as the header of base 35 (module/build_r6e_card.h) names them: this unit reads base 29's
 // header, so it names the same numbers here where that header is not read. The entry of the table of screens an LFO's
@@ -3780,6 +3789,7 @@ extern "C" void op1f_cards_frame() {
     if (&op1f_effects_frame != 0) op1f_effects_frame();     // R5: the effects unit's, behind the values' unit's and the memory unit's
     if (&op1f_engines_frame != 0) op1f_engines_frame();     // R6: the engines unit's, behind the effects unit's
     if (&op1f_sample_frame != 0) op1f_sample_frame();       // R17 (base 39): the sample unit's, behind the engines unit's
+    if (&op1f_sounds_frame != 0) op1f_sounds_frame();       // base 55: the sound files unit's
     if (&op1f_drum_frame != 0) op1f_drum_frame();           // R21 (base 43): the drum unit's, behind the sample unit's
     said_passed();                                         // R4: the pictures a card of level 6 carries and a screen was not served
     Op1fStanding standing;

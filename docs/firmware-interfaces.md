@@ -17,7 +17,7 @@ typedef int (*FileSizeFn)(const char* path);
 
 **The threads.** *The main thread* runs the start-up. *The display thread* draws a frame some sixty times a second; the shared part calls our frame functions from it. *The key thread* hands key presses and knob turns to the mode that is shown. *The audio thread* makes the sound, a block of 64 samples at a time, and must never wait: no log line, no file, no memory asked for there. Where the last column says "ours", it names the threads our code calls the function on today; that it is safe on another thread has not been shown.
 
-There are 130 functions bound in the sources. 129 are described below, by subject. The other 1 are listed at the end with their type and the files that bind them: their words are still to be written.
+There are 148 functions bound in the sources. 130 are described below, by subject. The other 18 are listed at the end with their type and the files that bind them: their words are still to be written.
 
 ## The log
 
@@ -46,6 +46,7 @@ A path is a C text, counted from the top of the unit's disk, with no slash in fr
 | `0x8c0a4bd0` | `void* dir_next(void* handle)` | The next entry of a folder opened with `dir_open`, or 0 at the end. The entry's name is the text that starts 11 bytes into what comes back. Do not count on the order of the entries: our code sorts the names itself. | As `dir_open`. |
 | `0x8c0a57d4` | `int dir_close(void* handle)` | Closes a folder opened with `dir_open`. | As `dir_open`. |
 | `0x8c051f88` | `int rename(const char* from, const char* to)` | Renames a file: `from` and `to` are paths as `file_size` takes them. Both must be counted from the top of the disk or both begin with a slash: one of each stops the unit. Not 0 when the rename was made. The file system behind it replaces a target that is there in one step. | Not the audio thread. Ours: the display thread, the main task when it handles a SysEx message. |
+| `0x8d4ea984` | `void file_copy(const FwString* destination, const FwString* source)` | Copies a file: `source` to `destination`, both text objects of the firmware (`string_ctor`), which it reads and never frees. It opens the source first and leaves the destination alone when the source does not open; it gives nothing back. It stops early, leaving the destination short, when a sound list's load is stopped meanwhile by a newer one: compare the destination's size with the source's afterwards. The sound list's loads call it to keep a loaded recording in the slot's own file. | Not the audio thread. Ours: the background worker (inside a sound list's load), the display thread. |
 | `0x8c052054` | `int is_folder(const char* path)` | Not 0 when the path opens as a folder, written without a slash at its end. It opens the folder and closes it again. | As `rename`. |
 | `0x8c0a4730` | `long long free_space(const char* path)` | The free bytes of the file system the path names, as one number of 64 bits (R1:R0); -1 on a failure. Our code hands over `/yaffs2`, the text the firmware's own callers hand over. | Ours: the main task when it handles a SysEx message. |
 | `0x8fcba988` | `int open(const char* path, const char* mode)` | The second family: the calls of the firmware's file class. Opens a file and gives back a handle, or -1 with a line in the log. `mode` is one of four texts, compared as texts: `rb`, `ab`, `r+b` and `w+b`, which makes the file anew. Any other mode is refused with a line. A path that begins with a slash is taken from the device's root; any other is counted from the top of the unit's disk. | Not the audio thread. Ours: the display thread, the disk mode's thread, the main task when it handles a SysEx message. |
@@ -62,7 +63,7 @@ The firmware keeps its settings as JSON, and so does our code. A JSON value is a
 | `0x8c085ba8` | `void json_ctor(void* value, int kind)` | Makes a value of a kind in the caller's 12 bytes. Kind 0 makes a null, which becomes an array at its first `json_push`. | Not the audio thread. Ours: the main thread at the start, the display thread, the key thread. |
 | `0x8c0844e0` | `void json_dtor(void* value)` | Gives back what a value holds. Call it for every value made with `json_ctor`, and for none that is a reference. | As `json_ctor`. |
 | `0x8c0534d0` | `int json_read_file(const char* path, void* document)` | Reads a JSON file and parses it into a value the caller has made. Not 0 when the file was read and parsed. | As `json_ctor`. |
-| `0x8c053168` | `int json_write_file(void* path, void* document)` | Writes a value as a JSON file. The path is a text object of the firmware (`string_ctor` below), not a C text. The file is written under a spare name in the folder `tmp` and then renamed over the target. 0 comes back when that failed: look at the answer, and make the target's folder first. | As `json_ctor`. |
+| `0x8c053168` | `int json_write_file(const FwString* path, const void* document)` | Writes a value as a JSON file. The path is a text object of the firmware (`string_ctor` below), not a C text. The file is written under a spare name in the folder `tmp` and then renamed over the target. 0 comes back when that failed: look at the answer, and make the target's folder first. | As `json_ctor`. |
 | `0x8c084840` | `int json_int(const void* value)` | A number as an `int`. It takes all three kinds of number. For any other kind it gives back 0 and writes a line into the log. | As `json_ctor`. |
 | `0x8c084c22` | `u32 json_size(const void* value)` | How many elements an array has. Ask it of an array only. | As `json_ctor`. |
 | `0x8c084ee0` | `const void* json_at(const void* value, u32 index)` | An array's element by its number, from 0: a reference into the array. | As `json_ctor`. |
@@ -229,4 +230,21 @@ Each of these is called by the files named. The type is what our code hands over
 
 | Address | The call | Bound in |
 | --- | --- | --- |
+| `0x8c0b1e30` | `void flag_drum(u32 slot)` | `build_b55_sounds.cpp` |
+| `0x8c0b1e4c` | `void flag_synth(u32 slot)` | `build_b55_sounds.cpp` |
+| `0x8c0b1ef8` | `void consumer(void)` | `build_b55_sounds.cpp` |
+| `0x8c0b2530` | `void wake(void)` | `build_b55_sounds.cpp` |
+| `0x8d4eb0c8` | `void post_drum(u32 slot, const FwString* path)` | `build_b55_sounds.cpp` |
+| `0x8d4eb200` | `void post_synth(u32 slot, const FwString* path)` | `build_b55_sounds.cpp` |
+| `0x8d4f5608` | `void drum_record_apply(u32 address)` | `build_b55_sounds.cpp` |
+| `0x8d4f7334` | `void synth_record_apply(u32 address)` | `build_b55_sounds.cpp` |
 | `0x8d4f7b82` | `u32 engine_cursor(u32 slot, u8* found)` | `build_r6d_engines.cpp` |
+| `0x8d504134` | `void apply_end(void)` | `build_b55_sounds.cpp` |
+| `0x8d504148` | `void apply_begin(void)` | `build_b55_sounds.cpp` |
+| `0x8f0070a4` | `u32 synth_voices(u32 slot)` | `build_b55_sounds.cpp` |
+| `0x8f0082dc` | `void drum_done(void)` | `build_b55_sounds.cpp` |
+| `0x8f008950` | `void synth_voices_done(void)` | `build_b55_sounds.cpp` |
+| `0x8f0090cc` | `void synth_voices_move(int delta)` | `build_b55_sounds.cpp` |
+| `0x8f009260` | `void voices_rest(void)` | `build_b55_sounds.cpp` |
+| `0x8fc97720` | `void apply_mode(u32 slot)` | `build_b55_sounds.cpp` |
+| `0x8fca81f0` | `void apply_state(u32 a, u32 b)` | `build_b55_sounds.cpp` |
