@@ -358,10 +358,11 @@ const t0 = Date.now();
 
 // ---------- 8. the install page's Bluetooth way (index.html) ----------
 // The page read as text: the button beside connect, hidden with no navigator.bluetooth; the pick asked inside the click;
-// the restart over Bluetooth followed on the page (never after.html), USB's still leaving for after.html. Then the
-// page's Bluetooth part, lifted out of the page as validate-door.mjs lifts its port functions, run against the simulated
-// Bluetooth above with a door that answers hello: a restart followed to the check after it, a hello that answers
-// "restarting" waited out, a unit that never comes back, a connection that ends while the page is idle.
+// the restart followed on the page over Bluetooth and over USB alike (never after.html, no navigation, the USB access
+// only through a MidiFrame). Then the page's Bluetooth part, lifted out of the page as validate-door.mjs lifts its port
+// functions, run against the simulated Bluetooth above with a door that answers hello: a restart followed to the check
+// after it, a hello that answers "restarting" waited out, a unit that never comes back, a connection that ends while
+// the page is idle. And USB's follow (followRestart) and its look (backCheck) run with a made-up client.
 {
   const page = readFileSync(join(here, "index.html"), "utf8");
   const scripts = [...page.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
@@ -371,7 +372,7 @@ const t0 = Date.now();
   const HEAD = "  // ---------- Bluetooth: the second way to the door (ble.mjs) ----------";
   const at = live.indexOf(HEAD);
   const section = at < 0 ? "" : live.slice(at, live.indexOf("\n  // ---------- ", at + HEAD.length));
-  const backCheckText = part("  async function backCheck(rec) {");
+  const backCheckText = part("  async function backCheck(rec, opts = {}) {");
   const keepLine = line("  function keepRecord(w) {");
 
   check("the page imports ble.mjs", live.includes('import * as B from "./ble.mjs";'));
@@ -384,14 +385,57 @@ const t0 = Date.now();
     click.includes("const opening = io.open();") && !/\bawait\b/.test(click) && click.indexOf("io.open()") < click.indexOf("guarded("));
   check("the Bluetooth part's code never loads after.html", section.length > 0 && !/after\.html|location\.|letGoOfMidi|navigate/.test(section.replace(/\/\/[^\n]*/g, "")));
   check("back after a restart over Bluetooth: the same unit again (bleBack), no USB access asked",
-    backCheckText.includes("viaBle ? await bleBack(viaBle, rec)") && backCheckText.indexOf("if (!viaBle) {") < backCheckText.indexOf("await midiAccess()"));
+    backCheckText.includes("if (viaBle) r = await bleBack(viaBle, rec);") && backCheckText.indexOf("if (viaBle) r = await bleBack(viaBle, rec);") < backCheckText.indexOf("await midiAccess()"));
   check("the return over Bluetooth calls reconnect, never a second pick",
     part("  async function bleReachAgain(io, c, options = {}) {").includes("await io.reconnect(") && !/requestDevice|\.open\(\)/.test(part("  async function bleReachAgain(io, c, options = {}) {")));
+  // the packs section's USB way: its MIDI part and its look after a restart
+  const code = (s) => s.replace(/\/\/[^\n]*/g, "");
+  const MIDI_HEAD = "  // ---------- the client and its MIDI ----------";
+  const midiAt = live.indexOf(MIDI_HEAD);
+  const midiPart = midiAt < 0 ? "" : live.slice(midiAt, live.indexOf("\n  // ---------- ", midiAt + MIDI_HEAD.length));
+  check("the packs section never navigates: no location. in its MIDI part or its look after a restart, no navigation anywhere in it",
+    midiPart.length > 0 && backCheckText.length > 0 && !/location\./.test(code(midiPart)) && !/location\./.test(code(backCheckText)) &&
+    !/location\.(replace|assign|reload)\b|location\.href\s*=|\blocation\s*=[^=]|after\.html/.test(code(live)));
+  check("the packs section never calls navigator.requestMIDIAccess itself: its access only through one MidiFrame, dropped with it",
+    !/navigator\.requestMIDIAccess/.test(code(live)) && live.includes("const midiFrame = new D.MidiFrame(document);") &&
+    part("  async function midiAccess() {").includes("await midiFrame.access({ sysex: true })") && /\n  function dropAccess\(\) \{[^\n]*midiFrame\.drop\(\); \}\n/.test(live) &&
+    (live.match(/new D\.MidiFrame\(document\)/g) || []).length === 2 && part("  function watchForUnit() {").includes("w.frame = new D.MidiFrame(document);"));
   const usbLetGo = part("  function letGo(why) {");
-  check("over USB a restart still leaves for after.html (letGoOfMidi, the page replaced)",
-    usbLetGo.includes("D.letGoOfMidi(") && usbLetGo.includes('navigate: (url) => location.replace("./" + url),') && live.includes("letGo: (why) => letGo(why),") && D.afterPageUrl("restart") === "after.html");
+  const follow = part("  function followRestart(why) {");
+  check("over USB a restart is followed on the page: letGoOfMidi ends in followRestart, which then runs backCheck",
+    usbLetGo.includes("D.letGoOfMidi({ keepRecord, releasePorts, dropAccess, follow: (w) => followRestart(w) }, why);") && live.includes("letGo: (why) => letGo(why),") &&
+    follow.includes("whenIdle().then(") && follow.includes("backCheck(D.recordPending(rec) ? rec : null, { following: true });") && follow.includes("USB_DOWN_MS - (performance.now() - at)") &&
+    follow.includes("if (running) { whenIdle().then(look); return; }") &&
+    follow.indexOf('if (why === "power")') < follow.indexOf("whenIdle()") && follow.includes("BLE_WORDS.power"));
+  check("over USB the look after a restart asks for MIDI only inside its tries, and drops it after each miss",
+    backCheckText.indexOf("await guarded(") < backCheckText.indexOf("await midiAccess()") && backCheckText.includes("if (!access) {") &&
+    backCheckText.includes("missed: () => { releasePorts(); dropAccess(); },") && backCheckText.includes('$("backSay").textContent = e.message + " Then press look again.";'));
+  check("over USB the look's \"quit the browser\" words wait 40 s: a unit with many packs is still starting before that",
+    backCheckText.includes("await D.reachDoorAgain(client, usb, { slowMs: USB_BACK_SLOW_MS })") && /\n  const USB_BACK_SLOW_MS = 40000;/.test(live));
+  check("over USB the restarting words only for a restart followed; look again and a page opened with a change say the page is looking",
+    backCheckText.includes("opts.following ? (rec ? USB_WORDS.restarting : USB_WORDS.restartingNoRecord) : (rec ? USB_WORDS.looking : USB_WORDS.lookingNoRecord)") &&
+    live.includes('looking: "The page is looking for your OP-1. It connects by itself once it\'s back, then checks every file it sent.",') &&
+    live.includes('lookingNoRecord: "The page is looking for your OP-1. It connects by itself once it\'s back.",') &&
+    line('  $("lookAgain2").addEventListener("click"').includes("backCheck(rec);") && part("  const begin = (f) => {", "\n  };\n").includes("    backCheck(rec);\n"));
+  const watchPart = part("  function watchForUnit() {") + line("  function endWatch() {") + part("  function op1Connected(a) {");
+  check("the watch for a unit gone while idle opens no port and listens to none, and connects through guarded",
+    watchPart.includes("WATCH_EVERY_MS") && !/\.open\(|onmidimessage|takePorts|midiAccess\(/.test(code(watchPart)) &&
+    watchPart.includes("await guarded(async () => { ran = true; got = await connectNow({ quiet: true, noDoorBefore: w.noDoor > 0 }); });") && watchPart.includes("if (!running) {") &&
+    watchPart.includes('if (got === "missed" && ++w.misses >= WATCH_MISSES)') && /const WATCH_EVERY_MS = 2000, WATCH_LIMIT_MS = 600000, WATCH_MISSES = 3;/.test(live));
+  const connectPart = part("  async function connectNow(opts = {}) {");
+  check("the watch's quiet connect: a unit whose ports are back but that doesn't answer yet is a miss, nothing said, the access dropped",
+    connectPart.includes('if (r.kind === "no unit" && quiet) { releasePorts(); dropAccess(); return "missed"; }') &&
+    connectPart.indexOf('if (r.kind === "no unit" && quiet)') < connectPart.indexOf('if (r.kind === "no unit") {') &&
+    connectPart.includes('try { await midiAccess(); } catch (e) { dropAccess(); return "missed"; }') && connectPart.includes('if (!takePorts()) { dropAccess(); return "missed"; }'));
+  check("a press of connect over USB asks in a fresh frame: the ports and the access dropped before it asks",
+    connectPart.indexOf("      releasePorts();\n      dropAccess();\n      await midiAccess();") > connectPart.indexOf("} else {"));
+  check("connect, connect over Bluetooth, a change, find my OP-1 and the page's end each end the watch",
+    live.includes('$("connect").addEventListener("click", () => { endWatch(); guarded(connectNow); });') && click.includes("endWatch();") &&
+    part('  $("send").addEventListener("click", () => guarded(async () => {', "\n  }));\n").includes("endWatch();") &&
+    part("  window.openFieldLetGoOfMidi = () => {", "\n  };\n").includes("endWatch();") && line('  window.addEventListener("pagehide"').includes("endWatch();"));
+  check("no word of the page asks the owner to close a tab", !/close (this|the|that) tab/i.test(page));
   check("disconnect ends the Bluetooth way too", /\$\("disconnect"\)\.addEventListener\("click", \(\) => \{ stopFlag = true; endBle\(\); releasePorts\(\);/.test(live) && part("  function endBle() {").includes("io.release();"));
-  check("connect over Bluetooth: no door and no unit have their own words", part("  async function connectNow() {").includes("BLE_WORDS.noDoor : BLE_WORDS.noUnit"));
+  check("connect over Bluetooth: no door and no unit have their own words", part("  async function connectNow(opts = {}) {").includes("BLE_WORDS.noDoor : BLE_WORDS.noUnit"));
 
   // the page's Bluetooth part, run: every name it reaches outside itself is given here
   const storage = { m: new Map(), getItem(k) { return this.m.has(k) ? this.m.get(k) : null; }, setItem(k, v) { this.m.set(k, String(v)); }, removeItem(k) { this.m.delete(k); } };
@@ -457,7 +501,7 @@ const t0 = Date.now();
       },
       refreshButtons() {}, render() {}, card() {}, showStart() {}, readUnit: async () => {},
       forgetUnit: () => { if (env.client) env.client.hello = null; },
-      midiAccess: async () => { env.usbAsked++; }, takePorts: () => { env.usbAsked++; return false; },
+      midiAccess: async () => { env.usbAsked++; }, takePorts: () => { env.usbAsked++; return false; }, endWatch: () => { env.watchEnds++; }, watchEnds: 0,
       connectNow: async () => { env.connects++; },
       showVerdict: (rec, c, r) => env.verdicts.push({ rec, c, r }),
       momentFor: () => "ours",
@@ -492,6 +536,7 @@ const t0 = Date.now();
     check("navigator.bluetooth with requestDevice: the button and its line shown, the press wired", some.glue.bleHere === true && some.$("connectBle").hidden === false && some.$("bleBefore").hidden === false && some.$("connectBle").on.click === some.glue.connectBleClick);
     some.glue.connectBleClick();
     check("the click reaches requestDevice at once, before anything is awaited", some.bt.requests === 1 && some.env.guardedCalls === 1);
+    check("and it ends a watch for a unit gone from USB", some.env.watchEnds === 1);
     check("the owner's words for no door are his", some.glue.BLE_WORDS.noDoor === "Your OP-1 answers over Bluetooth, but its base.pack is older than the one that installs over Bluetooth. Update it once over USB, then come back.");
 
     // whenIdle waits for the talk under way
@@ -563,6 +608,315 @@ const t0 = Date.now();
     await ticks(10);
     check("ending the Bluetooth way closes the connection and gives the USB client back", !e.io.connected && e.bt.dev.gatt.connected === false && e.env.ble === null && e.env.client.usb === true);
   } catch (e) { check("the page's Bluetooth part runs against the simulated Bluetooth", false, e && e.stack ? e.stack : String(e)); }
+
+  // Over USB: the page's followRestart, lifted with its words and times, on a clock that jumps to each timer; backCheck
+  // stood in for. Then backCheck itself over USB (Bluetooth off) with a made-up client and made-up MIDI asks.
+  try {
+    const followText = [line("  const USB_DOWN_MS = 4000;"), part("  const USB_WORDS = Object.freeze({", "\n  });\n"), line("  let followTimer = null, followTurn = 0;"),
+      part("  function followRestart(why) {"), line("  function endFollow() {"), line("  function whenIdle() {")].join("\n");
+    function followWith({ running = false } = {}) {
+      const fc = fastClock();
+      const els = new Map();
+      const env = {
+        D, FW, running, leaving: true, moments: [], cards: [], backChecks: [], BLE_WORDS: { power: "the power words" },
+        store: () => storage, setTimeout: (fn, ms) => fc.setTimer(fn, ms), clearTimeout: (h) => fc.clearTimer(h), performance: { now: () => fc.now() },
+        $: (id) => { if (!els.has(id)) els.set(id, { textContent: "" }); return els.get(id); },
+        setMoment: (m, force) => env.moments.push(m + (force ? "!" : "")), card: (q) => env.cards.push(q), refreshButtons() {},
+        backCheck: (rec, opts) => env.backChecks.push({ rec, opts, at: fc.now() }),
+      };
+      // eslint-disable-next-line no-new-func
+      const glue = new Function("env", "with (env) {\n" + followText + "\n return { followRestart, endFollow, USB_WORDS }; }")(env);
+      return { env, glue, fc };
+    }
+    storage.m.clear();
+    D.saveRecord(storage, FW, record("restarting"));
+    const f1 = followWith();
+    f1.glue.followRestart("restart");
+    check("over USB the restart shown on the page: the back moment, the restarting card, the owner's words",
+      f1.env.moments.at(-1) === "back!" && f1.env.cards.at(-1) === "restarting" && f1.env.$("backSay").textContent === "" &&
+      f1.env.$("backWords").textContent === "Your OP-1 is restarting. The page connects again by itself once it's back, then checks every file it sent.");
+    await until(() => f1.env.backChecks.length > 0, 2000);
+    check("then backCheck with the pending record, 4 s after the page let go, told it follows a restart",
+      f1.env.backChecks.length === 1 && f1.env.backChecks[0].at === 4000 && f1.env.backChecks[0].rec.phase === "restarting" && f1.env.backChecks[0].opts && f1.env.backChecks[0].opts.following === true,
+      JSON.stringify(f1.env.backChecks.map((x) => x.at)));
+    const f2 = followWith({ running: true });
+    f2.fc.setTimer(() => { f2.env.running = false; }, 6000);   // the change's own talk ends 6 s after the page let go
+    f2.glue.followRestart("restart");
+    await until(() => f2.env.backChecks.length > 0, 3000);
+    check("the look waits for the change's own talk to end", f2.env.backChecks.length === 1 && f2.env.backChecks[0].at >= 6000 && f2.env.backChecks[0].at <= 6100, JSON.stringify(f2.env.backChecks.map((x) => x.at)));
+    const f3 = followWith();
+    f3.glue.followRestart("power");
+    await new Promise((r) => setTimeout(r, 30));
+    check("asked to be switched off and on: no look by itself, the words to switch it and look again", f3.env.backChecks.length === 0 && f3.env.$("backWords").textContent === "the power words" && f3.env.moments.at(-1) === "back!");
+    const f4 = followWith();
+    f4.glue.followRestart("restart");
+    f4.glue.endFollow();
+    await new Promise((r) => setTimeout(r, 30));
+    check("a follow ended before it looks (look again, disconnect, find my OP-1): no look, the page holds on again", f4.env.backChecks.length === 0 && f4.env.leaving === false);
+    storage.m.clear();
+    const f5 = followWith();
+    f5.glue.followRestart("restart");
+    check("a restart with no change of this page's: the words say so", f5.env.$("backWords").textContent === f5.glue.USB_WORDS.restartingNoRecord && !/checks every file/.test(f5.glue.USB_WORDS.restartingNoRecord));
+    D.saveRecord(storage, FW, record("restarting"));
+    const f6 = followWith();
+    f6.fc.setTimer(() => { f6.env.running = true; }, 3990);    // a talk starts just before the look's timer
+    f6.fc.setTimer(() => { f6.env.running = false; }, 9000);   // and ends 9 s after the page let go
+    f6.glue.followRestart("restart");
+    await until(() => f6.env.backChecks.length > 0, 3000);
+    await new Promise((r) => setTimeout(r, 20));
+    check("a talk running when the look's timer comes: the look waits for it to end, never skipped, once",
+      f6.env.backChecks.length === 1 && f6.env.backChecks[0].at >= 9000 && f6.env.backChecks[0].at <= 9100 && f6.env.backChecks[0].opts.following === true, JSON.stringify(f6.env.backChecks.map((x) => x.at)));
+
+    // backCheck over USB: no access asked before the look; each try asks when the page holds none; a miss drops it
+    const refusedLine = line("  function refusedMidi(e) {").trim();
+    // eslint-disable-next-line no-new-func
+    const refusedMidi = new Function("return (" + refusedLine + ");")();
+    function usbBack({ refuse = false } = {}) {
+      const u = pageWith({ bluetooth: false });
+      let t = 0;
+      const tally = { asks: 0, drops: 0, releases: 0, connects: 0 };
+      Object.assign(u.env, {
+        access: null, refusedMidi, USB_WORDS: { restarting: "R", restartingNoRecord: "RN", looking: "L", lookingNoRecord: "LN" }, USB_BACK_SLOW_MS: 40000,
+        midiAccess: async () => {
+          tally.asks++;
+          if (refuse) { const no = new Error("refused"); no.name = "NotAllowedError"; throw new Error("The browser didn't give the page MIDI (NotAllowedError). Allow it.", { cause: no }); }
+          if (tally.asks === 1) { const gone = new Error("dropped"); gone.name = "AbortError"; throw gone; }
+          u.env.access = { n: tally.asks };
+          return u.env.access;
+        },
+        takePorts: () => tally.asks >= 3,              // the OP-1's ports show from the third ask on
+        releasePorts: () => { tally.releases++; }, dropAccess: () => { tally.drops++; u.env.access = null; },
+        client: {
+          io: { now: () => t, stopped: () => u.env.stopFlag, sleep: async (ms) => { t += ms; } },
+          resume() {}, connect: async () => { tally.connects++; return { kind: "door", hello: { startFound: 0 } }; }, canPlace: () => false,
+          checkAfterRestart: async (rec) => { u.env.checks.push(rec); return { restarting: false, applying: false, verdict: { allGood: true, files: [], removed: [], placed: [] } }; },
+        },
+      });
+      return Object.assign(u, { tally });
+    }
+    const g = usbBack();                               // a page made clears the storage: the record saved after
+    D.saveRecord(storage, FW, record("restarting"));
+    await g.glue.backCheck(D.loadRecord(storage, FW));
+    check("backCheck over USB: a dropped ask and a try with no ports are misses, each dropping the access; then the check",
+      g.tally.asks === 3 && g.tally.drops === 2 && g.tally.connects === 1 && g.env.checks.length === 1 && g.env.verdicts.length === 1 &&
+      D.loadRecord(storage, FW).phase === "checked" && g.env.moments.at(-1) === "ours" && g.env.navigations.length === 0 && g.env.errors.length === 0 && g.$("backWords").textContent === "L",
+      JSON.stringify({ tally: g.tally, m: g.env.moments, e: g.env.errors.map(String) }));
+    const g2 = usbBack();
+    D.saveRecord(storage, FW, record("restarting"));
+    await g2.glue.backCheck(D.loadRecord(storage, FW), { following: true });
+    const g3 = usbBack();
+    g3.tally.asks = 2;                                 // ports there at once; no record: nothing to check, connect as usual
+    await g3.glue.backCheck(null);
+    check("the words: restarting when the look follows a restart, looking otherwise, without the check's clause when there is no record",
+      g2.$("backWords").textContent === "R" && g2.env.checks.length === 1 && g3.$("backWords").textContent === "LN" && g3.env.connects === 1, g2.$("backWords").textContent + " " + g3.$("backWords").textContent);
+    const h = usbBack({ refuse: true });
+    D.saveRecord(storage, FW, record("restarting"));
+    await h.glue.backCheck(D.loadRecord(storage, FW));
+    check("a browser that refuses MIDI ends the look: its words, then press look again",
+      h.tally.asks === 1 && h.tally.connects === 0 && h.env.checks.length === 0 && /^The browser didn't give the page MIDI \(NotAllowedError\)\..* Then press look again\.$/.test(h.$("backSay").textContent) &&
+      D.recordPending(D.loadRecord(storage, FW)), h.$("backSay").textContent);
+  } catch (e) { check("USB's follow and look run", false, e && e.stack ? e.stack : String(e)); }
+
+  // Over USB, the unit gone: the page's watch (watchForUnit) and connect's quiet try, lifted with the port functions,
+  // midiAccess, guarded and the frames of door.mjs's MidiFrame, on a clock that jumps to each timer. A made-up document
+  // gives each frame a navigator whose access shows the OP-1's ports while unit.ports is on, each access with ports of
+  // its own as the browser gives them; a made-up client answers connect as each case says.
+  try {
+    const NOTHING = "The port is there but nothing answers. Switch your OP-1 off and on, then hit connect again.";
+    const GONE = "Your OP-1 went away. The page connects again by itself when it's back.";
+    const watchText = [
+      line("  let goneInTalk = false;"), line("  const midiFrame = new D.MidiFrame(document);"),
+      part("  function closeQuietly(port) {"), part("  function releasePorts() {"), part("  function takePorts() {"),
+      line("  function dropAccess() {"), line("  function forgetUnit() {"), part("  function onStateChange(e) {"), part("  function unitWentAway() {"),
+      part("  async function midiAccess() {"),
+      line("  const WATCH_EVERY_MS = 2000, WATCH_LIMIT_MS = 600000, WATCH_MISSES = 3;"), line("  const NOTHING_ANSWERS = "), line("  let watch = null;"),
+      part("  function watchForUnit() {"), line("  function endWatch() {"), part("  function op1Connected(a) {"),
+      part("  async function connectNow(opts = {}) {"), part("  async function guarded(fn) {"),
+    ];
+    check("the watch, connect and what they reach are found in the page", watchText.every((s) => s.length > 0) && line("  const NOTHING_ANSWERS = ").includes(JSON.stringify(NOTHING)),
+      watchText.map((s, i) => (s.length ? "" : i)).join(" "));
+    function usbPage({ ports = false, answers = [] } = {}) {
+      const fc = fastClock();
+      const unit = { ports, asks: [], frames: [] };
+      const port = (id) => ({ id, name: "OP-1 field", state: "connected", connection: "closed", onmidimessage: null, close() { this.connection = "closed"; return Promise.resolve(); } });
+      const accessNow = () => {
+        const a = { inputs: new Map(), outputs: new Map(), onstatechange: null };
+        if (unit.ports) { a.inputs.set("in", port("in")); a.outputs.set("out", port("out")); }
+        return a;
+      };
+      const doc = {
+        body: {
+          dataset: { moment: "connect" }, children: [],
+          appendChild(f) {
+            this.children.push(f);
+            f.parentNode = this;
+            f.contentWindow = { navigator: { requestMIDIAccess: () => { unit.asks.push(fc.now()); return Promise.resolve(accessNow()); } } };
+            return f;
+          },
+        },
+        createElement(tag) {
+          const f = { tag, hidden: false, tabIndex: 0, parentNode: null, contentWindow: null, setAttribute() {},
+            remove() { const p = this.parentNode; if (p) { p.children.splice(p.children.indexOf(this), 1); this.parentNode = null; this.contentWindow = null; } } };
+          unit.frames.push(f);
+          return f;
+        },
+      };
+      class Frame extends D.MidiFrame { constructor(d) { super(d, fc); } }   // the page's frames, their time limit on this clock
+      const els = new Map();
+      const $ = (id) => {
+        if (!els.has(id)) {
+          const e = { id, textContent: "", disabled: false, hidden: false };
+          e.classList = { add(c) { if (c === "hidden") e.hidden = true; }, remove(c) { if (c === "hidden") e.hidden = false; }, toggle(c, on) { if (c === "hidden") e.hidden = !!on; } };
+          els.set(id, e);
+        }
+        return els.get(id);
+      };
+      const client = {
+        hello: null, protocol: 3, connects: 0, answers: [...answers],
+        resume() {},
+        async connect() {
+          this.connects++;
+          await ticks(2);
+          const kind = this.answers.length ? this.answers.shift() : "no unit";
+          return kind === "door" ? { kind, hello: { osId: 0x1AEB34D1, protocol: 3, baseVersion: 43, release: 1, startFound: 0 }, status: D.STATUS.done } : { kind };
+        },
+      };
+      const env = {
+        D: { ...D, MidiFrame: Frame }, document: doc, window: {}, FW, client, ble: null, BLE_WORDS: {},
+        access: null, input: null, output: null, running: false, leaving: false, stopFlag: false, unit: null, rowsNow: null, choices: null, resolved: null,
+        queue: { abort() {}, clear() {}, push() {} },
+        setTimeout: (fn, ms) => fc.setTimer(fn, ms), clearTimeout: (h) => fc.clearTimer(h), performance: { now: () => fc.now() },
+        $, said: [], moments: [], reads: 0,
+        say: (t) => env.said.push(t),
+        setMoment: (m) => { doc.body.dataset.moment = m; env.moments.push(m); },
+        render() {}, refreshButtons() {}, showStart() {}, momentFor: () => "ours", wordsOf: (e) => (e && e.message) || String(e),
+        readUnit: async () => { env.reads++; env.unit = {}; env.rowsNow = {}; },
+      };
+      // eslint-disable-next-line no-new-func
+      const glue = new Function("env", "with (env) {\n" + watchText.join("\n") +
+        "\n return { watchForUnit, endWatch, connectNow, guarded, midiAccess, takePorts, watching: () => watch !== null }; }")(env);
+      return { env, glue, fc, unit, doc, client, $ };
+    }
+    const settle = () => new Promise((r) => setTimeout(r, 20));
+    const removed = (p) => p.unit.frames.every((f) => f.parentNode === null) && p.doc.body.children.length === 0;
+
+    // no OP-1 ports: a fresh frame each look, dropped at once, and a look every 2 s; nothing connects
+    const a = usbPage();
+    a.glue.watchForUnit();
+    await until(() => a.unit.asks.length >= 3, 3000);
+    a.glue.endWatch();
+    await settle();
+    check("watching with no OP-1 ports: each look asks in a fresh frame and drops it, then looks again 2 s later; nothing connects",
+      a.unit.asks.slice(0, 3).join(",") === "2000,4000,6000" && a.unit.frames.length === a.unit.asks.length && new Set(a.unit.frames).size === a.unit.frames.length &&
+      removed(a) && a.client.connects === 0 && a.env.access === null && a.fc.timers.size === 0, JSON.stringify(a.unit.asks));
+
+    // ports back with a unit that answers: one quiet connect, the unit read, the watch ended
+    const b = usbPage({ ports: true, answers: ["door"] });
+    b.glue.watchForUnit();
+    await until(() => !b.glue.watching(), 3000);
+    await settle();
+    check("ports back and a unit that answers: connected once, quietly, the unit read; the watch's frame dropped, the talk's frame dropped at its end, the watch ended, no timer left",
+      !b.glue.watching() && b.client.connects === 1 && b.env.reads === 1 && b.env.said.some((t) => /^the door answered/.test(t)) && b.unit.frames.length === 2 &&
+      b.unit.frames[0].parentNode === null && b.unit.frames[1].parentNode === null && b.env.access === null && b.env.input === null && b.env.output === null && b.fc.timers.size === 0 &&
+      b.env.moments.length === 0, JSON.stringify({ c: b.client.connects, r: b.env.reads, f: b.unit.frames.length, m: b.env.moments }));
+
+    // ports back with a first "no door": a miss, quietly; then the unit answers
+    const c = usbPage({ ports: true, answers: ["no door", "door"] });
+    c.$("connectSay").textContent = GONE;
+    c.glue.watchForUnit();
+    await until(() => !c.glue.watching(), 3000);
+    await settle();
+    check("ports back and a first \"no door\": let go of quietly (no word, no moment, the access and its frame dropped) and looked at again, then connected",
+      c.client.connects === 2 && c.env.reads === 1 && !c.env.moments.includes("found") && c.$("connectSay").textContent === GONE && !c.env.said.some((t) => /no door of open-field/.test(t)) &&
+      c.unit.frames.length === 4 && c.unit.frames[1].parentNode === null && c.unit.frames[3].parentNode === null && c.env.access === null && c.fc.timers.size === 0,
+      JSON.stringify({ c: c.client.connects, m: c.env.moments, s: c.env.said, f: c.unit.frames.length }));
+    const c2 = usbPage({ ports: true, answers: ["no door", "no door"] });
+    c2.glue.watchForUnit();
+    await until(() => !c2.glue.watching(), 3000);
+    await settle();
+    check("a second \"no door\" in a row: said as connect says it (the moment found), and the watch ends",
+      c2.client.connects === 2 && c2.env.moments.join(",") === "found" && c2.env.said.includes("an OP-1 answered, and no door of open-field") && c2.fc.timers.size === 0,
+      JSON.stringify({ c: c2.client.connects, m: c2.env.moments }));
+    const c3 = usbPage({ ports: true, answers: ["no door", "no unit", "no door", "no unit", "no unit"] });
+    c3.glue.watchForUnit();
+    await until(() => !c3.glue.watching(), 4000);
+    await settle();
+    check("a \"no door\" is no miss, and one between misses starts its count again: the third miss, at the fifth try, ends the watch with nothing answers, never found",
+      c3.client.connects === 5 && !c3.env.moments.includes("found") && c3.env.moments.join(",") === "connect" && c3.$("connectSay").textContent === NOTHING && removed(c3),
+      JSON.stringify({ c: c3.client.connects, m: c3.env.moments }));
+
+    // three quiet misses: nothing said before the third, then connect's words for nothing answering
+    const d = usbPage({ ports: true, answers: ["no unit", "no unit", "no unit", "door"] });
+    d.$("connectSay").textContent = GONE;
+    let saidBefore = null;
+    const connectD = d.client.connect;
+    d.client.connect = async function () { if (this.connects === 2) saidBefore = d.$("connectSay").textContent + "|" + d.env.moments.join(","); return connectD.call(this); };
+    d.glue.watchForUnit();
+    await until(() => !d.glue.watching(), 3000);
+    await settle();
+    check("three quiet misses: nothing said nor shown before the third, then the nothing answers words and the moment connect; the access and every frame dropped, the watch ended",
+      d.client.connects === 3 && saidBefore === GONE + "|" && d.$("connectSay").textContent === NOTHING && d.env.moments.join(",") === "connect" && d.env.access === null &&
+      removed(d) && d.fc.timers.size === 0 && d.env.reads === 0, JSON.stringify({ c: d.client.connects, before: saidBefore, m: d.env.moments }));
+
+    // a talk under way: the watch neither asks nor connects until it ends
+    const e = usbPage({ ports: true, answers: ["door"] });
+    e.env.running = true;
+    e.glue.watchForUnit();
+    await until(() => e.fc.now() >= 10000, 3000);
+    const during = { asks: e.unit.asks.length, frames: e.unit.frames.length, connects: e.client.connects, at: e.fc.now() };
+    e.env.running = false;
+    await until(() => !e.glue.watching(), 3000);
+    await settle();
+    check("the watch never looks while a talk runs (10 s of it: no frame, no ask, no connect); once the talk ends it looks and connects",
+      during.asks === 0 && during.frames === 0 && during.connects === 0 && during.at >= 10000 && e.client.connects === 1 && e.env.reads === 1, JSON.stringify(during));
+
+    // the unit gone during a talk: nothing more while it runs; at the talk's end what idle does
+    const g = usbPage({ ports: true });
+    g.doc.body.dataset.moment = "ours";
+    let inTalk = null;
+    await g.glue.guarded(async () => {
+      await g.glue.midiAccess();
+      g.glue.takePorts();
+      const inp = g.env.input;
+      inp.state = "disconnected";
+      g.env.access.onstatechange({ port: inp });
+      inTalk = { access: g.env.access !== null, input: g.env.input, moments: g.env.moments.length, watching: g.glue.watching() };
+    });
+    check("the unit gone during a talk: its ports closed at once, the rest waits for the talk's end",
+      inTalk && inTalk.access && inTalk.input === null && inTalk.moments === 0 && !inTalk.watching, JSON.stringify(inTalk));
+    check("at the talk's end: the access and its frame dropped, connect shown with the page's words, the unit forgotten, the watch started",
+      g.env.access === null && removed(g) && g.env.moments.join(",") === "connect" && g.$("connectSay").textContent === GONE && g.glue.watching() && g.client.hello === null && g.env.unit === null);
+    g.glue.endWatch();
+    const g2 = usbPage({ ports: true });
+    g2.doc.body.dataset.moment = "back";
+    await g2.glue.guarded(async () => {
+      await g2.glue.midiAccess();
+      g2.glue.takePorts();
+      g2.env.output.state = "disconnected";
+      g2.env.access.onstatechange({ port: g2.env.output });
+    });
+    check("gone during a talk while the check after a restart is open: the access and its frame dropped, the moment kept, no watch",
+      g2.env.access === null && removed(g2) && g2.env.moments.length === 0 && !g2.glue.watching());
+    const g3 = usbPage({ ports: true });
+    g3.doc.body.dataset.moment = "ours";
+    await g3.glue.guarded(async () => {
+      await g3.glue.midiAccess();
+      g3.glue.takePorts();
+      g3.env.leaving = true;                           // the answer that says the unit restarts came: the page follows it
+      g3.env.input.state = "disconnected";
+      g3.env.access.onstatechange({ port: g3.env.input });
+    });
+    check("gone during a talk the page let go in (a restart followed): left to the follow, nothing done at the talk's end",
+      g3.env.moments.length === 0 && !g3.glue.watching() && g3.$("connectSay").textContent === "");
+
+    // a press of connect: a fresh frame each time
+    const k = usbPage({ ports: true, answers: ["door", "door"] });
+    await k.glue.guarded(() => k.glue.connectNow());
+    const firstFrame = k.unit.frames[0];
+    await k.glue.guarded(() => k.glue.connectNow());
+    check("a press of connect asks in a fresh frame each time, and the talk drops its frame and access at its end: nothing held between talks",
+      k.client.connects === 2 && k.unit.frames.length === 2 && firstFrame.parentNode === null && k.unit.frames[1].parentNode === null && k.env.access === null && k.doc.body.children.length === 0 && k.unit.asks.length === 2 && k.env.reads === 2);
+  } catch (e) { check("USB's watch and quiet connect run", false, e && e.stack ? e.stack : String(e)); }
 }
 
 const ms = Date.now() - t0;

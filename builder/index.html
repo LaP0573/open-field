@@ -796,6 +796,7 @@
 
 <script type="module">
   import { Session } from "./ferret.mjs";
+  import { MidiFrame } from "./door.mjs";
   import { buildImage, ours } from "./patch.mjs";
   import { NAMES, prepare, readHelper, checkFolder, sha256 } from "./install.mjs";
   import { LISTING_FILE, readListing, resolveFollowed } from "./catalog.mjs";
@@ -1040,15 +1041,19 @@
   }
   // The page holds the bootloader's MIDI ports only while it asks it something, and gives every port of the OP-1 back
   // before it does: a port left open while the unit goes away (switched off, or into another mode) kept the browser
-  // from finding it again, and a reload then froze the browser (the owner's fault of 2026-11-20).
+  // from finding it again, and a reload then froze the browser (the owner's fault of 2026-11-20). Its MIDI access lives
+  // in a frame of its own (door.mjs's MidiFrame), dropped with the session: a session of the page's own could outlive a
+  // later pack change's restart, and on Windows such a session goes stale across it.
+  const bootFrame = new MidiFrame(document);
   function bootSession() {
-    return new Session((o) => navigator.requestMIDIAccess(o), () => log("your OP-1 went away from USB MIDI", "warn"), 2500, {
+    return new Session((o) => bootFrame.access(o), () => log("your OP-1 went away from USB MIDI", "warn"), 2500, {
       onProgress: (m) => log(m),
       onPorts: ({ inputs, outputs }) => log("MIDI ports: " + [...inputs, ...outputs].map((p) => '"' + p.name + '"').join(", ")),
     });
   }
   function letGoOfBootloader() {
     if (session) { try { session.close(); } catch { /* never opened */ } session = null; }
+    bootFrame.drop();
   }
   function letGoOfEveryPort() {
     if (window.openFieldLetGoOfMidi) window.openFieldLetGoOfMidi();   // the packs section's MIDI access and ports, first
@@ -1442,15 +1447,21 @@
 <script type="module">
   // The live list of packs: the door in base.pack answers this page over USB MIDI while the OP-1 plays as usual.
   // door.mjs talks to it, packs-live.mjs holds what is on the unit against the listing and turns the ticks into a plan.
-  // Only a MIDI port named OP-1 is ever opened, and only while the page talks to the unit: connect, a change, the check
-  // after a restart. Between them the ports are closed. When the unit goes away while the page is idle, the page drops
-  // its MIDI access too, and it gives everything back before step 1's find my OP-1 talks to the bootloader: a port
+  // Only a MIDI port named OP-1 is ever opened, and the page holds MIDI at all only while it talks to the unit: connect,
+  // a change, the check after a restart. At each talk's end the ports are closed and the access dropped with its frame,
+  // so the page holds nothing between talks: on Windows the browser says nothing when the unit restarts (its ports stay
+  // "connected", no event comes) and any session alive through it is stale afterwards, a fresh one asked meanwhile too
+  // (measured on the unit, 2026-12-04). The page gives everything back before step 1's find my OP-1 talks to the bootloader: a port
   // held while the unit restarted into its bootloader kept find my OP-1 from getting an answer, and a reload then froze
-  // the browser (the owner's fault of 2026-11-20). On the answer that says the unit restarts, the page gives the port
-  // back, drops its MIDI access and leaves for after.html, which holds no MIDI; back here, it finds the unit again
-  // and holds every file to the record it kept in the browser's storage (one record a firmware). The same door answers
-  // over Bluetooth MIDI too (ble.mjs, the Bluetooth part below), one way at a time; over Bluetooth the page stays
-  // through a restart and connects to the same unit again.
+  // the browser (the owner's fault of 2026-11-20). The page's MIDI access lives in a hidden frame of its own (door.mjs's
+  // MidiFrame), and dropping the access removes the frame: on Windows, Chrome kept a stale OP-1 when a page's MIDI
+  // session lived across the unit's restart, and only ending that session (leaving for after.html did, until now) let
+  // the unit be reached again; a frame removed ends it while the page stays. On the answer that says the unit restarts,
+  // the page gives the port back, drops its access and its frame, and follows the restart here (followRestart): once
+  // the unit is down it looks again, a fresh frame for each try, and holds every file to the record it kept in the
+  // browser's storage (one record a firmware). Gone during a talk, the unit is watched for (watchForUnit) and connected
+  // again when it's back. The same door answers over Bluetooth MIDI too (ble.mjs, the Bluetooth part below), one way
+  // at a time; over Bluetooth too the page follows a restart and connects to the same unit again.
   import * as D from "./door.mjs";
   import * as B from "./ble.mjs";
   import * as P from "./packs-live.mjs";
@@ -1462,6 +1473,7 @@
   const $ = (id) => document.getElementById(id);
   const FW = window.openFieldFirmware;               // the firmware this page is for, from the install's own script
   const say = (msg, cls) => (window.openFieldLog ? window.openFieldLog(msg, cls) : null);
+  // leaving: the page has let go on the answer that says the unit restarts, until it looks for the unit again (backCheck)
   let access = null, input = null, output = null, stopFlag = false, leaving = false, running = false, cancelAsked = false;
   let ble = null, bleFollow = false;     // the Bluetooth io in use (null: the page talks over USB); a restart over Bluetooth followed
   let files = null, listing = null, known = new Map(), base = null;
@@ -1529,6 +1541,8 @@
   // the client of the way in use: USB's, or over Bluetooth one of its own for each connection (bleConnect)
   const usbClient = new D.DoorClient(io, { onFault: (f) => say("door: " + f.text) });
   let client = usbClient;
+  // the frame the page's MIDI access lives in (door.mjs's MidiFrame says why): dropping the access removes the frame
+  const midiFrame = new D.MidiFrame(document);
 
   function closeQuietly(port) {
     try { const p = port.close(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* already closed */ }
@@ -1551,33 +1565,43 @@
     if (output !== outs[0]) { if (output) closeQuietly(output); output = outs[0]; }
     return true;
   }
-  // The page's MIDI access dropped: no port, no listener. The next connect asks the browser again (no prompt then).
-  function dropAccess() { if (access) { access.onstatechange = null; access = null; } }
+  // The page's MIDI access dropped and its frame removed, which ends the browser's MIDI session: no port, no listener.
+  // The next connect asks the browser again in a fresh frame (no prompt then).
+  function dropAccess() { if (access) { access.onstatechange = null; access = null; } midiFrame.drop(); }
   function forgetUnit() { client.hello = null; unit = null; rowsNow = null; choices = null; resolved = null; }
-  // A port of the OP-1 went away. Its ports are closed at once. While the page is idle it keeps nothing of the unit
-  // after that, and says so unless the install steps are open. During a change or the check after a restart the access
-  // stays: the page looks for the unit to come back through it.
+  // A port of the OP-1 went away (the access is held only during a talk, so this comes during one; Windows may never say
+  // it). Its ports are closed at once. It is noted (goneInTalk), and at the talk's end (guarded) the page keeps nothing
+  // of the unit, says so unless the install steps are open, and watches for the unit to come back (unitWentAway).
+  // During a restart the page follows (leaving) it follows the unit itself.
+  let goneInTalk = false;
   function onStateChange(e) {
     const p = e && e.port;
     if (!p || p.state !== "disconnected") return;
     const ours = (input && p.id === input.id) || (output && p.id === output.id);
     if (ours) releasePorts();
+    if (running && !leaving && (ours || D.isOp1PortName(p.name))) goneInTalk = true;
     if (running || leaving || !(ours || D.isOp1PortName(p.name))) return;
+    unitWentAway();
+  }
+  function unitWentAway() {
     dropAccess();
     if (!["install", "back"].includes(document.body.dataset.moment)) {
       forgetUnit();
       setMoment("connect");
       render();
-      $("connectSay").textContent = "Your OP-1 went away. Hit connect when it's back.";
+      $("connectSay").textContent = "Your OP-1 went away. The page connects again by itself when it's back.";
+      watchForUnit();
     }
   }
-  window.addEventListener("pagehide", () => { stopFlag = true; endBle(); releasePorts(); dropAccess(); });
+  window.addEventListener("pagehide", () => { stopFlag = true; endWatch(); endFollow(); endBle(); releasePorts(); dropAccess(); });
   // Step 1's find my OP-1 (the install's script) calls this before it talks to the bootloader, and so does the
-  // install's own start: the packs section gives back every port and its access, whatever it was doing, and forgets
-  // the unit, which is about to restart into its bootloader. A Bluetooth connection is closed too.
+  // install's own start: the packs section gives back every port and its access, whatever it was doing (a restart it
+  // follows included), and forgets the unit, which is about to restart into its bootloader. A Bluetooth connection is
+  // closed too.
   window.openFieldLetGoOfMidi = () => {
-    if (leaving) return;
     stopFlag = true;
+    endWatch();
+    endFollow();
     endBle();
     releasePorts();
     dropAccess();
@@ -1585,35 +1609,133 @@
     render();
   };
 
+  // The page's MIDI access, asked through its frame (door.mjs's MidiFrame), never through the page's own navigator.
   async function midiAccess() {
     if (access) return access;
-    if (!navigator.requestMIDIAccess) throw new Error("This browser has no MIDI. " + (window.openFieldBrowserHint || "Use Chrome or Edge on a computer."));
-    try { access = await navigator.requestMIDIAccess({ sysex: true }); }
-    catch (e) { throw new Error("The browser didn't give the page MIDI (" + (e && e.name ? e.name : e) + "). Allow it in the browser's prompt or its site settings and try again."); }
+    let a;
+    try { a = await midiFrame.access({ sysex: true }); }
+    catch (e) {
+      if (e && e.message === D.NO_MIDI) throw new Error(D.NO_MIDI + " " + (window.openFieldBrowserHint || "Use Chrome or Edge on a computer."));
+      if (e && e.name === "AbortError") throw e;       // the frame dropped while it asked: its access is never used
+      throw new Error("The browser didn't give the page MIDI (" + (e && e.name ? e.name : e) + "). Allow it in the browser's prompt or its site settings and try again.", { cause: e });
+    }
+    access = a;
     access.onstatechange = onStateChange;
     return access;
   }
+  // the browser said no to MIDI (its prompt or its site settings): asking again won't change that
+  function refusedMidi(e) { const n = e && e.cause ? e.cause.name : ""; return n === "NotAllowedError" || n === "SecurityError"; }
 
-  // On the answer that says the unit restarts (the ports are closed already): the record kept, the access dropped,
-  // and this page replaced by after.html in the same tab, all before the unit goes away.
+  // On the answer that says the unit restarts (the ports are closed already): the record kept, the access and its
+  // frame dropped before the unit goes away, then the restart followed on this page (followRestart).
   function letGo(why) {
     if (leaving) return;
     leaving = true; stopFlag = true;
-    D.letGoOfMidi({
-      keepRecord: (w) => keepRecord(w),
-      releasePorts: () => releasePorts(),
-      dropAccess: () => { if (access) { access.onstatechange = null; access = null; } },
-      navigate: (url) => location.replace("./" + url),
-    }, why);
+    endWatch();
+    D.letGoOfMidi({ keepRecord, releasePorts, dropAccess, follow: (w) => followRestart(w) }, why);
   }
   // the record of the change, marked as waiting for the unit's restart (or for it to be switched off and on)
   function keepRecord(w) { const rec = D.loadRecord(store(), FW); if (rec) { rec.phase = w === "power" ? "not finished" : "restarting"; D.saveRecord(store(), FW, rec); } }
+
+  // The restart followed here, where the page used to leave for after.html: the "restarting" state shown, then, once
+  // the talk under way has ended and the unit is down, backCheck looks for it with a fresh frame for each try.
+  const USB_DOWN_MS = 4000;              // the unit goes down about 1.5 s after its answer: a look before this could find it still up
+  const USB_BACK_SLOW_MS = 40000;        // the look's "quit the browser" words not before this: a unit with many packs takes a while to start
+  // the restarting words while the page follows a restart (followRestart); the looking words for look again, or a page
+  // opened with a change not checked yet
+  const USB_WORDS = Object.freeze({
+    restarting: "Your OP-1 is restarting. The page connects again by itself once it's back, then checks every file it sent.",
+    restartingNoRecord: "Your OP-1 is restarting. The page connects again by itself once it's back.",
+    looking: "The page is looking for your OP-1. It connects by itself once it's back, then checks every file it sent.",
+    lookingNoRecord: "The page is looking for your OP-1. It connects by itself once it's back.",
+  });
+  let followTimer = null, followTurn = 0;
+  function followRestart(why) {
+    const turn = ++followTurn, at = performance.now();
+    setMoment("back", true);
+    $("backSay").textContent = "";
+    card("restarting", "", "", 1, 1);
+    if (why === "power") {
+      // switched off and on by hand: the page waits for look again. A look now would hold the unit while it is being
+      // switched off, and find it still asking to be switched off and on.
+      $("backWords").textContent = BLE_WORDS.power;
+      refreshButtons();
+      return;
+    }
+    $("backWords").textContent = D.recordPending(D.loadRecord(store(), FW)) ? USB_WORDS.restarting : USB_WORDS.restartingNoRecord;
+    refreshButtons();
+    // the look, once no talk runs: a talk still running when the timer comes is waited out again, the look never skipped
+    const look = () => {
+      if (turn !== followTurn) return;
+      if (running) { whenIdle().then(look); return; }
+      const rec = D.loadRecord(store(), FW);
+      backCheck(D.recordPending(rec) ? rec : null, { following: true });
+    };
+    whenIdle().then(() => {
+      if (turn !== followTurn) return;
+      followTimer = setTimeout(() => { followTimer = null; look(); }, Math.max(0, USB_DOWN_MS - (performance.now() - at)));
+    });
+  }
+  // A follow not looking yet ended (look again, disconnect, find my OP-1, the page's end): the page holds on again.
+  function endFollow() { followTurn++; if (followTimer) { clearTimeout(followTimer); followTimer = null; } leaving = false; refreshButtons(); }
+
+  // Gone while the page was idle: every WATCH_EVERY_MS, for WATCH_LIMIT_MS at most, a fresh frame asks for MIDI, reads
+  // the names and states of its ports (none opened, none listened to) and is dropped at once, so nothing of the page
+  // holds the unit between looks. An OP-1 input and output both connected: connect runs, quietly (connectNow's quiet:
+  // ports with no answer yet, the unit still starting, are looked at again), and once it reaches the unit the watch ends. One watch
+  // at a time; connect, connect over Bluetooth, a change, find my OP-1, the install steps and the page's end end it,
+  // and it never looks while a talk runs.
+  // Ports back but no answer (connectNow's quiet miss: the unit still starting) are looked at again, WATCH_MISSES times
+  // at most; then the page says nothing answers, as connect would. A "no door" (an OP-1 that answers, its base not
+  // started yet) is let go of and looked at again too, but it is no miss: only a second one in a row is said, as
+  // connect says it (the moment found), and the watch ends.
+  const WATCH_EVERY_MS = 2000, WATCH_LIMIT_MS = 600000, WATCH_MISSES = 3;
+  const NOTHING_ANSWERS = "The port is there but nothing answers. Switch your OP-1 off and on, then hit connect again.";
+  let watch = null;                      // { timer, frame, until, misses, noDoor } while the page watches
+  function watchForUnit() {
+    endWatch();
+    const w = { timer: null, frame: null, until: performance.now() + WATCH_LIMIT_MS, misses: 0, noDoor: 0 };
+    watch = w;
+    const look = async () => {
+      w.timer = null;
+      if (watch !== w) return;
+      if (performance.now() >= w.until) { watch = null; $("connectSay").textContent = "Your OP-1 went away. Hit connect when it's back."; return; }
+      if (!running) {
+        let back = false;
+        w.frame = new D.MidiFrame(document);
+        try { back = op1Connected(await w.frame.access({ sysex: true })); } catch (e) { /* no MIDI this time: the next look asks again */ }
+        if (w.frame) w.frame.drop();
+        w.frame = null;
+        if (watch !== w) return;
+        if (back) {
+          let ran = false, got;
+          await guarded(async () => { ran = true; got = await connectNow({ quiet: true, noDoorBefore: w.noDoor > 0 }); });
+          if (watch !== w) return;
+          if (ran) {
+            w.noDoor = got === "no door" ? w.noDoor + 1 : 0;
+            if (got !== "missed" && got !== "no door") { watch = null; return; }
+            if (got === "missed" && ++w.misses >= WATCH_MISSES) { watch = null; setMoment("connect"); $("connectSay").textContent = NOTHING_ANSWERS; return; }
+          }
+        }
+      }
+      w.timer = setTimeout(look, WATCH_EVERY_MS);
+    };
+    w.timer = setTimeout(look, WATCH_EVERY_MS);
+  }
+  function endWatch() { const w = watch; watch = null; if (w) { if (w.timer) clearTimeout(w.timer); if (w.frame) w.frame.drop(); w.frame = null; } }
+  // an OP-1 input and an OP-1 output both connected: the names and states read, no port opened or listened to
+  function op1Connected(a) {
+    let i = false, o = false;
+    a.inputs.forEach((p) => { if (D.isOp1PortName(p.name) && p.state === "connected") i = true; });
+    a.outputs.forEach((p) => { if (D.isOp1PortName(p.name) && p.state === "connected") o = true; });
+    return i && o;
+  }
 
   // ---------- Bluetooth: the second way to the door (ble.mjs) ----------
   // One way at a time: the page talks over USB or over Bluetooth. Over Bluetooth the connection stays up between talks
   // (it holds no USB port; find my OP-1 and the install steps close it as they give the USB ports back), and disconnect
   // closes it. The owner picks the unit once; the page never asks again for that unit. A restart is followed on this
-  // page, not on after.html: the record kept as over USB, the "restarting" state shown, then backCheck, which connects to
+  // page, as over USB: the record kept, the "restarting" state shown, then backCheck, which connects to
   // the same unit again (bleReachAgain) and holds every file to the record. A connection that ends while the page is idle
   // is said and connect is shown again; the page connects again by itself only after a restart.
 
@@ -1643,6 +1765,7 @@
   // refuses it for want of the owner's gesture), then one talk like the others.
   function connectBleClick() {
     if (running || ble || !B.bluetoothAvailable(navigator.bluetooth)) return;
+    endWatch();                          // a unit watched for on USB: this way is the owner's pick now
     const io = new B.BleDoorIo({ bluetooth: navigator.bluetooth, clock, onFault: (f) => say("bluetooth: " + f.text), onDrop: () => bleDropped(io), onLetGo: (why) => bleLetGo(io, why) });
     const opening = io.open();
     opening.catch(() => {});             // what came of the pick is read in bleConnect
@@ -1837,12 +1960,23 @@
     }
   }
 
-  async function connectNow() {
+  // opts.quiet: the watch's try (watchForUnit). Ports not there, no MIDI this time, or ports back but no answer yet (the
+  // unit still starting) is a miss: the ports and the access with its frame dropped, nothing said, "missed" returned.
+  // A first "no door" is let go of the same way, "no door" returned, as reachDoorAgain counts it (the base may not have
+  // started yet); with opts.noDoorBefore (the watch's last try was one too) it is said as connect says it.
+  // Not quiet (a press of connect over USB): the page asks in a fresh frame, whatever access it held before.
+  async function connectNow(opts = {}) {
+    const quiet = !!opts.quiet;
     if (ble) {
       // over Bluetooth (bleConnect): the connection is up already
       if (!ble.connected) { setMoment("connect"); $("connectSay").textContent = BLE_WORDS.gone; return; }
+    } else if (quiet) {
+      try { await midiAccess(); } catch (e) { dropAccess(); return "missed"; }
+      if (!takePorts()) { dropAccess(); return "missed"; }
     } else {
       $("connectSay").textContent = "Looking for your OP-1…";
+      releasePorts();
+      dropAccess();
       await midiAccess();
       if (!takePorts()) {
         setMoment("connect");
@@ -1860,7 +1994,9 @@
       $("connectSay").textContent = r.kind === "no door" ? BLE_WORDS.noDoor : BLE_WORDS.noUnit;
       return;
     }
-    if (r.kind === "no unit") { setMoment("connect"); $("connectSay").textContent = "The port is there but nothing answers. Switch your OP-1 off and on, then hit connect again."; return; }
+    if (r.kind === "no unit" && quiet) { releasePorts(); dropAccess(); return "missed"; }
+    if (r.kind === "no door" && quiet && !opts.noDoorBefore) { releasePorts(); dropAccess(); return "no door"; }
+    if (r.kind === "no unit") { setMoment("connect"); $("connectSay").textContent = NOTHING_ANSWERS; return; }
     if (r.kind === "no door") { setMoment("found"); say("an OP-1 answered, and no door of open-field"); return; }
     $("otherInstall").classList.add("hidden");
     if (r.kind === "restarting") { setMoment("back"); return; }
@@ -1894,6 +2030,7 @@
       await client.followApply({ onState: (s) => { $("asksSay").textContent = D.applyProgressWords(s); } });
       return;
     }
+    $("changeSay").textContent = "";                 // an earlier talk's error (the unit gone mid-send): the list read now is what's on it
     await readUnit();
     showStart(h);
     render();
@@ -1905,14 +2042,16 @@
     if (words) say(words);
   }
 
-  $("connect").addEventListener("click", () => guarded(connectNow));
-  $("tryAgain").addEventListener("click", () => guarded(connectNow));
-  $("disconnect").addEventListener("click", () => { stopFlag = true; endBle(); releasePorts(); dropAccess(); forgetUnit(); setMoment("connect"); render(); });
+  $("connect").addEventListener("click", () => { endWatch(); guarded(connectNow); });
+  $("tryAgain").addEventListener("click", () => { endWatch(); guarded(connectNow); });
+  $("disconnect").addEventListener("click", () => { stopFlag = true; endBle(); releasePorts(); dropAccess(); endWatch(); endFollow(); forgetUnit(); setMoment("connect"); render(); });
 
-  // One talk with the unit at a time; at its end, whatever came of it, the ports are closed again.
+  // One talk with the unit at a time; at its end, whatever came of it, the ports are closed and the access dropped with
+  // its frame (the next talk asks afresh), so no session of the page is alive if the unit restarts between talks. The unit
+  // gone during the talk (goneInTalk) and no restart followed: what the page does then (unitWentAway).
   async function guarded(fn) {
     if (running) return;
-    running = true; refreshButtons();
+    running = true; goneInTalk = false; refreshButtons();
     try { await fn(); }
     catch (e) {
       const words = wordsOf(e);
@@ -1920,7 +2059,14 @@
       for (const id of ["connectSay", "changeSay", "backSay"]) $(id).textContent = words;
       if (!leaving && document.body.dataset.moment !== "back") setMoment(unit && rowsNow ? momentFor() : "connect");
     }
-    finally { running = false; if (!leaving) releasePorts(); refreshButtons(); }
+    finally {
+      running = false;
+      const gone = goneInTalk && !leaving;
+      goneInTalk = false;
+      if (!leaving) { releasePorts(); dropAccess(); }
+      if (gone) unitWentAway();
+      refreshButtons();
+    }
   }
 
   // ---------- the rows, the ticks and the bar ----------
@@ -2637,13 +2783,14 @@
   // Offered only by a door of build 6 or later, which reads its log files out over MIDI. It is one talk with the unit
   // like the others (guarded): while another talk runs the link can't be pressed, and while it runs connect and the
   // change can't either. Its words say how far it is, then "saved" or why not. The files go into the .zip byte for
-  // byte as the unit has them.
+  // byte as the unit has them. While the page follows a restart (leaving) the link is hidden and a press refused: a
+  // talk then would ask for MIDI while the unit goes away.
 
   let logsWords = "", logsTimer = null;
   function logsLink() {
     const b = $("saveLogs");
-    b.classList.toggle("hidden", !client.canLogs());
-    b.disabled = running;
+    b.classList.toggle("hidden", !client.canLogs() || leaving);
+    b.disabled = running || leaving;
     b.textContent = logsWords || "save logs";
   }
   function logsSay(words, ms) {
@@ -2675,8 +2822,8 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
-  $("saveLogs").addEventListener("click", () => guarded(async () => {
-    if (!client.canLogs()) return;
+  $("saveLogs").addEventListener("click", () => { if (leaving) return; guarded(async () => {
+    if (leaving || !client.canLogs()) return;
     logsSay("saving logs…");
     try {
       if (ble) { if (!ble.connected) throw new D.DoorError("gone", "Your OP-1 isn't connected over Bluetooth any more."); }
@@ -2696,7 +2843,7 @@
       say("save logs: " + (e && e.message ? e.message : e), "warn");
       logsSay(logsStopWords(e), 8000);
     }
-  }));
+  }); });
 
   $("updateBase").addEventListener("click", () => { if (rowsNow && P.updateOffered(rowsNow.base)) choose(() => choices.updates.add(P.BASE)); });
   $("undoAll").addEventListener("click", () => { if (rowsNow) choose(() => { choices = P.initialChoices(rowsNow); picked = []; $("pickSay").textContent = ""; }); });
@@ -2734,8 +2881,10 @@
 
   $("send").addEventListener("click", () => guarded(async () => {
     if (!resolved || resolved.problems.length) return;
+    endWatch();
     const plan = resolved.plan;
     cancelAsked = false;
+    $("changeSay").textContent = "";                 // the last change's words: this one says its own
     // the ports, closed since connect, taken again for this change (over Bluetooth the connection stayed up)
     if (ble) { if (!ble.connected) throw new D.DoorError("gone", "Your OP-1 isn't connected over Bluetooth any more. Hit connect over Bluetooth."); }
     else {
@@ -2807,7 +2956,7 @@
       },
       wantsCancel: () => cancelAsked,
     });
-    if (out.stage === "applied") { card("restarting", "", "", 1, 1); return; }      // the page has let go: over USB it leaves for after.html, over Bluetooth it stays (bleLetGo)
+    if (out.stage === "applied") { card("restarting", "", "", 1, 1); return; }      // the page has let go and follows the restart here: followRestart over USB, bleLetGo over Bluetooth
     say("the change: " + out.words, out.stage === "ended" || out.stage === "refused by the unit" ? "warn" : "");
     card("nothing changed", "", "", 0, 0, "#A2A4A6");
     $("asksHead").textContent = "nothing changed";
@@ -2839,22 +2988,39 @@
     box.classList.remove("hidden");
   }
 
-  // Over Bluetooth (bleLetGo, bleConnect) the page stayed through the restart: the same unit connected again
-  // (bleBack) instead of the USB ports taken, and rec may be null (a restart with no change of this page's).
-  async function backCheck(rec) {
+  // The page stayed through the restart, and rec may be null (a restart with no change of this page's). Over USB
+  // (followRestart, look again, a page opened with a change not checked yet) each try asks for MIDI in a fresh frame
+  // when the page holds none, and a try that misses drops the access and its frame, so no MIDI session outlives a
+  // try that found no unit; a browser that refuses MIDI ends the look. Over Bluetooth (bleLetGo, bleConnect) the same
+  // unit is connected again (bleBack) instead. opts.following: the look comes from followRestart (its words say the
+  // unit restarts); otherwise the page says it is looking.
+  async function backCheck(rec, opts = {}) {
     const viaBle = ble;
     setMoment("back", true);
     $("backWords").textContent = rec && rec.phase === "not finished" ? "Your OP-1 couldn't finish and asked to be switched off and on. It finishes the change as it starts. The page is looking for it." :
-      viaBle ? (rec ? BLE_WORDS.waiting : BLE_WORDS.waitingNoRecord) : "The page is looking for it. Once its start screen has gone, the page checks every file it sent.";
+      viaBle ? (rec ? BLE_WORDS.waiting : BLE_WORDS.waitingNoRecord) :
+      opts.following ? (rec ? USB_WORDS.restarting : USB_WORDS.restartingNoRecord) : (rec ? USB_WORDS.looking : USB_WORDS.lookingNoRecord);
+    $("backSay").textContent = "";
     card("restarting", "", "", 1, 1);
-    if (!viaBle) {
-      try { await midiAccess(); }
-      catch (e) { $("backSay").textContent = e.message + " Then press look again."; return; }
-    }
     stopFlag = false; leaving = false;
     await guarded(async () => {
-      const r = viaBle ? await bleBack(viaBle, rec) :
-        await D.reachDoorAgain(client, { takePorts, setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h), onSlow: () => { $("backSay").textContent = D.QUIT_BROWSER_WORDS; } });
+      let r;
+      if (viaBle) r = await bleBack(viaBle, rec);
+      else {
+        const usb = {
+          takePorts: async () => {
+            if (!access) {
+              try { await midiAccess(); }
+              catch (e) { if (refusedMidi(e)) throw e; if (!usb.told) say("looking again: no MIDI this try (" + (e && e.name ? e.name : e) + ")"); usb.told = true; return false; }
+            }
+            return takePorts();
+          },
+          missed: () => { releasePorts(); dropAccess(); },
+          setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h), onSlow: () => { $("backSay").textContent = D.QUIT_BROWSER_WORDS; },
+        };
+        try { r = await D.reachDoorAgain(client, usb, { slowMs: USB_BACK_SLOW_MS }); }
+        catch (e) { if (!refusedMidi(e)) throw e; $("backSay").textContent = e.message + " Then press look again."; return; }
+      }
       if (r.kind === "restarting" || leaving) return;
       if ((r.kind === "door" || r.kind === "no door") && window.openFieldUnitConnected) window.openFieldUnitConnected();
       if (r.kind !== "door") {
@@ -2862,7 +3028,7 @@
         $("backSay").textContent = r.kind === "no door" ? "Your OP-1 answers, but open-field doesn't. The base didn't start. Look at its start screen." : r.kind === "stopped" ? "Stopped. Press look again." : D.QUIT_BROWSER_WORDS;
         return;
       }
-      if (!rec) { await connectNow(); return; }       // over Bluetooth, nothing of this page's to check: connect as usual
+      if (!rec) { await connectNow(); return; }       // nothing of this page's to check: connect as usual
       $("backSay").textContent = "Your OP-1 is back. Checking what's on it…";
       const c = await client.checkAfterRestart(rec, { onHash: (name) => { $("backSay").textContent = "Reading " + name + " on your OP-1…"; } });
       if (c.restarting || leaving) return;
@@ -2878,6 +3044,7 @@
       rec.checked = { at: new Date().toISOString(), allGood: c.verdict.allGood };
       D.saveRecord(store(), FW, rec);
       for (const s of rec.sent) if (s.id && Number.isInteger(s.version)) known.set(s.sha256, { id: s.id, version: s.version });
+      $("changeSay").textContent = "";                 // words from before the restart: the page stayed, so they would stay too
       await readUnit("backSay");                       // the screen in front says how far the reading is
       $("backSay").textContent = "";
       showStart(r.hello);
@@ -2893,7 +3060,7 @@
       }
     });
   }
-  $("lookAgain2").addEventListener("click", () => { const rec = D.loadRecord(store(), FW); if (rec && D.recordPending(rec)) backCheck(rec); else guarded(connectNow); });
+  $("lookAgain2").addEventListener("click", () => { endFollow(); const rec = D.loadRecord(store(), FW); if (rec && D.recordPending(rec)) backCheck(rec); else guarded(connectNow); });
   $("afterForget").addEventListener("click", () => { D.forgetRecord(store(), FW); $("afterBox").classList.add("hidden"); });
 
   // the search of the packs: the tiles follow it as it is typed; the × or Escape clears it
