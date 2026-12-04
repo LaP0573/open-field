@@ -49,7 +49,6 @@ export const MAX_TRIES = 3;                         // sends of one message when
 // door first answers, on a unit with many packs). Those three act the same twice, so they are asked again every 250 ms, at most this
 // many times.
 export const START_WAIT_TRIES = 40;
-export const AFTER_PAGE = "after.html";             // beside index.html: the page that holds no MIDI while the unit restarts
 export const RETURN_SLOW_MS = 20000;                // back on the page: no answer within this, and the page says to quit the browser and open it again
 export const RETURN_GIVE_UP_MS = 120000;            // the page stops looking for the unit after this (the owner can look again)
 export const RECORD_KEY = "open-field-change-";     // the record of a change in the browser's storage, followed by the firmware: one record a firmware
@@ -674,9 +673,9 @@ export class MessageQueue {
 // An io over Bluetooth also says how it travels: way "bluetooth", maxMessage (the longest message one of its packets
 // carries) and inFlight (the most messages it lets wait for their answers at once). An io without way is USB's.
 // release() closes the MIDI input and output; the client calls it at once on an answer that says the unit restarts.
-// letGo(why) then drops the page's MIDI access and leaves for after.html, which holds no MIDI (letGoOfMidi below), so
-// that the browser keeps nothing of the unit while it goes away and comes back. why is "restart", or "power" when the
-// unit asks to be switched off and on.
+// letGo(why) then drops the page's MIDI access, its frame with it (MidiFrame, letGoOfMidi below), so that the browser
+// keeps nothing of the unit while it goes away and comes back, and the page follows the restart. why is "restart", or
+// "power" when the unit asks to be switched off and on.
 
 const DEFAULT_LIMITS = Object.freeze({ maxMessage: MAX_BEFORE_HELLO, maxOther: MAX_BEFORE_HELLO, slice: 16384, listEntries: 8, packsMost: N1_LOADER.packsMost, packRoom: N1_LOADER.packRoom, window: 1 });
 
@@ -1868,27 +1867,93 @@ export function holdToRecord(record, list, hashes = [], placedHashes = []) {
   return { files, removed, placed, allGood: files.every((f) => f.verdict === "installed") && removed.every((r) => r.verdict === "removed") && placed.every((f) => f.verdict === "installed") };
 }
 
+// ---------- the page's MIDI in a frame of its own ----------
+// Why: on Windows, Chrome kept a stale OP-1 when a page's MIDI session lived across the unit's restart (the same port
+// ids "connected", nothing reached the unit until Chrome was quit), and closing that tab froze Chrome. Leaving the page
+// for after.html, which holds no MIDI, ended the session before the unit went away: five restarts out of five. A page
+// can't end its MIDI session by dropping a reference (garbage collection is lazy), but a frame's session belongs to the
+// frame's document: the page asks through a hidden same-origin frame (about:blank), and removing the frame ends the
+// session as leaving the page did, while the page stays.
+// doc is the page's document (no browser object is named here). One frame at a time: a second ask drops the first.
+// An ask has a time limit (options.timeoutMs, MIDI_ASK_MS by default, as ferret's Session gives its own ask): past it the
+// frame is dropped and the ask rejects (TimeoutError). clock = { setTimer(fn, ms), clearTimer(h) }, the page's timers by
+// default; the timer is cleared however the ask ends (an access, a refusal, a drop), so none outlives its ask.
+
+export const NO_MIDI = "This browser has no MIDI.";
+export const MIDI_ASK_MS = 15000;
+
+function abortError() { const e = new Error("the frame asking for MIDI was dropped"); e.name = "AbortError"; return e; }
+function timeoutError(ms) { const e = new Error("the browser gave no MIDI within " + ms + " ms"); e.name = "TimeoutError"; return e; }
+const PAGE_TIMERS = Object.freeze({ setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h) });
+
+export class MidiFrame {
+  constructor(doc, clock = PAGE_TIMERS) { this.doc = doc; this.clock = clock; this.frame = null; this.pending = null; }
+  get held() { return this.frame !== null; }
+  // a hidden frame made, put in the page's body and asked for MIDI through its own navigator. Dropped before its access
+  // comes: the ask rejects (AbortError) and that access, if it comes later, is never used. No access within the time
+  // limit: the frame dropped, the ask rejects (TimeoutError).
+  async access(options = { sysex: true }) {
+    this.drop();
+    const { timeoutMs = MIDI_ASK_MS, ...wanted } = options;
+    const frame = this.doc.createElement("iframe");
+    frame.hidden = true;
+    frame.setAttribute("aria-hidden", "true");
+    frame.tabIndex = -1;
+    frame.setAttribute("allow", "midi");
+    this.doc.body.appendChild(frame);
+    this.frame = frame;
+    const nav = frame.contentWindow ? frame.contentWindow.navigator : null;
+    if (!nav || typeof nav.requestMIDIAccess !== "function") { this.drop(); throw new Error(NO_MIDI); }
+    return new Promise((resolve, reject) => {
+      let timer = null;
+      const stopTimer = () => { if (timer !== null) { this.clock.clearTimer(timer); timer = null; } };
+      // the ask's one end: its timer cleared, the frame dropped when the ask failed, then the promise settled
+      const end = (dropFrame, settle, value) => {
+        if (this.pending !== ask) return;
+        this.pending = null;
+        stopTimer();
+        if (dropFrame && this.frame === frame) this.drop();
+        settle(value);
+      };
+      const ask = { reject: (e) => { stopTimer(); reject(e); } };
+      this.pending = ask;
+      timer = this.clock.setTimer(() => { timer = null; end(true, reject, timeoutError(timeoutMs)); }, timeoutMs);
+      let asked;
+      try { asked = nav.requestMIDIAccess(wanted); } catch (e) { asked = Promise.reject(e); }
+      Promise.resolve(asked).then((a) => end(false, resolve, a), (e) => end(true, reject, e));
+    });
+  }
+  // the frame removed, its MIDI session with it; an ask still pending rejects (AbortError) and its timer is cleared
+  drop() {
+    const frame = this.frame, ask = this.pending;
+    this.frame = null; this.pending = null;
+    if (frame) { try { frame.remove(); } catch (e) { /* already out of the page */ } }
+    if (ask) ask.reject(abortError());
+  }
+}
+
 // ---------- letting go of MIDI before the restart, and coming back ----------
 
-export function afterPageUrl(why) { return AFTER_PAGE + (why === "power" ? "?for=power" : ""); }
-
 // On the answer that says the unit restarts (the client has closed the ports already): the record kept, both ports
-// closed, the MIDI access dropped, and the page replaced by after.html in the same tab, all at once.
-// host = { keepRecord(why), releasePorts(), dropAccess(), navigate(url) }. Never a word asking the owner to close the tab.
+// closed, the MIDI access and its frame dropped, then the page follows the restart (host.follow), all at once.
+// host = { keepRecord(why), releasePorts(), dropAccess(), follow(why) }. Never a word asking the owner to close the tab.
 export function letGoOfMidi(host, why = "restart") {
   const done = [];
   for (const [step, fn] of [["record", () => host.keepRecord(why)], ["ports", () => host.releasePorts()], ["access", () => host.dropAccess()]]) {
     try { fn(); done.push(step); } catch (e) { done.push(step + " failed: " + (e && e.message ? e.message : e)); }
   }
-  host.navigate(afterPageUrl(why));
-  done.push("navigate");
+  host.follow(why);
+  done.push("follow");
   return done;
 }
 
 export const QUIT_BROWSER_WORDS = "Your OP-1 hasn't answered yet. If its start screen is long gone, quit the browser completely (every window), open it again and come back to this page. It remembers what to check.";
 
-// Back on the page: the OP-1 ports taken (env.takePorts), then hello until the door answers.
-// env = { takePorts() -> bool, setTimer(fn, ms), clearTimer(h), onSlow() }. After RETURN_SLOW_MS with no door, onSlow() once, and it goes on looking.
+// Back after the restart: the OP-1 ports taken (env.takePorts, which may ask for MIDI afresh), then hello until the door
+// answers. env = { takePorts() -> bool or Promise<bool>, missed(), setTimer(fn, ms), clearTimer(h), onSlow() }. After
+// each try that did not end the search (no ports, an error, no unit, a first "no door") missed() is called, so the page
+// can drop its access and frame and the next try asks afresh. After RETURN_SLOW_MS with no door, onSlow() once, and it
+// goes on looking.
 export async function reachDoorAgain(client, env, options = {}) {
   const io = client.io, t0 = io.now();
   const slowMs = options.slowMs ?? RETURN_SLOW_MS, giveUpMs = options.giveUpMs ?? RETURN_GIVE_UP_MS;
@@ -1898,7 +1963,7 @@ export async function reachDoorAgain(client, env, options = {}) {
   try {
     for (;;) {
       if (io.stopped()) return done({ kind: "stopped" });
-      if (env.takePorts()) {
+      if (await env.takePorts()) {
         tries++;
         client.resume();
         let r;
@@ -1907,6 +1972,7 @@ export async function reachDoorAgain(client, env, options = {}) {
         if (r.kind === "door" || r.kind === "restarting") return done(r);
         if (r.kind === "no door" && ++noDoor >= 2) return done(r);
       }
+      if (env.missed) env.missed();
       if (io.now() - t0 >= giveUpMs) return done({ kind: "no unit" });
       await io.sleep(1000);
     }
