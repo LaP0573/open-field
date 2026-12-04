@@ -17,7 +17,7 @@ typedef int (*FileSizeFn)(const char* path);
 
 **The threads.** *The main thread* runs the start-up. *The display thread* draws a frame some sixty times a second; the shared part calls our frame functions from it. *The key thread* hands key presses and knob turns to the mode that is shown. *The audio thread* makes the sound, a block of 64 samples at a time, and must never wait: no log line, no file, no memory asked for there. Where the last column says "ours", it names the threads our code calls the function on today; that it is safe on another thread has not been shown.
 
-There are 147 functions bound in the sources. 129 are described below, by subject. The other 18 are listed at the end with their type and the files that bind them: their words are still to be written.
+There are 148 functions bound in the sources. 129 are described below, by subject. The other 19 are listed at the end with their type and the files that bind them: their words are still to be written.
 
 ## The log
 
@@ -62,7 +62,7 @@ The firmware keeps its settings as JSON, and so does our code. A JSON value is a
 | `0x8c085ba8` | `void json_ctor(void* value, int kind)` | Makes a value of a kind in the caller's 12 bytes. Kind 0 makes a null, which becomes an array at its first `json_push`. | Not the audio thread. Ours: the main thread at the start, the display thread, the key thread. |
 | `0x8c0844e0` | `void json_dtor(void* value)` | Gives back what a value holds. Call it for every value made with `json_ctor`, and for none that is a reference. | As `json_ctor`. |
 | `0x8c0534d0` | `int json_read_file(const char* path, void* document)` | Reads a JSON file and parses it into a value the caller has made. Not 0 when the file was read and parsed. | As `json_ctor`. |
-| `0x8c053168` | `int json_write_file(void* path, void* document)` | Writes a value as a JSON file. The path is a text object of the firmware (`string_ctor` below), not a C text. The file is written under a spare name in the folder `tmp` and then renamed over the target. 0 comes back when that failed: look at the answer, and make the target's folder first. | As `json_ctor`. |
+| `0x8c053168` | `int json_write_file(const FwString* path, const void* document)` | Writes a value as a JSON file. The path is a text object of the firmware (`string_ctor` below), not a C text. The file is written under a spare name in the folder `tmp` and then renamed over the target. 0 comes back when that failed: look at the answer, and make the target's folder first. | As `json_ctor`. |
 | `0x8c084840` | `int json_int(const void* value)` | A number as an `int`. It takes all three kinds of number. For any other kind it gives back 0 and writes a line into the log. | As `json_ctor`. |
 | `0x8c084c22` | `u32 json_size(const void* value)` | How many elements an array has. Ask it of an array only. | As `json_ctor`. |
 | `0x8c084ee0` | `const void* json_at(const void* value, u32 index)` | An array's element by its number, from 0: a reference into the array. | As `json_ctor`. |
@@ -233,6 +233,7 @@ Each of these is called by the files named. The type is what our code hands over
 | `0x8c0b1e4c` | `void flag_synth(u32 slot)` | `build_b55_sounds.cpp` |
 | `0x8c0b1ef8` | `void consumer(void)` | `build_b55_sounds.cpp` |
 | `0x8c0b2530` | `void wake(void)` | `build_b55_sounds.cpp` |
+| `0x8d4ea984` | `void file_copy(const FwString* destination, const FwString* source)` | `build_b55_sounds.cpp` |
 | `0x8d4eb0c8` | `void post_drum(u32 slot, const FwString* path)` | `build_b55_sounds.cpp` |
 | `0x8d4eb200` | `void post_synth(u32 slot, const FwString* path)` | `build_b55_sounds.cpp` |
 | `0x8d4f5608` | `void drum_record_apply(u32 address)` | `build_b55_sounds.cpp` |

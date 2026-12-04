@@ -149,6 +149,7 @@
     "op1f_note_on_at",
     "op1f_note_at_1",
     "op1f_sound_load",
+    "op1f_sound_save",
     "op1f_sounds_1"
   ],
   "pictures": [

@@ -64,6 +64,17 @@ typedef u32 (*TypeAnswerFn)(u32 type);
 typedef void (*TwoFn)(u32 a, u32 b);
 typedef void (*AddressFn)(u32 address);
 typedef void (*DeltaFn)(int delta);
+typedef int (*JsonWriteFn)(const FwString* path, const void* document);
+typedef void (*JsonDestroyFn)(void* value);
+typedef int (*RenameFn)(const char* from, const char* to);
+typedef int (*RemoveFn)(const char* path);
+typedef int (*MakeFoldersFn)(const char* path);
+typedef void (*FileCopyFn)(const FwString* destination, const FwString* source);
+
+// Base 55, the save: the base's other units (module/build_r6d_cards.cpp, module/build_r6b_keeps.cpp).
+extern "C" u32 op1f_cards_calling() OP1F_NAMED("op1f_cards_calling");
+extern "C" int op1f_cards_slot(const Op1fCard* card) OP1F_NAMED("op1f_cards_slot");
+extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json) OP1F_NAMED("op1f_keeps_sound_document");
 
 #ifdef OP1F_HOST
 // The harness's: STOCK_LOG, STOCK_POST_SYNTH, STOCK_POST_DRUM, STOCK_STRING_CTOR, STOCK_FREE, STOCK_FILE_SIZE,
@@ -97,6 +108,19 @@ extern "C" void op1f_log(int level, const char* file, int line, const char* form
 #define STOCK_APPLY_END ((VoidFn)0x8d504134u)                  // B[0x11902dfc] = 0
 #define STOCK_VOICES_REST ((VoidFn)0x8f009260u)                // the six synth voices' envelopes to rest (the pick's)
 #define STOCK_SCREEN_OF_TYPE ((TypeAnswerFn)0x8fc274acu)       // a synth type's engine page (the screen picker's map)
+// The save (base 55).
+#define STOCK_JSON_WRITE ((JsonWriteFn)0x8c053168u)            // a document written to a file (the firmware's string of its path)
+#define STOCK_JSON_DESTROY ((JsonDestroyFn)0x8c0844e0u)
+#define STOCK_RENAME ((RenameFn)0x8c051f88u)                   // 1 when it was made
+#define STOCK_FILE_REMOVE ((RemoveFn)0x8fcbefb4u)
+#define STOCK_MAKE_FOLDERS ((MakeFoldersFn)0x8c05206cu)
+#define STOCK_FILE_COPY ((FileCopyFn)0x8d4ea984u)              // the jobs' copy (destination, source): opens the source first
+#define CYCLES_NOW() cycles_now()
+static inline u32 cycles_now() {
+    u32 c;
+    asm volatile("%0 = CYCLES;" : "=d"(c) : : "memory");
+    return c;
+}
 #define RD32(a) (*(volatile u32*)(a))
 #define RD8(a) (*(volatile u8*)(a))
 #define MASK_OFF(mask) asm volatile("cli %0;" : "=d"(mask) : : "memory")
@@ -121,7 +145,22 @@ static const u32 NO_SCREEN = 0x8fc274c8u;              // the map's case of a ty
 static const u32 KNOBS_MADE = 0x84ab3d98u;             // not 0 once the read's static vector is made (its first call makes it)
 static const u32 KNOBS = 0x849c14d0u;                  // the read's static vector, which it fills and hands back
 
+// The save: the firmware's busy byte of the list's jobs (a job runs), and the slots' recording bytes (set while a
+// slot's recording is not yet written to its file: synth slot s at +0xe+s, drum slot s at +6+s).
+static const u32 JOBS_BUSY = 0x08022ffcu;
+static const u32 RECORDING = 0x08023214u, RECORDING_DRUM = 6u, RECORDING_SYNTH = 0xeu;
+static const u32 JOB_SLOT = 4u;                         // the job's slot (the word its flag call is handed)
+static const u32 SECOND = 400000000u;                   // the processor's cycles in a second
+static const u32 LOST = 3u * SECOND;                    // a post its job never flagged (a job the worker stopped) no longer holds a save
+static const char SAVE_TEMPORARY_JSON[] = "tmp/op1f_sound.json";
+static const char SAVE_TEMPORARY_RAW[] = "tmp/op1f_sound.raw";
+
 enum { SYNTH = 0, DRUM = 1, SLOTS = 8, QUEUE = 16, PATH = 80, NAME_MOST = 34, LINES_SAID = 48, TYPES = 16 };
+
+// What the base knows of a slot's recording: the pack's file a job it posted copied it from, and that file's size.
+// Written by the background worker (the copy and flag places) and the display thread (the frame's look, the save),
+// each inside a mask.
+struct Known { u32 valid; const void* job; int size; char path[PATH]; };
 
 struct Request { u32 kind, slot; char path[PATH]; };
 
@@ -141,6 +180,10 @@ static struct {
     // slots of each (a bit a slot, synth and drum), the screen requests made.
     u32 batch_open, batch_posted, batch_applied, batch_screens;
     u32 batch_posted_slots[2], batch_applied_slots[2];
+    // The save: the key thread's posts a slot and the cycle count of the last; what is known of each recording.
+    volatile u32 posted[2][SLOTS], posted_at[2][SLOTS];
+    Known known[2][SLOTS];
+    u32 temporary_made, saves;
 } sounds;
 
 extern "C" const unsigned op1f_sounds_1 = 1;
@@ -256,6 +299,10 @@ static void post_queued() {
         if (r->kind == (u32)SYNTH && r->slot == RD32(LIVE_SYNTH)) STOCK_VOICES_REST();   // as the pick, after its post
         sounds.batch_posted = sounds.batch_posted + 1;
         sounds.batch_posted_slots[r->kind == (u32)DRUM ? DRUM : SYNTH] |= 1u << (r->slot & (u32)(SLOTS - 1));
+        u32 pk = r->kind == (u32)DRUM ? (u32)DRUM : (u32)SYNTH, ps = r->slot & (u32)(SLOTS - 1);
+        sounds.posted_at[pk][ps] = CYCLES_NOW();
+        BARRIER();
+        sounds.posted[pk][ps] = sounds.posted[pk][ps] + 1;           // the save reads it: a load between post and apply
         BARRIER();
         sounds.out = sounds.out + 1;
     }
@@ -277,7 +324,24 @@ static int ours(const void* job) {
     return 1;
 }
 
+// What is known of a slot's recording forgotten (inside a mask).
+static void forget(u32 kind, u32 slot) {
+    u32 mask;
+    MASK_OFF(mask);
+    sounds.known[kind][slot].valid = 0;
+    sounds.known[kind][slot].job = 0;
+    MASK_ON(mask);
+}
+
 static void flagged(u32 kind, u32 slot, const void* job) {
+    if (slot < (u32)SLOTS) {                    // every job: one that did not copy the recording the base knows forgets it
+        u32 mask;
+        MASK_OFF(mask);
+        Known* k = &sounds.known[kind][slot];
+        if (k->job != job || job == 0) k->valid = 0;
+        k->job = 0;
+        MASK_ON(mask);
+    }
     if (slot < (u32)SLOTS && ours(job)) {
         sounds.flagged[kind][slot] = sounds.flagged[kind][slot] + 1;   // before the firmware's flag: see the key turn
         BARRIER();
@@ -324,6 +388,181 @@ extern "C" const void* op1f_sounds_raw_synth(const void* job, const FwString* st
 extern "C" const void* op1f_sounds_raw_synth(const void* job, const FwString* stock) { return raw_path(SYNTH, job, stock); }
 extern "C" const void* op1f_sounds_raw_drum(const void* job, const FwString* stock) OP1F_NAMED("op1f_sounds_raw_drum");
 extern "C" const void* op1f_sounds_raw_drum(const void* job, const FwString* stock) { return raw_path(DRUM, job, stock); }
+
+// The copy places (the background worker): the source as raw_path answers it; for a job the base posted, the pack's
+// file and its size are what the slot's recording now is (until the job's flag, another job, the recording's byte or
+// another size says otherwise); for any other job, nothing is known.
+static const FwString* copy_source(u32 kind, const void* job, const FwString* stock) {
+    const FwString* s = raw_path(kind, job, stock);
+    u32 slot = job ? *(const u32*)((const u8*)job + JOB_SLOT) : (u32)SLOTS;
+    if (slot >= (u32)SLOTS) return s;
+    if (s == stock) {
+        forget(kind, slot);
+        return s;
+    }
+    int size = STOCK_FILE_SIZE(sounds.raw[kind]);
+    u32 mask;
+    MASK_OFF(mask);
+    Known* k = &sounds.known[kind][slot];
+    u32 n = 0;
+    for (; sounds.raw[kind][n] && n < (u32)PATH - 1u; ++n) k->path[n] = sounds.raw[kind][n];
+    k->path[n] = 0;
+    k->size = size;
+    k->job = job;
+    k->valid = size > 0 ? 1u : 0u;
+    MASK_ON(mask);
+    return s;
+}
+
+extern "C" const void* op1f_sounds_copy_synth(const void* job, const FwString* stock) OP1F_NAMED("op1f_sounds_copy_synth");
+extern "C" const void* op1f_sounds_copy_synth(const void* job, const FwString* stock) { return copy_source(SYNTH, job, stock); }
+extern "C" const void* op1f_sounds_copy_drum(const void* job, const FwString* stock) OP1F_NAMED("op1f_sounds_copy_drum");
+extern "C" const void* op1f_sounds_copy_drum(const void* job, const FwString* stock) { return copy_source(DRUM, job, stock); }
+
+// Once a frame (the display thread, from the cards unit): a slot whose recording byte is set has a recording not yet
+// written to its file: what the base knew of it is forgotten.
+extern "C" void op1f_sounds_frame() OP1F_NAMED("op1f_sounds_frame");
+extern "C" void op1f_sounds_frame() {
+    for (u32 kind = 0; kind < 2u; ++kind)
+        for (u32 slot = 0; slot < (u32)SLOTS; ++slot)
+            if (sounds.known[kind][slot].valid && RD8(RECORDING + (kind == (u32)DRUM ? RECORDING_DRUM : RECORDING_SYNTH) + slot)) forget(kind, slot);
+}
+
+// ---------------------------------------------------------------- the save
+
+static u32 text_put(char* out, u32 at, const char* text) {
+    for (u32 i = 0; text[i]; ++i) out[at++] = text[i];
+    out[at] = 0;
+    return at;
+}
+
+// A firmware string made from a C text, handed to `fn`, and freed when it was on the heap.
+static void with_string(const char* text, u32* s) {
+    for (u32 i = 0; i < 7u; ++i) s[i] = 0;
+    STOCK_STRING_CTOR(s, text);
+}
+static void string_done(u32* s) {
+    if (s[6] >= 16u && s[1]) STOCK_FREE((void*)(usize)s[1]);
+}
+
+// A load of the slot waits in the queue, or was posted and its apply has not come (a post older than LOST, whose job
+// the worker stopped, no longer counts).
+static int load_pending(u32 kind, u32 slot) {
+    u32 mask;
+    MASK_OFF(mask);
+    int pending = 0;
+    for (u32 at = sounds.out; at != sounds.in; ++at) {
+        const Request* r = &sounds.queue[at & (u32)(QUEUE - 1)];
+        if (r->kind == kind && r->slot == slot) pending = 1;
+    }
+    MASK_ON(mask);
+    if (pending) return 1;
+    return sounds.posted[kind][slot] != sounds.applied[kind][slot] && CYCLES_NOW() - sounds.posted_at[kind][slot] < LOST;
+}
+
+static int save_failed(const char* path, const char* step, int a) {
+    STOCK_FILE_REMOVE(SAVE_TEMPORARY_JSON);
+    STOCK_FILE_REMOVE(SAVE_TEMPORARY_RAW);
+    if (may_say()) STOCK_LOG(1, LOG_FILE, 5, "sounds: could NOT save %s: %s (%d)", path, step, a);
+    return OP1F_FAILED;
+}
+
+extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot, unsigned flags) {
+    if (kind != (unsigned)OP1F_KEEP_SYNTH && kind != (unsigned)OP1F_KEEP_DRUM) return OP1F_BAD_VALUE;
+    if (slot >= (unsigned)SLOTS) return OP1F_BAD_VALUE;
+    if (!sound_name(name)) return OP1F_BAD_NAME;
+    char file[NAME_MOST + 6], json_path[PATH], raw_path_text[PATH];
+    u32 n = text_put(file, 0, name);
+    text_put(file, n, ".json");
+    int got = op1f_path(card, folder, file, json_path, (unsigned)PATH);
+    if (got < 0) return got;
+    text_put(file, n, ".raw");
+    got = op1f_path(card, folder, file, raw_path_text, (unsigned)PATH);
+    if (got < 0) return got;
+    int at = op1f_cards_slot(card);
+    if (at < 0 || op1f_cards_calling() != (u32)at + 1u) return OP1F_NOT_NOW;     // the pack's frame function only
+    u32 k = kind == (unsigned)OP1F_KEEP_DRUM ? (u32)DRUM : (u32)SYNTH;
+    if (RD32(DISK_OPEN) || RD8(JOBS_BUSY) || RD8(RECORDING + (k == (u32)DRUM ? RECORDING_DRUM : RECORDING_SYNTH) + slot) || load_pending(k, slot)) return 0;
+
+    if (!sounds.temporary_made) sounds.temporary_made = STOCK_MAKE_FOLDERS("tmp/") != 0 ? 1u : 0u;
+    // The recording first: the slot's own file, copied when it is there and not empty and not the one the base knows.
+    char source[PATH];
+    u32 s = text_put(source, 0, k == (u32)DRUM ? "user/audio/drum/drum_" : "user/audio/synth/synth_");
+    source[s++] = (char)('0' + slot);
+    text_put(source, s, ".raw");
+    int size = STOCK_FILE_SIZE(source);
+    int kept = 0, copied = 0;
+    u32 took = 0;
+    if (size > 0 && (flags & (unsigned)OP1F_SOUND_KEEP_RECORDING)) {
+        u32 mask;
+        MASK_OFF(mask);
+        const Known* known = &sounds.known[k][slot];
+        int same = known->valid && known->size == size;
+        for (u32 i = 0; same && i < (u32)PATH; ++i) {
+            if (known->path[i] != raw_path_text[i]) same = 0;
+            if (!raw_path_text[i]) break;
+        }
+        MASK_ON(mask);
+        kept = same && STOCK_FILE_SIZE(raw_path_text) == size;
+    }
+    if (size > 0 && !kept) {
+        u32 from[7], to[7];
+        with_string(source, from);
+        with_string(SAVE_TEMPORARY_RAW, to);
+        u32 began = CYCLES_NOW();
+        STOCK_FILE_COPY((const FwString*)to, (const FwString*)from);
+        took = CYCLES_NOW() - began;
+        string_done(from);
+        string_done(to);
+        int landed = STOCK_FILE_SIZE(SAVE_TEMPORARY_RAW);
+        if (landed != size) return save_failed(json_path, "the recording was not copied whole", landed);
+        if (!STOCK_RENAME(SAVE_TEMPORARY_RAW, raw_path_text)) return save_failed(json_path, "the recording could not be renamed over the pack's file", 0);
+        copied = 1;
+    } else if (size <= 0 && STOCK_FILE_SIZE(raw_path_text) >= 0) {
+        STOCK_FILE_REMOVE(raw_path_text);                         // a stale recording of an earlier save
+    }
+    // What is known: no slot's recording is the pack's file now but this slot's, when it has one.
+    {
+        u32 mask;
+        MASK_OFF(mask);
+        for (u32 kk = 0; kk < 2u; ++kk)
+            for (u32 ss = 0; ss < (u32)SLOTS; ++ss) {
+                Known* o = &sounds.known[kk][ss];
+                u32 i = 0;
+                while (i < (u32)PATH && o->path[i] == raw_path_text[i] && raw_path_text[i]) ++i;
+                if (o->valid && i < (u32)PATH && o->path[i] == raw_path_text[i]) o->valid = 0;
+            }
+        if (size > 0) {
+            Known* mine = &sounds.known[k][slot];
+            text_put(mine->path, 0, raw_path_text);
+            mine->size = size;
+            mine->job = 0;
+            mine->valid = 1;
+        }
+        MASK_ON(mask);
+    }
+    // The document: the slot's, with the base's members, written to the temporary file and renamed over the pack's.
+    u32 document[4] = { 0, 0, 0, 0 };
+    int members = op1f_keeps_sound_document(k, slot, document);
+    if (members < 0) {
+        STOCK_JSON_DESTROY(document);
+        return save_failed(json_path, "the slot's document is no object", members);
+    }
+    u32 temporary[7];
+    with_string(SAVE_TEMPORARY_JSON, temporary);
+    STOCK_JSON_WRITE((const FwString*)temporary, document);
+    string_done(temporary);
+    STOCK_JSON_DESTROY(document);
+    int written = STOCK_FILE_SIZE(SAVE_TEMPORARY_JSON);
+    if (written <= 0) return save_failed(json_path, "the temporary file was not written", written);
+    if (!STOCK_RENAME(SAVE_TEMPORARY_JSON, json_path)) return save_failed(json_path, "it could not be renamed over the pack's file", 0);
+    if (STOCK_FILE_SIZE(json_path) != written) return save_failed(json_path, "the file's size afterwards is not what was written", STOCK_FILE_SIZE(json_path));
+    ++sounds.saves;
+    if (may_say())
+        STOCK_LOG(3, LOG_FILE, 4, "sounds: saved %s %u as %s, %d bytes, %d member(s) of the base; its recording %s, %d bytes, %u cycles (400 a microsecond)", k == (u32)DRUM ? "drum" : "synth",
+                  slot, json_path, written, members, copied ? "copied" : kept ? "kept" : "none", size > 0 ? size : 0, took);
+    return 1;
+}
 
 // One slot applied as the consumer applies the slot of a flag (its bracket, read in 0x8c0b1ef8).
 static void apply(u32 kind, u32 slot) {

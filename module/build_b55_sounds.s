@@ -126,7 +126,7 @@ op1f_sounds_copy_synth_at:
     [--SP] = R0;
     SP += -12;
     R0 = P5;                                /* (job, the job's source): answers the source to copy from */
-    CALL op1f_sounds_raw_synth;
+    CALL op1f_sounds_copy_synth;
     SP += 12;
     R1 = R0;
     R0 = [SP++];
@@ -145,7 +145,7 @@ op1f_sounds_copy_drum_at:
     [--SP] = R0;
     SP += -12;
     R0 = P5;
-    CALL op1f_sounds_raw_drum;              /* (job, the job's source): answers the source to copy from */
+    CALL op1f_sounds_copy_drum;             /* (job, the job's source): answers the source to copy from */
     SP += 12;
     R1 = R0;
     R0 = [SP++];

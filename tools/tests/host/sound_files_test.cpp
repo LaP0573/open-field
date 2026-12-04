@@ -154,6 +154,38 @@ static unsigned screen_of_type(unsigned type) {
 #define STOCK_APPLY_END apply_end
 #define STOCK_VOICES_REST voices_rest
 #define STOCK_SCREEN_OF_TYPE screen_of_type
+// The save's (base 55): the disk as `sizes`, the calls as events.
+static unsigned cycles, calling = 1, documents_made, documents_freed;
+static int json_write(const void* path, const void* document) {
+    (void)document;
+    sizes[string_text(path)] = 120;
+    events.push_back(format("json write %s", string_text(path).c_str()));
+    return 1;
+}
+static void json_destroy(void* value) { (void)value; ++documents_freed; }
+static int file_rename(const char* from, const char* to) {
+    auto f = sizes.find(from);
+    if (f == sizes.end()) return 0;
+    sizes[to] = f->second;
+    sizes.erase(f);
+    events.push_back(format("rename %s %s", from, to));
+    return 1;
+}
+static int file_remove(const char* path) { events.push_back(format("remove %s", path)); return sizes.erase(path) ? 0 : -1; }
+static int make_folders(const char* path) { (void)path; return 1; }
+static void file_copy(const void* to, const void* from) {
+    events.push_back(format("copy %s %s", string_text(from).c_str(), string_text(to).c_str()));
+    auto f = sizes.find(string_text(from));
+    if (f != sizes.end()) sizes[string_text(to)] = f->second;
+    cycles += 4000;
+}
+#define STOCK_JSON_WRITE json_write
+#define STOCK_JSON_DESTROY json_destroy
+#define STOCK_RENAME file_rename
+#define STOCK_FILE_REMOVE file_remove
+#define STOCK_MAKE_FOLDERS make_folders
+#define STOCK_FILE_COPY file_copy
+#define CYCLES_NOW() (cycles)
 #define RD32(a) rd32((unsigned)(a))
 #define RD8(a) rd8((unsigned)(a))
 #define MASK_OFF(mask) ((void)((mask) = 0))
@@ -170,6 +202,16 @@ extern "C" int op1f_path(const Op1fCard* card, unsigned folder, const char* name
     if (p.size() + 1 > room) return OP1F_TOO_LARGE;
     memcpy(out, p.c_str(), p.size() + 1);
     return (int)p.size();
+}
+
+// The base's cards and keeps units, for the save: the card's place 0, its frame function called while `calling` is 1.
+extern "C" u32 op1f_cards_calling() { return calling; }
+extern "C" int op1f_cards_slot(const Op1fCard* card) { (void)card; return 0; }
+extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json) {
+    (void)json;
+    ++documents_made;
+    events.push_back(format("document %u %u", host, slot));
+    return 2;
 }
 
 // ---------------------------------------------------------------- the checks
@@ -498,6 +540,70 @@ static void raw_cases() {
     free(*(char**)(source + 4));
 }
 
+// ---------------------------------------------------------------- the save
+
+static void save_cases() {
+    fresh("save");
+    calling = 1;
+    documents_made = documents_freed = 0;
+    sizes["user/audio/synth/synth_3.raw"] = 5000;
+    int a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
+    check("save: written, answers 1", a == 1, format("%d", a));
+    check("save: the json through the temporary file renamed over the pack's",
+          sizes.count("user/pf/tp/pad.json") && !sizes.count("tmp/op1f_sound.json") && documents_made == 1 && documents_freed == 1, joined(events));
+    check("save: the recording copied whole through its temporary file", sizes["user/pf/tp/pad.raw"] == 5000 && !sizes.count("tmp/op1f_sound.raw"), joined(events));
+    events.clear();
+    a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, OP1F_SOUND_KEEP_RECORDING);
+    check("keep: a recording the save wrote is not copied again with the flag", a == 1 && picked("copy").empty(), joined(events));
+    sizes["user/audio/synth/synth_3.raw"] = 5002;
+    events.clear();
+    op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, OP1F_SOUND_KEEP_RECORDING);
+    check("keep: another size copies again", picked("copy").size() == 1, joined(events));
+    events.clear();
+    bytes[0x08023214u + 0xeu + 3u] = 1;
+    op1f_sounds_frame();
+    check("keep: the recording byte seen set at a frame forgets", !sounds.known[0][3].valid);
+    check("not now: the slot's recording byte set answers 0", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 0);
+    bytes[0x08023214u + 0xeu + 3u] = 0;
+    // A job the base posted: its copy place remembers the pack's file; its flag keeps it; another job's flag forgets.
+    Job j;
+    job_make(j, "user/pf/tp/pad.json");
+    *(unsigned*)(j.b + 4) = 3;
+    unsigned char source[0x1c] = { 0 };
+    sizes["user/pf/tp/pad.raw"] = 5002;
+    op1f_sounds_copy_synth(j.b, (const FwString*)source);
+    op1f_sounds_flag_synth(3, j.b);
+    check("keep: a job the base posted remembers the file it copied from", sounds.known[0][3].valid && sounds.known[0][3].size == 5002);
+    Job other;
+    job_make(other, "user/synth/x/y.json");
+    op1f_sounds_flag_synth(3, other.b);
+    check("keep: any other job on the slot forgets", !sounds.known[0][3].valid);
+    // Refusals and not now.
+    calling = 0;
+    check("refused: not from the pack's frame function", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == OP1F_NOT_NOW);
+    calling = 1;
+    check("refused: a bad name, slot, kind or folder", op1f_sound_save(CARD, 0, "", OP1F_KEEP_SYNTH, 3, 0) == OP1F_BAD_NAME
+          && op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 8, 0) == OP1F_BAD_VALUE && op1f_sound_save(CARD, 0, "pad", 4, 3, 0) == OP1F_BAD_VALUE
+          && op1f_sound_save(CARD, 1, "pad", OP1F_KEEP_SYNTH, 3, 0) == OP1F_NO_FOLDER);
+    words[A_DISK] = 1;
+    check("not now: the disk mode open", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 0);
+    words[A_DISK] = 0;
+    bytes[0x08022ffcu] = 1;
+    check("not now: the list job running", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_DRUM, 3, 0) == 0);
+    bytes[0x08022ffcu] = 0;
+    sizes["user/pf/tp/kit.json"] = 10;
+    op1f_sound_load(CARD, 0, "kit", OP1F_KEEP_DRUM, 2);
+    check("not now: a load of that slot queued", op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 2, 0) == 0);
+    op1f_sounds_key_turn();
+    check("not now: a load of that slot posted and not applied", op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 2, 0) == 0);
+    cycles += 3u * 400000000u;
+    check("save: a post never flagged holds the slot no longer than three seconds", op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 2, 0) == 1);
+    // No recording: a stale one of an earlier save removed.
+    sizes["user/pf/tp/kit.raw"] = 77;
+    op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 2, 0);
+    check("save: a stale recording removed when the slot has none", !sizes.count("user/pf/tp/kit.raw"), joined(events));
+}
+
 // ---------------------------------------------------------------- the guard of the knob words' read
 
 static void guard_cases() {
@@ -570,6 +676,7 @@ int main() {
     apply_cases();
     batch_cases();
     raw_cases();
+    save_cases();
     guard_cases();
     line_cases();
     unsigned failed = 0;

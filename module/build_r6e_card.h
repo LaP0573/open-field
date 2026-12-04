@@ -2297,7 +2297,20 @@ extern "C" const unsigned op1f_wave_1 OP1F_NAMED("op1f_wave_1");
 // OP1F_KEPT_LOADED).
 extern "C" int op1f_sound_load(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot) OP1F_NAMED("op1f_sound_load");
 
-// The mark of a base that offers op1f_sound_load (a constant 1).
+// Level 7, from base 55. The sound of a synth or drum slot written into one of the pack's folders as
+// <name>.json (the slot's document with the base's members: the packs' values kept with the sound) and, when the slot
+// has a recording (a sampler or drum kit), <name>.raw beside it, so that op1f_sound_load puts it back as it was; a
+// stale <name>.raw is removed when the slot has none. Each file is written to a temporary file and renamed over the
+// pack's. `flags` OP1F_SOUND_KEEP_RECORDING: the recording is not copied again when the base knows the slot's
+// recording is the one it loaded from that same <name>.raw and nothing has written it since. From the pack's own frame
+// function only. Answers 1 written; 0 not now (the disk mode open, a load of that slot waiting or not yet applied, the
+// unit's list job running, the slot's recording not yet written to its file: ask again at a later frame); or less than
+// 0: OP1F_NOT_NOW (not from the pack's frame function), OP1F_BAD_NAME, OP1F_NO_FOLDER, OP1F_BAD_VALUE, OP1F_FAILED (the
+// line says which step).
+enum { OP1F_SOUND_KEEP_RECORDING = 1 };
+extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot, unsigned flags) OP1F_NAMED("op1f_sound_save");
+
+// The mark of a base that offers op1f_sound_load and op1f_sound_save (a constant 1).
 extern "C" const unsigned op1f_sounds_1 OP1F_NAMED("op1f_sounds_1");
 
 #endif

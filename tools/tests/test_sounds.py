@@ -65,6 +65,24 @@ CHECKS = [
     "copy: the drum job's too",
     "copy: stock's source for every job the base did not post",
     "copy: a short path's source read as a pointer by its room",
+    # the save
+    "save: written, answers 1",
+    "save: the json through the temporary file renamed over the pack's",
+    "save: the recording copied whole through its temporary file",
+    "keep: a recording the save wrote is not copied again with the flag",
+    "keep: another size copies again",
+    "keep: the recording byte seen set at a frame forgets",
+    "not now: the slot's recording byte set answers 0",
+    "keep: a job the base posted remembers the file it copied from",
+    "keep: any other job on the slot forgets",
+    "refused: not from the pack's frame function",
+    "refused: a bad name, slot, kind or folder",
+    "not now: the disk mode open",
+    "not now: the list job running",
+    "not now: a load of that slot queued",
+    "not now: a load of that slot posted and not applied",
+    "save: a post never flagged holds the slot no longer than three seconds",
+    "save: a stale recording removed when the slot has none",
     # the guard of the knob words' read
     "guard: the read fills as before when the page up is the slot's engine's",
     "guard: the map asked once for each type with a page, never for one without",
@@ -144,8 +162,8 @@ class SoundFilesTheCopyIntoTheSlotsFile(unittest.TestCase):
     """The two places where a job copies the recording into the slot's own file go to stubs that ask the same
     functions as the recording's load, with the job and the copy's own source, and end in the job's own copy."""
 
-    PLACES = {"0x8d4ecdce": ("op1f_sounds_copy_synth_at", "op1f_sounds_raw_synth"),
-              "0x8d4ec42c": ("op1f_sounds_copy_drum_at", "op1f_sounds_raw_drum")}
+    PLACES = {"0x8d4ecdce": ("op1f_sounds_copy_synth_at", "op1f_sounds_copy_synth"),
+              "0x8d4ec42c": ("op1f_sounds_copy_drum_at", "op1f_sounds_copy_drum")}
 
     def test_both_profiles_hold_both_places_and_their_stubs_ask_ours_then_jump_to_the_copy(self):
         for name in ("op1f-1.7.3.json", "op1f-1.7.3-n2.json"):
