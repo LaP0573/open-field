@@ -12,7 +12,7 @@ body:
     id: os
     attributes:
       label: OS version
-      description: The version on the start screen, before the words open-field. open-field is for 1.7.3 only.
+      description: The version on the start screen, before the words open-field. open-field is for 1.7.3 and 1.7.3+1.
       placeholder: "1.7.3"
     validations:
       required: true

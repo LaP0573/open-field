@@ -926,14 +926,15 @@ class ThePageSStorage(unittest.TestCase):
         self.assertIn('const OLDER_OS = ["1.7.0", "1.7.0+0"];', self.page)
         self.assertIn("} else if (blOk && OLDER_OS.includes(id.os_version)) {", self.page)
         # one refusal for every bootloader, built of nodes as the version in it comes from the device: the words of its
-        # one warn span, a sentence written over two literals read as one, ask for the update and say its risk
+        # one warn span, a sentence written over two literals read as one, ask for the update and say what 1.7.3+1's bootloader does
         branch = re.search(r"\n      \} else if \(blOk && OLDER_OS\.includes\(id\.os_version\)\) \{\n(.*?)\n      \} else \{\n", self.page, re.S).group(1)
         branch = re.sub(r'"\s*\+\s*"', "", branch)
         refusal = re.findall(r'\$\("gate"\)\.replaceChildren\(spanOf\("warn", (.*?)\)\);\n', branch, re.S)
         self.assertEqual(len(refusal), 1)
         self.assertIn("Update it to OS 1.7.3 or 1.7.3+1 with Teenage Engineering's own update first, then come back to this page.", refusal[0])
         self.assertIn("1.7.3+1 comes with a new bootloader, 1000.2.0, that is more locked down and doesn't let your OP-1 go back to an "
-                      "older OS version: updating to it is at your own risk.", refusal[0])
+                      "older OS version.", refusal[0])
+        self.assertNotIn("risk", refusal[0])
         self.assertNotIn("innerHTML", branch)
 
 

@@ -3,8 +3,8 @@
 # (Windows skips those), and two of the page's checks; macos runs that helper's tests and nothing else.
 #
 # They are a workflow of their own, beside checks: the install page is published on the success of checks alone
-# (pages.yml), so a job here that fails or hangs never holds the page back. A green run says nothing about a unit, or
-# about an install from a Mac or Linux: only a try does.
+# (pages.yml), so a job here that fails or hangs never holds the page back. A green run says nothing about a unit: only
+# an install on one does.
 name: helper
 
 on:

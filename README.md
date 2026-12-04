@@ -100,7 +100,7 @@ With open-field on, the start screen shows the OS version and your release, for 
 
 ## what you need
 
-- An OP-1 field on OS **1.7.3**. A unit that shows `1.7.3+1` is accepted too, with fewer installs reported so far: read [that part of the guide](docs/guide.md#a-unit-that-shows-1731) first.
+- An OP-1 field on OS **1.7.3** or **1.7.3+1**.
 - A USB cable that carries data.
 - Chrome or Edge on Windows, Chrome on a Mac, a Chromium browser on Linux. A Mac or Linux needs a few more tools, and [the guide](docs/guide.md#what-you-need) lists them.
 

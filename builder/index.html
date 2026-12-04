@@ -604,7 +604,6 @@
           <div class="install-top">
             <p class="note"><b>Unofficial, and at your own risk.</b> open-field isn't made, endorsed or supported by Teenage Engineering, and it isn't affiliated with them. A firmware change can leave a unit unable to start for good, and installing this will void the warranty of your device. Whether to do it is your decision alone.</p>
             <p class="warn hidden" id="notWindows" data-on="other">The install needs a computer: Windows, a Mac or Linux. It won't work on a phone or a tablet.</p>
-            <p class="warn hidden" data-on="mac">Installing from a Mac has been reported once, in Chrome, on an earlier release. This one hasn't been tried there.</p>
             <p class="note" id="loaderInfo">Loading…</p>
             <p class="warn hidden" id="loadError"></p>
           </div>
@@ -690,7 +689,7 @@
                     <label><input type="radio" name="what" value="new" checked> the latest version of the open-field custom firmware</label>
                     <label><input type="radio" name="what" value="back"> my backup of the original firmware</label></p>
                   <p id="backupLine">A copy of your current firmware called <code id="stockName">os-1.7.3-yours.ldr</code> has been created in the folder you picked, make sure to back this up somewhere.</p>
-                  <p class="note hidden" id="planBl">Planned for bootloader 1000.2.0: one install reported so far, the way back untried.</p>
+                  <p class="note hidden" id="planBl">Planned for bootloader 1000.2.0.</p>
                   <p><button type="button" class="btn" id="go" disabled>put the files on your OP-1</button></p>
                 </div>
                 <p class="warn" id="planError"></p>
@@ -722,7 +721,6 @@
                   <div class="legend"><span><span class="num">1</span>hold <b>COM</b> and switch on</span><span><span class="num">2</span><b>3</b> for the developer menu</span><span><span class="num">3</span><b>4</b> writes</span><span class="warn">never <b>1</b></span></div>
                 </div>
                 <p class="note" id="stopNote">If small text shows up instead, naming a source file and a line (<code>rsi.c</code> and a number), the write stopped before it could install the firmware. You can switch it off. Your firmware is intact, and your OP-1 still runs the firmware it had before. You can run the install again from step 1.</p>
-                <p class="note hidden" id="stopNote20">If small text shows up instead, that hasn't been seen on bootloader 1000.2.0. Don't count on the write having stopped or on your firmware being intact. Ask on open-field's GitHub before you try again.</p>
               </div>
             </li>
             <li class="step later" id="s8">
@@ -802,7 +800,7 @@
 
   const $ = (id) => document.getElementById(id);
   const SUPPORTED_BL = ["1000.1.1", "1000.1.1+0",    // te-boot answers "1000.1.1" (2026-11-15); its screen says "+0"
-    "1000.2.0", "1000.2.0+0"];                       // one install reported on it, from a Mac (2026-11-20)
+    "1000.2.0", "1000.2.0+0"];                       // the bootloader of OS 1.7.3+1
   const FIRMWARE = "1.7.3";                          // the one firmware this page builds for: the original OS 1.7.3
   const SUPPORTED_OS = [FIRMWARE, FIRMWARE + "+0", FIRMWARE + "+1"];    // a label proves nothing: step 5's SHA-256 check decides
   const OLDER_OS = ["1.7.0", "1.7.0+0"];             // a unit on it is told to update to OS 1.7.3 first
@@ -894,7 +892,7 @@
     const os = gate && gate.os === FIRMWARE + "+1" ? gate.os : FIRMWARE, newer = !!gate && bootloaderKey(gate.bl) === "1000.2.0";
     $("backStart").textContent = os;
     if (basePack) $("startWords").textContent = os + " - open-field " + basePack.release;
-    show("planBl", newer); show("stopNote", !newer); show("stopNote20", newer);
+    show("planBl", newer);
   }
   // step 1's words are nodes, never markup: the versions in them come from the device
   function spanOf(cls, ...parts) {
@@ -906,10 +904,7 @@
   const AGAIN = "If you update this OP-1 or switch to another one, press find my OP-1 again.";
   function passedWords(bl, os) {
     const read = "Bootloader " + bl + ", OS " + os + ". ";
-    if (bootloaderKey(bl) !== "1000.2.0") return [spanOf("ok", read + "Both are fine. ✔"), " ", AGAIN];
-    return [spanOf("ok", read + "You can use it."), " ", spanOf("warn", "Only one install has been reported on this bootloader, from a Mac on an earlier release. " +
-      "Windows and the way back haven't been tried on it. If the placement is wrong for your OP-1, the write can fail. " +
-      "On 1000.1.1 that erases the spare copy of the firmware, and on 1000.2.0 nobody has seen what it does."), " ", AGAIN];
+    return [spanOf("ok", read + "Both are fine. ✔"), " ", AGAIN];
   }
 
   // A step is greyed only while it cannot be done yet, and marked done when what it asks for is seen to be done.
@@ -1079,14 +1074,13 @@
         if (folderHandle) await useFolder(folderHandle);         // the new mark into the folder
       } else if (blOk && OLDER_OS.includes(id.os_version)) {
         // one refusal for every bootloader: the site served a page for OS 1.7.0 before, and no longer does
-        $("gate").replaceChildren(spanOf("warn", "Your OP-1 runs OS " + id.os_version + ", and this page is for OS 1.7.3 only. Stop here on this OP-1. " +
+        $("gate").replaceChildren(spanOf("warn", "Your OP-1 runs OS " + id.os_version + ", and this page is for OS 1.7.3 and 1.7.3+1. Stop here on this OP-1. " +
           "Update it to OS 1.7.3 or 1.7.3+1 with Teenage Engineering's own update first, then come back to this page. " +
-          "1.7.3+1 comes with a new bootloader, 1000.2.0, that is more locked down and doesn't let your OP-1 go back to an older OS version: " +
-          "updating to it is at your own risk."));
+          "1.7.3+1 comes with a new bootloader, 1000.2.0, that is more locked down and doesn't let your OP-1 go back to an older OS version."));
         log("refused: OS " + id.os_version + "; update to OS 1.7.3 or 1.7.3+1 first", "warn");
       } else {
-        $("gate").replaceChildren(spanOf("warn", (blOk ? "OS " + id.os_version + " isn't 1.7.3" : "Bootloader " + (id.bl_version || "?") + " isn't 1000.1.1 or 1000.2.0") +
-          ". open-field is made for OS 1.7.3 with bootloader 1000.1.1 or 1000.2.0 only. Stop here on this OP-1."));
+        $("gate").replaceChildren(spanOf("warn", (blOk ? "OS " + id.os_version + " isn't 1.7.3 or 1.7.3+1" : "Bootloader " + (id.bl_version || "?") + " isn't 1000.1.1 or 1000.2.0") +
+          ". open-field is made for OS 1.7.3 and 1.7.3+1, with bootloader 1000.1.1 or 1000.2.0. Stop here on this OP-1."));
         log("refused: not the supported versions", "warn");
       }
     } catch (e) { $("findStatus").textContent = ""; log("couldn't reach your OP-1: " + (e.message || e), "warn"); }
