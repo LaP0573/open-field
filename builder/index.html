@@ -66,7 +66,7 @@
   .dots i { width: 10px; height: 10px; border-radius: 50%; }
   .tag { color: var(--mid); font-size: 12px; }
   .top nav { margin-left: auto; display: flex; align-items: center; gap: 30px; font-size: 13px; }
-  .top nav a { text-decoration: none; padding: 3px 0; }
+  .top nav a { text-decoration: none; padding: 3px 0; white-space: nowrap; }
   .theme { display: inline-flex; align-items: center; gap: 5px; padding-left: 22px; border-left: 1px solid var(--line); font-size: 12px; color: var(--soft); }
   .theme button { background: none; border: 0; border-bottom: 1px solid transparent; padding: 3px 0; font: inherit; color: var(--mid); cursor: pointer; }
   .theme button.on { color: var(--ink); border-bottom-color: var(--ink); }
@@ -291,7 +291,7 @@
   .logbox summary { cursor: pointer; font: 500 12px var(--mono); color: var(--mid); }
   .logbox .lines { margin-top: 8px; }
 
-  .foot { border-top: 1px solid var(--ink); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; padding: 22px 0 60px; font-size: 12px; color: var(--mid); line-height: 1.5; }
+  .foot { border-top: 1px solid var(--ink); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; padding: 22px 0 60px; font-size: 12px; color: var(--mid); line-height: 1.5; }
   .foot b { color: var(--ink); font-weight: 500; }
 
   @media (max-width: 1280px) {
@@ -304,6 +304,7 @@
   }
   @media (max-width: 1200px) { .page { grid-template-columns: minmax(0, 1fr); } .rail { display: none; } }
   @media (max-width: 1060px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .strip li { padding: 9px 9px; gap: 6px; } }
+  @media (min-width: 781px) and (max-width: 960px) { .top nav a.coffee { display: none; } }   /* too tight for it on one line; the footer keeps it */
   @media (max-width: 900px) {
     .unit { grid-template-columns: minmax(0, 1fr); gap: 24px; }
     .strip, .strip.five { grid-template-columns: repeat(4, minmax(0, 1fr)); border-width: 1px 0 0 1px; }
@@ -457,7 +458,7 @@
   <header class="top">
     <a class="brand" href="#sec-unit"><span class="dots"><i style="background:var(--blue)"></i><i style="background:var(--ochre)"></i><i style="background:var(--grey)"></i><i style="background:var(--red)"></i></span>open-field</a>
     <span class="tag">custom firmware for the OP-1 field - unofficial</span>
-    <nav><a href="#sec-unit">your OP-1</a><a href="#sec-packs">packs</a><a href="https://github.com/LaP0573/open-field" target="_blank" rel="noopener">source ↗</a>
+    <nav><a href="#sec-unit">your OP-1</a><a href="#sec-packs">packs</a><a href="https://github.com/LaP0573/open-field" target="_blank" rel="noopener">source ↗</a><a class="coffee" href="https://ko-fi.com/loudfrog" target="_blank" rel="noopener">buy me a coffee ↗</a>
       <span class="theme" role="group" aria-label="colour theme"><button type="button" data-t="light">light</button>/<button type="button" data-t="dark">dark</button></span></nav>
   </header>
 
@@ -738,6 +739,7 @@
     <p><b>unofficial.</b> open-field is not made, endorsed or supported by Teenage Engineering, and it's not affiliated with them. Changing a device's firmware is at your own risk.</p>
     <p><b>no firmware changes hands.</b> This page builds your new firmware file from the one already on your OP-1, right here in the browser. Not a byte of it is downloaded or uploaded.</p>
     <p><b>open source, MIT.</b> The loader, the base, the packs and this page are all on GitHub. <a href="https://github.com/LaP0573/open-field" target="_blank" rel="noopener">source ↗</a> Finding your OP-1 in its bootloader reuses code of <a href="https://github.com/bagofwaffles/ferret" target="_blank" rel="noopener">Ferret</a> and open-xy (MIT).</p>
+    <p><b>made in my spare time.</b> If open-field made your OP-1 more fun, you can <a href="https://ko-fi.com/loudfrog" target="_blank" rel="noopener">buy me a coffee ↗</a></p>
   </footer>
 </div>
 
