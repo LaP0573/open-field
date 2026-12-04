@@ -154,8 +154,10 @@ static unsigned screen_of_type(unsigned type) {
 #define STOCK_APPLY_END apply_end
 #define STOCK_VOICES_REST voices_rest
 #define STOCK_SCREEN_OF_TYPE screen_of_type
-// The save's (base 55): the disk as `sizes`, the calls as events.
-static unsigned cycles, calling = 1, documents_made, documents_freed;
+// The save's (base 55): the disk as `sizes`, the calls as events; the slow clock in its ticks (41.9 ms each); the
+// keeps unit's answer for the slot's document (below 0: the slots file gave none).
+static unsigned cycles, slow, calling = 1, documents_made, documents_freed;
+static int document_answer = 2;
 static int json_write(const void* path, const void* document) {
     (void)document;
     sizes[string_text(path)] = 120;
@@ -186,6 +188,7 @@ static void file_copy(const void* to, const void* from) {
 #define STOCK_MAKE_FOLDERS make_folders
 #define STOCK_FILE_COPY file_copy
 #define CYCLES_NOW() (cycles)
+#define SLOW_NOW() (slow)
 #define RD32(a) rd32((unsigned)(a))
 #define RD8(a) rd8((unsigned)(a))
 #define MASK_OFF(mask) ((void)((mask) = 0))
@@ -211,7 +214,7 @@ extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json) {
     (void)json;
     ++documents_made;
     events.push_back(format("document %u %u", host, slot));
-    return 2;
+    return document_answer;
 }
 
 // ---------------------------------------------------------------- the checks
@@ -255,6 +258,8 @@ static void fresh(const char* name) {
     sizes.clear();
     memset(voices_of, 0, sizeof voices_of);
     wakes = frees = rests = map_asked = map_asked_none = 0;
+    slow = 1000;
+    document_answer = 2;
     for (unsigned t = 0; t < 16; ++t) words[A_CASES + 4 * t] = t == 9 || t == 10 ? (unsigned)A_NO_SCREEN : 0x8fc27500u + 8 * t;
 }
 
@@ -596,12 +601,119 @@ static void save_cases() {
     check("not now: a load of that slot queued", op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 2, 0) == 0);
     op1f_sounds_key_turn();
     check("not now: a load of that slot posted and not applied", op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 2, 0) == 0);
-    cycles += 3u * 400000000u;
+    slow += LOST_TICKS;
     check("save: a post never flagged holds the slot no longer than three seconds", op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 2, 0) == 1);
     // No recording: a stale one of an earlier save removed.
     sizes["user/pf/tp/kit.raw"] = 77;
     op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 2, 0);
     check("save: a stale recording removed when the slot has none", !sizes.count("user/pf/tp/kit.raw"), joined(events));
+
+    // The slots file gave no sound: not now, before anything is written.
+    fresh("save document");
+    sizes["user/audio/synth/synth_3.raw"] = 5000;
+    document_answer = -1;
+    a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
+    check("not now: the slots file gave no sound, nothing written", a == 0 && picked("copy").empty() && picked("rename").empty()
+          && picked("json").empty() && !sizes.count("user/pf/tp/pad.raw"), format("%d: ", a) + joined(events));
+    op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
+    check("not now: the slots file's line said once", lines.size() == 1 && lines[0].find("gave no sound for synth 3") != std::string::npos, joined(lines));
+    document_answer = 2;
+    events.clear();
+    a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
+    check("save: the document taken before the recording is copied", a == 1 && !events.empty() && events[0] == "document 0 3", joined(events));
+
+    // A write of the slot's element into the slots file running or waiting on the background worker: not now.
+    fresh("save slot write");
+    const unsigned JOB = 0x0a000100u, OTHER = 0x0a000200u;
+    words[JOB] = 0x8401e940u; bytes[JOB + 4] = 0; words[JOB + 8] = 3;
+    words[OTHER] = 0x8401e940u; bytes[OTHER + 4] = 1; words[OTHER + 8] = 3;
+    words[0x08022788u] = JOB;
+    check("not now: a write of the slot's element running", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 0);
+    words[0x08022788u] = 0;
+    words[0x08023000u + 4 * 126] = OTHER;                              // the ring from 126 round to 1
+    words[0x08023000u + 4 * 127] = 0x0a000300u;
+    words[0x08023000u + 4 * 0] = JOB;
+    words[0x08023200u] = 126;
+    words[0x08023204u] = 1;
+    check("not now: a write of the slot's element waiting in the worker's ring", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 0);
+    words[0x08023204u] = 0;                                            // the slot's job past the next free: not waiting
+    check("save: a write of another slot's or kind's element holds nothing", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 1);
+
+    // The busy byte: held while a job runs, taken as left over after three seconds set with no job running.
+    fresh("save busy");
+    bytes[0x08022ffcu] = 1;
+    words[0x08022788u] = 0x0a000400u;
+    op1f_sounds_frame();
+    slow += LOST_TICKS + 10;
+    op1f_sounds_frame();
+    check("busy: the busy byte with a job running holds the save past three seconds", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 0);
+    words[0x08022788u] = 0;
+    op1f_sounds_frame();
+    slow += LOST_TICKS - 1;
+    op1f_sounds_frame();
+    bool held = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 0;
+    slow += 1;
+    op1f_sounds_frame();
+    a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
+    op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
+    size_t said = 0;
+    for (const std::string& l : lines) said += l.find("busy byte stood set 3 s with no job running") != std::string::npos;
+    check("busy: set three seconds with no job running taken as left over, said once", held && a == 1 && said == 1, format("%d %d %zu ", held, a, said) + joined(lines));
+    bytes[0x08022ffcu] = 0;
+    op1f_sounds_frame();
+    bytes[0x08022ffcu] = 1;
+    op1f_sounds_frame();
+    check("busy: set again, held again", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 0);
+}
+
+// ---------------------------------------------------------------- a post whose job never flagged
+
+static void stopped_cases() {
+    fresh("stopped");
+    sizes["user/pf/tp/kit.json"] = 10;
+    sizes["user/pf/tp/pad.json"] = 10;
+    set_active(0);
+    op1f_sound_load(CARD, 0, "kit", OP1F_KEEP_DRUM, 3);
+    op1f_sound_load(CARD, 0, "pad", OP1F_KEEP_SYNTH, 5);
+    op1f_sounds_key_turn();                                          // both posted
+    listed(SYNTH, 5, "user/pf/tp/pad.json");                         // the synth's job flags; the drum's was stopped
+    bytes[A_FLAG_SYNTH] = 0;
+    op1f_sounds_key_turn();
+    op1f_sounds_frame();
+    slow += LOST_TICKS;
+    words[0x08022788u] = 0x0a000500u;                                // a job of the unit's own runs
+    op1f_sounds_frame();
+    op1f_sounds_key_turn();
+    check("stopped: none given up while the worker runs a job", lines.empty() && sounds.gone[DRUM][3] == 0, joined(lines));
+    words[0x08022788u] = 0;
+    unsigned woke = wakes;
+    op1f_sounds_frame();
+    slow += IDLE_TICKS;
+    op1f_sounds_frame();
+    op1f_sounds_frame();
+    check("stopped: the frame wakes the key loop once for a stall", wakes == woke + 1, format("%u", wakes - woke));
+    op1f_sounds_key_turn();
+    check("stopped: a post never flagged given up once nothing moved three seconds with the worker idle, said in the batch's line",
+          lines.size() == 1 && lines[0].find("sounds: 2 posted (synth 5, drum 3), 1 applied (synth 5), 1 stopped (drum 3), the screen asked: 0") != std::string::npos,
+          joined(lines));
+    op1f_sounds_key_turn();
+    check("stopped: given up once", lines.size() == 1 && sounds.gone[DRUM][3] == 1, joined(lines));
+    sizes["user/audio/drum/drum_3.raw"] = 0;
+    check("stopped: a post given up holds no save", op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 3, 0) == 1, joined(events));
+    listed(DRUM, 3, "user/pf/tp/kit.json");                          // its flag after all
+    bytes[A_FLAG_DRUM] = 0;
+    op1f_sounds_key_turn();
+    check("stopped: a flag after the give-up applied, the count mended", sounds.gone[DRUM][3] == 0 && picked("apply drum").size() == 1, joined(events));
+
+    fresh("stopped quiet");
+    sizes["user/pf/tp/kit.json"] = 10;
+    op1f_sound_load(CARD, 0, "kit", OP1F_KEEP_DRUM, 3);
+    op1f_sounds_key_turn();
+    op1f_sounds_frame();
+    slow += LOST_TICKS - 1;
+    op1f_sounds_frame();
+    op1f_sounds_key_turn();
+    check("stopped: none given up before three seconds", lines.empty() && sounds.gone[DRUM][3] == 0, joined(lines));
 }
 
 // ---------------------------------------------------------------- the guard of the knob words' read
@@ -662,6 +774,11 @@ static void line_cases() {
     words[A_SCREEN_UP] = 107;
     for (unsigned i = 0; i < 1000; ++i) op1f_sounds_page_kept(0);
     op1f_sounds_key_turn();
+    // The widest a batch's line can be: every slot posted, applied and stopped, two-digit counts.
+    sounds.batch_open = 1;
+    sounds.batch_posted = sounds.batch_applied = sounds.batch_stopped = sounds.batch_screens = 16;
+    for (unsigned k = 0; k < 2; ++k) sounds.batch_posted_slots[k] = sounds.batch_applied_slots[k] = sounds.batch_stopped_slots[k] = 0xff;
+    batch_say();
     for (const std::string& l : lines) widest = l.size() > widest ? l.size() : widest;
     check("line: the widest under 260 with the logger's prefix", widest > 0 && widest < 260, format("%zu", widest));
     for (unsigned i = 0; i < 100; ++i) {
@@ -677,6 +794,7 @@ int main() {
     batch_cases();
     raw_cases();
     save_cases();
+    stopped_cases();
     guard_cases();
     line_cases();
     unsigned failed = 0;

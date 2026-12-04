@@ -1612,18 +1612,27 @@ static u32 put_values(u32 index, Holder* copy, void* document, const u32* own, i
     return put;
 }
 
-// Base 55: a sound saved into a pack's folder (module/build_b55_sounds.cpp, the display thread): `json` made here, a
-// copy of the slot's document taken inside one mask (as the record's other reads), then the slot's values put in as
+// Base 55: a sound saved into a pack's folder (module/build_b55_sounds.cpp, the display thread): `json` made here, the
+// slot's document as the unit's own save takes it (0x8d4f3408 through 0x8d4fd144): element [slot] of the slots file,
+// user/synth_slots.json or user/drum_slots.json, read whole with the plain reader and copied, with no mask (the copy
+// allocates; nothing of the base allocates with the interrupts masked). The background worker writes that file whole
+// (a slot's change posts a job that reads the file, sets the element and writes it through a temporary file renamed
+// over it), so a read sees the file before or after a write, never half of one. Then the slot's values put in as
 // members with the display thread's own copy. No OP1F_KEPT_SAVED is told: the unit's own sound was not saved. Answers
-// the members put, or -1 when the slot's document is not an object; `json` is the caller's to destroy either way.
+// the members put, or -1 when the file was not read, is not a list of the slot, or its element is not an object
+// (not now: the save answers 0); `json` is the caller's to destroy either way.
 extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json) OP1F_NAMED("op1f_keeps_sound_document");
 extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json) {
     STOCK_JSON_MAKE(json, KIND_NULL);
     if (host >= (u32)HOSTS || slot >= (u32)SLOTS) return -1;
-    u32 mask;
-    MASK_OFF(mask);
-    STOCK_JSON_ASSIGN(json, (const void*)(RECORDS_OF(host) + (u32)RECORD_BYTES * slot + (u32)RECORD_DOCUMENT));
-    MASK_ON(mask);
+    Json file;
+    STOCK_JSON_MAKE(&file, KIND_NULL);
+    int read = STOCK_JSON_READ_FILE(host ? "user/drum_slots.json" : "user/synth_slots.json", &file);
+    if (read && kind_of(&file) == (u32)KIND_LIST && STOCK_JSON_SIZE(&file) > slot) {
+        const void* element = STOCK_JSON_ELEMENT(&file, slot);
+        if (element != 0 && kind_of(element) == (u32)KIND_OBJECT) STOCK_JSON_ASSIGN(json, element);
+    }
+    STOCK_JSON_DESTROY(&file);
     if (kind_of(json) != (u32)KIND_OBJECT) return -1;
     if (!ready) return 0;
     return (int)put_values(host * (u32)SLOTS + slot, &display_copy, json, 0, 0);
