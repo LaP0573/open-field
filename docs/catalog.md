@@ -54,6 +54,7 @@ Each entry lives in `catalog/packs/<id>.json`, named identically to its `id`. Ex
 | `folders` | 0–8 disk folders declared by the card under `user/pf/`, each with `name` (shown in disk mode) and `place` (subdirectory name). In branch-tracking entries: allowlist of folders the pack may request. |
 | `picture` | Optional thumbnail for `listed` entries: `{"path": ..., "sha256": ..., "bytes": ...}` (pinned) or `{"path": ...}` (branch-tracking). See [A picture](#a-picture). |
 | `files` | Optional extra files for the pack's own folders, 0–8 items, `listed` entries only: `{"path": ..., "sha256": ..., "bytes": ..., "to": ...}` (pinned) or `{"path": ..., "to": ...}` (branch-tracking). See [Files for the pack's folders](#files-for-the-packs-folders). |
+| `changes` | Optional notes on what is new in each version, shown on the install page: a list of `{"version": ..., "date": ..., "items": [...]}` (pinned) or `{"path": ...}` (branch-tracking). See [What's new](#whats-new). |
 
 `base.pack`'s entry uses `offers_level` instead of `level` to advertise the highest base level it provides. Entries requiring a higher level are rejected.
 
@@ -109,6 +110,43 @@ The rules:
 The install page downloads each file from your repository at the entry's commit, checks its size and SHA-256, and puts it in place in the same change as the pack, making the folders it needs. `catalog_check.py --fetch` holds the files the same way as the pack. A file whose SHA-256 changes in an update is sent again.
 
 Files need a base newer than release 0.33 (its door places files in a pack's folder). On a unit with an older base, the install page puts its own base on first and sends the files right after the restart, once its own base is one that places them; until then it does not install the pack there. Files stay on the unit when the pack is removed.
+
+## What's new
+
+An entry can say what changed in each version of its pack, in `changes`. The install page shows these notes in two places. With a unit connected, it lists what every update would bring: the notes of each version between the one on the unit and the newest. And on the pack's tile, the version number opens the pack's whole history.
+
+A pinned entry carries the notes itself, newest first:
+
+```json
+"changes": [
+  {"version": 3, "date": "2026-12-04", "items": ["The blue knob scrolls a long note."]},
+  {"version": 2, "items": ["Notes are kept over a restart.", "Long lines no longer run off the screen."]}
+]
+```
+
+Add the new version's note in the same pull request that updates `commit`, `sha256`, `bytes` and `version`.
+
+A branch-tracking entry names a file instead, because its entry here does not change when you push a new version:
+
+```json
+"changes": {"path": "changes.json"}
+```
+
+That file lives in your repository on the followed branch and holds the same list under one key, `{"changes": [...]}`. Push it together with the new `.pack`. The install page reads it when a visitor's unit has an older version of your pack, or when they open your pack's history.
+
+The rules:
+
+- `changes` is optional. Only `listed` entries may have it (and the base's own entry, whose notes also name the `release` they came out in, such as `"0.36"`; no other entry's may).
+- The list holds 1 to 30 notes, newest first, each version once.
+- `version` is a whole number from 1 to the entry's `version` (in a branch-tracking file: to the version of the `.pack` on the branch).
+- `items` holds 1 to 8 lines, each 1 to 160 plain ASCII characters, not spaces alone.
+- `date` is optional: the day the version came out, as `YYYY-MM-DD`, a day the calendar has.
+- A note has no other keys.
+- A branch-tracking entry's `changes` is the path alone, a repo-relative `.json` path under the same rules as a picture's path. The file is UTF-8 JSON of at most 64 KB (65,536 bytes).
+
+Write the lines for the people who play your pack: what they will see, hear or press that they could not before. "Hold shift and turn blue to scroll" tells them more than "refactored the scroll handler".
+
+`catalog_check.py` refuses an entry whose notes break these rules, and `--fetch` holds a branch-tracking file the same way. The install page trusts neither: a note out of form is left out, and the rest are shown. Notes may be corrected at any time, a typo in an old one included.
 
 ## A picture
 
@@ -175,6 +213,7 @@ During GitHub Pages deployment (`.github/workflows/pages.yml`), `catalog/` is me
 - `base.pack` (always installed; not toggleable).
 - All `listed` entries matching the unit's firmware, grouped under their first category with description, author, version, dependencies, size, and selection toggle.
 - A `latest from <author>'s <branch>` badge on branch-tracking entries.
+- What is new ([What's new](#whats-new)): with a unit connected, the notes of every version between the unit's and the newest, for the base and for each pack with an update out; and each pack's whole history behind the version number on its tile. A branch-tracking entry's notes file is fetched from the head of its branch when it is first needed.
 - The security notice: **a pack is a program that can read and write the files on your unit: take packs only from people you trust**.
 
 **Downloads and verification:**

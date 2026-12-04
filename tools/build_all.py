@@ -896,6 +896,11 @@ def hold(argv, taken):
               "the install page puts it on every unit it installs" % (args.base_version, args.release))
         if left:
             print("catalog/packs/base.json: %s" % left)
+        with open(CATALOG_BASE, encoding="utf-8") as f:
+            notes = json.load(f).get("changes")
+        if not any(isinstance(note, dict) and note.get("version") == args.base_version for note in (notes if isinstance(notes, list) else [])):
+            print("catalog/packs/base.json: no note for base %d yet. Write what this release brings at the top of its \"changes\" "
+                  "(docs/catalog.md, \"What's new\"): the install page shows it to every owner whose unit is behind" % args.base_version)
     base_faults = release_faults(kept.get(BASE))
     if base_faults:
         astray += 1

@@ -26,6 +26,7 @@ import {
 } from "./install.mjs";
 import { analyzeListing, fileTnodes, placement, recommendPad, mountEndFor, plainBuffer, bootloaderVersion, SEEN_RESTS } from "./placement.mjs";
 import { RAW, NOTICE, readListing, rawLink, fileName, withNeeds, neededBy, download, knownVersions, packFacts, checkFollowed, resolveFollowed, pictureOf, pictureLink, downloadPicture, checkPickedFile,
+  CHANGES_MOST, CHANGE_ITEMS_MOST, CHANGE_ITEM_LONGEST, CHANGES_LARGEST, readChanges, changesOf, changesPath, changesLink, downloadChanges, changesSince, changeDate,
   listedDate, listedWords, NEWEST, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince,
   LIKES, LIKES_NOTE, TOP, likesAddress, readCounts, topLiked, likeWords, readLiked, readLikeAnswer, likeAfter, likeCounts, sendLike } from "./catalog.mjs";
 
@@ -540,6 +541,57 @@ async function selfChecks() {
     ["a followed picture of no pixels is refused", answer(pngOf(0, 0)), /0 by 0 pixels, not 5:4/],
     ["a followed picture larger than 600 by 480 is refused", answer(pngOf(750, 600)), /750 by 600 pixels, more than the 600 by 480/],
   ]) await downloadPicture(followPictured, get).then(() => check(what, false), (err) => check(what, words.test(err.message) && err.message.startsWith("veff: "), err.message));
+
+  // what's new: an entry's notes for each version, read clean, object by object, never thrown on
+  const note = (version, more = {}) => ({ version, items: ["Line " + version + "."], ...more });
+  check("the notes' limits", CHANGES_MOST === 30 && CHANGE_ITEMS_MOST === 8 && CHANGE_ITEM_LONGEST === 160 && CHANGES_LARGEST === 65536);
+  const clean = readChanges([note(27, { date: "2026-12-04", release: "0.36", items: ["One line.", "Another."] }), note(26)]);
+  check("notes in form are read, newest first, a missing date and release as null", JSON.stringify(clean) ===
+    '[{"version":27,"date":"2026-12-04","release":"0.36","items":["One line.","Another."]},{"version":26,"date":null,"release":null,"items":["Line 26."]}]', JSON.stringify(clean));
+  check("notes that are not a list are none", [undefined, null, 5, "x", { version: 1, items: ["a"] }].every((v) => Array.isArray(readChanges(v)) && readChanges(v).length === 0));
+  check("a version twice or rising is left out, the rest kept", readChanges([note(5), note(5), note(7), note(3)]).map((c) => c.version).join() === "5,3");
+  check("a version out of form is left out", readChanges([note(0), note(-1), note(2.5), note("4"), null, [], note(2)]).map((c) => c.version).join() === "2");
+  check("versions above the entry's are left out", readChanges([note(9), note(4), note(3)], 4).map((c) => c.version).join() === "4,3" &&
+    readChanges([note(9)], null).length === 1);
+  const nine = readChanges([note(3, { items: Array.from({ length: 9 }, (_, n) => "Line " + n) })]);
+  check("the first eight good lines are kept", nine[0].items.length === 8 && nine[0].items[7] === "Line 7");
+  const lines = readChanges([note(3, { items: ["x".repeat(161), "a\nb", "tab\there", "", "   ", 7, "café", "x".repeat(160)] })]);
+  check("a line too long, with a break, not plain or empty is left out", lines[0].items.length === 1 && lines[0].items[0].length === 160, JSON.stringify(lines));
+  check("notes with no good line are left out", readChanges([note(3, { items: ["a\nb"] }), note(2, { items: "Line" }), note(1)]).map((c) => c.version).join() === "1");
+  const odd = readChanges([note(3, { date: "2026-02-30", release: "v0.36" }), note(2, { date: "4 dec", release: "1234.1" })]);
+  check("a bad date or release is kept as null", odd.length === 2 && odd.every((c) => c.date === null && c.release === null), JSON.stringify(odd));
+  check("thirty versions' notes at most", readChanges(Array.from({ length: 40 }, (_, n) => note(40 - n))).length === 30 && readChanges(Array.from({ length: 40 }, (_, n) => note(40 - n)))[29].version === 11);
+  check("a pinned entry's notes, up to its version", changesOf(entry("one", { version: 3, changes: [note(4), note(3), note(1)] })).map((c) => c.version).join() === "3,1" &&
+    changesOf(entry("one")).length === 0 && changesOf(followed({ changes: { path: "changes.json" } })).length === 0);
+  const noted = followed({ follow: "dev-1.x", changes: { path: "fx train/changes.json" } });
+  check("a followed entry's notes file: a path on its branch", changesPath(noted) === "fx train/changes.json" &&
+    changesLink(noted) === RAW + "someone/veff/refs/heads/dev-1.x/fx%20train/changes.json");
+  check("a notes file out of form, or a pinned entry's, is none", changesPath(entry("one", { changes: { path: "changes.json" } })) === null &&
+    changesPath(followed({ changes: { path: "../changes.json" } })) === null && changesPath(followed({ changes: { path: "changes.txt" } })) === null &&
+    changesPath(followed({ changes: { path: "a//changes.json" } })) === null && changesPath(followed({ changes: [note(1)] })) === null && changesPath(followed()) === null);
+  throws("a notes file's link needs one in form", () => changesLink(followed()), /no notes file in form/);
+  const json = (value) => new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value));
+  const got2 = await downloadChanges(noted, answer(json({ changes: [note(3), note(2), note(1, { date: "2026-12-04" })] })));
+  check("a followed entry's notes are downloaded from its branch and read up to its version", got2.map((c) => c.version).join() === "2,1" && got2[1].date === "2026-12-04" &&
+    answer.asked?.url === changesLink(noted) && answer.asked?.options?.redirect === "error", JSON.stringify(got2));
+  for (const [what, e, get, words] of [
+    ["a notes file larger than the page takes is refused", noted, answer(new Uint8Array(64 * 1024 + 1)), /more than the 65,536 the page takes for its notes/],
+    ["a notes file that is not JSON is refused", noted, answer(json("{changes: [")), /not JSON/],
+    ["a notes file that is not UTF-8 is refused", noted, answer(Uint8Array.from([0x7b, 0xff, 0x7d])), /not JSON/],
+    ["a notes file with no list is refused", noted, answer(json({ changes: { version: 1 } })), /no list of changes/],
+    ["a notes file that is a list is refused", noted, answer(json([note(1)])), /no list of changes/],
+    ["a notes file the host does not give is refused", noted, answer(json({ changes: [] }), 404), /answered 404/],
+    ["an entry with no notes file downloads none", followed(), answer(json({ changes: [] })), /no notes file in form/],
+  ]) await downloadChanges(e, get).then(() => check(what, false), (err) => check(what, words.test(err.message) && err.message.startsWith("veff: "), err.message));
+  const five = [5, 4, 3, 2, 1].map((v) => note(v));
+  check("what's new between two versions, newest first", changesSince(five, 2, 4).map((c) => c.version).join() === "4,3");
+  check("what's new with no version before: everything up to the new one", changesSince(five, null, 3).map((c) => c.version).join() === "3,2,1" &&
+    changesSince(five, undefined, 3).map((c) => c.version).join() === "3,2,1");
+  check("what's new with no upper end", changesSince(five, 3, null).map((c) => c.version).join() === "5,4" && changesSince(null, 1, 2).length === 0);
+  const today = new Date(2026, 11, 4);
+  check("a note's date in this year: '4 dec'", changeDate("2026-12-04", today) === "4 dec" && changeDate("2026-01-31", today) === "31 jan");
+  check("a note's date in another year: '4 dec 2025'", changeDate("2025-12-04", today) === "4 dec 2025");
+  check("a note with no date or a bad one says nothing", [null, undefined, "", "2026-02-30", "4 dec", 20261204].every((d) => changeDate(d, today) === ""));
 
   // the page shows a pack's picture: its image is loaded at once (Chromium never loads a lazy image outside the page),
   // and a pack with none shows the one parcel, no drawing per category

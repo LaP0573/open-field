@@ -32,7 +32,7 @@
 // 12. Taking a pack off never takes its files off: they stay in its folder.
 
 import { checkName, N1_LOADER, pathWords } from "./door.mjs";
-import { fileName, withNeeds, neededBy, entryForFile, filesOf } from "./catalog.mjs";
+import { fileName, withNeeds, neededBy, entryForFile, filesOf, changesSince } from "./catalog.mjs";
 
 export const MOST_PACKS = N1_LOADER.packsMost;     // the most pack files when the door does not say (the loader N1's 32)
 export const BASE = "base.pack";
@@ -466,6 +466,35 @@ export function baseWords(rows) {
   if (b.state === STATE.update) return "open-field " + (b.unitRelease || "?") + " on your OP-1 · " + b.offerRelease + " is out";
   if (b.state === STATE.different) return "open-field " + (b.unitRelease || "?") + " on your OP-1, a base this page didn't bring" + (b.offerRelease ? " (this page has " + b.offerRelease + ")" : "");
   return "no base.pack on your OP-1";
+}
+
+// What's new: the rows with an update out for a unit whose version is known, the base first, then the listed packs in
+// their order: [{ key, kind: "base" | "listed", id, from, to, fromWords, toWords, changes }]. A listed row is one whose
+// update is offered and whose version on the unit is a number below the listing's. notes: Map row key -> that row's
+// clean notes (catalog.mjs's changesOf or downloadChanges), absent where they are not known; changes are those after
+// the unit's version up to the one offered (catalog.mjs's changesSince).
+export function newsRows(rows, notes = new Map()) {
+  const out = [];
+  const one = (r, kind, id, fromWords, toWords) => ({ key: r.key, kind, id, from: r.unitVersion, to: r.offerVersion, fromWords, toWords,
+    changes: changesSince(notes.get(r.key) || [], r.unitVersion, r.offerVersion) });
+  const b = rows && rows.base;
+  if (b && b.state === STATE.update) out.push(one(b, "base", "open-field", b.unitRelease || "?", b.offerRelease));
+  for (const r of (rows && rows.listed) || []) {
+    if (!updateOffered(r) || typeof r.unitVersion !== "number" || typeof r.offerVersion !== "number" || !(r.unitVersion < r.offerVersion)) continue;
+    out.push(one(r, "listed", r.entry.id, "v" + r.unitVersion, "v" + r.offerVersion));
+  }
+  return out;
+}
+
+// The words of what's new's head line: "open-field and 4 packs have updates out", "1 pack has an update out"; "" for none.
+export function newsWords(news) {
+  const list = news || [];
+  const base = list.some((n) => n.kind === "base"), packs = list.filter((n) => n.kind !== "base").length;
+  const packWords = packs + (packs === 1 ? " pack" : " packs");
+  if (base && packs) return "open-field and " + packWords + " have updates out";
+  if (base) return "open-field has an update out";
+  if (packs) return packWords + (packs === 1 ? " has an update out" : " have updates out");
+  return "";
 }
 
 export { entryForFile };

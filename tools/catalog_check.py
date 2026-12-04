@@ -54,6 +54,15 @@ repository at the same commit: its size, its SHA-256, and what its IHDR and chun
 names its path alone, and its file is the one at the head of the branch, downloaded with the pack's: held to all of
 that but the size and the SHA-256 it does not name, and to 100 KB at most.
 
+A listed or bundled entry may also name its `changes`, what is new in each version, which the install page shows. A
+pinned entry's and the base's are a list in the entry, newest first: one to thirty notes, each a `version` (from 1 to
+the entry's own, each lower than the one before), its `items` (one to eight lines of one to 160 plain characters) and
+maybe a `date` (YYYY-MM-DD, one the calendar has); the base's notes each name the `release` they came out in too
+(0.0 to 999.999), and no other entry's do. A followed entry's changes name a path alone, a .json file at the head of
+its branch, as its picture does: its entry does not change when a new version comes out, so a list in it would go
+stale. That file, downloaded with the pack's, is held to 64 KB at most, JSON in UTF-8, an object whose one key
+`changes` holds a list under the same rules, its versions at most the version in the pack file's header.
+
 A listed entry may also name `files`, none to eight: extra files of its repository that the install page puts into the
 pack's own folders (`to`, under user/pf/, its first part one of the entry's folders' places). A pinned entry names each
 one's SHA-256 and size, held like the pack's wherever the pack is downloaded; a followed entry's names a path and a `to`.
@@ -137,7 +146,14 @@ PINNED = ("commit", "sha256", "bytes", "places") + OPTIONAL     # what a followe
 FOLLOWING = ("listed", "retired")                               # the statuses that may follow a branch
 PICTURE = "picture"                                             # a listed entry's thumbnail, beside its pack
 FILES = "files"                                                 # a listed entry's extra files, put into the pack's own folders on install
-KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE, FILES))
+CHANGES = "changes"                                             # a listed or bundled entry's notes of each version, newest first
+KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE, FILES, CHANGES))
+CHANGES_MOST = 30                                               # notes in `changes` at most
+CHANGE_ITEMS_MOST = 8                                           # items in one note at most
+CHANGE_ITEM_LONGEST = 160                                       # an item's characters at most
+CHANGES_LARGEST = 64 * 1024                                     # a followed entry's changes file at most this many bytes
+CHANGES_HOLDERS = ("listed", "bundled")                         # the statuses whose entries may name changes
+RELEASE_FORM = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}")            # the base's notes: the release they came out in
 FILES_MOST = 8                                                  # items in `files` at most
 FILES_LARGEST = 32 * 1024 * 1024                                # one file at most this many bytes
 FILE_TO_BYTES = (3, 39)                                         # the length of `to`, in bytes, from and to
@@ -301,6 +317,89 @@ def picture_faults(picture, followed=False):
     if not (is_int(picture["bytes"]) and 0 < picture["bytes"] <= PICTURE_LARGEST):
         faults.append("its picture's size is not a number of bytes from 1 to %d" % PICTURE_LARGEST)
     return faults
+
+
+def changes_list_faults(changes, most_version=None, whose="the entry's", base=False):
+    """The form of a list of changes, newest first: one to CHANGES_MOST notes, each {version, items} and maybe a date,
+    the base's (`base`) with its release too. A version is at most `most_version` (`whose` version), when it is known."""
+    if not isinstance(changes, list) or not 0 < len(changes) <= CHANGES_MOST:
+        return ["its changes are not a list of one to %d notes, newest first" % CHANGES_MOST]
+    needed = {"version", "items"} | ({"release"} if base else set())
+    allowed = needed | {"date"}
+    faults, before = [], None
+    for number, note in enumerate(changes, 1):
+        what = "its changes' note %d" % number
+        if not isinstance(note, dict):
+            faults.append("%s is not an object of a version, its items and maybe a date" % what)
+            continue
+        missing, other = sorted(needed - set(note)), sorted(set(note) - allowed)
+        if missing:
+            faults.append("%s lacks %s%s" % (what, ", ".join(missing), ": each of the base's notes names its release" if "release" in missing else ""))
+        if other:
+            faults.append("%s has keys a note does not know: %s (a note has a version, its items, maybe a date%s)"
+                          % (what, ", ".join(other), " and its release" if base else "; only the base's notes name a release"))
+        version = note.get("version")
+        if "version" in note:
+            if not (is_int(version) and version >= 1):
+                faults.append("%s's version is not a whole number from 1" % what)
+            elif most_version is not None and version > most_version:
+                faults.append("%s's version is %d, above %s version %d" % (what, version, whose, most_version))
+            elif before is not None and version >= before:
+                faults.append("%s's version is %d, not lower than the note before it (%d): the notes go newest first, "
+                              "each version once" % (what, version, before))
+            if is_int(version) and version >= 1:
+                before = version
+        if "date" in note and not date_in_form(note["date"]):
+            faults.append("%s's date is not a day YYYY-MM-DD that the calendar has" % what)
+        if "items" in note:
+            items = note["items"]
+            if (not isinstance(items, list) or not 0 < len(items) <= CHANGE_ITEMS_MOST
+                    or any(not plain(item, CHANGE_ITEM_LONGEST) or not item.strip() for item in items)):
+                faults.append("%s's items are not one to %d lines, each of one to %d plain characters and not spaces alone"
+                              % (what, CHANGE_ITEMS_MOST, CHANGE_ITEM_LONGEST))
+        if base and "release" in note and not (isinstance(note["release"], str) and RELEASE_FORM.fullmatch(note["release"])):
+            faults.append("%s's release is not one like 0.12: one to three digits, a dot, one to three digits" % what)
+    return faults
+
+
+def changes_faults(entry, status, followed):
+    """The form of an entry's changes: a list in a pinned listed entry and in the bundled base's
+    (changes_list_faults), a path alone in a followed entry's, the file at the head of its branch."""
+    changes = entry[CHANGES]
+    faults = [] if status in CHANGES_HOLDERS else ["only a listed or a bundled entry has changes"]
+    if not followed:
+        if isinstance(changes, dict):
+            return faults + ["its changes are a path, and only a followed entry's changes are a file: a pinned or a "
+                             "bundled entry's are a list of notes in the entry"]
+        most = entry["version"] if is_int(entry.get("version")) and entry["version"] >= 1 else None
+        return faults + changes_list_faults(changes, most, "the entry's", status == "bundled")
+    if isinstance(changes, list):
+        return faults + ["its changes are a list, and a followed entry's changes are a path alone: its entry does not "
+                         "change when a new version comes out, so a list here would go stale; name a .json file at the "
+                         "head of its branch"]
+    if not isinstance(changes, dict) or set(changes) != {"path"}:
+        return faults + ["its changes are not a path alone: a followed entry's changes are a .json file at the head of its branch"]
+    path = changes["path"]
+    if not plain(path, 200) or not path.lower().endswith(".json"):
+        faults.append("its changes' path is not one to two hundred plain characters ending in .json")
+    elif any(part in ("", ".", "..") or not PATH_PART.fullmatch(part) for part in path.split("/")):
+        faults.append("its changes' path is not a plain path inside the repository: parts of letters, digits, spaces and . _ ( ) + -, parted by /")
+    return faults
+
+
+def changes_file_faults(entry, data, most_version=None):
+    """What is not in order with a followed entry's changes file, as texts: at most CHANGES_LARGEST bytes, JSON in
+    UTF-8, an object whose one key `changes` holds a list as changes_list_faults takes one (no release), its versions
+    at most `most_version`, the version in the pack file's header when that file is at hand."""
+    if len(data) > CHANGES_LARGEST:
+        return ["its changes file has %d bytes, and a changes file has at most %d" % (len(data), CHANGES_LARGEST)]
+    try:
+        value = json.loads(data.decode("utf-8"))
+    except ValueError as problem:                               # UnicodeDecodeError and JSONDecodeError both
+        return ["its changes file is not JSON in UTF-8: %s" % problem]
+    if not isinstance(value, dict) or set(value) != {"changes"}:
+        return ["its changes file is not an object with the one key changes"]
+    return ["its changes file: %s" % fault for fault in changes_list_faults(value["changes"], most_version, "the pack file's")]
 
 
 def to_faults(to, places):
@@ -509,6 +608,8 @@ def entry_faults(entry, categories, known_firmwares):
         if status != "listed":                                  # the base row shows no picture
             faults.append("only a listed entry has a picture")
         faults += picture_faults(entry[PICTURE], followed)      # a followed entry's: its path alone, at the head of its branch
+    if CHANGES in entry:
+        faults += changes_faults(entry, status, followed)       # a followed entry's: its path alone, as its picture's
     return faults
 
 
@@ -789,7 +890,7 @@ def changed(entry, before):
     keys = LOCATION + (FOLLOW, "sha256") + (FOLLOWED[3:] if FOLLOW in entry else ())
     for old in before.get("packs", []):
         if isinstance(old, dict) and old.get("id") == entry["id"]:
-            return any(old.get(key) != entry.get(key) for key in keys + (PICTURE, FILES))
+            return any(old.get(key) != entry.get(key) for key in keys + (PICTURE, FILES, CHANGES))
     return True
 
 
@@ -894,6 +995,20 @@ def check(listing, known_firmwares, before=None, folders=(), download=False, get
                 if shown is not None:
                     faults += picture_file_faults(picture, shown)
                     held += ", its picture held"
+            if followed and CHANGES in entry and where is not None and where.startswith("https://"):   # downloaded: its changes file too, from the branch head
+                link = raw_link(entry, entry[CHANGES]["path"])
+                get_notes = (lambda link: fetch(link, CHANGES_LARGEST)) if get is fetch else get
+                try:
+                    notes = get_notes(link)
+                except Exception as problem:
+                    faults.append("its changes could not be downloaded from %s: %s" % (link, problem))
+                else:
+                    try:
+                        most = pack_build.parse(data)[0]["version"] if data is not None else None
+                    except UNREADABLE:                          # the file's own faults say why
+                        most = None
+                    faults += changes_file_faults(entry, notes, most)
+                    held += ", its changes held"
             if FILES in entry and where is not None and where.startswith("https://"):   # downloaded: its files too, from the same place
                 get_file = (lambda link: fetch(link, FILES_LARGEST)) if get is fetch else get
                 shown = 0
