@@ -18,5 +18,8 @@
   },
   "changes": {
     "path": "sidechain/changes.json"
+  },
+  "manual": {
+    "path": "sidechain/manual.md"
   }
 }

@@ -120,7 +120,7 @@ Because this is a spare-time project maintained by one person, reviews may take 
 
 ## Developing your own pack
 
-You don't need to submit anything to this repository to build and run a pack on your own device—follow [A first pack](docs/first-pack.md). Host your pack in your own repository, and submit a catalog entry ([docs/catalog.md](docs/catalog.md)) when you want to make it available on the install page. A notes file in your repository tells people what each version brings ([What's new](docs/catalog.md#whats-new)); once your entry names it, you change it without a pull request here. If your pack needs new base APIs, open an issue first to discuss the proposed base changes ([docs/base.md](docs/base.md)).
+You don't need to submit anything to this repository to build and run a pack on your own device—follow [A first pack](docs/first-pack.md). Host your pack in your own repository, and submit a catalog entry ([docs/catalog.md](docs/catalog.md)) when you want to make it available on the install page. A notes file in your repository tells people what each version brings ([What's new](docs/catalog.md#whats-new)); once your entry names it, you change it without a pull request here. A manual in your repository works the same way, and owners read it on the install page ([A manual](docs/catalog.md#a-manual)). If your pack needs new base APIs, open an issue first to discuss the proposed base changes ([docs/base.md](docs/base.md)).
 
 ## License
 

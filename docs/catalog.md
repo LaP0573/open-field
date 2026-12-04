@@ -55,6 +55,7 @@ Each entry lives in `catalog/packs/<id>.json`, named identically to its `id`. Ex
 | `picture` | Optional thumbnail for `listed` entries: `{"path": ..., "sha256": ..., "bytes": ...}` (pinned) or `{"path": ...}` (branch-tracking). See [A picture](#a-picture). |
 | `files` | Optional extra files for the pack's own folders, 0–8 items, `listed` entries only: `{"path": ..., "sha256": ..., "bytes": ..., "to": ...}` (pinned) or `{"path": ..., "to": ...}` (branch-tracking). See [Files for the pack's folders](#files-for-the-packs-folders). |
 | `changes` | Optional notes on what is new in each version, shown on the install page: `{"path": "<file>.json"}`, a file in your repository that you change without a pull request here (the base's entry has none: open-field's own notes are `catalog/changes.json`). See [What's new](#whats-new). |
+| `manual` | Optional manual for `listed` entries, shown in a panel on the install page: `{"path": "<file>.md"}`, a Markdown file in your repository that you change without a pull request here. See [A manual](#a-manual). |
 
 `base.pack`'s entry uses `offers_level` instead of `level` to advertise the highest base level it provides. Entries requiring a higher level are rejected.
 
@@ -147,6 +148,72 @@ Write the lines for the people who play your pack: what they will see, hear or p
 open-field's own notes, the base's, are the one exception: they live here, in `catalog/changes.json`, a file of the same form, and each note also names the `release` it came out in, such as `"0.36"`, and goes no higher than the base entry's `version`. They are not in `catalog/packs/base.json`, which changes only when a base is released, so a note can be added or mended any day. When the site is published, the notes are put into the base's entry in `packs.json`, where the page reads them.
 
 `catalog_check.py` holds the path, and `--fetch` downloads the file from where the page reads it and holds it to these rules. The install page trusts none of it: a note out of form is left out, and the rest are shown. Notes may be corrected at any time, a typo in an old one included.
+
+## A manual
+
+Your pack can carry a manual that owners read on the install page, without leaving it. When your entry names one, the pack's tile shows a `manual` button, and a press opens the manual in a panel: cards with a title each, the keys to press drawn as key caps, the knobs as dots in their colours, pictures of the screen, short text.
+
+The manual is a Markdown file in your own repository, so it reads well on GitHub too, and you change it whenever you like, without a pull request here. Your entry only names it:
+
+```json
+"manual": {"path": "manual.md"}
+```
+
+The page reads it where it reads your notes file: for a branch-tracking entry, the head of the branch it follows; for a pinned entry, the head of your repository's default branch (`HEAD`), not the pinned commit.
+
+A short manual, complete:
+
+```markdown
+# notes
+
+A page of notes kept in the pack's own folder.
+
+![The notes page](pictures/page.png)
+
+## Open the notes
+
+`shift` + `help`
+
+The screen shows the newest note at the top.
+
+- `blue`: scroll through the notes
+- `ochre`: pick a note
+- `orange`: delete the note picked
+
+> A note is saved as soon as you leave the page.
+```
+
+What the page draws (a blank line ends a block):
+
+- `# title`: the manual's title. The panel's header names the pack, so the title is not drawn as a card.
+- Everything before the first `## ` heading: the lead, a few lines on what the pack is, maybe a picture.
+- `## heading`: starts a card. `### heading`: a smaller heading inside a card.
+- A paragraph: its lines joined into one.
+- `- item` or `* item`: a list. `1. item` or `1) item`: numbered steps. One level only: an indented item belongs to the same list, and an indented line with no marker continues the item above it.
+- `> text`: a note, drawn as a tip. Lines in a row that start with `>` make one note.
+- `![alt](path.png)` alone on its line: a picture (a `"title"` after the path is ignored).
+- A table: a row `| a | b |`, a row of dashes `|---|---|` (colons allowed), then its rows.
+- A fenced block (three backticks before and after): plain text in a box.
+- A line of three or more `-`, `*` or `_`: ignored.
+- Inside text: `` `x` `` is a key, drawn as a key cap. `` `blue` ``, `` `ochre` ``, `` `grey` `` (or `` `gray` ``) and `` `orange` `` (or `` `red` ``) are the four knobs, drawn as a dot in that knob's colour. `**bold**` or `__bold__`, `*italic*` or `_italic_`, with nothing nested inside. `[text](https://...)` is a link when the address starts with `https://`, has no spaces and is at most 300 characters; otherwise the text alone. A backslash before a punctuation character gives that character plain.
+- A keys line: a paragraph made only of keys and knobs, joined by `+`, `,`, `/`, `then`, `or`, `and`, `hold`, `tap`, `turn` or `press`, is drawn as a row of key caps, such as `` `shift` + `T3` `` or `` hold `shift`, turn `blue` ``.
+- A knobs legend: a list (not numbered steps) whose every item begins with a knob, such as `` - `blue`: speed ``, is drawn as a legend of the knobs.
+
+Anything else is shown as the plain text it is. The page never treats any part of the file as HTML or as code.
+
+Pictures are PNG files in the same repository, beside the manual: the path is relative to the manual's folder, as GitHub reads it, and stays inside the repository (no `https://`, no leading `/`, no `.` or `..` part; each part of `A-Z a-z 0-9`, space, `.`, `_`, `(`, `)`, `+` and `-`; at most 200 characters from the top of the repository). The page downloads them from the same branch head as the manual when the panel opens. A picture it cannot show, or past the twelfth, shows its alt text instead, and one with no alt text is left out.
+
+The limits:
+
+- `manual` is optional, and only a `listed` entry has one: a repo-relative `.md` path (any case) under the same rules as a picture's path. `reserved`, `bundled` and `retired` entries have none.
+- The file is UTF-8 text of at most 64 KB (65,536 bytes), with no NUL character.
+- At most 12 pictures, each a PNG of at most 300 KB (307,200 bytes) and 1600 pixels each side.
+- At most 24 cards and 400 blocks in all; the rest is left out. A table shows at most 4 columns and 40 rows.
+- A card's title or a smaller heading is cut at 80 characters, a picture's alt text at 160.
+
+Write it for someone holding the unit. Name the keys and knobs as they are printed or coloured on it (`shift`, `T3`, `blue`), say what to press in the order they press it, and say what the screen shows when they have. One card for each thing the pack does tells them more than one long page. For a file in use, see [fx train's](https://github.com/LaP0573/open-field-packs/blob/main/fx%20train/manual.md), named by its entry, `catalog/packs/fx train.json`.
+
+`catalog_check.py` holds the path, and `--fetch` downloads the file from where the page reads it and holds it to its size, to UTF-8 text with no NUL character, and to 12 pictures at most (it counts them and downloads none). The install page holds the rest itself as it draws the manual.
 
 ## A picture
 
@@ -320,10 +387,10 @@ The catalog enforces global uniqueness (case-insensitive) for pack `id`s and dis
 
 Keybindings are not reserved in the catalog; if two packs claim the same key combination, their authors coordinate directly.
 
-A pack's notes ([What's new](#whats-new)) are held to their form, not read for what they say: they are the author's own words, and they can change at any time without a pull request here.
+A pack's notes ([What's new](#whats-new)) and its manual ([A manual](#a-manual)) are held to their form, not read for what they say: they are the author's own words, and they can change at any time without a pull request here.
 
 ## Security notice
 
 Packs run native code inside the firmware with no sandboxing. Maintainer review checks source code and tests on hardware at the time of listing, but is not a security guarantee—and subsequent pushes to branch-tracking packs are completely unreviewed.
 
-A pack's "what's new" notes are its author's words, read from their repository when the page shows them and shown as plain text. Nobody here reviews them.
+A pack's "what's new" notes and its manual are its author's words, read from their repository when the page shows them, shown as text and never treated as HTML. Nobody here reviews them.

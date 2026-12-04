@@ -27,6 +27,8 @@ import {
 import { analyzeListing, fileTnodes, placement, recommendPad, mountEndFor, plainBuffer, bootloaderVersion, SEEN_RESTS } from "./placement.mjs";
 import { RAW, NOTICE, readListing, rawLink, fileName, withNeeds, neededBy, download, knownVersions, packFacts, checkFollowed, resolveFollowed, pictureOf, pictureLink, downloadPicture, checkPickedFile,
   CHANGES_MOST, CHANGE_ITEMS_MOST, CHANGE_ITEM_LONGEST, CHANGES_LARGEST, readChanges, changesOf, changesPath, changesLink, downloadChanges, changesSince, changeDate,
+  readManual, MANUAL_LARGEST, MANUAL_CARDS_MOST, MANUAL_BLOCKS_MOST, MANUAL_PICTURES_MOST, MANUAL_PICTURE_LARGEST, MANUAL_PICTURE_SIDE_MOST,
+  MANUAL_TABLE_COLUMNS_MOST, MANUAL_TABLE_ROWS_MOST, manualPath, manualLink, downloadManual, manualPictureLink, downloadManualPicture,
   listedDate, listedWords, NEWEST, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince,
   LIKES, LIKES_NOTE, TOP, likesAddress, readCounts, topLiked, likeWords, readLiked, readLikeAnswer, likeAfter, likeCounts, sendLike } from "./catalog.mjs";
 
@@ -602,6 +604,115 @@ async function selfChecks() {
   check("a note's date in this year: '4 dec'", changeDate("2026-12-04", today) === "4 dec" && changeDate("2026-01-31", today) === "31 jan");
   check("a note's date in another year: '4 dec 2025'", changeDate("2025-12-04", today) === "4 dec 2025");
   check("a note with no date or a bad one says nothing", [null, undefined, "", "2026-02-30", "4 dec", 20261204].every((d) => changeDate(d, today) === ""));
+
+  // a pack's manual: a Markdown file in its repository, read into a tree of blocks and runs the page draws as text
+  const J = (v) => JSON.stringify(v);
+  const T = (text) => ({ t: "text", text }), K = (text) => ({ t: "key", text }), N = (knob, text) => ({ t: "knob", knob, text });
+  check("the manual's limits", MANUAL_LARGEST === 65536 && MANUAL_CARDS_MOST === 24 && MANUAL_BLOCKS_MOST === 400 && MANUAL_PICTURES_MOST === 12 &&
+    MANUAL_PICTURE_LARGEST === 300 * 1024 && MANUAL_PICTURE_SIDE_MOST === 1600 && MANUAL_TABLE_COLUMNS_MOST === 4 && MANUAL_TABLE_ROWS_MOST === 40);
+  const manualText = [
+    "# FX train", "", "Eight effects in a row. **Bold**, __bold__, *it* and _it_.", "", '![the train](manual/train.png "a title")', "",
+    "## Play it", "", "`shift` + `T4`, then turn `blue`", "",
+    "- `blue`: the first effect", "- `Ochre` - the second", "- `gray` the third", "- `red`: the fourth", "",
+    "1. Press `shift`.", "2) Turn the knob", "   further on.", "   - an indented item", "",
+    "- one", "* two", "  goes on", "", "> A tip", "> on two lines.", "", "### Smaller ##", "",
+    "| key | does |", "|:---|---:|", "| `T1` | plays \\| stops |", "| a |", "",
+    "```js", "  mono **text**", "```", "", "---",
+    "See [the site](https://example.com/a) or [bad](javascript:alert(1)) and \\*not italic\\* my_file_name.",
+    "## Second", "text",
+  ].join("\r\n");
+  const tree = readManual(manualText, "fx train/manual.md"), play = tree.cards[0].blocks;
+  check("a manual's title, lead and cards", tree.title === "FX train" && tree.cards.map((c) => c.title).join() === "Play it,Second" && J(tree.cards[1].blocks) === J([{ kind: "p", runs: [T("text")] }]), J(tree));
+  check("a paragraph: bold and italic, both marks", J(tree.lead[0]) === J({ kind: "p", runs: [T("Eight effects in a row. "), { t: "b", text: "Bold" }, T(", "), { t: "b", text: "bold" }, T(", "),
+    { t: "i", text: "it" }, T(" and "), { t: "i", text: "it" }, T(".")] }), J(tree.lead[0]));
+  check("a picture resolves against the manual's folder, its title left out", J(tree.lead[1]) === J({ kind: "pic", path: "fx train/manual/train.png", alt: "the train" }) &&
+    J(tree.pictures) === J(["fx train/manual/train.png"]));
+  check("a keys line", J(play[0]) === J({ kind: "keys", runs: [K("shift"), T(" + "), K("T4"), T(", then turn "), N("blue", "blue")] }), J(play[0]));
+  check("a knobs legend: gray is grey, red is orange, the joiner after the knob left out", J(play[1]) === J({ kind: "knobs", rows: [
+    { knob: "blue", runs: [T("the first effect")] }, { knob: "ochre", runs: [T("the second")] }, { knob: "grey", runs: [T("the third")] }, { knob: "orange", runs: [T("the fourth")] }] }), J(play[1]));
+  check("numbered steps, a continued item joined, an indented item one of the same list", J(play[2]) === J({ kind: "steps", items: [[T("Press "), K("shift"), T(".")],
+    [T("Turn the knob further on.")], [T("an indented item")]] }), J(play[2]));
+  check("a list of - and *, a continued item joined", J(play[3]) === J({ kind: "list", items: [[T("one")], [T("two goes on")]] }), J(play[3]));
+  check("a note of two lines", J(play[4]) === J({ kind: "note", runs: [T("A tip on two lines.")] }), J(play[4]));
+  check("a sub heading, its closing marks left out", J(play[5]) === J({ kind: "sub", text: "Smaller" }), J(play[5]));
+  check("a table: an escaped bar kept in its cell, a short row filled", J(play[6]) === J({ kind: "table", head: [[T("key")], [T("does")]], rows: [[[K("T1")], [T("plays | stops")]], [[T("a")], []]] }), J(play[6]));
+  check("a fenced block is plain text in a mono box", J(play[7]) === J({ kind: "code", text: "  mono **text**" }), J(play[7]));
+  check("a rule is left out; a link only to https, an escaped mark plain, a word's underscores plain", play.length === 9 &&
+    J(play[8]) === J({ kind: "p", runs: [T("See "), { t: "link", text: "the site", href: "https://example.com/a" }, T(" or bad and *not italic* my_file_name.")] }), J(play[8]));
+  check("a file with no ## heading is one lead", J(readManual("Just text.\n\n- a")) === J({ title: null, lead: [{ kind: "p", runs: [T("Just text.")] }, { kind: "list", items: [[T("a")]] }], cards: [], pictures: [] }));
+  const none = J({ title: null, lead: [], cards: [], pictures: [] });
+  check("an empty manual, a manual of #, of spaces, or no text at all is empty", [readManual(""), readManual("#"), readManual("  \n\n "), readManual(undefined), readManual(42)].every((t) => J(t) === none));
+  check("an unclosed fence runs to the end", J(readManual("a\n```\nb\n`c")) === J({ title: null, lead: [{ kind: "p", runs: [T("a")] }, { kind: "code", text: "b\n`c" }], cards: [], pictures: [] }));
+  check("an unclosed backtick is plain", J(readManual("press `shift").lead) === J([{ kind: "p", runs: [T("press `shift")] }]));
+  check("HTML is plain text; control characters dropped, a tab a space", J(readManual("<b>hi</b> <script>x</script>\u0000a\u0001b\tc").lead) ===
+    J([{ kind: "p", runs: [T("<b>hi</b> <script>x</script>ab c")] }]));
+  check("a link that is not https is its text alone", [ "[x](javascript:alert(1))", "[x](http://a.b/c)", "[x](https://a b)", "[x](https://a.b/" + "c".repeat(300) + ")", "[x](data:text/html,1)"]
+    .every((t) => J(readManual(t).lead) === J([{ kind: "p", runs: [T("x")] }])));
+  check("nested brackets in a link's text are kept plain", J(readManual("[[[a]]](https://x.y/z)").lead) === J([{ kind: "p", runs: [{ t: "link", text: "[[a]]", href: "https://x.y/z" }] }]));
+  check("an inline picture is its alt text, never a link", J(readManual("see ![x](https://evil/x.png) here").lead) === J([{ kind: "p", runs: [T("see x here")] }]));
+  check("rows with no separator are a paragraph", J(readManual("| a | b |\n| c | d |").lead) === J([{ kind: "p", runs: [T("| a | b | | c | d |")] }]));
+  check("a picture that leaves the repository or names another site has no path", ["![x](../../etc.png)", "![x](https://evil/x.png)", "![x](/x.png)", "![x](./x.png)",
+    "![x](a//x.png)", "![x](x.jpg)", "![x](a%20b.png)", "![x](" + "a".repeat(197) + ".png)"].every((t) => { const r = readManual(t, "m/manual.md"); return J(r.lead) === J([{ kind: "pic", path: null, alt: "x" }]) && r.pictures.length === 0; }));
+  check("a picture with no manual path resolves at the top", readManual("![x](a/b.PNG)").pictures.join() === "a/b.PNG" && readManual("![x](b.png)", "manual.md").pictures.join() === "b.png");
+  const thirteen = readManual(Array.from({ length: 14 }, (_, n) => "![p" + n + "](p" + (n === 13 ? 0 : n) + ".png)").join("\n\n"));
+  check("twelve pictures at most, each once; one past them keeps its alt", thirteen.pictures.length === 12 && thirteen.lead[12].path === null && thirteen.lead[12].alt === "p12" &&
+    thirteen.lead[13].path === "p0.png", J(thirteen.pictures));
+  const long = readManual("## " + "t".repeat(100) + "\n### " + "s".repeat(100) + "\n![" + "a".repeat(200) + "](x.png)");
+  check("a card title and a sub at 80 characters, an alt at 160", long.cards[0].title.length === 80 && long.cards[0].blocks[0].text.length === 80 && long.cards[0].blocks[1].alt.length === 160);
+  const cards = readManual(Array.from({ length: 30 }, (_, n) => "## c" + n + "\ntext " + n).join("\n"));
+  check("24 cards at most, the text after the 24th card left out", cards.cards.length === 24 && J(cards.cards[23].blocks) === J([{ kind: "p", runs: [T("text 23")] }]));
+  const manyBlocks = readManual(Array.from({ length: 500 }, (_, n) => "p" + n).join("\n\n") + "\n## late\nx");
+  check("400 blocks at most", manyBlocks.lead.length === 400 && manyBlocks.cards[0].blocks.length === 0);
+  const wide = readManual("|a|b|c|d|e|\n|-|-|-|-|-|\n" + Array.from({ length: 45 }, () => "|1|2|3|4|5|").join("\n")).lead[0];
+  check("a table: 4 columns and 40 rows at most", wide.kind === "table" && wide.head.length === 4 && wide.rows.length === 40 && wide.rows.every((r) => r.length === 4));
+  check("a list whose items do not all begin with a knob is a list", readManual("- `blue` one\n- two").lead[0].kind === "list" && readManual("1. `blue` one").lead[0].kind === "steps");
+  check("a paragraph with other words is no keys line", readManual("press `shift` to play").lead[0].kind === "p" && readManual("**hold** `shift`").lead[0].kind === "p" &&
+    readManual("Hold `shift`, then `T1` / `T2` or tap `red`").lead[0].kind === "keys");
+  const hostile = ["x".repeat(70000), "*a ".repeat(30000), "[".repeat(60000), "`".repeat(60000) + "x", "_a ".repeat(30000), "![".repeat(30000), "[a](".repeat(20000),
+    "**a ".repeat(20000), "|".repeat(60000) + "\n|-|", "- ".repeat(30000), "> ".repeat(30000), "#".repeat(60000), "\\".repeat(60000)];
+  const readStart = Date.now();
+  check("hostile texts are read, never thrown on", hostile.every((t) => { const r = readManual(t); return r && Array.isArray(r.lead) && Array.isArray(r.cards); }));
+  check("hostile texts are read in time linear in their length", Date.now() - readStart < 1500, (Date.now() - readStart) + " ms");
+  check("a long line is one paragraph", readManual("x".repeat(70000)).lead[0].runs[0].text.length === 70000);
+
+  // where a manual comes from: a listed entry's path, read at the head of its branch or of its default branch
+  const manualed = followed({ follow: "dev-1.x", manual: { path: "fx train/manual.md" } });
+  const pinnedManual = entry("one", { manual: { path: "docs/Manual.MD" } });
+  check("a followed entry's manual: a path on its branch", manualPath(manualed) === "fx train/manual.md" &&
+    manualLink(manualed) === RAW + "someone/veff/refs/heads/dev-1.x/fx%20train/manual.md");
+  check("a pinned entry's manual: at the head of its default branch, never its commit", manualPath(pinnedManual) === "docs/Manual.MD" &&
+    manualLink(pinnedManual) === RAW + "someone/packs/HEAD/docs/Manual.MD" && !manualLink(pinnedManual).includes(COMMIT));
+  check("a manual's path with other keys beside it is taken, as a notes file's", manualPath(followed({ manual: { path: "m.md", more: 1 } })) === "m.md");
+  check("a manual out of form is none", [{ path: "../manual.md" }, { path: "manual.txt" }, { path: "a//m.md" }, { path: "./m.md" }, { path: "/m.md" }, [{ path: "m.md" }], "m.md", {},
+    { path: "a".repeat(198) + ".md" }, { path: "a:b.md" }].every((m) => manualPath(followed({ manual: m })) === null) && manualPath(followed()) === null);
+  check("the base's entry and a reserved one have no manual", manualPath({ ...baseNoted, manual: { path: "m.md" } }) === null &&
+    manualPath({ ...entry("one", { manual: { path: "m.md" } }), status: "reserved" }) === null);
+  throws("a manual's link needs one in form", () => manualLink(followed()), /^veff: no manual in form$/);
+  const gotManual = await downloadManual(manualed, answer(json("# Train\n\n![a](manual/train.png)")));
+  check("a manual is downloaded from its branch and read against its folder", gotManual.title === "Train" && J(gotManual.pictures) === J(["fx train/manual/train.png"]) &&
+    answer.asked?.url === manualLink(manualed) && answer.asked?.options?.redirect === "error" && answer.asked?.options?.credentials === "omit", J(gotManual));
+  for (const [what, e, get, words] of [
+    ["a manual larger than the page takes is refused", manualed, answer(new Uint8Array(64 * 1024 + 1)), /more than the 65,536 the page takes for its manual/],
+    ["a manual that is not UTF-8 is refused", manualed, answer(Uint8Array.from([0x23, 0xff, 0x0a])), /the manual is not UTF-8 text/],
+    ["a manual the host does not give is refused", manualed, answer(json("# x"), 404), /the manual the download answered 404/],
+    ["an entry with no manual downloads none", followed(), answer(json("# x")), /no manual in form/],
+  ]) await downloadManual(e, get).then(() => check(what, false), (err) => check(what, words.test(err.message) && err.message.startsWith("veff: "), err.message));
+  check("a manual's picture: the same repository and place as the manual", manualPictureLink(manualed, "fx train/manual/train.png") === RAW + "someone/veff/refs/heads/dev-1.x/fx%20train/manual/train.png" &&
+    manualPictureLink(pinnedManual, "docs/a.png") === RAW + "someone/packs/HEAD/docs/a.png");
+  for (const bad of ["../a.png", "a.jpg", "/a.png", "a//b.png", "https://evil/x.png", null, "a".repeat(197) + ".png"]) throws("a manual's picture out of form has no link: " + bad, () => manualPictureLink(manualed, bad), /no picture of its manual in form/);
+  throws("a picture of no manual has no link", () => manualPictureLink(followed(), "a.png"), /no manual in form/);
+  check("a manual's picture within 1600 by 1600 is taken", (await downloadManualPicture(manualed, "fx train/manual/train.png", answer(pngOf(1600, 1)))).length === 64 &&
+    answer.asked?.url === RAW + "someone/veff/refs/heads/dev-1.x/fx%20train/manual/train.png" && answer.asked?.options?.redirect === "error");
+  const noHeader2 = pngOf(10, 10); noHeader2[12] = 0x58;
+  for (const [what, get, words] of [
+    ["a manual's picture that is no PNG is refused", answer(new Uint8Array(64).fill(1)), /the manual's picture is not a PNG/],
+    ["a manual's picture larger than the page takes is refused", answer(pngOf(10, 10, 300 * 1024 + 1)), /more than the 307,200 the page takes for a manual's picture/],
+    ["a manual's picture with no PNG header is refused", answer(noHeader2), /no header/],
+    ["a manual's picture wider than 1600 is refused", answer(pngOf(1601, 10)), /1601 by 10 pixels, not 1 to 1600 each side/],
+    ["a manual's picture taller than 1600 is refused", answer(pngOf(10, 1601)), /10 by 1601 pixels/],
+    ["a manual's picture of no pixels is refused", answer(pngOf(0, 10)), /0 by 10 pixels/],
+    ["a manual's picture the host does not give is refused", answer(pngOf(10, 10), 404), /answered 404/],
+  ]) await downloadManualPicture(manualed, "fx train/manual/train.png", get).then(() => check(what, false), (err) => check(what, words.test(err.message) && err.message.startsWith("veff: "), err.message));
 
   // the page shows a pack's picture: its image is loaded at once (Chromium never loads a lazy image outside the page),
   // and a pack with none shows the one parcel, no drawing per category

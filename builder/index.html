@@ -177,6 +177,73 @@
   dialog.sheet .none { margin: 0; padding: 14px 22px 18px; font-size: 12px; color: var(--mid); }
   dialog.sheet footer { padding: 12px 22px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 12px; font: 11px var(--mono); color: var(--mid); position: sticky; bottom: 0; background: var(--paper); }
   dialog.sheet footer .act { margin-left: auto; }
+  /* a pack's manual: a wider panel of cards, each a thin outline with a small light title, the keys drawn as key caps
+     and the knobs as their coloured dots; a card with a picture or a knobs legend has them in a column at its right */
+  .tile .meta.has-man { align-items: center; }
+  .tile .meta .side { display: inline-flex; align-items: center; gap: 10px; }
+  .tile .meta .man { height: 22px; padding: 0 10px; border: 1px solid var(--ink); border-radius: 11px; font: 11px var(--mono); color: var(--ink);
+    background: transparent; cursor: pointer; white-space: nowrap; }
+  .tile .meta .man:hover, .tile .meta .man:focus-visible { background: var(--ink); color: var(--on-ink); }
+  dialog.sheet.manual { width: min(860px, calc(100vw - 32px)); max-height: min(880px, calc(100vh - 48px)); }
+  dialog.manual .man { padding: 4px 22px 22px; }
+  dialog.manual .man > .none { margin: 0; padding: 14px 0 4px; font-size: 12px; color: var(--mid); }
+  dialog.manual footer .src { margin-left: auto; }
+  dialog.manual .lead { margin-top: 14px; font-size: 15px; line-height: 1.5; color: var(--ink); }
+  dialog.manual .man .lead p { font-size: 15px; line-height: 1.5; color: var(--ink); max-width: 66ch; }
+  dialog.manual .lead.face { display: flex; align-items: center; gap: 24px; }
+  dialog.manual .lead.face .words { flex: 1; min-width: 0; }
+  dialog.manual .lead.face > .pic { flex: none; width: 150px; height: 120px; object-fit: contain; }
+  dialog.manual .lead.face > svg.pic { visibility: hidden; }
+  dialog.manual section.card { border: 1px solid var(--ink); border-radius: 10px; padding: 16px 18px 18px; margin-top: 12px; }
+  dialog.manual section.card.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 20px; align-items: start; }
+  dialog.manual section.card.two > h4 { grid-column: 1 / -1; }
+  dialog.manual section.card.one .col { max-width: 66ch; }
+  dialog.manual .card h4 { margin: 0 0 12px; font-size: 18px; font-weight: 300; letter-spacing: -.01em; text-transform: lowercase; }
+  dialog.manual .col > :last-child, dialog.manual .lead .words > :last-child { margin-bottom: 0; }
+  dialog.manual .man p { margin: 0 0 10px; font-size: 13px; line-height: 1.55; color: var(--ink2); }
+  dialog.manual .man h5 { margin: 14px 0 4px; font-size: 13px; font-weight: 500; text-transform: lowercase; }
+  dialog.manual .col > h5:first-child { margin-top: 0; }
+  dialog.manual .keys { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
+  dialog.manual .keys .key { display: inline-flex; align-items: center; justify-content: center; height: 26px; min-width: 26px; padding: 0 8px;
+    border: 1px solid var(--ink); border-radius: 6px; font: 11px var(--mono); color: var(--ink); }
+  dialog.manual .keys .j { font-size: 12px; color: var(--mid); }
+  dialog.manual .keys .knob .d { width: 14px; height: 14px; }
+  dialog.manual .k { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border: 1px solid var(--ink); border-radius: 4px;
+    font: 10.5px var(--mono); color: var(--ink); vertical-align: baseline; white-space: nowrap; }
+  dialog.manual .knob { display: inline-flex; align-items: center; gap: 5px; font: 11px var(--mono); color: var(--ink); white-space: nowrap; vertical-align: baseline; }
+  dialog.manual .knob .d { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--grey));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 35%, transparent); }
+  dialog.manual .d.blue { --c: var(--blue); } dialog.manual .d.ochre { --c: var(--ochre); }
+  dialog.manual .d.grey { --c: var(--grey); } dialog.manual .d.orange { --c: var(--red); }
+  dialog.manual ul.knobs { list-style: none; margin: 0 0 12px; padding: 0; font-size: 12.5px; color: var(--ink2); }
+  dialog.manual ul.knobs li { display: flex; align-items: baseline; gap: 8px; }
+  dialog.manual ul.knobs li + li { margin-top: 5px; }
+  dialog.manual ul.knobs li > .knob { flex: none; }
+  dialog.manual ul.list, dialog.manual ol.steps { margin: 0 0 10px; padding-left: 18px; font-size: 13px; line-height: 1.5; color: var(--ink2); }
+  dialog.manual ul.list { list-style: square; }
+  dialog.manual ol.steps { list-style: decimal; }
+  dialog.manual ul.list li::marker { color: var(--mid); }
+  dialog.manual ol.steps li::marker { font: 11px var(--mono); color: var(--mid); }
+  dialog.manual ul.list li + li, dialog.manual ol.steps li + li { margin-top: 3px; }
+  dialog.manual .note { margin: 0 0 10px; padding-left: 12px; border-left: 2px solid var(--ochre); font-size: 12.5px; line-height: 1.5; color: var(--mid); }
+  dialog.manual figure.pic { margin: 0 0 12px; min-height: 90px; border-radius: 8px; background: var(--panel); display: flex; align-items: center; justify-content: center; }
+  dialog.manual figure.pic.on { min-height: 0; background: none; display: block; }
+  dialog.manual figure.pic img { display: block; width: 100%; height: auto; border-radius: 8px; background: #f3f3f0; }
+  dialog.manual figure.pic .alt { padding: 10px 14px; font-size: 12px; color: var(--mid); text-align: center; }
+  dialog.manual table { border-collapse: collapse; margin: 0 0 12px; }
+  dialog.manual td, dialog.manual th { padding: 5px 10px 5px 0; font-size: 12.5px; text-align: left; vertical-align: top; color: var(--ink2); }
+  dialog.manual th { font: 11px var(--mono); color: var(--mid); font-weight: 400; }
+  dialog.manual td:first-child, dialog.manual th:first-child { min-width: 104px; }
+  dialog.manual tr + tr td, dialog.manual tbody tr:first-child td { border-top: 1px solid var(--line); }
+  dialog.manual pre { margin: 0 0 12px; padding: 8px 10px; border-radius: 6px; background: var(--panel); font: 11.5px var(--mono); color: var(--ink); overflow-x: auto; white-space: pre; }
+  dialog.manual a { text-underline-offset: 3px; }
+  @media (max-width: 700px) {
+    dialog.manual section.card { padding: 14px; }
+    dialog.manual section.card.two { grid-template-columns: minmax(0, 1fr); }
+    dialog.manual section.card.two .col + .col { margin-top: 12px; }
+    dialog.manual .lead.face { flex-direction: column-reverse; align-items: flex-start; gap: 4px; }
+    dialog.manual .lead.face > .pic { width: 120px; height: 96px; }
+  }
 
   /* 2 packs */
   .filters { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 13px; margin: -6px 0 20px; }
@@ -791,6 +858,7 @@
 </div>
 
 <dialog class="sheet" id="sheet"></dialog>
+<dialog class="sheet manual" id="manual"></dialog>
 
 <script type="module">
   import { Session } from "./ferret.mjs";
@@ -1451,6 +1519,7 @@
   import * as R from "./room.mjs";
   import { readListing, knownVersions, fileName, download, downloadFile, filesOf, pictureOf, pictureLink, downloadPicture, checkPickedFile,
     listedWords, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince, changesOf, changesPath, downloadChanges, changesSince, changeDate,
+    manualPath, downloadManual, downloadManualPicture,
     LIKES_NOTE, likesAddress, likeCounts, sendLike, readLiked, likeAfter, likeWords, topLiked } from "./catalog.mjs";
 
   const $ = (id) => document.getElementById(id);
@@ -1485,6 +1554,15 @@
   const notesHeld = new Map();
   const NEWS_KEY = "of-news";
   let newsNow = [], sheetKey = null;
+  // a pack's manual: each by its key, for a pack that names a manual file in its repository: { entry, tree }, tree null
+  // while the file comes and an Error once it failed (said once in the log, never tried again); the key of the pack
+  // whose manual is open; its pictures by their place, each downloaded once (the Promise of its object URL), and the
+  // object URLs of those that have loaded, so that a panel drawn again shows them at once
+  const manualsHeld = new Map();
+  let manualKey = null;
+  const manualPictures = new Map();
+  const manualLoaded = new Map();
+  const manualFailed = new Set();
   let newsShut = (() => { try { return !!store() && store().getItem(NEWS_KEY) === "shut"; } catch (e) { return false; } })();
   // What each pack file takes of the loader's room, by its SHA-256 (room.mjs footOf): from the files the page holds, its
   // own base.pack and the files picked on this computer, and from the listing's files that are on the unit or that a
@@ -2009,6 +2087,7 @@
     renderTiles(live);
     renderNews(live);
     if (sheetKey !== null && $("sheet").open) fillSheet(sheetKey);
+    if (manualKey !== null && $("manual").open) { wantManual(manualKey); fillManual(manualKey); }
     renderAlso(live);
     renderBar(live, fig);
     renderRoom(fig);
@@ -2233,13 +2312,196 @@
     d.scrollTop = top;
   }
   $("sheet").addEventListener("close", () => { sheetKey = null; });
-  // a click on the dimmed page around the panel closes it (Esc closes it by itself)
-  $("sheet").addEventListener("click", (e) => {
-    const d = $("sheet");
-    if (e.target !== d) return;
-    const b = d.getBoundingClientRect();
-    if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) d.close();
-  });
+  // a click on the dimmed page around a panel closes it (Esc closes it by itself)
+  function closeOutside(d) {
+    d.addEventListener("click", (e) => {
+      if (e.target !== d) return;
+      const b = d.getBoundingClientRect();
+      if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) d.close();
+    });
+  }
+  closeOutside($("sheet"));
+
+  // A pack's manual file (manualPath: its branch's head, or its default branch's for a pinned pack), downloaded once
+  // when its panel opens; the panel drawn again when it has come. A download that failed is held as its Error, said
+  // once in the log.
+  function wantManual(key) {
+    const entry = noteEntry(key);
+    if (!entry || manualPath(entry) === null) return;
+    const held = manualsHeld.get(key);
+    if (held && held.entry === entry) return;
+    const asked = { entry, tree: null };
+    manualsHeld.set(key, asked);
+    downloadManual(entry).then((tree) => { asked.tree = tree; }, (e) => {
+      asked.tree = e instanceof Error ? e : new Error(String(e));
+      say("no manual for " + entry.id + ": " + asked.tree.message, "warn");
+    }).then(() => { if (manualsHeld.get(key) === asked && manualKey === key && $("manual").open) fillManual(key); });
+  }
+  function openManual(key) {
+    const entry = noteEntry(key);
+    if (!entry || manualPath(entry) === null) return;
+    // a manual or a picture that could not be read is asked for again at each opening, never in between
+    const held = manualsHeld.get(key);
+    if (held && held.tree instanceof Error) manualsHeld.delete(key);
+    for (const k of manualFailed) manualPictures.delete(k);
+    manualFailed.clear();
+    wantManual(key);
+    manualKey = key;
+    fillManual(key);
+    const d = $("manual");
+    if (!d.open) d.showModal();
+  }
+  function manualSource(entry) { return Object.assign(el("a", "src", "source ↗"), { href: entry.repository, target: "_blank", rel: "noopener" }); }
+  // The panel: the pack's name, the manual's lead and cards, and where it is kept. Everything from the file goes in
+  // as text or as a checked link, never as markup.
+  function fillManual(key) {
+    const d = $("manual"), entry = noteEntry(key);
+    if (!entry || manualPath(entry) === null) { d.close(); return; }
+    const held = manualsHeld.get(key);
+    const tree = held && held.entry === entry ? held.tree : null;
+    const top = d.scrollTop;
+    const hd = el("header");
+    hd.append(el("h3", "", entry.id), el("span", "", "by " + entry.author + " · manual"), linkish("close", () => d.close()));
+    const body = el("div", "man");
+    if (tree instanceof Error) {
+      const p = el("p", "none", "The manual could not be read just now. It is kept in the pack's own repository: ");
+      p.append(manualSource(entry));
+      body.append(p);
+    } else if (!tree) body.append(el("p", "none", "reading the manual…"));
+    else drawManual(body, entry, tree);
+    const ft = el("footer");
+    ft.append(document.createTextNode("kept by " + entry.author + " in the pack's own repository"), manualSource(entry));
+    d.replaceChildren(hd, body, ft);
+    d.scrollTop = top;
+  }
+  // The lead above the cards; a file with no card has its lead drawn as one card with no title.
+  function drawManual(body, entry, tree) {
+    const lead = Array.isArray(tree.lead) ? tree.lead : [], cards = Array.isArray(tree.cards) ? tree.cards : [];
+    if (!cards.length) {
+      if (lead.length) body.append(manualCard(entry, null, lead));
+      else body.append(el("p", "none", "This manual has nothing in it yet."));
+      return;
+    }
+    if (lead.length) {
+      const l = el("div", "lead"), words = el("div", "words");
+      for (const b of lead) { const e = manualBlock(entry, b); if (e) words.append(e); }
+      l.append(words);
+      // the pack's own picture beside the lead, the tile's, when the listing has one
+      if (pictureOf(entry)) { l.classList.add("face"); l.append(picFor(entry)); }
+      body.append(l);
+    }
+    for (const c of cards) if (c) body.append(manualCard(entry, typeof c.title === "string" ? c.title : null, Array.isArray(c.blocks) ? c.blocks : []));
+  }
+  // A card: its text in one column; with a knobs legend or a picture, those in a second column at its right (the
+  // legend first, then the pictures), one column again on a narrow screen.
+  function manualCard(entry, title, blocks) {
+    const s = el("section", "card");
+    if (title) s.append(el("h4", "", title));
+    const aside = (b) => !!b && (b.kind === "knobs" || b.kind === "pic");
+    const left = blocks.filter((b) => !aside(b));
+    const right = [...blocks.filter((b) => b && b.kind === "knobs"), ...blocks.filter((b) => b && b.kind === "pic")];
+    const column = (list) => { const col = el("div", "col"); for (const b of list) { const e = manualBlock(entry, b); if (e) col.append(e); } return col; };
+    if (left.length && right.length) { s.classList.add("two"); s.append(column(left), column(right)); }
+    else { if (!right.length) s.classList.add("one"); s.append(column(blocks)); }
+    return s;
+  }
+  // A knob as the unit shows it: its coloured dot (the colour by a class from the four knobs alone) and its own words.
+  const KNOBS = ["blue", "ochre", "grey", "orange"];
+  function manualKnob(knob, text) {
+    const k = el("span", "knob"), dot = el("i", "d");
+    if (KNOBS.includes(knob)) dot.classList.add(knob);
+    k.append(dot);
+    if (text) k.append(document.createTextNode(text));
+    return k;
+  }
+  // A run of text: plain, bold, italic, a key cap, a knob, or a link that opens elsewhere (only an https address).
+  function manualRuns(parent, runs) {
+    if (!Array.isArray(runs)) return parent;
+    for (const r of runs) {
+      if (!r || typeof r.text !== "string") continue;
+      if (r.t === "b" || r.t === "i") parent.append(el(r.t, "", r.text));
+      else if (r.t === "key") parent.append(el("span", "k", r.text));
+      else if (r.t === "knob") parent.append(manualKnob(r.knob, r.text));
+      else if (r.t === "link") {
+        const a = el("a", "", r.text);
+        if (typeof r.href === "string" && /^https:\/\//.test(r.href)) { a.href = r.href; a.target = "_blank"; a.rel = "noopener noreferrer"; }
+        parent.append(a);
+      } else parent.append(document.createTextNode(r.text));
+    }
+    return parent;
+  }
+  // A block of the manual as its element; null for a kind the page doesn't know.
+  function manualBlock(entry, b) {
+    if (!b) return null;
+    const items = (tag, cls, list) => { const l = el(tag, cls); for (const runs of Array.isArray(list) ? list : []) l.append(manualRuns(el("li"), runs)); return l; };
+    switch (b.kind) {
+      case "p": return manualRuns(el("p"), b.runs);
+      case "note": return manualRuns(el("div", "note"), b.runs);
+      case "sub": return el("h5", "", typeof b.text === "string" ? b.text : "");
+      case "list": return items("ul", "list", b.items);
+      case "steps": return items("ol", "steps", b.items);
+      case "code": return el("pre", "", typeof b.text === "string" ? b.text : "");
+      case "pic": return manualPicture(entry, b);
+      case "keys": {
+        // the keys to press as key caps, the knobs as their dots, the words between them quieter
+        const row = el("div", "keys");
+        for (const r of Array.isArray(b.runs) ? b.runs : []) {
+          if (!r || typeof r.text !== "string") continue;
+          if (r.t === "key") row.append(el("span", "key", r.text));
+          else if (r.t === "knob") row.append(manualKnob(r.knob, r.text));
+          else if (r.t === "text") { if (r.text.trim()) row.append(el("span", "j", r.text.trim())); }
+          else manualRuns(row, [r]);
+        }
+        return row;
+      }
+      case "knobs": {
+        const ul = el("ul", "knobs");
+        for (const row of Array.isArray(b.rows) ? b.rows : []) {
+          if (!row) continue;
+          const li = el("li");
+          li.append(manualKnob(row.knob, ""), manualRuns(el("span"), row.runs));
+          ul.append(li);
+        }
+        return ul;
+      }
+      case "table": {
+        const t = el("table");
+        const line = (cells, tag) => { const tr = el("tr"); for (const c of Array.isArray(cells) ? cells : []) tr.append(manualRuns(el(tag), c)); return tr; };
+        if (Array.isArray(b.head) && b.head.length) { const th = el("thead"); th.append(line(b.head, "th")); t.append(th); }
+        const tb = el("tbody");
+        for (const r of Array.isArray(b.rows) ? b.rows : []) tb.append(line(r, "td"));
+        t.append(tb);
+        return t;
+      }
+      default: return null;
+    }
+  }
+  // A picture of the manual: an empty slot at once, the picture in it once loaded (downloaded once, however often the
+  // panel is drawn); its alt text in the slot when it has no place in form or fails, the slot left out when it has none.
+  function manualPicture(entry, b) {
+    const alt = typeof b.alt === "string" ? b.alt : "";
+    const fig = el("figure", "pic");
+    const refused = () => { if (alt) { fig.classList.remove("on"); fig.replaceChildren(el("span", "alt", alt)); } else fig.remove(); };
+    if (typeof b.path !== "string" || !b.path) { if (!alt) return null; refused(); return fig; }
+    const key = entry.repository + "\n" + (entry.follow || "") + "\n" + b.path;
+    const show = (url, loadedNow) => {
+      const img = Object.assign(document.createElement("img"), { alt, decoding: "async" });
+      img.onerror = refused;
+      if (loadedNow) { fig.classList.add("on"); fig.append(img); }
+      else img.onload = () => { manualLoaded.set(key, url); fig.classList.add("on"); fig.replaceChildren(img); };
+      img.src = url;
+    };
+    if (manualLoaded.has(key)) { show(manualLoaded.get(key), true); return fig; }
+    if (!manualPictures.has(key)) {
+      const coming = downloadManualPicture(entry, b.path).then((bytes) => URL.createObjectURL(new Blob([bytes], { type: "image/png" })));
+      coming.catch(() => { manualFailed.add(key); });   // a failed picture stays failed until a manual is opened again
+      manualPictures.set(key, coming);
+    }
+    manualPictures.get(key).then((url) => show(url, false), refused);
+    return fig;
+  }
+  $("manual").addEventListener("close", () => { manualKey = null; });
+  closeOutside($("manual"));
   $("railNew").addEventListener("click", () => openSheet(P.BASE));
   $("baseNew").addEventListener("click", () => openSheet(P.BASE));
 
@@ -2273,7 +2535,9 @@
       const h3 = el("h3", "", entry.id), p = el("p", "", entry.description);
       const meta = el("div", "meta");
       const ver = "v" + entry.version;   // the listing's file; the version on the unit is in the state line above
-      const src = Object.assign(el("a", "src", "docs + source ↗"), { href: entry.repository, target: "_blank", rel: "noopener" });
+      // a pack with a manual: the button that opens it, then its repository; one without: its repository for both
+      const manHere = manualPath(entry) !== null;
+      const src = Object.assign(el("a", "src", manHere ? "source ↗" : "docs + source ↗"), { href: entry.repository, target: "_blank", rel: "noopener" });
       // its size with the files for its folder (packs-live.mjs rule 9), which go on with it
       const extra = filesOf(entry).reduce((n, f) => n + (f.bytes || 0), 0);
       const size = " · " + kb(entry.bytes + extra) + (extra ? " with " + (filesOf(entry).length === 1 ? "its file" : "its " + filesOf(entry).length + " files") : "");
@@ -2281,7 +2545,15 @@
       const left = el("span", "", notesHere ? undefined : ver + size);
       // a pack with notes: its version opens its panel, every version's notes
       if (notesHere) { const chg = linkish(ver, () => openSheet(key), "what changed in each version"); chg.classList.add("chg"); left.append(chg, document.createTextNode(size)); }
-      meta.append(left, src);
+      if (manHere) {
+        const side = el("span", "side"), man = el("button", "man", "manual");
+        man.type = "button";
+        man.title = "how to use " + entry.id;
+        man.addEventListener("click", () => openManual(key));
+        side.append(man, src);
+        meta.classList.add("has-man");
+        meta.append(left, side);
+      } else meta.append(left, src);
       const ft = el("div", "ft");
       const who = el("span", "who", "by " + entry.author);
       const acts = el("span", "acts");
