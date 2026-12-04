@@ -152,6 +152,10 @@ class TheTreesListing(unittest.TestCase):
         self.assertEqual(faults, [])
         said, in_order = run(the_listing)
         self.assertTrue(in_order, said)
+        notes = os.path.join(check.CATALOG, check.NOTES)              # open-field's own notes, when there: in the base's joined entry
+        if os.path.isfile(notes):
+            base = next(entry for entry in the_listing["packs"] if entry["id"] == check.BASE_ID)
+            self.assertEqual(base["changes"], check.read_json(notes)["changes"])
 
     def test_every_entry_of_this_tree_names_one_of_its_categories_and_a_firmware_it_has_a_profile_for(self):
         the_listing = tree_listing()[0]
@@ -481,9 +485,19 @@ def made_up_base(**change):
     return entry
 
 
+def base_folder(notes=None, **change):
+    """A listing's folder whose base is made_up_base(**change), with open-field's notes file catalog/changes.json
+    holding `notes` (bytes as they are, anything else as JSON) when they are given."""
+    files = files_of(dict(listing(), packs=[made_up_base(**change)]))
+    if notes is not None:
+        files[check.NOTES] = notes if isinstance(notes, bytes) else check.joined_text(notes).encode("utf-8")
+    return files
+
+
 class TheChangesOfEachVersion(unittest.TestCase):
     """`changes`: what is new in each version, which the install page shows. A listed entry's, pinned or followed, are
-    a file in its own repository; the base's are a list in its entry. The entries and files are made up."""
+    a file in its own repository; the base's are open-field's own, the folder's catalog/changes.json, which the join
+    puts into the base's joined entry as a list. The entries and files are made up."""
 
     def faults(self, entry):
         return "\n".join(check.entry_faults(entry, {"tools": "tools", "library": "library"}, FIRMWARES))
@@ -522,7 +536,8 @@ class TheChangesOfEachVersion(unittest.TestCase):
         note = {"version": 27, "release": "0.12", "items": ["x"]}
         self.assertEqual(self.faults(made_up_base(changes=[dict(note, date="2026-12-04"), dict(note, version=26, release="0.11")])), "")
         for changes, words in (
-                ({"path": "changes.json"}, "its changes are a path, and the base's changes are a list of notes in its entry"),
+                ({"path": "changes.json"}, "its changes are a path, and the base's changes are a list of notes, each naming its "
+                                           "release: open-field's own, from catalog/changes.json"),
                 ("notes", "not a list of one to 30 notes"),
                 ([], "not a list of one to 30 notes"),
                 ([dict(note) for _ in range(31)], "not a list of one to 30 notes"),
@@ -636,6 +651,54 @@ class TheChangesOfEachVersion(unittest.TestCase):
         self.assertEqual(faults, [])
         self.assertEqual(next(e for e in joined["packs"] if e["id"] == "tester")["changes"], NOTES)
         self.assertEqual(json.loads(check.joined_text(joined))["packs"][1]["changes"], NOTES)
+
+    BASE_NOTES = [{"version": 27, "release": "0.12", "date": "2026-12-04", "items": ["x"]}, {"version": 26, "release": "0.11", "items": ["y"]}]
+
+    def test_open_field_s_notes_are_a_file_of_their_own_joined_into_the_base_s_entry(self):
+        """catalog/changes.json: the base's entry is one of the release's own files and changes only at a release, and
+        a note may change with none. Joined, the list is the base's entry's, where the install page reads it."""
+        joined, faults = check.join(base_folder({"changes": self.BASE_NOTES}))
+        self.assertEqual(faults, [])
+        self.assertEqual(joined["packs"][0]["changes"], self.BASE_NOTES)
+        self.assertEqual(check.listing_faults(joined, FIRMWARES), ([], {}))   # the form alone: the made-up base has no file
+        again = json.loads(check.joined_text(joined))               # the joined file read back: its base's list is in order
+        self.assertEqual(again, joined)
+        self.assertEqual(check.listing_faults(again, FIRMWARES), ([], {}))
+        plain, faults = check.join(base_folder())                    # no notes file: joined as before, the base with none
+        self.assertEqual(faults, [])
+        self.assertEqual(plain, dict(listing(), packs=[made_up_base()]))
+
+    def test_open_field_s_notes_file_out_of_form_is_refused_and_left_out(self):
+        note = self.BASE_NOTES[0]
+        for notes, words in ((b'{"changes": [', "catalog/changes.json is not JSON in UTF-8: "),
+                             (b"\xff\xfe", "catalog/changes.json is not JSON in UTF-8: "),
+                             ([note], "catalog/changes.json is not a JSON object"),
+                             ({"changes": [note], "more": 1}, "catalog/changes.json is not an object with the one key changes"),
+                             ({"notes": [note]}, "catalog/changes.json is not an object with the one key changes"),
+                             ({"changes": []}, "catalog/changes.json: its changes are not a list of one to 30 notes"),
+                             ({"changes": [dict(note, version=28)]}, "catalog/changes.json: its changes' note 1's version is 28, above the base entry's version 27"),
+                             ({"changes": [{"version": 27, "items": ["x"]}]}, "catalog/changes.json: its changes' note 1 lacks release")):
+            with self.subTest(words=words):
+                joined, faults = check.join(base_folder(notes))
+                self.assertEqual(len(faults), 1, faults)
+                self.assertTrue(faults[0].startswith(words), faults)
+                self.assertNotIn("changes", joined["packs"][0])        # left out, and refused as a fault of the listing
+                said, in_order = run(joined, layout=faults)
+                self.assertFalse(in_order, said)
+                self.assertIn("REFUSED: the listing: " + words, said)
+        faults = check.join(dict(files_of(listing()), **{check.NOTES: check.joined_text({"changes": self.BASE_NOTES}).encode("utf-8")}))[1]
+        self.assertEqual(faults, ["catalog/changes.json holds open-field's notes, and the listing has no bundled base's entry, "
+                                  "catalog/packs/base.json, to carry them"])
+
+    def test_changes_in_the_base_s_own_file_are_refused_with_where_they_go(self):
+        for notes in (None, {"changes": self.BASE_NOTES}):
+            with self.subTest(notes=notes):
+                joined, faults = check.join(base_folder(notes, changes=self.BASE_NOTES))
+                self.assertEqual(faults, ["catalog/packs/base.json holds changes: open-field's own notes go into catalog/changes.json, "
+                                          "because the base's entry is one of the release's own files and changes only at a release, "
+                                          "and a note may change with none"])
+                said, in_order = run(joined, layout=faults)
+                self.assertFalse(in_order, said)
 
 
 class AFollowedEntry(unittest.TestCase):
@@ -1460,11 +1523,12 @@ class TheFolder(unittest.TestCase):
 
     def test_any_other_file_is_refused(self):
         files = files_of(listing())
-        for stray in ("README.md", "packs/notes.txt", "packs/tester.JSON", "packs/more/tester.json", "listing/listing.json", "packs.json.bak"):
+        for stray in ("README.md", "packs/notes.txt", "packs/tester.JSON", "packs/more/tester.json", "listing/listing.json", "packs.json.bak",
+                      "packs/changes.json.bak", "Changes.json", "notes/changes.json"):     # changes.json is known at the folder's top alone
             with self.subTest(stray=stray):
                 joined, faults = check.join(dict(files, **{stray: b"{}"}))
-                self.assertEqual(faults, ["catalog/%s is no part of the listing, which is catalog/listing.json and one file a pack, "
-                                          "catalog/packs/<id>.json" % stray])
+                self.assertEqual(faults, ["catalog/%s is no part of the listing, which is catalog/listing.json, one file a pack, "
+                                          "catalog/packs/<id>.json, and maybe open-field's own notes, catalog/changes.json" % stray])
                 self.assertEqual([entry["id"] for entry in joined["packs"]], ["base"])
 
     def test_listing_json_holds_the_about_and_the_categories_and_nothing_else(self):
@@ -1524,8 +1588,8 @@ class TheFolder(unittest.TestCase):
             write_files(folder, files)
             self.assertEqual(check.read_folder(folder), files)
             joined, faults = check.read_listing(folder)
-            self.assertEqual(faults, ["catalog/packs/deep/stray.json is no part of the listing, which is catalog/listing.json and "
-                                      "one file a pack, catalog/packs/<id>.json"])
+            self.assertEqual(faults, ["catalog/packs/deep/stray.json is no part of the listing, which is catalog/listing.json, "
+                                      "one file a pack, catalog/packs/<id>.json, and maybe open-field's own notes, catalog/changes.json"])
             path = os.path.join(folder, "joined.json")
             with open(path, "w", encoding="utf-8") as f:
                 f.write(check.joined_text(joined))

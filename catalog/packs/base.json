@@ -14,49 +14,5 @@
   "places": 71,
   "needs": [],
   "offers_level": 10,
-  "folders": [],
-  "changes": [
-    {
-      "version": 54,
-      "release": "0.36",
-      "date": "2026-12-03",
-      "items": [
-        "Packs go on and come off over Bluetooth too, from Chrome on a computer.",
-        "No more flash of the stock effect page when you turn a wagon's knob in fx train."
-      ]
-    },
-    {
-      "version": 53,
-      "release": "0.35",
-      "date": "2026-12-02",
-      "items": [
-        "Take an engine pack off and its sounds' folder leaves the sound list."
-      ]
-    },
-    {
-      "version": 52,
-      "release": "0.34",
-      "date": "2026-12-02",
-      "items": [
-        "A pack can bring files for its own folder: Felt, Bows and Roads now come with their sample banks."
-      ]
-    },
-    {
-      "version": 51,
-      "release": "0.33",
-      "date": "2026-12-01",
-      "items": [
-        "For pack makers: a synth note can start at any pitch (op1f_note_on_at)."
-      ]
-    },
-    {
-      "version": 50,
-      "release": "0.32",
-      "date": "2026-11-30",
-      "items": [
-        "Low on memory, your OP-1 now tops up and says so instead of stopping.",
-        "A drum engine picked in the list keeps the sound's own kit."
-      ]
-    }
-  ]
+  "folders": []
 }

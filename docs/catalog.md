@@ -1,6 +1,6 @@
 # Pack catalog: listing your pack on the install page
 
-The install page displays packs from the catalog in [`catalog/`](../catalog/), grouped by category. Each pack has its own JSON entry at `catalog/packs/<id>.json`, while `catalog/listing.json` holds shared metadata (categories and schema settings).
+The install page displays packs from the catalog in [`catalog/`](../catalog/), grouped by category. Each pack has its own JSON entry at `catalog/packs/<id>.json`, while `catalog/listing.json` holds shared metadata (categories and schema settings) and `catalog/changes.json` open-field's own release notes ([What's new](#whats-new)).
 
 To list a pack, open a pull request adding `catalog/packs/<id>.json`. Feature pack binaries are never committed to this repository (only `base.pack` is bundled here): your `.pack` file stays in your own public GitHub repository, and your catalog entry references it by commit hash and SHA-256. The install page fetches the file directly from GitHub and verifies its SHA-256 before sending anything to a device ([On the install page](#on-the-install-page)).
 
@@ -54,7 +54,7 @@ Each entry lives in `catalog/packs/<id>.json`, named identically to its `id`. Ex
 | `folders` | 0–8 disk folders declared by the card under `user/pf/`, each with `name` (shown in disk mode) and `place` (subdirectory name). In branch-tracking entries: allowlist of folders the pack may request. |
 | `picture` | Optional thumbnail for `listed` entries: `{"path": ..., "sha256": ..., "bytes": ...}` (pinned) or `{"path": ...}` (branch-tracking). See [A picture](#a-picture). |
 | `files` | Optional extra files for the pack's own folders, 0–8 items, `listed` entries only: `{"path": ..., "sha256": ..., "bytes": ..., "to": ...}` (pinned) or `{"path": ..., "to": ...}` (branch-tracking). See [Files for the pack's folders](#files-for-the-packs-folders). |
-| `changes` | Optional notes on what is new in each version, shown on the install page: `{"path": "<file>.json"}`, a file in your repository that you change without a pull request here (only the base's entry holds its list itself). See [What's new](#whats-new). |
+| `changes` | Optional notes on what is new in each version, shown on the install page: `{"path": "<file>.json"}`, a file in your repository that you change without a pull request here (the base's entry has none: open-field's own notes are `catalog/changes.json`). See [What's new](#whats-new). |
 
 `base.pack`'s entry uses `offers_level` instead of `level` to advertise the highest base level it provides. Entries requiring a higher level are rejected.
 
@@ -144,7 +144,7 @@ The rules:
 
 Write the lines for the people who play your pack: what they will see, hear or press that they could not before. "Hold shift and turn blue to scroll" tells them more than "refactored the scroll handler". For a file in use, see [fx train's](https://github.com/LaP0573/open-field-packs/blob/main/fx%20train/changes.json), named by its entry, `catalog/packs/fx train.json`.
 
-open-field's own entry, the base's, is the one exception: it is released from this repository, so it keeps the same list in the entry itself, and each note also names the `release` it came out in, such as `"0.36"`.
+open-field's own notes, the base's, are the one exception: they live here, in `catalog/changes.json`, a file of the same form, and each note also names the `release` it came out in, such as `"0.36"`, and goes no higher than the base entry's `version`. They are not in `catalog/packs/base.json`, which changes only when a base is released, so a note can be added or mended any day. When the site is published, the notes are put into the base's entry in `packs.json`, where the page reads them.
 
 `catalog_check.py` holds the path, and `--fetch` downloads the file from where the page reads it and holds it to these rules. The install page trusts none of it: a note out of form is left out, and the rest are shown. Notes may be corrected at any time, a typo in an old one included.
 
@@ -296,7 +296,7 @@ Validate catalog schema and naming rules:
 python -I tools/catalog_check.py
 ```
 
-This verifies that `catalog/` contains only `listing.json` and valid `packs/<id>.json` files, with exact filename matching, case-insensitive uniqueness, and no Windows reserved names.
+This verifies that `catalog/` contains only `listing.json`, valid `packs/<id>.json` files and open-field's own notes, `changes.json`, with exact filename matching, case-insensitive uniqueness, and no Windows reserved names.
 
 Validate local build outputs (`base.pack`, examples, and a local checkout of `open-field-packs`):
 

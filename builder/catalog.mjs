@@ -595,7 +595,8 @@ export async function downloadPicture(entry, get = fetchRaw) {
 // {changes: [...]}, a list newest first: {version, date?, items}; its author changes it without a pull request here.
 // It is read at the head of the branch a followed entry follows, and at the head of the default branch (HEAD) for a
 // pinned one, never at its commit. The base's entry alone carries its list in the entry, each note with its `release`
-// ("0.36"). tools/catalog_check.py holds the listing's to that form; the page trusts none of it all the same, and leaves
+// ("0.36"): open-field's own notes, kept in catalog/changes.json and put into the base's entry when the listing is
+// joined into packs.json (catalog/packs/base.json changes only at a release). tools/catalog_check.py holds the listing's to that form; the page trusts none of it all the same, and leaves
 // out what is out of form, object by object, rather than refuse the pack.
 
 export const CHANGES_MOST = 30;                 // the most versions' notes the page keeps for an entry

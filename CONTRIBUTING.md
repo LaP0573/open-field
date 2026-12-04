@@ -87,7 +87,7 @@ After a base change merges, the install page continues serving the last released
 | Base UI artwork | Declarative instructions in `pictures/`. Packs ship instructions only, never copied device images. |
 | Firmware analysis and build tools | `tools/`, documented in [docs/methods.md](docs/methods.md) and [docs/build.md](docs/build.md). |
 | Web installer and patcher | `builder/`. |
-| Pack catalog | `catalog/listing.json` and per-pack entries in `catalog/packs/<id>.json`, validated by `tools/catalog_check.py` ([docs/catalog.md](docs/catalog.md)). |
+| Pack catalog | `catalog/listing.json`, per-pack entries in `catalog/packs/<id>.json` and open-field's own release notes in `catalog/changes.json`, validated by `tools/catalog_check.py` ([docs/catalog.md](docs/catalog.md)). |
 | Documentation | `docs/` and top-level Markdown files. |
 
 ## Developer documentation

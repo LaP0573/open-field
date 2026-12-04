@@ -14,7 +14,7 @@ files into one listing, the entries sorted by their ids, and holds that listing.
 is not JSON in UTF-8 or not an object, a pack's file not named after its entry's id, a listing.json that is missing or
 holds more than the about and the categories, two pack files named alike but for small letters and capitals, a
 pack file named after a device Windows keeps (con, aux, nul, com1 and the like: git cannot put it on a Windows
-computer), and any other file are refused. The listing was one file,
+computer), and any other file but catalog/changes.json, open-field's own notes (below), are refused. The listing was one file,
 catalog/packs.json, before 2026-11-25: that file is refused with words of its own, and only a listing before a change
 (`--before`) may still be one. With `--join`, the joined listing is written into one file when the folder is in order,
 and nothing else is checked: the install page reads that file beside it, as packs.json. That file also holds, as
@@ -62,9 +62,12 @@ with the pack's, is held to 64 KB at most, JSON in UTF-8, an object whose one ke
 first: one to thirty notes, each a `version` (from 1, each lower than the one before), its `items` (one to eight lines
 of one to 160 plain characters) and maybe a `date` (YYYY-MM-DD, one the calendar has). A followed entry's versions are
 at most the version in the pack file's header; a pinned entry's default branch may be ahead of its pin, so its notes
-may go above the entry's version (the page leaves those out). The base's entry, bundled, holds its list in the entry
-under the same rules, its versions at most the entry's own, each note naming the `release` it came out in too (0.0 to
-999.999), which no other's does.
+may go above the entry's version (the page leaves those out). The base's notes, open-field's own, lie in a file of
+their own, catalog/changes.json, an object whose one key `changes` holds the list under the same rules, its versions at
+most the base entry's own, each note naming the `release` it came out in too (0.0 to 999.999), which no other's does.
+The join puts that list into the base's joined entry, as `changes`, where the install page reads it. The base's file,
+catalog/packs/base.json, holds none: it is one of the release's own files (tools/build_all.py), which change only at a
+release, and a note may be mended with no release.
 
 A listed entry may also name `files`, none to eight: extra files of its repository that the install page puts into the
 pack's own folders (`to`, under user/pf/, its first part one of the entry's folders' places). A pinned entry names each
@@ -120,6 +123,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOG = os.path.join(ROOT, "catalog")                        # the listing: a folder of files, joined into one by `join`
 SHARED = "listing.json"                                         # in it: what the packs share, the about and the categories
 PACKS = "packs"                                                 # in it: one file a pack, packs/<id>.json, its one entry
+NOTES = "changes.json"                                          # in it: open-field's own notes of each release, joined into the base's entry
+BASE_ID = "base"                                                # the id of the base's entry, catalog/packs/base.json, which the joined notes go into
 OLD = "packs.json"                                              # the listing as one file, before 2026-11-25
 SHARED_KEYS = {"about", "categories"}                           # listing.json's keys, every one, and no other
 SINCE = "2026-11-25"                                            # since when the listing is one file a pack
@@ -367,14 +372,15 @@ def changes_list_faults(changes, most_version=None, whose="the entry's", base=Fa
 
 
 def changes_faults(entry, status, followed):
-    """The form of an entry's changes: a list in the bundled base's (changes_list_faults); a path alone in a listed
-    entry's, pinned or followed, a file in the pack's own repository (changes_link says where)."""
+    """The form of an entry's changes: a list in the bundled base's (changes_list_faults), as a joined listing holds it
+    (the folder keeps it in catalog/changes.json, and `join` refuses one in catalog/packs/base.json); a path alone in a
+    listed entry's, pinned or followed, a file in the pack's own repository (changes_link says where)."""
     changes = entry[CHANGES]
     faults = [] if status in CHANGES_HOLDERS else ["only a listed or a bundled entry has changes"]
     if status == "bundled":
         if isinstance(changes, dict):
-            return faults + ["its changes are a path, and the base's changes are a list of notes in its entry, each "
-                             "naming its release: it is released from this repository with them"]
+            return faults + ["its changes are a path, and the base's changes are a list of notes, each naming its release: "
+                             "open-field's own, from catalog/%s in this repository" % NOTES]
         most = entry["version"] if is_int(entry.get("version")) and entry["version"] >= 1 else None
         return faults + changes_list_faults(changes, most, "the entry's", True)
     if isinstance(changes, list):
@@ -1083,14 +1089,26 @@ def join(files, old_form=False):
     missing or with keys other than the about and the categories, two pack files named alike but for small letters and
     capitals, a pack file named after a device Windows keeps (device_name), and any other file. A packs.json is refused with words
     of its own. With `old_form`, a folder that holds packs.json alone is a listing before 2026-11-25: that file's
-    listing, with no fault."""
+    listing, with no fault.
+    changes.json, when it is there, holds open-field's own notes, {"changes": [...]}, held as the base's list
+    (changes_list_faults, its versions at most the base entry's): joined, the list is the base's entry's `changes`, as
+    the install page reads it. The base's own file, packs/base.json, holds none: it is one of the release's own files,
+    which change only at a release, and the notes must be able to change with none."""
     if old_form and set(files) == {OLD}:
         listing, fault = parsed(OLD, files[OLD])
         return (listing if listing is not None else {}), ([] if fault is None else [fault])
-    listing, faults, packs, alike = {}, [], [], {}
+    listing, faults, packs, alike, notes = {}, [], [], {}, None
     for path in sorted(files):
         parts = path.split("/")
-        if path == OLD:
+        if path == NOTES:
+            value, fault = parsed(path, files[path])
+            if fault:
+                faults.append(fault)
+            elif set(value) != {CHANGES}:
+                faults.append("catalog/%s is not an object with the one key changes: open-field's own notes, newest first" % NOTES)
+            else:
+                notes = value[CHANGES]
+        elif path == OLD:
             faults.append("catalog/%s: the listing is one file a pack since %s, and each entry goes into "
                           "catalog/%s/<id>.json (docs/catalog.md)" % (OLD, SINCE, PACKS))
         elif path == SHARED:
@@ -1120,14 +1138,28 @@ def join(files, old_form=False):
                               "catalog/%s/%s.json" % (path, json.dumps(named, ensure_ascii=False), PACKS, named))
             packs.append((named if isinstance(named, str) else parts[1][:-len(".json")], entry))
         else:
-            faults.append("catalog/%s is no part of the listing, which is catalog/%s and one file a pack, catalog/%s/<id>.json"
-                          % (path, SHARED, PACKS))
+            faults.append("catalog/%s is no part of the listing, which is catalog/%s, one file a pack, catalog/%s/<id>.json, "
+                          "and maybe open-field's own notes, catalog/%s" % (path, SHARED, PACKS, NOTES))
     for paths in alike.values():
         if len(paths) > 1:
             faults.append("%s are named alike but for small letters and capitals: a Windows or Mac computer keeps only one "
                           "of them, so no two ids may differ in that alone" % " and ".join("catalog/" + path for path in paths))
     if SHARED not in files:
         faults.append("catalog/%s is missing: it holds the listing's about and its categories" % SHARED)
+    base = next((entry for named, entry in packs if named == BASE_ID and entry.get("status") == "bundled"), None)
+    if base is not None and CHANGES in base:
+        faults.append("catalog/%s/%s.json holds changes: open-field's own notes go into catalog/%s, because the base's entry "
+                      "is one of the release's own files and changes only at a release, and a note may change with none"
+                      % (PACKS, BASE_ID, NOTES))
+    elif notes is not None and base is None:
+        faults.append("catalog/%s holds open-field's notes, and the listing has no bundled base's entry, catalog/%s/%s.json, to carry them"
+                      % (NOTES, PACKS, BASE_ID))
+    elif notes is not None:
+        most = base["version"] if is_int(base.get("version")) and base["version"] >= 1 else None
+        found = ["catalog/%s: %s" % (NOTES, fault) for fault in changes_list_faults(notes, most, "the base entry's", True)]
+        faults += found
+        if not found:                                           # joined: the base's entry carries them, as the install page reads it
+            packs = [(named, dict(entry, **{CHANGES: notes}) if entry is base else entry) for named, entry in packs]
     listing["packs"] = [entry for _key, entry in sorted(packs, key=lambda pair: (pair[0].casefold(), pair[0]))]
     return listing, faults
 
