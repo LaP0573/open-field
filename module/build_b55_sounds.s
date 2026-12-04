@@ -1,6 +1,6 @@
-/* Base 55: sound files, the load side. The stubs for the six places of module/build_b55_sounds.cpp (profiles/
- * op1f-1.7.3.json, group base; the first five form "call": a CALL.a over eight bytes, the firmware's own RTS of ours
- * landing behind them; the sixth a jump). Read in sweeps of the key loop 0x8c0b25a8, of the two list jobs 0x8d4ecb04
+/* Base 55: sound files, the load side. The stubs for the eight places of module/build_b55_sounds.cpp (profiles/
+ * op1f-1.7.3.json, group base; all but KP form "call": a CALL.a over eight bytes, the firmware's own RTS of ours
+ * landing behind them; KP a jump). Read in sweeps of the key loop 0x8c0b25a8, of the two list jobs 0x8d4ecb04
  * (synth), 0x8d4ec194 (drum), and of the knob words' read 0x8d514790 with two of its fifteen callers.
  *
  *   K   0x8c0b26f4  the key loop, its queue of events empty: the load of the address of the byte it tests before
@@ -19,6 +19,15 @@
  *   RD  0x8d4ec522  the drum job's, with the move of its path argument before it and a load from the job's frame
  *                   behind it. A call this time (the load behind it must be made after it), with its own twelve
  *                   bytes of argument space.                                             -> op1f_sounds_raw_drum_at
+ *   CS  0x8d4ecdce  the synth job's copy of the recording into the slot's own file (0x8d4ea984: the slot file's
+ *                   string in R0, the source's in R1), with the moves of its arguments before it: the destination
+ *                   lies 0x1c below the source on the job's frame. Nothing branches into the eight bytes; after the
+ *                   copy the job reads only R4, R5, R7 and P5 (the job). The stub redoes the moves, keeps the
+ *                   destination and RETS, asks the C function for the source (job, the job's source), then jumps to
+ *                   the copy with the job's stack and the RETS of the CALL.a.           -> op1f_sounds_copy_synth_at
+ *   CD  0x8d4ec42c  the drum job's, the source in R0 before the moves this time.         -> op1f_sounds_copy_drum_at
+ *                   The copy opens its source before its destination and leaves the slot's file alone when it
+ *                   cannot read it; it reads the source's string and never frees it, so ours, static, serves.
  *
  *   KP  0x8d514790  the entry of the knob words' read (form "jump", with a room: the loader copies the eight bytes
  *                   under the jump into op1f_sounds_page_room and puts a jump back behind them). R0 is the slot,
@@ -107,6 +116,44 @@ op1f_sounds_raw_drum_at:
     R0 = [FP + -0x40];                      /* the job's own load behind its call */
     RTS;
 .size op1f_sounds_raw_drum_at, .-op1f_sounds_raw_drum_at
+
+.global op1f_sounds_copy_synth_at
+.type op1f_sounds_copy_synth_at, STT_FUNC
+op1f_sounds_copy_synth_at:
+    R0 = R1;                                /* the job's own: the slot file's string */
+    R0 += -28;
+    [--SP] = RETS;
+    [--SP] = R0;
+    SP += -12;
+    R0 = P5;                                /* (job, the job's source): answers the source to copy from */
+    CALL op1f_sounds_raw_synth;
+    SP += 12;
+    R1 = R0;
+    R0 = [SP++];
+    RETS = [SP++];
+    P1.H = 0x8d4e;                          /* the job's own call, made as a jump: 0x8d4ea984 */
+    P1.L = 0xa984;
+    JUMP (P1);
+.size op1f_sounds_copy_synth_at, .-op1f_sounds_copy_synth_at
+
+.global op1f_sounds_copy_drum_at
+.type op1f_sounds_copy_drum_at, STT_FUNC
+op1f_sounds_copy_drum_at:
+    R1 = R0;                                /* the job's own: the source's string, then the slot file's */
+    R0 += -28;
+    [--SP] = RETS;
+    [--SP] = R0;
+    SP += -12;
+    R0 = P5;
+    CALL op1f_sounds_raw_drum;              /* (job, the job's source): answers the source to copy from */
+    SP += 12;
+    R1 = R0;
+    R0 = [SP++];
+    RETS = [SP++];
+    P1.H = 0x8d4e;                          /* the job's own call, made as a jump: 0x8d4ea984 */
+    P1.L = 0xa984;
+    JUMP (P1);
+.size op1f_sounds_copy_drum_at, .-op1f_sounds_copy_drum_at
 
 .global op1f_sounds_page_entry
 .type op1f_sounds_page_entry, STT_FUNC

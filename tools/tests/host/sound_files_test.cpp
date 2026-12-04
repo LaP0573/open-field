@@ -386,7 +386,62 @@ static void apply_cases() {
     events.clear();
     op1f_sounds_key_turn();
     check("apply: a slot flagged twice before the turn applied once", picked("apply") == std::vector<std::string>{ "apply synth 6" }, joined(events));
-    check("apply: its line said", !lines.empty() && lines.back().find("sounds: 1 slot(s) applied") != std::string::npos, joined(lines));
+    check("apply: its line said", lines.size() == 1 && lines.back().find("sounds: 0 posted (none), 2 applied (synth 6), the screen asked: 0") != std::string::npos,
+          joined(lines));
+}
+
+// ---------------------------------------------------------------- the batch's line
+
+static void batch_cases() {
+    fresh("batch");
+    sizes["user/pf/tp/pad.json"] = 900;
+    sizes["user/pf/tp/kit.json"] = 900;
+    set_active(0);
+    words[A_LIVE_SYNTH] = 2;
+    words[A_SHOWN_SYNTH] = 2;
+    op1f_sound_load(CARD, 0, "pad", OP1F_KEEP_SYNTH, 5);
+    op1f_sound_load(CARD, 0, "kit", OP1F_KEEP_DRUM, 1);
+    op1f_sounds_key_turn();
+    op1f_sound_load(CARD, 0, "pad", OP1F_KEEP_SYNTH, 2);          // a load queued after the first posts joins them
+    op1f_sounds_key_turn();
+    listed(SYNTH, 5, "user/pf/tp/pad.json");                       // the jobs end one at a time, a turn after each
+    op1f_sounds_key_turn();
+    listed(DRUM, 1, "user/pf/tp/kit.json");
+    op1f_sounds_key_turn();
+    check("line: no line while a batch waits on its jobs", lines.empty(), joined(lines));
+    listed(SYNTH, 2, "user/pf/tp/pad.json");                       // the shown slot: the firmware's consumer applies it
+    op1f_sounds_key_turn();
+    op1f_sounds_key_turn();
+    check("line: one line a batch, its posts and applies with their slots, the firmware's apply counted",
+          lines.size() == 1 && lines[0].find("sounds: 3 posted (synth 2 5, drum 1), 3 applied (synth 2 5, drum 1), the screen asked: 0") != std::string::npos
+          && picked("stock applies") == std::vector<std::string>{ "stock applies synth 2" }, joined(lines));
+
+    lines.clear();
+    set_active(1);
+    words[A_LIVE_DRUM] = 0;
+    words[A_SHOWN_DRUM] = 4;
+    op1f_sound_load(CARD, 0, "kit", OP1F_KEEP_DRUM, 4);
+    op1f_sounds_key_turn();
+    listed(DRUM, 4, "user/pf/tp/kit.json");
+    op1f_sounds_key_turn();
+    check("line: the screen requests of a batch counted", lines.size() == 1
+          && lines[0].find("sounds: 1 posted (drum 4), 1 applied (drum 4), the screen asked: 1") != std::string::npos, joined(lines));
+
+    fresh("batch held");
+    sizes["user/pf/tp/pad.json"] = 900;
+    for (unsigned i = 0; i < 16; ++i) op1f_sound_load(CARD, 0, "pad", OP1F_KEEP_SYNTH, i & 7);
+    op1f_sounds_key_turn();                                         // sixteen jobs that never flag (files they could not read)
+    op1f_sounds_key_turn();
+    bool held = lines.empty();
+    op1f_sound_load(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3);
+    op1f_sounds_key_turn();
+    check("line: a batch whose jobs never ended said as it stands at the seventeenth post", held && lines.size() == 1
+          && lines[0].find("sounds: 16 posted (synth 0 1 2 3 4 5 6 7), 0 applied (none), the screen asked: 0") != std::string::npos, joined(lines));
+    listed(SYNTH, 3, "user/pf/tp/pad.json");
+    bytes[A_FLAG_SYNTH] = 0;
+    op1f_sounds_key_turn();
+    check("line: the next batch its own line", lines.size() == 2 && lines[1].find("sounds: 1 posted (synth 3), 1 applied (synth 3)") != std::string::npos,
+          joined(lines));
 }
 
 // ---------------------------------------------------------------- the recording's path
@@ -413,6 +468,34 @@ static void raw_cases() {
     job_make(j, "user/pf/tp/pad.aif");
     check("recording: stock's path for a job of ours not ending in .json", op1f_sounds_raw_synth(j.b, (const FwString*)stock) == (const void*)stock);
     check("recording: stock's path with no job", op1f_sounds_raw_synth(nullptr, (const FwString*)stock) == (const void*)stock);
+
+    // The copy into the slot's own file, after the load (module/build_b55_sounds.s, CS and CD): the stubs hand the
+    // job and the copy's own source string, which still holds the path the job made, to the same functions.
+    fresh("copy");
+    unsigned char source[0x1c] = { 0 };
+    string_ctor(source, "user/synth/tp/a long pad name.aif");
+    job_make(j, "user/pf/tp/a long pad name.json");
+    const void* loaded = op1f_sounds_raw_synth(j.b, (const FwString*)stock);
+    std::string loaded_text = string_text(loaded);
+    got = op1f_sounds_raw_synth(j.b, (const FwString*)source);
+    check("copy: a job the base posted copies from the recording it loaded, <name>.raw beside its file",
+          got != source && string_text(got) == "user/pf/tp/a long pad name.raw" && loaded_text == string_text(got),
+          got == source ? std::string("stock's") : string_text(got));
+    job_make(j, "user/pf/tp/kit.json");
+    got = op1f_sounds_raw_drum(j.b, (const FwString*)source);
+    check("copy: the drum job's too", got != source && string_text(got) == "user/pf/tp/kit.raw", got == source ? std::string("stock's") : string_text(got));
+    job_make(j, "user/synth/pad/x.json");
+    bool synth_stock = op1f_sounds_raw_synth(j.b, (const FwString*)source) == (const void*)source;
+    job_make(j, "user/drum/kit.json");
+    check("copy: stock's source for every job the base did not post", synth_stock
+          && op1f_sounds_raw_drum(j.b, (const FwString*)source) == (const void*)source
+          && op1f_sounds_raw_drum(nullptr, (const FwString*)source) == (const void*)source);
+    job_make(j, "user/pf/a.json");                                    // a short one: the copy reads +4 by the room at +0x18
+    got = op1f_sounds_raw_drum(j.b, (const FwString*)source);
+    unsigned room = got == source ? 0u : *(const unsigned*)((const unsigned char*)got + 0x18);
+    check("copy: a short path's source read as a pointer by its room", got != source && room >= 16u && string_text(got) == "user/pf/a.raw",
+          format("room %u", room));
+    free(*(char**)(source + 4));
 }
 
 // ---------------------------------------------------------------- the guard of the knob words' read
@@ -463,7 +546,7 @@ static void line_cases() {
     for (unsigned i = 0; i < 16; ++i) {
         std::string name(34, (char)('a' + i));
         sizes["user/pf/tp/" + name + ".json"] = 1;
-        op1f_sound_load(CARD, 0, name.c_str(), OP1F_KEEP_DRUM, 7);
+        op1f_sound_load(CARD, 0, name.c_str(), i < 8 ? OP1F_KEEP_SYNTH : OP1F_KEEP_DRUM, i & 7);   // every slot of both
     }
     for (unsigned k = 0; k < 2; ++k)
         for (unsigned s = 0; s < 8; ++s) listed(k, s, "user/pf/tp/x.json");
@@ -485,6 +568,7 @@ static void line_cases() {
 int main() {
     queue_cases();
     apply_cases();
+    batch_cases();
     raw_cases();
     guard_cases();
     line_cases();

@@ -3,7 +3,7 @@
 // the unit's own load job (the list's poster) reads it, puts it on the slot, loads its recording, and the base applies
 // the slot on the key thread so that the engine and page follow on every slot, not only the one shown.
 //
-// Four places of the firmware (profiles/op1f-1.7.3.json, group base; the stubs in module/build_b55_sounds.s):
+// Six places of the firmware (profiles/op1f-1.7.3.json, group base; the stubs in module/build_b55_sounds.s):
 //   - the key loop, the last instruction before its call of the consumer of the jobs' apply flag when its queue of
 //     events is empty (0x8c0b26f4, the load of the flag word's address): every wake of the key loop passes there
 //     before it waits again. Ours calls the consumer, posts the queued loads, applies the slots the base listed in
@@ -14,6 +14,10 @@
 //     begins with user/pf/ goes into the base's list, then the firmware's flag as before.
 //   - the synth and drum jobs' calls of their recording load (0x8d4ecf28, 0x8d4ec522): for a job whose path begins
 //     with user/pf/ and ends with .json, the recording is <the same path>.raw; every other job loads as before.
+//   - the synth and drum jobs' calls that copy the recording into the slot's own file, after its load (0x8d4ecdce,
+//     0x8d4ec42c; the copy 0x8d4ea984 (destination, source) reads its source first): the source of a job of ours is
+//     the recording it loaded, the same <path>.raw, so that the slot keeps it through a restart; every other job
+//     copies from its own source as before.
 //   - the entry of the knob words' read 0x8d514790 (slot), which every synth engine page asks on the display thread
 //     for the slot's eight knob words scaled by the row of the slot's type: while the screen the GUI shows is the page
 //     of another engine than the slot's type (an apply wrote the type, the screen request has not landed yet), the
@@ -133,6 +137,10 @@ static struct {
     u32 screens_known;
     volatile u32 pages_kept;                    // the display thread's: reads handed back unfilled
     u32 pages_said;                             // the key thread's: of them, the count said on the log
+    // The key thread's batch, said in one line: the loads posted and the jobs' flags applied since the last line, the
+    // slots of each (a bit a slot, synth and drum), the screen requests made.
+    u32 batch_open, batch_posted, batch_applied, batch_screens;
+    u32 batch_posted_slots[2], batch_applied_slots[2];
 } sounds;
 
 extern "C" const unsigned op1f_sounds_1 = 1;
@@ -187,9 +195,57 @@ extern "C" int op1f_sound_load(const Op1fCard* card, unsigned folder, const char
     return 1;
 }
 
-// The queued loads posted, oldest first, on the key thread; none while the disk mode is open (they wait).
+// The batch's slots in words: "synth 2 5, drum 1", or "none".
+static const char* slots_text(char* out, const u32* slots) {
+    u32 at = 0;
+    for (u32 kind = 0; kind < 2u; ++kind) {
+        if (!slots[kind]) continue;
+        const char* word = kind == (u32)DRUM ? "drum" : "synth";
+        if (at) { out[at++] = ','; out[at++] = ' '; }
+        for (u32 i = 0; word[i]; ++i) out[at++] = word[i];
+        for (u32 slot = 0; slot < (u32)SLOTS; ++slot)
+            if (slots[kind] & (1u << slot)) { out[at++] = ' '; out[at++] = (char)('0' + slot); }
+    }
+    if (!at) { const char* none = "none"; for (; none[at]; ++at) out[at] = none[at]; }
+    out[at] = 0;
+    return out;
+}
+
+enum { SLOTS_TEXT = 48 };                       // "synth 0 1 2 3 4 5 6 7, drum 0 1 2 3 4 5 6 7" and its end
+
+// The batch said in one line, and closed.
+static void batch_say() {
+    if (!sounds.batch_open) return;
+    sounds.batch_open = 0;
+    if (!may_say()) return;
+    char posted[SLOTS_TEXT], applied[SLOTS_TEXT];
+    STOCK_LOG(3, LOG_FILE, 1, "sounds: %u posted (%s), %u applied (%s), the screen asked: %u", sounds.batch_posted,
+              slots_text(posted, sounds.batch_posted_slots), sounds.batch_applied, slots_text(applied, sounds.batch_applied_slots),
+              sounds.batch_screens);
+}
+
+static void batch_begin() {
+    if (sounds.batch_open) return;
+    sounds.batch_open = 1;
+    sounds.batch_posted = sounds.batch_applied = sounds.batch_screens = 0;
+    sounds.batch_posted_slots[0] = sounds.batch_posted_slots[1] = 0;
+    sounds.batch_applied_slots[0] = sounds.batch_applied_slots[1] = 0;
+}
+
+// A slot's flags applied: `jobs` jobs of ours, by the base or by the firmware's consumer.
+static void batch_took(u32 kind, u32 slot, u32 jobs) {
+    batch_begin();
+    sounds.batch_applied += jobs;
+    sounds.batch_applied_slots[kind] |= 1u << slot;
+}
+
+// The queued loads posted, oldest first, on the key thread; none while the disk mode is open (they wait). A batch
+// holds sixteen posts at most: the seventeenth says it first, so that a job that never flags (a file it could not
+// read) cannot hold the line back for good once more loads come.
 static void post_queued() {
     while (sounds.out != sounds.in && !RD32(DISK_OPEN)) {
+        if (sounds.batch_open && sounds.batch_posted >= (u32)QUEUE) batch_say();
+        batch_begin();
         Request* r = &sounds.queue[sounds.out & (u32)(QUEUE - 1)];
         u32 text[7];
         for (u32 i = 0; i < 7u; ++i) text[i] = 0;
@@ -198,7 +254,8 @@ static void post_queued() {
         else STOCK_POST_SYNTH(r->slot, (const FwString*)text);
         if (text[6] >= 16u && text[1]) STOCK_FREE((void*)(usize)text[1]);   // the text was on the heap; the job keeps its copy
         if (r->kind == (u32)SYNTH && r->slot == RD32(LIVE_SYNTH)) STOCK_VOICES_REST();   // as the pick, after its post
-        if (may_say()) STOCK_LOG(3, LOG_FILE, 1, "sounds: posted onto %s slot %u: %s", r->kind == (u32)DRUM ? "drum" : "synth", r->slot, r->path);
+        sounds.batch_posted = sounds.batch_posted + 1;
+        sounds.batch_posted_slots[r->kind == (u32)DRUM ? DRUM : SYNTH] |= 1u << (r->slot & (u32)(SLOTS - 1));
         BARRIER();
         sounds.out = sounds.out + 1;
     }
@@ -240,8 +297,10 @@ extern "C" void op1f_sounds_flag_drum(u32 slot, const void* job) {
     STOCK_FLAG_DRUM(slot);
 }
 
-// The jobs' recording loads (the background worker): the path to load from. For a job of ours whose path ends with
-// .json, the same path ending with .raw, so that each sound file's recording sits beside it; else the job's own.
+// The jobs' recording loads, and their copies of it into the slot's file after (the background worker): the path to
+// load or copy from. For a job of ours whose path ends with .json, the same path ending with .raw, so that each sound
+// file's recording sits beside it; else the job's own. The copy asks again after the load and gets the same text; it
+// reads the string and never frees it.
 static const FwString* raw_path(u32 kind, const void* job, const FwString* stock) {
     if (!ours(job)) return stock;
     const char* p = job_path(job);
@@ -297,7 +356,11 @@ extern "C" void op1f_sounds_key_turn() {
     else if (RD8(FLAG_DRUM) && active_a == 1u && active_b == 1u && RD32(LIVE_DRUM) == word && RD32(SHOWN_DRUM) == word) stock_kind = DRUM;
     u32 seen = stock_kind >= 0 && word < (u32)SLOTS ? sounds.flagged[stock_kind][word] : 0;
     STOCK_CONSUMER();
-    if (stock_kind >= 0 && word < (u32)SLOTS) sounds.applied[stock_kind][word] = seen;   // applied by the firmware this pass
+    if (stock_kind >= 0 && word < (u32)SLOTS) {                // applied by the firmware this pass
+        u32 jobs = seen - sounds.applied[stock_kind][word];
+        sounds.applied[stock_kind][word] = seen;
+        if (jobs) batch_took((u32)stock_kind, word, jobs);
+    }
 
     post_queued();
 
@@ -305,7 +368,6 @@ extern "C" void op1f_sounds_key_turn() {
     u32 active = active_a == 1u ? (u32)DRUM : (u32)SYNTH;
     u32 order[2] = { active == (u32)DRUM ? (u32)SYNTH : (u32)DRUM, active };
     int shown_applied = 0;
-    u32 count = 0;
     for (u32 k = 0; k < 2u; ++k) {
         u32 kind = order[k];
         u32 live = RD32(kind == (u32)DRUM ? LIVE_DRUM : LIVE_SYNTH);
@@ -315,15 +377,21 @@ extern "C" void op1f_sounds_key_turn() {
                 if ((slot == live) != (pass == 1u)) continue;
                 u32 now = sounds.flagged[kind][slot];
                 if (now == sounds.applied[kind][slot]) continue;
+                u32 jobs = now - sounds.applied[kind][slot];
                 sounds.applied[kind][slot] = now;
                 apply(kind, slot);
-                ++count;
+                batch_took(kind, slot, jobs);
                 if (kind == active && slot == shown && active_a == active_b) shown_applied = 1;
             }
         }
     }
-    if (shown_applied) STOCK_SCREEN();
-    if (count && may_say()) STOCK_LOG(3, LOG_FILE, 2, "sounds: %u slot(s) applied, the screen asked: %u", count, (u32)shown_applied);
+    if (shown_applied) {
+        STOCK_SCREEN();
+        sounds.batch_screens = sounds.batch_screens + 1;
+    }
+    // One line a batch: said once nothing it posted waits in the queue and every job it posted has been applied (a
+    // slot flagged twice before a turn counts its two jobs, applied once).
+    if (sounds.batch_open && sounds.out == sounds.in && sounds.batch_applied >= sounds.batch_posted) batch_say();
     u32 kept = sounds.pages_kept;
     if (kept != sounds.pages_said && may_say()) {
         STOCK_LOG(3, LOG_FILE, 3, "sounds: %u draw(s) of an engine page kept its knob words: the slot's engine is not the page's", kept - sounds.pages_said);

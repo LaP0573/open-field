@@ -2,10 +2,12 @@
 held, 0 when full or while the disk mode is open, below 0 for a bad name, slot, kind, folder or a missing file), its
 posts on the key thread, the order of the applies (the instrument not active first, the active one's playing slot
 last; a slot the firmware's consumer applied that pass skipped), the voices put to rest as the list's pick does, the
-recording's path of a job the base posted and stock's left for every other, and the guard of the knob words' read.
+recording's path of a job the base posted and stock's left for every other (for its load and for its copy into the slot's
+own file), one log line a batch of loads, and the guard of the knob words' read.
 tools/tests/host/sound_files_test.cpp is built once for a 32-bit target and run once, every case inside, each a named
 check this test holds. Built with emscripten and node where both are at hand, else with Visual Studio's compiler for
 x86 (found by vswhere, or OP1F_VCVARSALL); skipped where neither is."""
+import json
 import os
 import re
 import shutil
@@ -58,6 +60,11 @@ CHECKS = [
     "recording: stock's path for a drum job not of ours",
     "recording: stock's path for a job of ours not ending in .json",
     "recording: stock's path with no job",
+    # the copy of the recording into the slot's own file
+    "copy: a job the base posted copies from the recording it loaded, <name>.raw beside its file",
+    "copy: the drum job's too",
+    "copy: stock's source for every job the base did not post",
+    "copy: a short path's source read as a pointer by its room",
     # the guard of the knob words' read
     "guard: the read fills as before when the page up is the slot's engine's",
     "guard: the map asked once for each type with a page, never for one without",
@@ -71,6 +78,11 @@ CHECKS = [
     "guard: the read fills as before until it has made its vector",
     "guard: the draws it kept said once on the key thread's log",
     # the line
+    "line: no line while a batch waits on its jobs",
+    "line: one line a batch, its posts and applies with their slots, the firmware's apply counted",
+    "line: the screen requests of a batch counted",
+    "line: a batch whose jobs never ended said as it stands at the seventeenth post",
+    "line: the next batch its own line",
     "line: the widest under 260 with the logger's prefix",
     "line: no more than forty-eight lines said a start",
 ]
@@ -126,6 +138,33 @@ class SoundFilesTheLoadSide(unittest.TestCase):
         self.assertEqual([name for name in CHECKS if found[name] != "ok"], [], text)
         self.assertEqual(self.done.returncode, 0, text)
         self.assertIn("sound files host test: ok", self.done.stdout)
+
+
+class SoundFilesTheCopyIntoTheSlotsFile(unittest.TestCase):
+    """The two places where a job copies the recording into the slot's own file go to stubs that ask the same
+    functions as the recording's load, with the job and the copy's own source, and end in the job's own copy."""
+
+    PLACES = {"0x8d4ecdce": ("op1f_sounds_copy_synth_at", "op1f_sounds_raw_synth"),
+              "0x8d4ec42c": ("op1f_sounds_copy_drum_at", "op1f_sounds_raw_drum")}
+
+    def test_both_profiles_hold_both_places_and_their_stubs_ask_ours_then_jump_to_the_copy(self):
+        for name in ("op1f-1.7.3.json", "op1f-1.7.3-n2.json"):
+            with open(os.path.join(ROOT, "profiles", name), encoding="utf-8") as f:
+                profile = json.load(f)
+            patches = {p["address"]: p for p in profile["patches"]}
+            entries = {e["address"]: e for t in profile["tables"] if t["part"] == "base" for e in t["entries"]}
+            for place, (stub, _) in self.PLACES.items():
+                self.assertEqual((patches[place]["length"], patches[place]["group"]), (8, "base"), name + " " + place)
+                self.assertEqual((entries[place]["form"], entries[place]["target"]), ("call", stub), name + " " + place)
+        with open(os.path.join(MODULE, "build_b55_sounds.s"), encoding="ascii") as f:
+            source = f.read()
+        for stub, asks in self.PLACES.values():
+            body = re.search(r"^%s:\n(.*?)^\.size" % stub, source, re.M | re.S)
+            self.assertIsNotNone(body, stub)
+            code = [line.split("/*")[0].strip() for line in body.group(1).splitlines() if line.split("/*")[0].strip()]
+            self.assertIn("CALL %s;" % asks, code, stub)
+            self.assertEqual(code[-3:], ["P1.H = 0x8d4e;", "P1.L = 0xa984;", "JUMP (P1);"], stub)
+            self.assertEqual(code[code.index("CALL %s;" % asks) - 1], "R0 = P5;", stub)
 
 
 if __name__ == "__main__":
