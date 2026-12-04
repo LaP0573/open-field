@@ -178,6 +178,17 @@ export function readListing(data, firmware) {
   return { base, offered, categories: categories.filter((c) => c.entries.length), labels, otherFirmware, problems };
 }
 
+// The note under the packs. `arrived`: the page's files have come (the listing among them, or not); until then the
+// listing is still being read, and a slow connection must not read as a page without one. `listing`: readListing's
+// answer, or null when none came.
+export const LISTING_READING = "Reading the listing of packs…";
+export const LISTING_MISSING = "The listing of packs isn't beside this page, so there's nothing to pick from here.";
+export function listingNote(arrived, listing) {
+  if (!arrived) return LISTING_READING;
+  if (!listing) return LISTING_MISSING;
+  return listing.otherFirmware ? listing.otherFirmware + " pack(s) of the listing are for another OS version and aren't shown." : "";
+}
+
 // ---- browsing the listing: the day a pack was listed, the newest, a search, and what changed since a last visit ----
 
 // A day of the listing, "YYYY-MM-DD" and a day of the calendar, as it is; anything else null.
