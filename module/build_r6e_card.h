@@ -2286,4 +2286,18 @@ static_assert(sizeof(Op1fWaveBlock) == OP1F_WAVE_BYTES && OP1F_PLACE_IN(Op1fWave
 // the word), so that a base before 47 leaves the pack out.
 extern "C" const unsigned op1f_wave_1 OP1F_NAMED("op1f_wave_1");
 
+// Level 7, from base 55. A sound file of one of the pack's folders put on a synth or drum slot as the unit's own sound
+// list puts a sound: user/pf/<place>/<name>.json read by the list's own load job, and, for a sampler or drum kit, its
+// recording <name>.raw beside it. `kind` OP1F_KEEP_SYNTH or OP1F_KEEP_DRUM, `slot` 0 to 7, `name` one to thirty-four
+// characters by the folders' rules for a file's name (the base adds .json). The engine and its page follow on every
+// slot, not only the one shown. From any of the pack's callbacks that the frame, input and changed calls are: it only
+// queues (sixteen at most) and the key thread posts the job. Answers 1 queued; 0 not now (the queue is full, or the
+// disk mode is open); or less than 0: OP1F_NO_FILE (no such file), OP1F_BAD_NAME, OP1F_NO_FOLDER, OP1F_BAD_VALUE (a
+// kind or slot out of range). The job's end is told as for a sound the user picks: changed(kind, slot,
+// OP1F_KEPT_LOADED).
+extern "C" int op1f_sound_load(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot) OP1F_NAMED("op1f_sound_load");
+
+// The mark of a base that offers op1f_sound_load (a constant 1).
+extern "C" const unsigned op1f_sounds_1 OP1F_NAMED("op1f_sounds_1");
+
 #endif

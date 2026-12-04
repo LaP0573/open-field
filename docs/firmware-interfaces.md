@@ -17,7 +17,7 @@ typedef int (*FileSizeFn)(const char* path);
 
 **The threads.** *The main thread* runs the start-up. *The display thread* draws a frame some sixty times a second; the shared part calls our frame functions from it. *The key thread* hands key presses and knob turns to the mode that is shown. *The audio thread* makes the sound, a block of 64 samples at a time, and must never wait: no log line, no file, no memory asked for there. Where the last column says "ours", it names the threads our code calls the function on today; that it is safe on another thread has not been shown.
 
-There are 130 functions bound in the sources. 129 are described below, by subject. The other 1 are listed at the end with their type and the files that bind them: their words are still to be written.
+There are 147 functions bound in the sources. 129 are described below, by subject. The other 18 are listed at the end with their type and the files that bind them: their words are still to be written.
 
 ## The log
 
@@ -229,4 +229,21 @@ Each of these is called by the files named. The type is what our code hands over
 
 | Address | The call | Bound in |
 | --- | --- | --- |
+| `0x8c0b1e30` | `void flag_drum(u32 slot)` | `build_b55_sounds.cpp` |
+| `0x8c0b1e4c` | `void flag_synth(u32 slot)` | `build_b55_sounds.cpp` |
+| `0x8c0b1ef8` | `void consumer(void)` | `build_b55_sounds.cpp` |
+| `0x8c0b2530` | `void wake(void)` | `build_b55_sounds.cpp` |
+| `0x8d4eb0c8` | `void post_drum(u32 slot, const FwString* path)` | `build_b55_sounds.cpp` |
+| `0x8d4eb200` | `void post_synth(u32 slot, const FwString* path)` | `build_b55_sounds.cpp` |
+| `0x8d4f5608` | `void drum_record_apply(u32 address)` | `build_b55_sounds.cpp` |
+| `0x8d4f7334` | `void synth_record_apply(u32 address)` | `build_b55_sounds.cpp` |
 | `0x8d4f7b82` | `u32 engine_cursor(u32 slot, u8* found)` | `build_r6d_engines.cpp` |
+| `0x8d504134` | `void apply_end(void)` | `build_b55_sounds.cpp` |
+| `0x8d504148` | `void apply_begin(void)` | `build_b55_sounds.cpp` |
+| `0x8f0070a4` | `u32 synth_voices(u32 slot)` | `build_b55_sounds.cpp` |
+| `0x8f0082dc` | `void drum_done(void)` | `build_b55_sounds.cpp` |
+| `0x8f008950` | `void synth_voices_done(void)` | `build_b55_sounds.cpp` |
+| `0x8f0090cc` | `void synth_voices_move(int delta)` | `build_b55_sounds.cpp` |
+| `0x8f009260` | `void voices_rest(void)` | `build_b55_sounds.cpp` |
+| `0x8fc97720` | `void apply_mode(u32 slot)` | `build_b55_sounds.cpp` |
+| `0x8fca81f0` | `void apply_state(u32 a, u32 b)` | `build_b55_sounds.cpp` |
