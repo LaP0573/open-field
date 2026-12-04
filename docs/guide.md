@@ -185,6 +185,8 @@ Three options, from temporary to complete:
 2. **Indefinite stock behavior without flashing**: delete all files in `packs/`. Only the inert loader remains in firmware, scanning an empty folder and exposing `packs/`. (On macOS, this requires an MTP client or another computer because the web page does not remove `base.pack`.)
 3. **Complete removal**: flash your backed-up stock `os.ldr` (rule 1). On the install page, click **connect**, then **reinstall or go back to the original firmware**, and choose **my backup of the original firmware** in step 5. No patching occurs and no packs are copied; the helper places your stock `os.ldr` on the unit and you flash it using the same bootloader keys. Afterward, the boot screen shows plain `1.7.3` (or `1.7.3+1`).
 
+An official Teenage Engineering update also restores stock firmware: it overwrites the patched firmware, loader included, with the version that update contains (possibly a later OS version, which open-field does not support yet). Any `.pack` files left on disk become inert.
+
 Option 3 carries the same flashing risk as initial installation and has not been tested on a non-booting unit, bootloader 1000.2.0, macOS, or Linux.
 
 ## Troubleshooting
