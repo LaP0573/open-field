@@ -12,5 +12,6 @@
   "version": 1,
   "firmware": "1.7.3",
   "needs": [],
-  "folders": []
+  "folders": [],
+  "picture": {"path": "more sounds/picture.png"}
 }
