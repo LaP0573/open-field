@@ -1069,7 +1069,9 @@
       show("loaderInfo", false);
       $("loadError").textContent = "Couldn't load the page's files (" + e.message + ")." + (location.protocol === "file:" ? " Open this page from a web address, not from a file." : "");
       show("loadError");
-      window.dispatchEvent(new CustomEvent("open-field-files", { detail: { manifest: null, listingData: null, basePack: null } }));
+      // kept as on success: a failure before the first wait fires the event before the packs' script listens
+      window.openFieldFiles = { manifest: null, listingData: null, basePack: null };
+      window.dispatchEvent(new CustomEvent("open-field-files", { detail: window.openFieldFiles }));
       return;
     }
     // the listing of packs, beside the page: without it the packs section offers no pack, and the install goes on all the same
@@ -1528,7 +1530,7 @@
   import * as B from "./ble.mjs";
   import * as P from "./packs-live.mjs";
   import * as R from "./room.mjs";
-  import { readListing, knownVersions, fileName, download, downloadFile, filesOf, pictureOf, pictureLink, downloadPicture, checkPickedFile,
+  import { readListing, listingNote, knownVersions, fileName, download, downloadFile, filesOf, pictureOf, pictureLink, downloadPicture, checkPickedFile,
     listedWords, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince, changesOf, changesPath, downloadChanges, changesSince, changeDate,
     manualPath, downloadManual, downloadManualPicture,
     LIKES_NOTE, likesAddress, likeCounts, sendLike, readLiked, likeAfter, likeWords, topLiked } from "./catalog.mjs";
@@ -2240,7 +2242,7 @@
     if (live) renderHeader();
     if (!leaving && live && !["asks", "back", "install"].includes(document.body.dataset.moment)) setMoment(momentFor());
     logsLink();
-    $("listingNote").textContent = !listing ? "The listing of packs isn't beside this page, so there's nothing to pick from here." : listing.otherFirmware ? listing.otherFirmware + " pack(s) of the listing are for another OS version and aren't shown." : "";
+    $("listingNote").textContent = listingNote(files !== null, listing);   // files: null until the install's script has handed them over
   }
 
   function liveNow() { return !!(unit && rowsNow && client.protocol >= 3); }

@@ -25,7 +25,7 @@ import {
   prepare, readHelper, packNames, checkFolder, sha256,
 } from "./install.mjs";
 import { analyzeListing, fileTnodes, placement, recommendPad, mountEndFor, plainBuffer, bootloaderVersion, SEEN_RESTS } from "./placement.mjs";
-import { RAW, NOTICE, readListing, rawLink, fileName, withNeeds, neededBy, download, knownVersions, packFacts, checkFollowed, resolveFollowed, pictureOf, pictureLink, downloadPicture, checkPickedFile,
+import { RAW, NOTICE, readListing, listingNote, LISTING_READING, LISTING_MISSING, rawLink, fileName, withNeeds, neededBy, download, knownVersions, packFacts, checkFollowed, resolveFollowed, pictureOf, pictureLink, downloadPicture, checkPickedFile,
   CHANGES_MOST, CHANGE_ITEMS_MOST, CHANGE_ITEM_LONGEST, CHANGES_LARGEST, readChanges, changesOf, changesPath, changesLink, downloadChanges, changesSince, changeDate,
   readManual, MANUAL_LARGEST, MANUAL_CARDS_MOST, MANUAL_BLOCKS_MOST, MANUAL_PICTURES_MOST, MANUAL_PICTURE_LARGEST, MANUAL_PICTURE_SIDE_MOST,
   MANUAL_TABLE_COLUMNS_MOST, MANUAL_TABLE_ROWS_MOST, manualPath, manualLink, downloadManual, manualPictureLink, downloadManualPicture,
@@ -334,6 +334,14 @@ async function selfChecks() {
   check("the listing offers only listed packs for the unit's firmware, each once", [...seen.offered.keys()].join("|") === "one|two|faust|needy", [...seen.offered.keys()].join("|"));
   check("the bundled base is shown apart", seen.base?.id === "base");
   check("a pack for another firmware is counted, not shown", seen.otherFirmware === 1);
+  // the note under the packs: while the page's files are on their way it says the listing is being read, never that
+  // there is none (a slow connection read as a broken page); the listing's absence only once they came without one
+  check("before the page's files have come, the note says the listing is being read, not that there is none",
+    listingNote(false, null) === LISTING_READING && listingNote(false, seen) === LISTING_READING && LISTING_READING !== LISTING_MISSING && !/isn't|nothing/.test(LISTING_READING));
+  check("once they have come without a listing, the note says it isn't beside the page", listingNote(true, null) === LISTING_MISSING);
+  check("with a listing, the note counts the packs for another OS version, or says nothing",
+    listingNote(true, seen) === "1 pack(s) of the listing are for another OS version and aren't shown." &&
+    listingNote(true, readListing({ ...data, packs: data.packs.filter((e) => e.id !== "old") }, "1.7.3")) === "");
   check("an entry out of form and a name held twice are left out and named", seen.problems.length === 2 && seen.problems.some((p) => /bad\/id/.test(p)) && seen.problems.some((p) => /One: named twice/.test(p)), seen.problems.join("; "));
   check("each pack is shown once, under its first category", seen.categories.map((c) => c.key + ":" + c.entries.map((e) => e.id).join(",")).join(" ") === "tools:one,faust,needy examples:two");
   check("every author's pack is read alike: the listing keeps no list of packs set apart", !("ours" in seen) && seen.offered.get("faust").author === "Faust");
@@ -718,6 +726,15 @@ async function selfChecks() {
   // and a pack with none shows the one parcel, no drawing per category
   const pageText = readFileSync(join(here, "index.html"), "utf8");
   check("the page's picture is not loaded lazily, and it keeps no drawing per category", !pageText.includes('loading: "lazy"') && !/\bPICS\b/.test(pageText));
+  // the note under the packs is drawn from whether the page's files have come: null until the install's script hands them over
+  check("the page's note under the packs tells a listing still being read from none",
+    pageText.includes("listingNote(files !== null, listing)") && /let files = null\b/.test(pageText) && !pageText.includes(LISTING_MISSING));
+  // and the files always come: every hand-over is kept in window.openFieldFiles too, so the packs' script takes them
+  // however late it starts (a failure before the install's script first waits fires its event before anyone listens)
+  const handOvers = pageText.match(/dispatchEvent\(new CustomEvent\("open-field-files"[^)]*\)\)/g) || [];
+  const keptFiles = pageText.match(/window\.openFieldFiles = \{[^}]*\};\s*window\.dispatchEvent\(new CustomEvent\("open-field-files", \{ detail: window\.openFieldFiles \}\)\)/g) || [];
+  check("every hand-over of the page's files, a failed load's too, is kept for the packs' script right before it goes",
+    handOvers.length >= 2 && keptFiles.length === handOvers.length, handOvers.join(" | "));
 
   // the bootloader: every verdict names one the model knows, and none is assumed
   check("a version with +0 is the model's", bootloaderVersion("1000.2.0+0") === "1000.2.0" && bootloaderVersion("1000.1.1+0") === "1000.1.1" &&
