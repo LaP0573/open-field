@@ -165,7 +165,6 @@ MANUAL = "manual"                                               # a listed entry
 KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE, FILES, CHANGES, MANUAL))
 MANUAL_LARGEST = 64 * 1024                                      # a manual file at most this many bytes
 MANUAL_PICTURES_MOST = 12                                       # pictures a manual names at most
-MANUAL_PICTURE = re.compile(r"[ \t]*!\[[^\]]*\]\([^)]*\)[ \t]*")  # a picture alone on its line: ![alt](path.png)
 FENCE = re.compile(r"[ \t]*```")                                # a fenced block's first or last line: no picture inside one
 CHANGES_MOST = 30                                               # notes in `changes` at most
 CHANGE_ITEMS_MOST = 8                                           # items in one note at most
@@ -440,6 +439,31 @@ def manual_faults(entry, status):
     return faults
 
 
+def manual_picture(line):
+    """Whether a line is a picture alone on it, as the install page reads one (builder/manual.mjs's pictureLine):
+    `![alt](path)` or `![alt](path "title")`, the whole of the line but for the blanks around it. The alt text may hold
+    brackets in pairs, the path parentheses."""
+    line = line.strip()
+    if not line.startswith("![") or not line.endswith(")"):
+        return False
+    depth, k = 0, 1
+    while k < len(line):
+        if line[k] == "\\":
+            k += 2
+            continue
+        if line[k] == "[":
+            depth += 1
+        elif line[k] == "]":
+            depth -= 1
+            if depth == 0:
+                break
+        k += 1
+    if k >= len(line) or line[k + 1:k + 2] != "(":
+        return False
+    said = line[k + 2:-1].strip().partition(" ")[2].strip()
+    return not said or (len(said) >= 2 and (said[0], said[-1]) in (('"', '"'), ("'", "'"), ("(", ")")))
+
+
 def manual_file_faults(data):
     """What is not in order with a listed entry's manual file, as texts: at most MANUAL_LARGEST bytes, text in UTF-8
     with no NUL character, and at most MANUAL_PICTURES_MOST pictures, each a Markdown image alone on its line outside a
@@ -456,7 +480,7 @@ def manual_file_faults(data):
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if FENCE.match(line):
             fenced = not fenced
-        elif not fenced and MANUAL_PICTURE.fullmatch(line):
+        elif not fenced and manual_picture(line):
             pictures += 1
     if pictures > MANUAL_PICTURES_MOST:
         return ["its manual file names %d pictures, and a manual names at most %d" % (pictures, MANUAL_PICTURES_MOST)]

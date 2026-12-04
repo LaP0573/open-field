@@ -1562,6 +1562,7 @@
   let manualKey = null;
   const manualPictures = new Map();
   const manualLoaded = new Map();
+  const manualFailed = new Set();
   let newsShut = (() => { try { return !!store() && store().getItem(NEWS_KEY) === "shut"; } catch (e) { return false; } })();
   // What each pack file takes of the loader's room, by its SHA-256 (room.mjs footOf): from the files the page holds, its
   // own base.pack and the files picked on this computer, and from the listing's files that are on the unit or that a
@@ -2339,6 +2340,11 @@
   function openManual(key) {
     const entry = noteEntry(key);
     if (!entry || manualPath(entry) === null) return;
+    // a manual or a picture that could not be read is asked for again at each opening, never in between
+    const held = manualsHeld.get(key);
+    if (held && held.tree instanceof Error) manualsHeld.delete(key);
+    for (const k of manualFailed) manualPictures.delete(k);
+    manualFailed.clear();
     wantManual(key);
     manualKey = key;
     fillManual(key);
@@ -2488,7 +2494,7 @@
     if (manualLoaded.has(key)) { show(manualLoaded.get(key), true); return fig; }
     if (!manualPictures.has(key)) {
       const coming = downloadManualPicture(entry, b.path).then((bytes) => URL.createObjectURL(new Blob([bytes], { type: "image/png" })));
-      coming.catch(() => {});       // a failed picture stays failed: its alt text shows wherever it is drawn
+      coming.catch(() => { manualFailed.add(key); });   // a failed picture stays failed until a manual is opened again
       manualPictures.set(key, coming);
     }
     manualPictures.get(key).then((url) => show(url, false), refused);

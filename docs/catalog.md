@@ -201,7 +201,7 @@ What the page draws (a blank line ends a block):
 
 Anything else is shown as the plain text it is. The page never treats any part of the file as HTML or as code.
 
-Pictures are PNG files in the same repository, beside the manual: the path is relative to the manual's folder, as GitHub reads it, and stays inside the repository (no `https://`, no leading `/`, no `.` or `..` part; each part of `A-Z a-z 0-9`, space, `.`, `_`, `(`, `)`, `+` and `-`; at most 200 characters from the top of the repository). The page downloads them from the same branch head as the manual when the panel opens. A picture it cannot show, or past the twelfth, shows its alt text instead.
+Pictures are PNG files in the same repository, beside the manual: the path is relative to the manual's folder, as GitHub reads it, and stays inside the repository (no `https://`, no leading `/`, no `.` or `..` part; each part of `A-Z a-z 0-9`, space, `.`, `_`, `(`, `)`, `+` and `-`; at most 200 characters from the top of the repository). The page downloads them from the same branch head as the manual when the panel opens. A picture it cannot show, or past the twelfth, shows its alt text instead, and one with no alt text is left out.
 
 The limits:
 

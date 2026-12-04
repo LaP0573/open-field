@@ -780,6 +780,19 @@ class TheManual(unittest.TestCase):
                 said, in_order = run(listing(entry), download=True, get=lambda url, t=text: t if url.endswith(".md") else notes if url.endswith(".json") else data)
                 self.assertFalse(in_order, said)
                 self.assertIn("REFUSED: tester: " + words, said)
+        # a picture is counted as the install page reads one: brackets in pairs in its alt text, parentheses in its
+        # path, a title after it
+        for line in ("![a](p(1).png)", "![a [1]](p1.png)", '![a](p1.png "t)")', "![a](p1.png 't')", "![a](p1.png (t))",
+                     "  ![](p.png)\t", "![a \\] b](p.png)"):
+            with self.subTest(line=line):
+                self.assertTrue(check.manual_picture(line))
+                thirteen = twelve + line.encode("utf-8") + b"\n"
+                said, in_order = run(listing(entry), download=True, get=lambda url, t=thirteen: t if url.endswith(".md") else notes if url.endswith(".json") else data)
+                self.assertFalse(in_order, said)
+                self.assertIn("its manual file names 13 pictures", said)
+        for line in ("![a](p.png) and more", "see ![a](p.png)", "![a] (p.png)", "![a](p.png t)", "[a](p.png)", "![a](p.png", "!["):
+            with self.subTest(line=line):
+                self.assertFalse(check.manual_picture(line))
 
         def lost(url):
             if url.endswith(".md"):
