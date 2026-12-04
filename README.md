@@ -100,11 +100,11 @@ With open-field on, the start screen shows the OS version and your release, for 
 
 ## what you need
 
-- An OP-1 field on OS **1.7.3**. A unit that shows `1.7.3+1` works too.
+- An OP-1 field on OS **1.7.3**. A unit that shows `1.7.3+1` is accepted too, with fewer installs reported so far: read [that part of the guide](docs/guide.md#a-unit-that-shows-1731) first.
 - A USB cable that carries data.
 - Chrome or Edge on Windows, Chrome on a Mac, a Chromium browser on Linux. A Mac or Linux needs a few more tools, and [the guide](docs/guide.md#what-you-need) lists them.
 
-You can easily [switch back to stock firmware](docs/guide.md#the-way-back-to-the-original-firmware) with an official firmware file. For the same reason, an official update takes open-field off. A later OS version than 1.7.3 isn't supported yet, so skip updates while you want to keep it.
+You can easily [switch back to stock firmware](docs/guide.md#the-way-back-to-the-original-firmware) with an official firmware file: the install saves a copy of your own, so keep it somewhere safe. An official update puts stock firmware back too, and it may move you to a later OS version that open-field doesn't support yet, so skip updates while you want to keep it.
 
 What has been tried, and on which setups, is in [what's tested](docs/tested.md).
 

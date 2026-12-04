@@ -1,6 +1,6 @@
 # What is tested and what is not
 
-open-field is for OS 1.7.3. The install page always puts the latest release on your unit; its number is in [builder/base-pack.json](../builder/base-pack.json). Read this before relying on it.
+open-field is for OS 1.7.3. The install page always puts the latest release on your unit; its number is in [builder/base-pack.json](../builder/base-pack.json). Read this before relying on it. Porting to newer firmware versions has not been done yet ([methods.md](methods.md), "Moving the work to another firmware version").
 
 - **Windows + bootloader 1000.1.1**: key-free installation has succeeded on multiple units.
 - **Linux / macOS / bootloader 1000.2.0**: one install was reported on Linux with bootloader 1000.1.1 (2026-11-19), and one on macOS with bootloader 1000.2.0 (2026-11-20), both on open-field 0.3 with earlier versions of the helper script. Later releases and the current helper have not been tested on bootloader 1000.2.0, macOS, or Linux, and restoring stock firmware has not been tested on those configurations either. Windows with bootloader 1000.2.0 has not been tested.
