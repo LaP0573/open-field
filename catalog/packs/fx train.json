@@ -24,5 +24,8 @@
   ],
   "picture": {
     "path": "fx train/picture.png"
+  },
+  "changes": {
+    "path": "fx train/changes.json"
   }
 }

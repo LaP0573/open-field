@@ -141,6 +141,42 @@
   .result p { margin: 0 0 10px; }
   .result ul { list-style: none; margin: 0; padding: 0; font-size: 13px; }
   .result li { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+  /* what's new: the notes between what the unit has and the newest versions, and a pack's whole history in a panel */
+  .news { border: 1px solid var(--ink); background: var(--panel); margin: 34px 0 0; }
+  .news > h4 { margin: 0; padding: 10px 20px; font: 500 12px var(--mono); color: var(--mid); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; border-bottom: 1px solid var(--ink); }
+  .news.shut > h4 { border-bottom: 0; }
+  .news > h4 b { color: var(--ink); font-weight: 500; }
+  .news > h4 .act { margin-left: auto; }
+  .news .row { display: grid; grid-template-columns: 190px minmax(0, 1fr) auto; gap: 0 28px; padding: 14px 20px; border-top: 1px solid var(--line); align-items: start; }
+  .news .row:first-of-type { border-top: 0; }
+  .news .who b { display: block; font-size: 22px; font-weight: 400; letter-spacing: -.025em; line-height: 1.1; }
+  .news .who .ver { display: inline-flex; align-items: center; font: 11px var(--mono); color: var(--ink); margin-top: 6px; }
+  .news .row > .act { margin-top: 2px; }
+  .news .none { font-size: 12px; color: var(--mid); padding-top: 5px; }
+  .log { list-style: none; margin: 0; padding: 0; font-size: 13px; color: var(--ink2); }
+  .log > li { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 14px; padding: 6px 0; }
+  .log > li + li { border-top: 1px solid var(--line); }
+  .log .v { font: 11px var(--mono); color: var(--ink); padding-top: 2px; white-space: nowrap; }
+  .log .v i { font-style: normal; color: var(--mid); margin-left: 8px; }
+  .log .items span { display: block; }
+  .log .items span + span { margin-top: 3px; }
+  .log .items .linkish { font-size: 12px; color: var(--mid); }
+  .log li.old, .log li.old .v { color: var(--mid); }
+  .log li.mark { display: block; padding: 8px 0 7px; font: 11px var(--mono); color: var(--blue); }
+  .log li.mark .dot { margin-right: 8px; }
+  .tile .meta .chg { font: inherit; color: var(--ink); }
+  .base .side .linkish { font: 11px var(--mono); color: var(--mid); }
+  .rail #railNew { display: block; margin-top: 6px; font-size: 12px; color: var(--mid); }
+  dialog.sheet { width: min(620px, calc(100vw - 32px)); max-height: min(720px, calc(100vh - 48px)); padding: 0; border: 1px solid var(--ink); background: var(--paper); color: var(--ink); overflow: auto; }
+  dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
+  dialog.sheet header { display: flex; align-items: baseline; gap: 14px; padding: 18px 22px 12px; border-bottom: 1px solid var(--ink); position: sticky; top: 0; background: var(--paper); }
+  dialog.sheet header h3 { margin: 0; font-size: 30px; font-weight: 300; letter-spacing: -.03em; line-height: 1; }
+  dialog.sheet header span { font: 11px var(--mono); color: var(--mid); }
+  dialog.sheet header .linkish { margin-left: auto; font-size: 12px; color: var(--mid); }
+  dialog.sheet .log { padding: 8px 22px 16px; }
+  dialog.sheet .none { margin: 0; padding: 14px 22px 18px; font-size: 12px; color: var(--mid); }
+  dialog.sheet footer { padding: 12px 22px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 12px; font: 11px var(--mono); color: var(--mid); position: sticky; bottom: 0; background: var(--paper); }
+  dialog.sheet footer .act { margin-left: auto; }
 
   /* 2 packs */
   .filters { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 13px; margin: -6px 0 20px; }
@@ -337,6 +373,8 @@
     .filters .find { margin-left: 0; width: 100%; }
     .filters .find input { flex: 1; width: auto; }
     .install-h h3 { font-size: 28px; }
+    .news .row { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 14px; } .news .row > .log, .news .row > .none { grid-column: 1 / -1; grid-row: 2; }
+    .log > li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   }
   @media (max-width: 560px) {
     .wrap { padding: 0 16px; }
@@ -464,7 +502,7 @@
 
   <div class="page">
     <aside class="rail">
-      <div class="small">current open-field version<b id="railOs">OS 1.7.3</b><span class="rel" id="railRelease">?</span></div>
+      <div class="small">current open-field version<b id="railOs">OS 1.7.3</b><span class="rel" id="railRelease">?</span><button type="button" class="linkish hidden" id="railNew">what's new</button></div>
     </aside>
 
     <main>
@@ -552,6 +590,7 @@
             <button type="button" class="linkish note" id="reinstall">reinstall or go back to the original firmware</button>
           </div>
         </div>
+        <div class="news hidden" id="newsBox" data-m="ours update loader packs"></div>
         <div class="result hidden" id="afterBox">
           <h4>what the start made of each file</h4>
           <p id="afterWords"></p>
@@ -712,7 +751,7 @@
           <svg class="pic" viewBox="0 0 120 96" aria-hidden="true"><path d="M6 82H114"/><path d="M22 82L58 24l36 58"/><path d="M58 24l-5-9M58 24l5-9"/><path class="fi" d="M58 42L47 82h22z"/><path d="M102 82V56"/><path class="fr" d="M102 56l11 4.5-11 4.5z"/><path d="M11 82l2-5M15 82l1-4M80 82l-1-4"/></svg>
           <div><h3>base</h3><p>Every other pack runs on top of this one. It's part of open-field, so it comes with the install and updates along with it.</p>
             <div class="by">by open-field · <a class="src" href="https://github.com/LaP0573/open-field" target="_blank" rel="noopener">docs + source ↗</a></div></div>
-          <div class="side"><span class="st" id="baseState"><span class="dot" style="--c:var(--grey)"></span>comes with the install</span><span id="baseAct"></span></div>
+          <div class="side"><span class="st" id="baseState"><span class="dot" style="--c:var(--grey)"></span>comes with the install</span><button type="button" class="linkish hidden" id="baseNew">what's new</button><span id="baseAct"></span></div>
         </div>
         <div class="grid" id="grid"></div>
         <input type="file" id="pickPacks" class="hidden" accept=".pack" multiple>
@@ -752,6 +791,8 @@
     <button type="button" class="btn" id="send">send to your OP-1</button>
   </div>
 </div>
+
+<dialog class="sheet" id="sheet"></dialog>
 
 <script type="module">
   import { Session } from "./ferret.mjs";
@@ -1415,7 +1456,7 @@
   import * as P from "./packs-live.mjs";
   import * as R from "./room.mjs";
   import { readListing, knownVersions, fileName, download, downloadFile, filesOf, pictureOf, pictureLink, downloadPicture, checkPickedFile,
-    listedWords, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince,
+    listedWords, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince, changesOf, changesPath, downloadChanges, changesSince, changeDate,
     LIKES_NOTE, likesAddress, likeCounts, sendLike, readLiked, likeAfter, likeWords, topLiked } from "./catalog.mjs";
 
   const $ = (id) => document.getElementById(id);
@@ -1443,6 +1484,14 @@
   // the pack files picked on this computer with the + tile, each checkPickedFile's answer with its bytes as `data`: they
   // belong to the computer, not to the unit, so they stay through a connect, a disconnect and a change that didn't go
   let picked = [];
+  // what's new: each row's notes by its key, for a pack that names a notes file in its repository (pinned or followed):
+  // { entry, list }, list null while the file comes and [] once it failed (never tried again). The base's notes are in
+  // the listing (changesOf). The list at the top's rows as render found them, the list folded or not (kept in the
+  // browser), and the key of the row whose panel is open.
+  const notesHeld = new Map();
+  const NEWS_KEY = "of-news";
+  let newsNow = [], sheetKey = null;
+  let newsShut = (() => { try { return !!store() && store().getItem(NEWS_KEY) === "shut"; } catch (e) { return false; } })();
   // What each pack file takes of the loader's room, by its SHA-256 (room.mjs footOf): from the files the page holds, its
   // own base.pack and the files picked on this computer, and from the listing's files that are on the unit or that a
   // change would send, each downloaded once and held to the listing as for a change (a followed file: the bytes checked
@@ -1959,8 +2008,13 @@
     if (!live) resolved = null;
     renderFilters(live);
     const fig = live ? roomFigures() : null;
+    // what's new: the rows with an update out, their notes files asked for once
+    newsNow = live && listing ? P.newsRows(rowsNow, notesKnown()) : [];
+    for (const n of newsNow) wantNotes(n.key);
     renderBase(live);
     renderTiles(live);
+    renderNews(live);
+    if (sheetKey !== null && $("sheet").open) fillSheet(sheetKey);
     renderAlso(live);
     renderBar(live, fig);
     renderRoom(fig);
@@ -1996,19 +2050,204 @@
   function renderBase(live) {
     const st = $("baseState"), a = $("baseAct");
     a.replaceChildren();
+    // the base's notes, when the listing has them: "what's new" in the rail and under the base's state
+    const baseNotes = !!listing && changesOf(listing.base).length > 0;
+    $("railNew").classList.toggle("hidden", !baseNotes);
+    $("baseNew").classList.toggle("hidden", !baseNotes);
     if (!live) { st.innerHTML = '<span class="dot" style="--c:var(--grey)"></span>comes with the install' + (base ? " · open-field " + base.release : ""); return; }
     const r = rowsNow.base;
     const colour = r.state === P.STATE.update ? "var(--ochre)" : r.state === P.STATE.absent ? "var(--grey)" : "var(--blue)";
     st.innerHTML = "";
     st.append(Object.assign(el("span", "dot"), { style: "--c:" + colour }), document.createTextNode(P.baseWords(rowsNow) + (r.unit && r.unit.size ? " · " + kb(r.unit.size) : "")));
-    if (P.updateOffered(r) && resolved && resolved.baseFor && resolved.baseFor.length && !choices.updates.has(P.BASE)) {
-      // packs-live.mjs rule 11: a pack's files bring the page's base, locked while that pack comes
-      a.append(act("update queued ↑", "q", null, true, resolved.view.get(P.BASE).why));
-    } else if (P.updateOffered(r)) {
-      const on = choices.updates.has(P.BASE);
-      a.append(act(on ? "update queued ↑" : "update to " + (base ? base.release : "?") + " ↑", on ? "q" : "up", () => choose(() => { if (on) choices.updates.delete(P.BASE); else choices.updates.add(P.BASE); })));
+    const u = baseUpdate();
+    if (u) a.append(updateAct(u, "update to " + (base ? base.release : "?") + " ↑", "update queued ↑"));
+  }
+
+  // ---------- the update buttons, one rule for a row wherever its button is: its tile or the base row, what's new, the panel ----------
+
+  // The base's update: { queued, disabled, title, press }, or null when none is offered.
+  function baseUpdate() {
+    if (!rowsNow || !P.updateOffered(rowsNow.base)) return null;
+    // packs-live.mjs rule 11: a pack's files bring the page's base, locked while that pack comes
+    if (resolved && resolved.baseFor && resolved.baseFor.length && !choices.updates.has(P.BASE)) return { queued: true, disabled: true, title: resolved.view.get(P.BASE).why, press: null };
+    const on = choices.updates.has(P.BASE);
+    return { queued: on, disabled: false, title: "", press: () => choose(() => { if (on) choices.updates.delete(P.BASE); else choices.updates.add(P.BASE); }) };
+  }
+  // A listed pack's update on the unit (r its row, v its view): the same, or null.
+  function packUpdate(r, v) {
+    if (!r || !v || v.picked || !r.unit || !P.updateOffered(r) || v.action === P.ACTION.remove) return null;
+    const queued = v.action === P.ACTION.update;
+    return { queued, disabled: v.locked && queued, title: v.locked ? v.why : "", press: () => choose(() => { if (choices.updates.has(r.key)) choices.updates.delete(r.key); else choices.updates.add(r.key); }) };
+  }
+  // A row's update by its key, the base's or a listed pack's, when the unit is live.
+  function updateOf(key) {
+    if (!liveNow() || !resolved) return null;
+    if (key === P.BASE) return baseUpdate();
+    const r = rowsNow.listed.find((x) => x.key === key);
+    return r ? packUpdate(r, resolved.view.get(key)) : null;
+  }
+  function updateAct(u, label, queuedLabel) { return act(u.queued ? queuedLabel : label, u.queued ? "q" : "up", u.press, u.disabled, u.title); }
+
+  // ---------- what's new: the notes of each version, at the top and in a pack's panel ----------
+
+  // The entry of a row's notes: the listing's base, or the listed pack whose file has that key.
+  function noteEntry(key) {
+    if (!listing) return null;
+    if (key === P.BASE) return listing.base || null;
+    for (const e of listing.offered.values()) if (fileName(e).toLowerCase() === key) return e;
+    return null;
+  }
+  function hasNotes(entry) { return !!entry && (changesOf(entry).length > 0 || changesPath(entry) !== null); }
+  // A row's notes: a list (newest first); null while its notes file comes; undefined for a file not asked for yet.
+  function notesOf(key) {
+    const entry = noteEntry(key);
+    if (!entry) return [];
+    if (changesPath(entry) === null) return changesOf(entry);
+    const held = notesHeld.get(key);
+    return held && held.entry === entry ? held.list : undefined;
+  }
+  // The rows' notes known now, for P.newsRows.
+  function notesKnown() {
+    const known = new Map();
+    for (const key of [P.BASE, ...rowsNow.listed.map((r) => r.key)]) { const list = notesOf(key); if (Array.isArray(list)) known.set(key, list); }
+    return known;
+  }
+  // A pack's notes file (changesLink: its branch's head, or its default branch's for a pinned pack), downloaded once when wanted (a row of the list at the top, or its panel opened); the
+  // page drawn again once when it has come. A download that failed is held as no notes, and said in the log.
+  function wantNotes(key) {
+    const entry = noteEntry(key);
+    if (!entry || changesPath(entry) === null) return;
+    const held = notesHeld.get(key);
+    if (held && held.entry === entry) return;
+    const asked = { entry, list: null };
+    notesHeld.set(key, asked);
+    downloadChanges(entry).then((list) => { asked.list = list; }, (e) => { asked.list = []; say("no notes for " + entry.id + ": " + (e && e.message ? e.message : e), "warn"); })
+      .then(() => { if (notesHeld.get(key) === asked) render(); });
+  }
+  function noteLabel(key, c) { return key === P.BASE ? c.release || "base " + c.version : "v" + c.version; }
+  function noteLine(key, c, cls) {
+    const li = el("li", cls), v = el("span", "v", noteLabel(key, c)), items = el("span", "items");
+    const date = changeDate(c.date);
+    if (date) v.append(el("i", "", date));
+    for (const t of c.items) items.append(el("span", "", t));
+    li.append(v, items);
+    return li;
+  }
+  function linkish(text, press, title) { const b = el("button", "linkish", text); b.type = "button"; if (title) b.title = title; b.addEventListener("click", press); return b; }
+  const NEWS_MOST = 6;    // the most versions a row of the list at the top shows; its panel has the rest
+
+  function renderNews(live) {
+    const box = $("newsBox");
+    box.replaceChildren();
+    box.classList.toggle("hidden", !live || !newsNow.length);
+    if (!live || !newsNow.length) return;
+    box.classList.toggle("shut", newsShut);
+    const ups = newsNow.map((n) => updateOf(n.key)).filter(Boolean);
+    const allQueued = ups.length > 0 && ups.every((u) => u.queued);
+    // what a press changes: the updates not queued yet that can be; or, once all are queued, every one the owner queued.
+    // Taking them out goes by the choices themselves: a pack's update locked because it comes with the new base is free
+    // again once the base's goes with it, in the same press.
+    const free = allQueued ? newsNow.filter((n) => choices.updates.has(n.key)) : ups.filter((u) => !u.disabled && !u.queued);
+    const all = act(allQueued ? "all queued ↑" : "update all ↑", allQueued ? "q" : "up", () => choose(() => {
+      for (const n of newsNow) {
+        if (allQueued) { choices.updates.delete(n.key); continue; }
+        const u = updateOf(n.key);
+        if (u && !u.disabled && !u.queued) choices.updates.add(n.key);
+      }
+    }), !free.length);
+    const fold = linkish(newsShut ? "show" : "hide", () => {
+      newsShut = !newsShut;
+      try { if (store()) { if (newsShut) store().setItem(NEWS_KEY, "shut"); else store().removeItem(NEWS_KEY); } } catch (e) {}
+      renderNews(liveNow());
+    });
+    const h = el("h4");
+    h.append(el("b", "", "what's new for your OP-1"), document.createTextNode(P.newsWords(newsNow)), fold, all);
+    box.append(h);
+    if (newsShut) return;
+    for (const n of newsNow) {
+      const row = el("div", "row"), who = el("div", "who"), ver = el("span", "ver");
+      ver.append(Object.assign(el("span", "dot"), { style: "--c:var(--ochre)" }), document.createTextNode(n.fromWords + " → " + n.toWords));
+      who.append(el("b", "", n.id), ver);
+      let body;
+      if (notesOf(n.key) === null) body = el("div", "none", "reading its notes…");
+      else if (!n.changes.length) body = el("div", "none", n.kind === "base" ? "No notes for this release." : "No notes from its author for this version.");
+      else {
+        body = el("ul", "log");
+        for (const c of n.changes.slice(0, NEWS_MOST)) body.append(noteLine(n.key, c, ""));
+        const more = n.changes.length - NEWS_MOST;
+        if (more > 0) {
+          const li = el("li"), items = el("span", "items");
+          items.append(linkish("and " + more + " earlier " + (more === 1 ? "version" : "versions"), () => openSheet(n.key)));
+          li.append(el("span", "v"), items);
+          body.append(li);
+        }
+      }
+      const u = updateOf(n.key);
+      row.append(who, body, u ? updateAct(u, "update ↑", "queued ↑") : el("span"));
+      box.append(row);
     }
   }
+
+  // A row's panel: every version's notes up to the one offered, where the unit is among them, and its update.
+  function openSheet(key) {
+    if (!noteEntry(key)) return;
+    wantNotes(key);
+    sheetKey = key;
+    fillSheet(key);
+    const d = $("sheet");
+    if (!d.open) d.showModal();
+  }
+  function fillSheet(key) {
+    const d = $("sheet"), entry = noteEntry(key);
+    if (!entry) { d.close(); return; }
+    const isBase = key === P.BASE, live = liveNow() && !!resolved;
+    const r = live ? (isBase ? rowsNow.base : rowsNow.listed.find((x) => x.key === key)) : null;
+    const top = d.scrollTop;
+    const hd = el("header");
+    hd.append(el("h3", "", isBase ? "open-field" : entry.id), el("span", "", isBase ? "every release" : "by " + entry.author + " · every version"), linkish("close", () => d.close()));
+    const parts = [hd];
+    const list = notesOf(key);
+    const upTo = isBase ? (base ? base.version : null) : entry.version;
+    const notes = Array.isArray(list) ? changesSince(list, null, upTo) : [];
+    if (list === null || list === undefined) parts.push(el("p", "none", "reading its notes…"));
+    else if (!notes.length) parts.push(el("p", "none", "No notes from its author yet."));
+    else {
+      const ul = el("ul", "log");
+      // with a live unit that has it: the notes newer than its version, the line that says which it has, then the older
+      const has = r && (isBase || r.unit) && typeof r.unitVersion === "number" ? r.unitVersion : null;
+      const markLine = () => {
+        const m = el("li", "mark");
+        m.append(Object.assign(el("span", "dot"), { style: "--c:var(--blue)" }), document.createTextNode("your OP-1 has " + (isBase ? r.unitRelease || "base " + has : "v" + has)));
+        return m;
+      };
+      let marked = has === null;
+      for (const c of notes) {
+        const old = has !== null && c.version <= has;
+        if (old && !marked) { ul.append(markLine()); marked = true; }
+        ul.append(noteLine(key, c, old ? "old" : ""));
+      }
+      if (!marked) ul.append(markLine());
+      parts.push(ul);
+    }
+    const u = r ? updateOf(key) : null;
+    if (u) {
+      const ft = el("footer");
+      ft.append(document.createTextNode(isBase ? P.baseWords(rowsNow) : P.stateWords(r, resolved.view.get(key))), updateAct(u, "update ↑", "queued ↑"));
+      parts.push(ft);
+    }
+    d.replaceChildren(...parts);
+    d.scrollTop = top;
+  }
+  $("sheet").addEventListener("close", () => { sheetKey = null; });
+  // a click on the dimmed page around the panel closes it (Esc closes it by itself)
+  $("sheet").addEventListener("click", (e) => {
+    const d = $("sheet");
+    if (e.target !== d) return;
+    const b = d.getBoundingClientRect();
+    if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) d.close();
+  });
+  $("railNew").addEventListener("click", () => openSheet(P.BASE));
+  $("baseNew").addEventListener("click", () => openSheet(P.BASE));
 
   function renderTiles(live) {
     const g = $("grid");
@@ -2043,7 +2282,12 @@
       const src = Object.assign(el("a", "src", "docs + source ↗"), { href: entry.repository, target: "_blank", rel: "noopener" });
       // its size with the files for its folder (packs-live.mjs rule 9), which go on with it
       const extra = filesOf(entry).reduce((n, f) => n + (f.bytes || 0), 0);
-      meta.append(el("span", "", ver + " · " + kb(entry.bytes + extra) + (extra ? " with " + (filesOf(entry).length === 1 ? "its file" : "its " + filesOf(entry).length + " files") : "")), src);
+      const size = " · " + kb(entry.bytes + extra) + (extra ? " with " + (filesOf(entry).length === 1 ? "its file" : "its " + filesOf(entry).length + " files") : "");
+      const notesHere = hasNotes(entry);
+      const left = el("span", "", notesHere ? undefined : ver + size);
+      // a pack with notes: its version opens its panel, every version's notes
+      if (notesHere) { const chg = linkish(ver, () => openSheet(key), "what changed in each version"); chg.classList.add("chg"); left.append(chg, document.createTextNode(size)); }
+      meta.append(left, src);
       const ft = el("div", "ft");
       const who = el("span", "who", "by " + entry.author);
       const acts = el("span", "acts");
@@ -2054,15 +2298,13 @@
         else if (r.unit) {
           if (v.action === P.ACTION.remove) acts.append(act("coming off −", "rm", () => choose(() => choices.ticked.add(key)), v.locked, lockWhy));
           else acts.append(act("on your OP-1 ✓", "on", () => choose(() => { choices.ticked.delete(key); choices.updates.delete(key); }), v.locked, lockWhy || "untick to take it off"));
-          if (P.updateOffered(r) && v.action !== P.ACTION.remove) {
-            const queued = v.action === P.ACTION.update;
+          const u = packUpdate(r, v);
+          if (u) {
             // named by what it does: up to a newer version, back to an older one, or the list's own file of the same version
             const back = r.unitVersion !== null && r.unitVersion !== undefined && r.unitVersion > entry.version;
             const same = r.unitVersion === null || r.unitVersion === undefined || r.unitVersion === entry.version;
             const arrow = back ? " ↓" : same ? "" : " ↑";
-            const label = queued ? "v" + entry.version + " queued" + arrow : back ? "go back to v" + entry.version + arrow : same ? "use the list's v" + entry.version : "update to v" + entry.version + arrow;
-            acts.append(act(label, queued ? "q" : "up",
-              () => choose(() => { if (choices.updates.has(key)) choices.updates.delete(key); else choices.updates.add(key); }), v.locked && queued, lockWhy));
+            acts.append(updateAct(u, back ? "go back to v" + entry.version + arrow : same ? "use the list's v" + entry.version : "update to v" + entry.version + arrow, "v" + entry.version + " queued" + arrow));
           }
         } else {
           acts.append(v.ticked ? act("added ✓", "q", () => choose(() => choices.ticked.delete(key)), v.locked, lockWhy) : act("add +", "", () => choose(() => choices.ticked.add(key)), v.locked, lockWhy));
@@ -2074,6 +2316,9 @@
         const st = el("span", "st");
         st.append(Object.assign(el("span", "dot"), { style: "--c:var(--" + P.stateColour(r, v) + ")" }), document.createTextNode(P.stateWords(r, v)));
         t.append(st);
+        // an update out with notes for what it brings, or a notes file not read yet: what's new since the unit's version, in its panel
+        const news = newsNow.find((n) => n.key === key), known = notesOf(key);
+        if (news && hasNotes(entry) && (!Array.isArray(known) || news.changes.length)) { const w = el("div", "why"); w.append(linkish("what's new since v" + news.from, () => openSheet(key))); t.append(w); }
         if (r.state === P.STATE.different) t.append(el("div", "why", r.unit && r.unit.hashError ? "Your OP-1 couldn't read it back." : "Not the listing's v" + entry.version + ". A test build or a friend's, maybe."));
         if (v && v.locked && v.why) t.append(el("div", "why", v.why));
         const filesLine = P.filesWords(r, resolved);   // rules 10 to 12: a file missing, different, after the restart, or staying

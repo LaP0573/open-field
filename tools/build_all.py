@@ -896,6 +896,17 @@ def hold(argv, taken):
               "the install page puts it on every unit it installs" % (args.base_version, args.release))
         if left:
             print("catalog/packs/base.json: %s" % left)
+        notes_path = os.path.join(ROOT, "catalog", "changes.json")   # open-field's own notes: a file of their own, no release's
+        notes = None
+        if os.path.isfile(notes_path):
+            try:
+                with open(notes_path, encoding="utf-8") as f:
+                    notes = json.load(f).get("changes")
+            except (ValueError, AttributeError):                # out of form: tools/catalog_check.py says why
+                notes = None
+        if not any(isinstance(note, dict) and note.get("version") == args.base_version for note in (notes if isinstance(notes, list) else [])):
+            print("catalog/changes.json: no note for base %d yet. Write what this release brings at the top of its \"changes\" "
+                  "(docs/catalog.md, \"What's new\"): the install page shows it to every owner whose unit is behind" % args.base_version)
     base_faults = release_faults(kept.get(BASE))
     if base_faults:
         astray += 1

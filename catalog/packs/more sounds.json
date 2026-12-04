@@ -13,5 +13,6 @@
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
-  "picture": {"path": "more sounds/picture.png"}
+  "picture": {"path": "more sounds/picture.png"},
+  "changes": {"path": "more sounds/changes.json"}
 }

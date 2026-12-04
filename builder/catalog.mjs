@@ -589,6 +589,102 @@ export async function downloadPicture(entry, get = fetchRaw) {
   return bytes;
 }
 
+// ---- what's new: an entry's notes for each version of its pack (or of the base) ----
+//
+// A listed entry, pinned or followed, may name its notes file in its own repository, `changes: {path}`, a JSON object
+// {changes: [...]}, a list newest first: {version, date?, items}; its author changes it without a pull request here.
+// It is read at the head of the branch a followed entry follows, and at the head of the default branch (HEAD) for a
+// pinned one, never at its commit. The base's entry alone carries its list in the entry, each note with its `release`
+// ("0.36"): open-field's own notes, kept in catalog/changes.json and put into the base's entry when the listing is
+// joined into packs.json (catalog/packs/base.json changes only at a release). tools/catalog_check.py holds the listing's to that form; the page trusts none of it all the same, and leaves
+// out what is out of form, object by object, rather than refuse the pack.
+
+export const CHANGES_MOST = 30;                 // the most versions' notes the page keeps for an entry
+export const CHANGE_ITEMS_MOST = 8;             // the most lines a version's notes have
+export const CHANGE_ITEM_LONGEST = 160;         // the longest line, in characters
+export const CHANGES_LARGEST = 64 * 1024;       // the largest notes file the page takes from a pack's repository
+const RELEASE = /^[0-9]{1,3}\.[0-9]{1,3}$/;
+
+// A line the page may show as it is: 1 to `most` printable ASCII characters, not all spaces (no line break, no tab).
+export function plainLine(text, most) {
+  return typeof text === "string" && text.length >= 1 && text.length <= most && /^[\x20-\x7e]+$/.test(text) && /\S/.test(text);
+}
+
+// The notes of a list as the listing gives them, clean: [{version, date, release, items}], newest first, `date` and
+// `release` a string or null. Never throws: an object out of form is left out (a bad version, no good line, a version
+// not below the one kept before it, or above `upTo` when that is a number); a bad date or release is null; bad lines are
+// left out and the first CHANGE_ITEMS_MOST good ones kept; CHANGES_MOST objects at most.
+export function readChanges(value, upTo = null) {
+  if (!Array.isArray(value)) return [];
+  const kept = [];
+  for (const c of value) {
+    if (kept.length >= CHANGES_MOST) break;
+    if (!c || typeof c !== "object" || Array.isArray(c)) continue;
+    const version = c.version;
+    if (!Number.isInteger(version) || version < 1) continue;
+    if (typeof upTo === "number" && version > upTo) continue;
+    if (kept.length && version >= kept[kept.length - 1].version) continue;
+    const items = (Array.isArray(c.items) ? c.items : []).filter((t) => plainLine(t, CHANGE_ITEM_LONGEST)).slice(0, CHANGE_ITEMS_MOST);
+    if (!items.length) continue;
+    kept.push({ version, date: listedDate(c.date), release: typeof c.release === "string" && RELEASE.test(c.release) ? c.release : null, items });
+  }
+  return kept;
+}
+
+// The base's notes from the listing itself, up to its version; [] for none, and for any other entry (a pack's notes
+// are a file in its repository: changesPath).
+export function changesOf(entry) {
+  return entry && entry.status === "bundled" && Array.isArray(entry.changes) ? readChanges(entry.changes, entry.version) : [];
+}
+
+// The path of a listed entry's notes file in its repository, pinned or followed, if it names one in form (a path as a
+// picture's is judged, ending in .json), or null (the base's entry: its notes are a list in it).
+export function changesPath(entry) {
+  const c = entry && entry.status !== "bundled" ? entry.changes : null;
+  if (!c || typeof c !== "object" || Array.isArray(c) || typeof c.path !== "string" || !/\.json$/i.test(c.path)) return null;
+  return c.path.split("/").every((part) => part && part !== "." && part !== ".." && PATH_PART.test(part)) ? c.path : null;
+}
+
+// The link of a listed entry's notes file: the head of the branch a followed entry follows (built as pictureLink builds
+// a followed picture's), the head of the default branch (HEAD) for a pinned one: never its commit, so the notes change
+// without a new pin.
+export function changesLink(entry) {
+  const found = REPOSITORY.exec(entry.repository), path = changesPath(entry);
+  if (!found || !path) throw new Error(entry.id + ": no notes file in form");
+  const at = entry.follow !== undefined ? "refs/heads/" + branchOf(entry) : "HEAD";
+  return RAW + found[1] + "/" + found[2] + "/" + at + "/" + path.split("/").map(encodeURIComponent).join("/");
+}
+
+// A listed entry's notes, downloaded from its repository (changesLink): readChanges of the file's `changes`, up to the
+// entry's version (a followed entry's: the file's, once resolveFollowed took it; a pinned entry's default branch may be
+// ahead of its pin, and its notes above the version offered are left out). An error that names the pack when the file
+// cannot be had, is larger than CHANGES_LARGEST, is not JSON, or is not an object with a `changes` list.
+export async function downloadChanges(entry, get = fetchRaw) {
+  const url = changesLink(entry);
+  let bytes;
+  try { bytes = await fileAt(url, get, CHANGES_LARGEST, " for its notes"); } catch (e) { throw new Error(entry.id + ": the notes file " + e.message); }
+  let parsed;
+  try { parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+  catch { throw new Error(entry.id + ": the notes file is not JSON"); }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !Array.isArray(parsed.changes)) throw new Error(entry.id + ": the notes file has no list of changes");
+  return readChanges(parsed.changes, entry.version);
+}
+
+// The notes of the versions after `from` up to `to` (from < version <= to), newest first: what is new for a unit that
+// has `from`. No `from` (null): every version up to `to`; no `to` (null): no upper end.
+export function changesSince(list, from, to) {
+  return (Array.isArray(list) ? list : []).filter((c) => (from == null || c.version > from) && (to == null || c.version <= to));
+}
+
+const MONTHS_SMALL = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+// A note's date as the page says it, the browser's language aside: "4 dec" in today's year, "4 dec 2025" in another;
+// "" for none or a date out of form.
+export function changeDate(date, today = new Date()) {
+  if (!listedDate(date)) return "";
+  const [y, m, d] = date.split("-").map(Number), words = d + " " + MONTHS_SMALL[m - 1];
+  return y === today.getFullYear() ? words : words + " " + y;
+}
+
 // ---- likes: the like counter of likes/, the page's one other site ----
 //
 // A pack's tile has a like button, and the "top" tab the packs with the most likes, when the page has a like counter to

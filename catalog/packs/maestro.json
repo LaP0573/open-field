@@ -24,5 +24,8 @@
   ],
   "picture": {
     "path": "maestro/picture.png"
+  },
+  "changes": {
+    "path": "maestro/changes.json"
   }
 }
