@@ -6,6 +6,8 @@ Each stored value is a top-level JSON member inside the firmware's file under a 
 
 Level 7 also introduces `OP1F_PAGE_STAYS`, a flag that keeps a page attached to its mode across mode switches (below). Any pack at any level can use it.
 
+From base 55, a pack can also keep a synth or drum slot's whole sound in a file of its own folder and put it back on a slot later ([sound files](#sound-files-base-55)).
+
 The API definitions live in `module/build_r6e_card.h`. Where this document and the header disagree, the header is authoritative.
 
 ## The example: `dub`
@@ -147,6 +149,97 @@ For synth and drum slots, the base also caches each slot's values across reboots
 
 **Clearing a value** (`op1f_value_set` with `text == 0`) stops the base from writing that member in future saves, but the base only adds or updates members and never strips existing keys from a file. To explicitly clear a value already present in a tape file, set it to `null`.
 
+## Sound files (base 55)
+
+Two calls let a pack keep the whole sound of a synth or drum slot in a file of its own folder and put it back on a slot later: its engine and settings, its effect and LFO, the values packs keep on the slot, and, for a sampler or drum kit, its recording. The loading is done by the unit's own sound list, so a sound comes back as it does when the user picks it from the list.
+
+```cpp
+extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot, unsigned flags);
+extern "C" int op1f_sound_load(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot);
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `folder` | One of your card's [folders](base.md#folders-none-one-or-several), as for `op1f_write` |
+| `name` | The sound's name: 1 to 34 printable ASCII characters, no `/`, not starting with `.`. The base adds `.json` and `.raw` |
+| `kind` | `OP1F_KEEP_SYNTH` or `OP1F_KEEP_DRUM` |
+| `slot` | `0` to `7` |
+| `flags` | Save only: `0`, or `OP1F_SOUND_KEEP_RECORDING` (below) |
+
+A pack that calls either one imports it as a required symbol, so a base older than 55 skips the pack and logs `nobody offers the name it needs`. The base also exports the capability mark `op1f_sounds_1` (a constant `1`). Neither call needs a `keeps` ask, but a pack hears that a load has landed only through one (below).
+
+### The files
+
+A save writes two files into the folder:
+
+- `<name>.json`: the slot's sound in the form the unit gives a sound it saves, with the values packs keep on that slot as members, as a preset the user saves carries them.
+- `<name>.raw`: the slot's recording, only for a sound that has one (a sampler or a drum kit). When the slot has no recording, a `<name>.raw` left by an earlier save under the same name is removed.
+
+Each file is written to a temporary file under `tmp/` and renamed over yours, as `op1f_write` does, so neither is ever half-written. Both are ordinary files of your folder: `op1f_list` lists them, `op1f_remove` deletes them, and disk mode shows them if the folder is shown. They do not appear in the unit's sound list. A load reads `<name>.json` and, for a sampler or drum sound, `<name>.raw` beside it; a sound file the unit wrote itself loads the same way once it sits in your folder with its recording beside it under the same name.
+
+### Saving
+
+`op1f_sound_save` writes the files inside the call, and may only be called from your frame function. It answers:
+
+| Answer | Meaning |
+| --- | --- |
+| `1` | Written |
+| `0` | Not now, nothing written: disk mode is open; the unit's sound list is loading a sound (yours or the user's, on any slot); a load of this slot is waiting or has not reached the slot yet; the slot's recording is not yet in the slot's own file (just after a load, or a recording into the slot); the unit is still writing a change of this slot (a knob just turned) into its own record of the slots, or that record holds no sound for the slot |
+| `OP1F_NOT_NOW` | Called from somewhere other than your frame function |
+| `OP1F_BAD_VALUE` | `kind` is neither `OP1F_KEEP_SYNTH` nor `OP1F_KEEP_DRUM`, or `slot` is above `7` |
+| `OP1F_BAD_NAME` | `name` is empty, longer than 34 characters, starts with `.`, or holds `/` or a character outside printable ASCII |
+| `OP1F_NO_FOLDER` | The card is not in use, or `folder` is not one of its folders |
+| `OP1F_FAILED` | The disk did not take a file; the line on the log says which step. Each file under that name is either the old one or the new one, never half of one: save again |
+
+**`0` is normal; ask again at the next frame.** Right after a batch of loads, every save waits until the last recording is in place. Do not log it or fall back to anything else.
+
+**The frame waits for the copy.** The recording is copied inside the call, and a recording can run to megabytes. `OP1F_SOUND_KEEP_RECORDING` skips the copy when the base knows the slot's recording already is the one in `<name>.raw`: the slot was last loaded from that file or last saved into it, nothing has changed the recording since (no other load onto the slot, no recording into it), and both are still the same size. The line on the log then says `kept`. Without the flag, every save copies the recording. The base sees a recording changed on the unit, but not one brought in from a computer: such a recording of exactly the same size would be taken as unchanged. Leave the flag off when your pack cannot rule that out.
+
+**A save tells nothing.** The unit's own sound was not saved, so no `OP1F_KEPT_SAVED` comes.
+
+### Loading
+
+`op1f_sound_load` asks for `<name>.json` to be put on the slot. It may be called from your frame, input or `changed` function. It only queues the request; the unit's sound list does the loading a moment later, on its own thread. It answers:
+
+| Answer | Meaning |
+| --- | --- |
+| `1` | Queued |
+| `0` | Not now: disk mode is open, or 16 loads (from all packs together) are already waiting. Ask again at a later frame |
+| `OP1F_NO_FILE` | Your folder holds no `<name>.json` |
+| `OP1F_BAD_VALUE`, `OP1F_BAD_NAME`, `OP1F_NO_FOLDER` | As for the save |
+
+The sound comes back as when the user picks it from the sound list: its engine and settings, its effect and LFO, the values packs keep on it (the base's own members), and, for a sampler or drum kit, its recording, which the unit also copies into the slot's own file so that the slot keeps it through a restart. A sound file names the folder it came from (the unit's `original_folder` member); a loaded sound keeps the one its file names, and a file without one takes your folder's name, as a pick from the list takes the folder it was read from. A synth sound loaded onto the slot that is playing stops the notes it was sounding, as a pick from the list does.
+
+**Many loads at once.** Up to 16 loads can wait at once, from all packs together, and they reach their slots in the order they were asked. Every slot follows, not only the one on screen: each takes its new engine, the page shows it when the user goes there, and the base redraws the screen when the slot on screen changed. Sixteen loads put back all eight synth and eight drum sounds in one go. While disk mode is open, the loads already queued wait until it closes.
+
+**Being told.** When the sound is on the slot, the base tells `changed(kind, slot, OP1F_KEPT_LOADED)`, as for a sound the user picks, to every pack whose `keeps` ask keeps a key in that kind's files; it does not say whose load it was. A pack with no such ask is not told. A sampler's or drum kit's recording may still be loading at that moment: a save of the slot answers `0` until it is in place. If the unit cannot read the file as a sound, or a newer load of the same slot (yours, or the user browsing the sound list on that slot) takes its place first, no `changed` comes for it, and the base's line counts it as stopped.
+
+Saving slot 3's synth sound as `a3`, and later loading it back. Both wait for a key the input function records:
+
+```cpp
+static volatile unsigned want_save, want_load;    // set by mine_input, done by the frame
+static volatile unsigned slot3_loaded;             // set by mine_changed, read by the frame
+
+extern "C" void mine_frame(const Op1fFrame* now) {
+    if (want_save) {
+        int answer = op1f_sound_save(&op1f_card_mine, 0, "a3", OP1F_KEEP_SYNTH, 3, OP1F_SOUND_KEEP_RECORDING);
+        if (answer != 0) want_save = 0;            // 1 written, below 0 refused; 0: again at the next frame, nothing said
+    }
+    if (want_load) {
+        int answer = op1f_sound_load(&op1f_card_mine, 0, "a3", OP1F_KEEP_SYNTH, 3);
+        if (answer != 0) want_load = 0;            // 1 queued; OP1F_NO_FILE: nothing saved as a3 yet
+    }
+    if (slot3_loaded) {
+        slot3_loaded = 0;
+        ...                                        // read your values of slot 3 again
+    }
+}
+
+extern "C" void mine_changed(unsigned where, unsigned which, unsigned how) {
+    if (where == (unsigned)OP1F_KEEP_SYNTH && which == 3 && how == (unsigned)OP1F_KEPT_LOADED) slot3_loaded = 1;
+}
+```
+
 ## When your pack, or the base, is away
 
 - **Pack uninstalled.** The base preserves unknown pack keys across preset re-saves and tapes for all active asks plus up to 64 key names remembered from earlier boots.
@@ -188,6 +281,15 @@ op1f_page_show(&op1f_card_mine, document, OP1F_PAGE_STAYS);
 | `page: '<pack>' stays with mode <n> while the unit is in mode <n>` | Persistent page waiting for its mode |
 | `page: '<pack>' shown again in mode <n>, as it stayed` | Persistent page restored upon returning to its mode |
 | `page: '<pack>' set aside while another page takes the screen in mode <n>` | Persistent page temporarily shelved while another page is active in another mode |
+| `sounds: <n> posted (<slots>), <n> applied (<slots>), the screen asked: <n>` | One line for each batch of sound loads: the loads handed to the unit's sound list, the slots they reached (`synth 2 5, drum 1`, or `none`), and how many times the base asked for the screen to be drawn again because the slot on screen changed |
+| `sounds: <n> posted (<slots>), <n> applied (<slots>), <n> stopped (<slots>), the screen asked: <n>` | The same, when some loads never reached their slot: a newer load of that slot took their place, or the file could not be read |
+| `sounds: saved <synth or drum> <slot> as <path>, <n> bytes, <n> member(s) of the base; its recording <copied, kept or none>, <n> bytes, <n> cycles (400 a microsecond)` | A save written: the size of `<name>.json` and how many pack values it carries; whether the recording was copied, kept (`OP1F_SOUND_KEEP_RECORDING`) or there was none, its size, and how long the save took to copy it |
+| `sounds: could NOT save <path>: <step> (<n>)` | `OP1F_FAILED`, with the step that failed |
+| `sounds: the slots file gave no sound for <synth or drum> <slot>: not now` | A save answered `0` because the unit's record of the slots held no sound for that slot; said once a start |
+| `sounds: the list jobs' busy byte stood set 3 s with no job running (a stopped job's): saves go on` | The unit's sound list looked busy for 3 seconds with nothing loading (a load was stopped); saves no longer wait for it. Said once a start |
+| `sounds: <n> draw(s) of an engine page kept its knob words: the slot's engine is not the page's` | While the slot on screen was changing engine, the old engine's page was drawn `<n>` times with its last knob values rather than the new engine's, until the new engine's page came up |
+
+The base writes at most 48 `sounds:` lines a start; after that, loads and saves go on with nothing said.
 
 ## Limits, in one place
 
@@ -199,3 +301,7 @@ op1f_page_show(&op1f_card_mine, document, OP1F_PAGE_STAYS);
 | Single value | 2,048 bytes of JSON text, nested up to 4 levels deep, integers only |
 | Combined values per slot or tape | 4 KiB |
 | Persistent (`OP1F_PAGE_STAYS`) pages | 1 at a time |
+| Sound file name | 1 to 34 printable ASCII characters, no `/`, not starting with `.` (the base adds `.json` and `.raw`) |
+| Sound loads waiting | 16, all packs together |
+| Sound saves | From your frame function only, one a call, written inside the call |
+| `sounds:` lines on the log | 48 a start |

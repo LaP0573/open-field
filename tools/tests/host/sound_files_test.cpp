@@ -158,13 +158,20 @@ static unsigned screen_of_type(unsigned type) {
 // keeps unit's answer for the slot's document (below 0: the slots file gave none).
 static unsigned cycles, slow, calling = 1, documents_made, documents_freed;
 static int document_answer = 2;
+static std::string document_type[2];                // the keeps unit's answer of the slot's type, synth and drum
 static int json_write(const void* path, const void* document) {
     (void)document;
     sizes[string_text(path)] = 120;
     events.push_back(format("json write %s", string_text(path).c_str()));
     return 1;
 }
-static void json_destroy(void* value) { (void)value; ++documents_freed; }
+// The JSON values the original_folder's decision reads (module/build_b55_folder.h): sixteen bytes, the kind byte at +4
+// as the keeps unit's kind_of reads it; an object's members and a value's text kept beside, by the value's address.
+enum { KIND_NULL = 0, KIND_STRING = 4, KIND_OBJECT = 7 };
+static std::map<const void*, std::string> json_texts;
+static std::map<const void*, std::map<std::string, unsigned*>> json_members;
+static std::vector<unsigned*> json_made;
+static void json_destroy(void* value) { ++documents_freed; json_texts.erase(value); }
 static int file_rename(const char* from, const char* to) {
     auto f = sizes.find(from);
     if (f == sizes.end()) return 0;
@@ -210,11 +217,95 @@ extern "C" int op1f_path(const Op1fCard* card, unsigned folder, const char* name
 // The base's cards and keeps units, for the save: the card's place 0, its frame function called while `calling` is 1.
 extern "C" u32 op1f_cards_calling() { return calling; }
 extern "C" int op1f_cards_slot(const Op1fCard* card) { (void)card; return 0; }
-extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json) {
+extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json, char* type, u32 room) {
     (void)json;
     ++documents_made;
     events.push_back(format("document %u %u", host, slot));
+    if (room) type[0] = 0;
+    if (document_answer >= 0 && room) snprintf(type, room, "%s", document_type[host & 1].c_str());
     return document_answer;
+}
+
+// ---------------------------------------------------------------- the original_folder's decision, as the keeps unit
+// takes it in (module/build_r6b_keeps.cpp: the list jobs' read, L1 and L3, and their put, L2 and L4)
+
+static unsigned json_kind(const void* v) { return ((const unsigned char*)v)[4]; }
+#define kind_of json_kind
+static int json_has(const void* v, const char* key) {
+    auto f = json_members.find(v);
+    return f != json_members.end() && f->second.count(key) ? 1 : 0;
+}
+static const void* json_member(const void* v, const char* key) {
+    auto f = json_members.find(v);
+    if (f == json_members.end() || !f->second.count(key)) return nullptr;
+    return f->second[key];
+}
+static const char* json_cstring(const void* v) {
+    auto f = json_texts.find(v);
+    return f == json_texts.end() ? nullptr : f->second.c_str();
+}
+static unsigned* json_value(unsigned kind) {
+    unsigned* v = new unsigned[4]();
+    ((unsigned char*)v)[4] = (unsigned char)kind;
+    json_made.push_back(v);
+    return v;
+}
+static void* json_place(void* v, const char* key) {
+    std::map<std::string, unsigned*>& m = json_members[v];
+    if (!m.count(key)) m[key] = json_value(KIND_NULL);
+    return m[key];
+}
+static void json_text(void* v, const char* text) {
+    memset(v, 0, 16);
+    ((unsigned char*)v)[4] = KIND_STRING;
+    json_texts[v] = text;
+}
+static unsigned json_assign(void* to, const void* from) {
+    memcpy(to, from, 16);
+    auto f = json_texts.find(from);
+    if (f != json_texts.end()) json_texts[to] = f->second;
+    else json_texts.erase(to);
+    events.push_back(format("assign %s", f == json_texts.end() ? "" : f->second.c_str()));
+    return 0;
+}
+#define STOCK_JSON_HAS json_has
+#define STOCK_JSON_MEMBER json_member
+#define STOCK_JSON_CSTRING json_cstring
+#define STOCK_JSON_PLACE json_place
+#define STOCK_JSON_TEXT json_text
+#define STOCK_JSON_ASSIGN json_assign
+
+#include "../../../module/build_b55_folder.h"
+
+// A sound file's document: an object, with `original_folder` a text when `folder` is given (or a number when `number`).
+static unsigned* json_document(const char* folder, bool number = false) {
+    unsigned* d = json_value(KIND_OBJECT);
+    json_members[d];
+    if (folder || number) {
+        unsigned* m = json_value(number ? 1u : (unsigned)KIND_STRING);
+        if (!number) json_texts[m] = folder;
+        json_members[d]["original_folder"] = m;
+    }
+    return d;
+}
+static std::string folder_of(const void* d) {
+    const void* m = json_member(d, "original_folder");
+    if (m == nullptr) return "(none)";
+    const char* t = json_kind(m) == KIND_STRING ? json_cstring(m) : nullptr;
+    return t ? t : "(not a text)";
+}
+// The list job as the study read it: its read of the file, then the member set to the path's last folder, then the put.
+static std::string list_job(unsigned host, const char* path, unsigned* document, int ok = 1) {
+    list_folder_take(host, path, ok, document);
+    std::string p = path, last = p.substr(0, p.rfind('/'));
+    last = last.substr(last.rfind('/') + 1);
+    void* place = json_place(document, "original_folder");
+    unsigned text[4];
+    json_text(text, last.c_str());
+    json_assign(place, text);
+    json_texts.erase(text);
+    list_folder_put(host, document);
+    return folder_of(document);
 }
 
 // ---------------------------------------------------------------- the checks
@@ -260,7 +351,17 @@ static void fresh(const char* name) {
     wakes = frees = rests = map_asked = map_asked_none = 0;
     slow = 1000;
     document_answer = 2;
+    document_type[0] = "fm";                                          // types with no recording, unless a case says
+    document_type[1] = "dbox";
     for (unsigned t = 0; t < 16; ++t) words[A_CASES + 4 * t] = t == 9 || t == 10 ? (unsigned)A_NO_SCREEN : 0x8fc27500u + 8 * t;
+    op1f_sounds_frame();                                              // two frames with no list job: every slot clear
+    op1f_sounds_frame();
+    wakes = 0;
+}
+
+// The frames of the display thread, `n` of them.
+static void frames(unsigned n) {
+    for (unsigned i = 0; i < n; ++i) op1f_sounds_frame();
 }
 
 static const Op1fCard* const CARD = nullptr;
@@ -551,6 +652,7 @@ static void save_cases() {
     fresh("save");
     calling = 1;
     documents_made = documents_freed = 0;
+    document_type[0] = "sampler";
     sizes["user/audio/synth/synth_3.raw"] = 5000;
     int a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
     check("save: written, answers 1", a == 1, format("%d", a));
@@ -664,6 +766,152 @@ static void save_cases() {
     bytes[0x08022ffcu] = 1;
     op1f_sounds_frame();
     check("busy: set again, held again", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 0);
+}
+
+// ---------------------------------------------------------------- the save and the list jobs (the fault of round 6)
+
+static const unsigned A_RUNNING = 0x08022788u, A_RING = 0x08023000u, A_RING_NEXT = 0x08023200u, A_RING_FREE = 0x08023204u;
+static const unsigned LIST_SYNTH = 0x8401e88cu, LIST_DRUM = 0x8401e760u;
+
+// A list job as the worker holds it, at a made-up address of the words: its table, its slot at +4.
+static unsigned list_job_at(unsigned address, unsigned table, unsigned slot) {
+    words[address] = table;
+    words[address + 4] = slot;
+    return address;
+}
+
+static void list_job_cases() {
+    fresh("save list job");
+    document_type[0] = "sampler";
+    document_type[1] = "drum";
+    sizes["user/audio/synth/synth_3.raw"] = 5000;
+    sizes["user/audio/synth/synth_6.raw"] = 10;
+    sizes["user/audio/drum/drum_5.raw"] = 10;
+    sizes["user/audio/drum/drum_6.raw"] = 7000;
+    words[A_RUNNING] = list_job_at(0x0a000600u, LIST_SYNTH, 3);
+    frames(1);
+    check("not now: a synth list job of the slot running", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 0);
+    words[A_RUNNING] = 0;
+    words[A_RING + 4 * 5] = list_job_at(0x0a000700u, LIST_DRUM, 6);
+    words[A_RING_NEXT] = 5;
+    words[A_RING_FREE] = 6;
+    check("not now: a drum list job of the slot waiting in the worker's ring, found at the save",
+          op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 6, 0) == 0);
+    check("save: a list job of another slot or kind holds nothing", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 6, 0) == 1
+          && op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 5, 0) == 1);
+    frames(1);                                                         // the frame sees the drum job in the ring
+    words[A_RING_NEXT] = 6;                                            // taken from the ring, not yet the worker's job
+    check("not now: a list job seen at the last frame and missed at the save", op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 6, 0) == 0);
+    check("not now: a slot clear of list jobs one frame only", op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 0);
+    frames(1);
+    check("not now: a slot clear of list jobs one frame only", op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 6, 0) == 0);
+    frames(1);
+    check("save: a slot clear of list jobs two frames in a row saved", op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 6, 0) == 1
+          && op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0) == 1);
+
+    // Round 6: a drum load of the base's own flags its apply, then loads and copies the recording into drum_6.raw; a
+    // save asked between the apply and the copy found no recording, said "none" and removed the pack's kit.raw.
+    for (unsigned stale = 0; stale < 2; ++stale) {
+        fresh(stale ? "round 6, an older recording in the slot's file" : "round 6");
+        document_type[1] = "drum";
+        sizes["user/pf/tp/kit.json"] = 10;
+        sizes["user/pf/tp/kit.raw"] = 7000;                            // saved before, loaded now
+        if (stale) sizes["user/audio/drum/drum_6.raw"] = 3000;         // the slot's file still the sound before
+        set_active(0);
+        op1f_sound_load(CARD, 0, "kit", OP1F_KEEP_DRUM, 6);
+        op1f_sounds_key_turn();
+        words[A_RUNNING] = list_job_at(0x0a000800u, LIST_DRUM, 6);
+        frames(1);
+        listed(DRUM, 6, "user/pf/tp/kit.json");                        // its apply flagged, its recording not yet written
+        bytes[A_FLAG_DRUM] = 0;
+        op1f_sounds_key_turn();
+        frames(1);
+        events.clear();
+        int early = op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 6, 0);
+        check(stale ? "fault of round 6: an older recording in the slot's file not copied while the job runs"
+                    : "fault of round 6: a save after the drum job's apply and before its recording answers 0, the pack's recording kept",
+              early == 0 && sizes.count("user/pf/tp/kit.raw") && sizes["user/pf/tp/kit.raw"] == 7000 && picked("copy").empty() && picked("remove").empty(),
+              format("%d: ", early) + joined(events));
+        sizes["user/audio/drum/drum_6.raw"] = 7000;                    // the job's copy, then its end
+        words[A_RUNNING] = 0;
+        frames(1);
+        bool held = op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 6, 0) == 0;
+        frames(1);
+        events.clear();
+        int a = op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 6, 0);
+        if (!stale)
+            check("fault of round 6: saved two frames after the job's end, its recording copied whole",
+                  held && a == 1 && sizes["user/pf/tp/kit.raw"] == 7000 && picked("copy").size() == 1 && picked("remove").empty(),
+                  format("%d %d: ", held, a) + joined(events));
+    }
+}
+
+// ---------------------------------------------------------------- the save and the slot's type
+
+static void type_cases() {
+    fresh("save type");
+    document_type[0] = "sampler";
+    sizes["user/pf/tp/pad.raw"] = 5000;
+    int a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
+    check("type: a sampler whose recording file is missing answers 0, nothing written or removed", a == 0 && sizes.count("user/pf/tp/pad.raw")
+          && picked("json").empty() && picked("remove").empty() && picked("copy").empty() && picked("rename").empty(), format("%d: ", a) + joined(events));
+    sizes["user/audio/synth/synth_3.raw"] = 0;
+    a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
+    check("type: a sampler whose recording file is empty answers 0", a == 0 && sizes.count("user/pf/tp/pad.raw"), format("%d: ", a) + joined(events));
+    size_t said = 0;
+    for (const std::string& l : lines) said += l.find("sounds: synth 3 is a sampler, its recording user/audio/synth/synth_3.raw missing or empty: not now") != std::string::npos;
+    check("type: the line of a recording missing said once", said == 1 && lines.size() == 1, joined(lines));
+    document_type[1] = "drum";
+    sizes["user/pf/tp/kit.raw"] = 9;
+    a = op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 2, 0);
+    check("type: a drum kit whose recording file is missing answers 0", a == 0 && sizes.count("user/pf/tp/kit.raw"), format("%d: ", a) + joined(events));
+    sizes.erase("user/audio/synth/synth_3.raw");
+    document_type[0] = "";
+    a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
+    check("type: no type said: saved, the pack's recording kept", a == 1 && sizes.count("user/pf/tp/pad.raw"), format("%d: ", a) + joined(events));
+    document_type[0] = "samplers";
+    a = op1f_sound_save(CARD, 0, "pad", OP1F_KEEP_SYNTH, 3, 0);
+    check("type: a type with no recording removes a stale one", a == 1 && !sizes.count("user/pf/tp/pad.raw"), format("%d: ", a) + joined(events));
+    document_type[1] = "dbox";
+    a = op1f_sound_save(CARD, 0, "kit", OP1F_KEEP_DRUM, 2, 0);
+    check("type: a drum type with no recording removes a stale one", a == 1 && !sizes.count("user/pf/tp/kit.raw"), format("%d: ", a) + joined(events));
+}
+
+// ---------------------------------------------------------------- a sound file's own original_folder
+
+static void folder_cases() {
+    fresh("folder");
+    memset(list_folder_has, 0, sizeof list_folder_has);
+    check("folder: a pack's file keeps its own at the synth list job's read and put",
+          list_job(0, "user/pf/tp/a.json", json_document("own-smp")) == "own-smp");
+    check("folder: and at the drum list job's", list_job(1, "user/pf/tp/k.json", json_document("own-drm")) == "own-drm");
+    check("folder: a path not of a pack's folder left to the job", list_job(0, "user/synth/pads/a.json", json_document("own-fm")) == "pads"
+          && list_job(1, "user/drum/kits/k.json", json_document("own-drm")) == "kits");
+    check("folder: a file with none takes the job's", list_job(0, "user/pf/tp/a.json", json_document(nullptr)) == "tp");
+    check("folder: a member not a text left to the job", list_job(0, "user/pf/tp/a.json", json_document(nullptr, true)) == "tp");
+    std::string longest(63, 'f'), longer(64, 'f');
+    bool kept = list_job(1, "user/pf/tp/k.json", json_document(longest.c_str())) == longest;
+    check("folder: sixty-three characters kept, sixty-four left to the job", kept && list_job(1, "user/pf/tp/k.json", json_document(longer.c_str())) == "tp");
+    check("folder: a read that failed left to the job", list_job(0, "user/pf/tp/a.json", json_document("own"), 0) == "tp");
+    unsigned* synth = json_document("one");
+    unsigned* drum = json_document("two");
+    list_folder_take(0, "user/pf/tp/a.json", 1, synth);
+    list_folder_take(1, "user/pf/tp/k.json", 1, drum);
+    unsigned* put_synth = json_document("x");
+    unsigned* put_drum = json_document("y");
+    list_folder_put(1, put_drum);
+    list_folder_put(0, put_synth);
+    check("folder: the synth's and the drum's kept apart", folder_of(put_synth) == "one" && folder_of(put_drum) == "two",
+          folder_of(put_synth) + " " + folder_of(put_drum));
+    unsigned* again = json_document("z");
+    events.clear();
+    list_folder_put(0, again);
+    list_folder_put(5, again);
+    check("folder: a put with no read of ours before it assigns nothing", folder_of(again) == "z" && picked("assign").empty(), joined(events));
+    for (unsigned* v : json_made) delete[] v;
+    json_made.clear();
+    json_members.clear();
+    json_texts.clear();
 }
 
 // ---------------------------------------------------------------- a post whose job never flagged
@@ -794,6 +1042,9 @@ int main() {
     batch_cases();
     raw_cases();
     save_cases();
+    list_job_cases();
+    type_cases();
+    folder_cases();
     stopped_cases();
     guard_cases();
     line_cases();

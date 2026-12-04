@@ -74,7 +74,7 @@ typedef void (*FileCopyFn)(const FwString* destination, const FwString* source);
 // Base 55, the save: the base's other units (module/build_r6d_cards.cpp, module/build_r6b_keeps.cpp).
 extern "C" u32 op1f_cards_calling() OP1F_NAMED("op1f_cards_calling");
 extern "C" int op1f_cards_slot(const Op1fCard* card) OP1F_NAMED("op1f_cards_slot");
-extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json) OP1F_NAMED("op1f_keeps_sound_document");
+extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json, char* type, u32 room) OP1F_NAMED("op1f_keeps_sound_document");
 
 #ifdef OP1F_HOST
 // The harness's: STOCK_LOG, STOCK_POST_SYNTH, STOCK_POST_DRUM, STOCK_STRING_CTOR, STOCK_FREE, STOCK_FILE_SIZE,
@@ -169,6 +169,12 @@ static const u32 IDLE_TICKS = 2u;                       // the background worker
 static const u32 JOB_RUNNING = 0x08022788u;
 static const u32 JOB_RING = 0x08023000u, RING_NEXT = 0x200u, RING_FREE = 0x204u, RING = 128u;
 static const u32 SLOT_WRITE_JOB = 0x8401e940u;
+// The list jobs' tables (the synth list's poster 0x8d4eb200 makes its job with 0x8d4e95f0, the drum list's 0x8d4eb0c8
+// with 0x8d4e935e), the slot at +4 (JOB_SLOT). A list job flags its apply before it has written the slot's recording
+// file (the drum job before it loads and copies the recording, the synth job before its copy), so the save holds a
+// slot while such a job of that slot runs or waits.
+static const u32 LIST_JOB_SYNTH = 0x8401e88cu, LIST_JOB_DRUM = 0x8401e760u;
+static const u32 LIST_CLEAR = 2u;                       // frames in a row that found no list job of a slot: then clear
 static const char SAVE_TEMPORARY_JSON[] = "tmp/op1f_sound.json";
 static const char SAVE_TEMPORARY_RAW[] = "tmp/op1f_sound.raw";
 
@@ -210,6 +216,10 @@ static struct {
     // idle since; the wake given for a stall (its stamp); the busy byte's and the slots file's lines said.
     volatile u32 idle, idle_since, busy_idle, busy_since, stall_woken;
     u32 busy_said, document_said;
+    // The display thread's, once a frame: the frames in a row (up to LIST_CLEAR) that found no list job of the slot
+    // running or waiting; the line of a recording missing said.
+    u32 list_clear[2][SLOTS];
+    u32 recording_said;
 } sounds;
 
 extern "C" const unsigned op1f_sounds_1 = 1;
@@ -488,12 +498,18 @@ static int stall(int take) {
 // Once a frame (the display thread, from the cards unit): a slot whose recording byte is set has a recording not yet
 // written to its file: what the base knew of it is forgotten. The worker's job and the list jobs' busy byte looked at
 // (a drum list job stopped skips its clear of the byte: with no job running, it stays set until the next job); a stall
-// of our posts wakes the key loop once, so that its turn gives them up and says the batch's line.
+// of our posts wakes the key loop once, so that its turn gives them up and says the batch's line. The list jobs of each
+// slot looked for: a slot's count of frames in a row with none, for the save.
+static u32 jobs_holding(int writes);
 extern "C" void op1f_sounds_frame() OP1F_NAMED("op1f_sounds_frame");
 extern "C" void op1f_sounds_frame() {
+    u32 lists = jobs_holding(0);
     for (u32 kind = 0; kind < 2u; ++kind)
-        for (u32 slot = 0; slot < (u32)SLOTS; ++slot)
+        for (u32 slot = 0; slot < (u32)SLOTS; ++slot) {
             if (sounds.known[kind][slot].valid && RD8(RECORDING + (kind == (u32)DRUM ? RECORDING_DRUM : RECORDING_SYNTH) + slot)) forget(kind, slot);
+            if (lists & (1u << (slot + (u32)SLOTS * kind))) sounds.list_clear[kind][slot] = 0;
+            else if (sounds.list_clear[kind][slot] < LIST_CLEAR) sounds.list_clear[kind][slot] = sounds.list_clear[kind][slot] + 1;
+        }
     u32 now = SLOW_NOW();
     int running = RD32(JOB_RUNNING) != 0u;
     if (running) sounds.idle = 0;
@@ -527,19 +543,30 @@ static int jobs_busy() {
     return 0;
 }
 
-// A job that writes the slot's element into the slots file runs or waits (the display thread, for the save): the
-// worker's job, then its ring from the next to run to the next free. Read without the ring's lock, which the base
-// cannot take: a pointer read is one the ring held, and a job freed meanwhile only makes the answer a frame late.
-static int slot_job(u32 job, u32 kind, u32 slot) {
+// The jobs of the background worker that hold a save of a slot, as bits (slot s of kind k: bit 8 k + s): a list job of
+// the slot, and with `writes` a job that writes the slot's element into the slots file. The worker's job, then its ring
+// from the next to run to the next free. Read without the ring's lock, which the base cannot take: a pointer read is
+// one the ring held; a job taken from the ring and not yet the worker's job, or freed meanwhile, is missed or seen a
+// frame late, so a slot is counted clear of list jobs only once LIST_CLEAR frames in a row found none (the frame's).
+static u32 job_holds(u32 job, int writes) {
     if (job == 0u || (job & 3u)) return 0;
-    return RD32(job) == SLOT_WRITE_JOB && RD8(job + 4u) == kind && RD32(job + 8u) == slot;
+    u32 table = RD32(job);
+    if (table == LIST_JOB_SYNTH || table == LIST_JOB_DRUM) {
+        u32 slot = RD32(job + JOB_SLOT);
+        return slot < (u32)SLOTS ? 1u << (slot + (table == LIST_JOB_DRUM ? (u32)SLOTS : 0u)) : 0u;
+    }
+    if (writes && table == SLOT_WRITE_JOB) {
+        u32 kind = RD8(job + 4u), slot = RD32(job + 8u);
+        return kind < 2u && slot < (u32)SLOTS ? 1u << (slot + (u32)SLOTS * kind) : 0u;
+    }
+    return 0;
 }
-static int slot_write_pending(u32 kind, u32 slot) {
-    if (slot_job(RD32(JOB_RUNNING), kind, slot)) return 1;
+static u32 jobs_holding(int writes) {
+    u32 held = job_holds(RD32(JOB_RUNNING), writes);
     u32 at = RD32(JOB_RING + RING_NEXT) & (RING - 1u), end = RD32(JOB_RING + RING_FREE) & (RING - 1u);
     for (u32 n = 0; at != end && n < RING; ++n, at = (at + 1u) & (RING - 1u))
-        if (slot_job(RD32(JOB_RING + 4u * at), kind, slot)) return 1;
-    return 0;
+        held |= job_holds(RD32(JOB_RING + 4u * at), writes);
+    return held;
 }
 
 // ---------------------------------------------------------------- the save
@@ -598,14 +625,18 @@ extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char
     int at = op1f_cards_slot(card);
     if (at < 0 || op1f_cards_calling() != (u32)at + 1u) return OP1F_NOT_NOW;     // the pack's frame function only
     u32 k = kind == (unsigned)OP1F_KEEP_DRUM ? (u32)DRUM : (u32)SYNTH;
+    // A list job of the slot (the unit's own or one the base posted) running or waiting, or seen at either of the last
+    // two frames: its apply may have come, but not yet its write of the slot's recording file.
+    u32 bit = 1u << (slot + (u32)SLOTS * k);
     if (RD32(DISK_OPEN) || jobs_busy() || RD8(RECORDING + (k == (u32)DRUM ? RECORDING_DRUM : RECORDING_SYNTH) + slot) || load_pending(k, slot)
-        || slot_write_pending(k, slot))
+        || sounds.list_clear[k][slot] < LIST_CLEAR || (jobs_holding(1) & bit))
         return 0;
 
     // The document first, as the unit's own save takes it: the slot's element of the slots file, with the base's
-    // members. Not read (or no object): not now, and nothing written.
+    // members, and its type. Not read (or no object): not now, and nothing written.
     u32 document[4] = { 0, 0, 0, 0 };
-    int members = op1f_keeps_sound_document(k, slot, document);
+    char type[16];
+    int members = op1f_keeps_sound_document(k, slot, document, type, (u32)sizeof type);
     if (members < 0) {
         STOCK_JSON_DESTROY(document);
         if (!sounds.document_said) {
@@ -614,14 +645,31 @@ extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char
         }
         return 0;
     }
+    // Whether the sound has a recording, by its type: a sampler (synth) or a kit (drum) has one; any other type has
+    // none; no type said, not known.
+    const char* recorded_type = k == (u32)DRUM ? "drum" : "sampler";
+    u32 t = 0;
+    while (type[t] && type[t] == recorded_type[t]) ++t;
+    int recorded = type[t] == recorded_type[t];
+    int plain = type[0] != 0 && !recorded;
 
-    if (!sounds.temporary_made) sounds.temporary_made = STOCK_MAKE_FOLDERS("tmp/") != 0 ? 1u : 0u;
     // The recording first: the slot's own file, copied when it is there and not empty and not the one the base knows.
+    // A sound that has a recording and whose file is missing or empty: not now, and nothing written or removed.
     char source[PATH];
     u32 s = text_put(source, 0, k == (u32)DRUM ? "user/audio/drum/drum_" : "user/audio/synth/synth_");
     source[s++] = (char)('0' + slot);
     text_put(source, s, ".raw");
     int size = STOCK_FILE_SIZE(source);
+    if (recorded && size <= 0) {
+        STOCK_JSON_DESTROY(document);
+        if (!sounds.recording_said) {
+            sounds.recording_said = 1;
+            if (may_say()) STOCK_LOG(3, LOG_FILE, 8, "sounds: %s %u is a %s, its recording %s missing or empty: not now", k == (u32)DRUM ? "drum" : "synth", slot,
+                                     recorded_type, source);
+        }
+        return 0;
+    }
+    if (!sounds.temporary_made) sounds.temporary_made = STOCK_MAKE_FOLDERS("tmp/") != 0 ? 1u : 0u;
     int kept = 0, copied = 0;
     u32 took = 0;
     if (size > 0 && (flags & (unsigned)OP1F_SOUND_KEEP_RECORDING)) {
@@ -649,8 +697,8 @@ extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char
         if (landed != size) return save_failed(json_path, "the recording was not copied whole", landed, document);
         if (!STOCK_RENAME(SAVE_TEMPORARY_RAW, raw_path_text)) return save_failed(json_path, "the recording could not be renamed over the pack's file", 0, document);
         copied = 1;
-    } else if (size <= 0 && STOCK_FILE_SIZE(raw_path_text) >= 0) {
-        STOCK_FILE_REMOVE(raw_path_text);                         // a stale recording of an earlier save
+    } else if (size <= 0 && plain && STOCK_FILE_SIZE(raw_path_text) >= 0) {
+        STOCK_FILE_REMOVE(raw_path_text);                         // a stale recording of an earlier save: only for a type with none
     }
     // What is known: no slot's recording is the pack's file now but this slot's, when it has one.
     {

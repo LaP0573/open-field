@@ -1337,30 +1337,10 @@ extern "C" int op1f_keeps_read_drum(const char* path, void* json) {
 
 // R6b (M3): stands in for the synth's list job's read of the sound picked (L1), and the drum's (L3): the plain reader
 // (path, document), then the members taken at once, before anything else touches the document.
-// Base 55: a sound file of a pack's folder (a job the base posted, its path beginning with user/pf/) keeps its own
-// original_folder. The list job sets the member to the last folder of the path it read, after its read and before its
-// put (the job's order, read in 0x8d4ecb04 and 0x8d4ec194); the text the file holds is taken here at the read and put
-// back at the put (list_put). A file with none, or not a text, keeps the job's. The background worker's alone.
-enum { FOLDER_TEXT = 64 };
-static char list_folder[HOSTS][FOLDER_TEXT];
-static u32 list_folder_has[HOSTS];
-
-static void list_folder_take(u32 host, const char* path, int ok, const void* json) {
-    list_folder_has[host] = 0;
-    const char* mine = "user/pf/";
-    for (u32 i = 0; mine[i]; ++i)
-        if (path == 0 || path[i] != mine[i]) return;
-    if (!ok || json == 0 || kind_of(json) != (u32)KIND_OBJECT || !STOCK_JSON_HAS(json, "original_folder")) return;
-    const void* v = STOCK_JSON_MEMBER(json, "original_folder");
-    if (v == 0 || kind_of(v) != (u32)KIND_STRING) return;
-    const char* t = STOCK_JSON_CSTRING(v);
-    if (t == 0) return;
-    u32 n = 0;
-    while (t[n] && n < (u32)FOLDER_TEXT - 1u) { list_folder[host][n] = t[n]; ++n; }
-    if (t[n]) return;                                                               // longer than the room: the job's stays
-    list_folder[host][n] = 0;
-    list_folder_has[host] = 1;
-}
+// Base 55: a sound file of a pack's folder keeps its own original_folder, taken at the read (list_folder_take) and put
+// back at the put (list_put): the decision is module/build_b55_folder.h's, which the PC's test of the sound files
+// takes in too.
+#include "build_b55_folder.h"
 
 extern "C" int op1f_keeps_read_list_synth(const char* path, void* json) OP1F_NAMED("op1f_keeps_read_list_synth");
 extern "C" int op1f_keeps_read_list_synth(const char* path, void* json) {
@@ -1468,16 +1448,7 @@ static void list_put(u32 host, void* record, int slot, void* json, int flag) {
     u32 kind = host ? (u32)FROM_LIST_DRUM : (u32)FROM_LIST_SYNTH;
     if (waiting_kind != kind) waiting_take(kind, json);
     if (host == 0) engine_assign((u8*)record + RECORD_DOCUMENT, json, kind, 0);    // R6: before the firmware builds the sound
-    if (host < (u32)HOSTS && list_folder_has[host] && json != 0 && kind_of(json) == (u32)KIND_OBJECT) {   // base 55: the file's own folder
-        void* place = STOCK_JSON_PLACE(json, "original_folder");
-        if (place) {
-            Json text;
-            STOCK_JSON_TEXT(&text, list_folder[host]);
-            STOCK_JSON_ASSIGN(place, &text);
-            STOCK_JSON_DESTROY(&text);
-        }
-    }
-    if (host < (u32)HOSTS) list_folder_has[host] = 0;
+    list_folder_put(host, json);                                                    // base 55: the file's own folder, before the put
     (host ? STOCK_DRUM_PUT : STOCK_SYNTH_PUT)(record, slot, json, flag);
     u32 on = 0;
     int at = record_slot((u32)record, &on);
@@ -1620,9 +1591,12 @@ static u32 put_values(u32 index, Holder* copy, void* document, const u32* own, i
 // over it), so a read sees the file before or after a write, never half of one. Then the slot's values put in as
 // members with the display thread's own copy. No OP1F_KEPT_SAVED is told: the unit's own sound was not saved. Answers
 // the members put, or -1 when the file was not read, is not a list of the slot, or its element is not an object
-// (not now: the save answers 0); `json` is the caller's to destroy either way.
-extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json) OP1F_NAMED("op1f_keeps_sound_document");
-extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json) {
+// (not now: the save answers 0); `json` is the caller's to destroy either way. `type` (room bytes) gets the element's
+// member `type` when it is a text (cut to the room), else an empty text: the save tells by it whether the slot's
+// sound has a recording.
+extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json, char* type, u32 room) OP1F_NAMED("op1f_keeps_sound_document");
+extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json, char* type, u32 room) {
+    if (type && room) type[0] = 0;
     STOCK_JSON_MAKE(json, KIND_NULL);
     if (host >= (u32)HOSTS || slot >= (u32)SLOTS) return -1;
     Json file;
@@ -1634,6 +1608,10 @@ extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json) {
     }
     STOCK_JSON_DESTROY(&file);
     if (kind_of(json) != (u32)KIND_OBJECT) return -1;
+    if (type && room && STOCK_JSON_HAS(json, "type")) {
+        const void* v = STOCK_JSON_MEMBER(json, "type");
+        if (v != 0 && kind_of(v) == (u32)KIND_STRING) copy_text(type, STOCK_JSON_CSTRING(v), room);
+    }
     if (!ready) return 0;
     return (int)put_values(host * (u32)SLOTS + slot, &display_copy, json, 0, 0);
 }

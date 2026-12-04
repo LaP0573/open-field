@@ -92,6 +92,34 @@ CHECKS = [
     "busy: the busy byte with a job running holds the save past three seconds",
     "busy: set three seconds with no job running taken as left over, said once",
     "busy: set again, held again",
+    # the save and the list jobs (the fault of round 6)
+    "not now: a synth list job of the slot running",
+    "not now: a drum list job of the slot waiting in the worker's ring, found at the save",
+    "save: a list job of another slot or kind holds nothing",
+    "not now: a list job seen at the last frame and missed at the save",
+    "not now: a slot clear of list jobs one frame only",
+    "save: a slot clear of list jobs two frames in a row saved",
+    "fault of round 6: a save after the drum job's apply and before its recording answers 0, the pack's recording kept",
+    "fault of round 6: saved two frames after the job's end, its recording copied whole",
+    "fault of round 6: an older recording in the slot's file not copied while the job runs",
+    # the save and the slot's type
+    "type: a sampler whose recording file is missing answers 0, nothing written or removed",
+    "type: a sampler whose recording file is empty answers 0",
+    "type: the line of a recording missing said once",
+    "type: a drum kit whose recording file is missing answers 0",
+    "type: no type said: saved, the pack's recording kept",
+    "type: a type with no recording removes a stale one",
+    "type: a drum type with no recording removes a stale one",
+    # a sound file's own original_folder (module/build_b55_folder.h)
+    "folder: a pack's file keeps its own at the synth list job's read and put",
+    "folder: and at the drum list job's",
+    "folder: a path not of a pack's folder left to the job",
+    "folder: a file with none takes the job's",
+    "folder: a member not a text left to the job",
+    "folder: sixty-three characters kept, sixty-four left to the job",
+    "folder: a read that failed left to the job",
+    "folder: the synth's and the drum's kept apart",
+    "folder: a put with no read of ours before it assigns nothing",
     # a post whose job never flagged
     "stopped: none given up while the worker runs a job",
     "stopped: the frame wakes the key loop once for a stall",
@@ -200,6 +228,31 @@ class SoundFilesTheCopyIntoTheSlotsFile(unittest.TestCase):
             self.assertIn("CALL %s;" % asks, code, stub)
             self.assertEqual(code[-3:], ["P1.H = 0x8d4e;", "P1.L = 0xa984;", "JUMP (P1);"], stub)
             self.assertEqual(code[code.index("CALL %s;" % asks) - 1], "R0 = P5;", stub)
+
+
+class SoundFilesTheFolderInTheKeepsUnit(unittest.TestCase):
+    """The keeps unit takes the original_folder's decision in from module/build_b55_folder.h (the harness checks it):
+    each list job's read takes the file's own after the plain reader, and its put assigns it back before the
+    firmware's put."""
+
+    def body(self, source, name):
+        found = re.search(r"^extern \"C\" [^\n;]*\b%s\([^\n;]*\) \{\n(.*?)^\}" % name, source, re.M | re.S) or \
+            re.search(r"^static [^\n;]*\b%s\([^\n;]*\) \{\n(.*?)^\}" % name, source, re.M | re.S)
+        self.assertIsNotNone(found, name)
+        return found.group(1)
+
+    def test_the_reads_take_and_the_puts_assign_before_the_firmwares_put(self):
+        with open(os.path.join(MODULE, "build_r6b_keeps.cpp"), encoding="utf-8") as f:
+            source = f.read()
+        self.assertIn('#include "build_b55_folder.h"', source)
+        self.assertNotIn("static char list_folder", source, "the decision lives in the header alone")
+        for name, host in (("op1f_keeps_read_list_synth", 0), ("op1f_keeps_read_list_drum", 1)):
+            code = self.body(source, name)
+            self.assertLess(code.index("STOCK_JSON_READ_FILE(path, json)"), code.index("list_folder_take(%d, path, ok, json)" % host), name)
+        code = self.body(source, "list_put")
+        self.assertLess(code.index("list_folder_put(host, json)"), code.index("(host ? STOCK_DRUM_PUT : STOCK_SYNTH_PUT)(record, slot, json, flag)"))
+        for name, host in (("op1f_keeps_put_synth", 0), ("op1f_keeps_put_drum", 1)):
+            self.assertIn("list_put(%d, record, slot, json, flag)" % host, self.body(source, name), name)
 
 
 if __name__ == "__main__":
