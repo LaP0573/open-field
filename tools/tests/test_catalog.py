@@ -469,6 +469,7 @@ class Downloads(unittest.TestCase):
 
 
 CHANGES = [{"version": 2, "date": "2026-12-04", "items": ["One line of words.", "Another."]}, {"version": 1, "items": ["The first."]}]
+NOTES = {"path": "notes/changes.json"}                          # a listed entry's changes: a file in its own repository
 
 
 def made_up_base(**change):
@@ -481,35 +482,61 @@ def made_up_base(**change):
 
 
 class TheChangesOfEachVersion(unittest.TestCase):
-    """`changes`: what is new in each version, which the install page shows. The entries and files are made up."""
+    """`changes`: what is new in each version, which the install page shows. A listed entry's, pinned or followed, are
+    a file in its own repository; the base's are a list in its entry. The entries and files are made up."""
 
     def faults(self, entry):
         return "\n".join(check.entry_faults(entry, {"tools": "tools", "library": "library"}, FIRMWARES))
 
-    def test_a_pinned_entry_s_list(self):
+    def test_a_listed_entry_s_changes_name_a_path_alone_pinned_or_followed(self):
         data = pack()
-        said, in_order = run(listing(entry_for(data, changes=copy.deepcopy(CHANGES))))
-        self.assertTrue(in_order, said)
-        self.assertEqual(self.faults(entry_for(data, changes=[{"version": 2, "items": ["x"]}])), "")
+        for made in (entry_for, followed_for):
+            with self.subTest(entry=made.__name__):
+                entry = made(data, changes={"path": "notes/changes (1).json"})
+                self.assertEqual(self.faults(entry), "")
+                said, in_order = run(listing(entry))
+                self.assertTrue(in_order, said)
+                for changes, words in (({"path": "a.json", "sha256": "0" * 64}, "not a path alone"), ({}, "not a path alone"),
+                                       ("a.json", "not a path alone"), ({"path": "a.txt"}, "ending in .json"),
+                                       ({"path": 5}, "ending in .json"), ({"path": "x" * 196 + ".json"}, "ending in .json"),
+                                       ({"path": "../a.json"}, "not a plain path inside the repository"),
+                                       ({"path": "/a.json"}, "not a plain path inside the repository")):
+                    with self.subTest(changes=changes):
+                        said, in_order = run(listing(made(data, changes=changes)))
+                        self.assertFalse(in_order, said)
+                        self.assertIn(words, said)
+                said, in_order = run(listing(dict(entry, status="retired")))
+                self.assertFalse(in_order, said)
+                self.assertIn("only a listed or a bundled entry has changes", said)
 
-    def test_each_refusal_of_a_list(self):
+    def test_a_list_in_a_listed_entry_is_refused_with_why(self):
         data = pack()
-        note = {"version": 2, "items": ["x"]}
+        for made in (entry_for, followed_for):
+            with self.subTest(entry=made.__name__):
+                said, in_order = run(listing(made(data, changes=copy.deepcopy(CHANGES))))
+                self.assertFalse(in_order, said)
+                self.assertIn("its changes are a list, and a pack's changes are a path alone: its notes live in the pack's "
+                              "own repository, so its author can change them without a pull request here", said)
+
+    def test_the_base_s_list_and_each_refusal_of_one(self):
+        note = {"version": 27, "release": "0.12", "items": ["x"]}
+        self.assertEqual(self.faults(made_up_base(changes=[dict(note, date="2026-12-04"), dict(note, version=26, release="0.11")])), "")
         for changes, words in (
-                ({"version": 2, "items": ["x"]}, "its changes are a path"),
+                ({"path": "changes.json"}, "its changes are a path, and the base's changes are a list of notes in its entry"),
                 ("notes", "not a list of one to 30 notes"),
                 ([], "not a list of one to 30 notes"),
                 ([dict(note) for _ in range(31)], "not a list of one to 30 notes"),
                 (["x"], "its changes' note 1 is not an object"),
                 ([dict(note, title="x")], "keys a note does not know: title"),
-                ([{"items": ["x"]}], "its changes' note 1 lacks version"),
-                ([{"version": 2}], "its changes' note 1 lacks items"),
-                ([dict(note, version="2")], "not a whole number from 1"),
+                ([{"release": "0.12", "items": ["x"]}], "its changes' note 1 lacks version"),
+                ([{"version": 27, "release": "0.12"}], "its changes' note 1 lacks items"),
+                ([{"version": 27, "items": ["x"]}], "note 1 lacks release"),
+                ([dict(note, version="27")], "not a whole number from 1"),
                 ([dict(note, version=True)], "not a whole number from 1"),
                 ([dict(note, version=0)], "not a whole number from 1"),
-                ([dict(note, version=3)], "version is 3, above the entry's version 2"),
-                ([dict(note, version=1), dict(note, version=2)], "note 2's version is 2, not lower than the note before it (1)"),
-                ([dict(note), dict(note)], "note 2's version is 2, not lower than the note before it (2)"),
+                ([dict(note, version=28)], "version is 28, above the entry's version 27"),
+                ([dict(note, version=26), dict(note, version=27)], "note 2's version is 27, not lower than the note before it (26)"),
+                ([dict(note), dict(note)], "note 2's version is 27, not lower than the note before it (27)"),
                 ([dict(note, date="2026-02-30")], "date is not a day YYYY-MM-DD"),
                 ([dict(note, date="4 December")], "date is not a day YYYY-MM-DD"),
                 ([dict(note, items=[])], "items are not one to 8 lines"),
@@ -517,57 +544,26 @@ class TheChangesOfEachVersion(unittest.TestCase):
                 ([dict(note, items=["x" * 161])], "items are not one to 8 lines"),
                 ([dict(note, items=["one\ntwo"])], "items are not one to 8 lines"),
                 ([dict(note, items=["   "])], "items are not one to 8 lines"),   # the page would leave such a line out
-                ([dict(note, items="x")], "items are not one to 8 lines"),
-                ([dict(note, release="0.12")], "keys a note does not know: release")):
+                ([dict(note, items="x")], "items are not one to 8 lines")):
             with self.subTest(changes=changes):
-                said, in_order = run(listing(entry_for(data, changes=changes)))
-                self.assertFalse(in_order, said)
-                self.assertIn(words, said)
-        self.assertEqual(self.faults(entry_for(data, changes=[dict(note, items=["x" * 160] * 8)])), "")
-        self.assertEqual(self.faults(entry_for(data, changes=[dict(note, version=n) for n in range(30, 0, -1)], version=30)), "")
-
-    def test_the_base_s_notes_name_their_release(self):
-        good = [{"version": 27, "date": "2026-12-04", "release": "0.12", "items": ["x"]}, {"version": 26, "release": "0.11", "items": ["y"]}]
-        self.assertEqual(self.faults(made_up_base(changes=good)), "")
-        self.assertIn("note 1 lacks release", self.faults(made_up_base(changes=[{"version": 27, "items": ["x"]}])))
+                self.assertIn(words, self.faults(made_up_base(changes=changes)))
         for release in ("12", "0.1234", "v0.12", 0.12, "1.2.3"):
             with self.subTest(release=release):
-                self.assertIn("release is not one like 0.12", self.faults(made_up_base(changes=[{"version": 27, "release": release, "items": ["x"]}])))
-        self.assertIn("its changes are a path", self.faults(made_up_base(changes={"path": "changes.json"})))
+                self.assertIn("release is not one like 0.12", self.faults(made_up_base(changes=[dict(note, release=release)])))
+        self.assertEqual(self.faults(made_up_base(changes=[dict(note, items=["x" * 160] * 8)])), "")
+        self.assertEqual(self.faults(made_up_base(changes=[dict(note, version=n) for n in range(30, 0, -1)], version=30)), "")
 
     def test_only_a_listed_or_a_bundled_entry_has_changes(self):
         for status in ("reserved", "retired"):
             with self.subTest(status=status):
-                entry = dict(reserved("later"), status=status, changes=copy.deepcopy(CHANGES))
+                entry = dict(reserved("later"), status=status, changes=dict(NOTES))
                 said, in_order = run(listing(entry))
                 self.assertFalse(in_order, said)
                 self.assertIn("only a listed or a bundled entry has changes", said)
 
-    def test_a_followed_entry_s_changes_name_a_path_alone(self):
-        data = pack()
-        followed = followed_for(data, changes={"path": "notes/changes (1).json"})
-        self.assertEqual(self.faults(followed), "")
-        said, in_order = run(listing(followed))
-        self.assertTrue(in_order, said)
-        said, in_order = run(listing(followed_for(data, changes=copy.deepcopy(CHANGES))))
-        self.assertFalse(in_order, said)
-        self.assertIn("a list here would go stale", said)
-        for changes, words in (({"path": "a.json", "sha256": "0" * 64}, "not a path alone"), ({}, "not a path alone"),
-                               ("a.json", "not a path alone"), ({"path": "a.txt"}, "ending in .json"),
-                               ({"path": 5}, "ending in .json"), ({"path": "x" * 196 + ".json"}, "ending in .json"),
-                               ({"path": "../a.json"}, "not a plain path inside the repository"),
-                               ({"path": "/a.json"}, "not a plain path inside the repository")):
-            with self.subTest(changes=changes):
-                said, in_order = run(listing(followed_for(data, changes=changes)))
-                self.assertFalse(in_order, said)
-                self.assertIn(words, said)
-        said, in_order = run(listing(dict(followed, status="retired")))
-        self.assertFalse(in_order, said)
-        self.assertIn("only a listed or a bundled entry has changes", said)
-
     def test_a_followed_entry_s_changes_file_is_downloaded_from_the_head_of_its_branch_and_held(self):
         data = pack(version=3)
-        entry = followed_for(data, version=2, changes={"path": "notes/changes.json"})
+        entry = followed_for(data, version=2, changes=dict(NOTES))
         good = json.dumps({"changes": [{"version": 3, "date": "2026-12-04", "items": ["x"]}, {"version": 2, "items": ["y"]}]}).encode("utf-8")
         asked = []
 
@@ -603,17 +599,43 @@ class TheChangesOfEachVersion(unittest.TestCase):
         self.assertFalse(in_order, said)
         self.assertIn("its changes could not be downloaded from https://raw.githubusercontent.com/someone/some-pack/refs/heads/main/notes/changes.json", said)
 
+    def test_a_pinned_entry_s_changes_file_is_read_from_its_default_branch_and_may_be_ahead_of_its_pin(self):
+        data = pack(version=2)
+        entry = entry_for(data, changes={"path": "notes/two words.json"})
+        ahead = json.dumps({"changes": [{"version": 5, "date": "2026-12-04", "items": ["Not pinned yet."]}, {"version": 2, "items": ["y"]}]}).encode("utf-8")
+        asked = []
+
+        def get(url):
+            asked.append(url)
+            return ahead if url.endswith(".json") else data
+        said, in_order = run(listing(entry), download=True, get=get)
+        self.assertTrue(in_order, said)
+        self.assertIn("its file held, its changes held", said)
+        self.assertEqual(asked[1], "https://raw.githubusercontent.com/someone/some-pack/HEAD/notes/two%20words.json")
+        self.assertEqual(check.changes_link(entry), asked[1])
+        self.assertNotIn(COMMIT, asked[1])
+        for notes, words in ((b"not json", "its changes file is not JSON in UTF-8"),
+                             (json.dumps({"changes": [{"version": 2, "items": ["x"]}, {"version": 2, "items": ["y"]}]}).encode("utf-8"), "not lower than the note before it"),
+                             (json.dumps({"changes": [{"version": 2, "release": "0.1", "items": ["x"]}]}).encode("utf-8"), "keys a note does not know: release")):
+            with self.subTest(words=words):
+                said, in_order = run(listing(entry), download=True, get=lambda url, n=notes: n if url.endswith(".json") else data)
+                self.assertFalse(in_order, said)
+                self.assertIn(words, said)
+        said, in_order = run(listing(entry), download=True, get=lambda url: (_ for _ in ()).throw(OSError("nobody home")) if url.endswith(".json") else data)
+        self.assertFalse(in_order, said)
+        self.assertIn("its changes could not be downloaded from https://raw.githubusercontent.com/someone/some-pack/HEAD/notes/two%20words.json", said)
+
     def test_a_changes_file_with_no_pack_file_at_hand_is_held_to_versions_from_1(self):
         notes = json.dumps({"changes": [{"version": 99, "items": ["x"]}]}).encode("utf-8")
         self.assertEqual(check.changes_file_faults({}, notes), [])
         self.assertIn("not a whole number from 1", "\n".join(check.changes_file_faults({}, json.dumps({"changes": [{"version": 0, "items": ["x"]}]}).encode("utf-8"))))
 
     def test_the_join_carries_them_unchanged(self):
-        entry = entry_for(pack(), changes=copy.deepcopy(CHANGES))
+        entry = entry_for(pack(), changes=dict(NOTES))
         joined, faults = check.join(files_of(listing(entry)))
         self.assertEqual(faults, [])
-        self.assertEqual(next(e for e in joined["packs"] if e["id"] == "tester")["changes"], CHANGES)
-        self.assertEqual(json.loads(check.joined_text(joined))["packs"][1]["changes"], CHANGES)
+        self.assertEqual(next(e for e in joined["packs"] if e["id"] == "tester")["changes"], NOTES)
+        self.assertEqual(json.loads(check.joined_text(joined))["packs"][1]["changes"], NOTES)
 
 
 class AFollowedEntry(unittest.TestCase):

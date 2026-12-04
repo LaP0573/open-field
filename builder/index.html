@@ -1484,10 +1484,10 @@
   // the pack files picked on this computer with the + tile, each checkPickedFile's answer with its bytes as `data`: they
   // belong to the computer, not to the unit, so they stay through a connect, a disconnect and a change that didn't go
   let picked = [];
-  // what's new: each row's notes by its key (P.BASE for the base), for an entry that names a notes file on its branch:
-  // { entry, list }, list null while the file comes and [] once it failed (never tried again). The base's and a pinned
-  // entry's notes are in the listing (changesOf). The list at the top's rows as render found them, the list folded or
-  // not (kept in the browser), and the key of the row whose panel is open.
+  // what's new: each row's notes by its key, for a pack that names a notes file in its repository (pinned or followed):
+  // { entry, list }, list null while the file comes and [] once it failed (never tried again). The base's notes are in
+  // the listing (changesOf). The list at the top's rows as render found them, the list folded or not (kept in the
+  // browser), and the key of the row whose panel is open.
   const notesHeld = new Map();
   const NEWS_KEY = "of-news";
   let newsNow = [], sheetKey = null;
@@ -2112,7 +2112,7 @@
     for (const key of [P.BASE, ...rowsNow.listed.map((r) => r.key)]) { const list = notesOf(key); if (Array.isArray(list)) known.set(key, list); }
     return known;
   }
-  // A followed entry's notes file, downloaded once when wanted (a row of the list at the top, or its panel opened); the
+  // A pack's notes file (changesLink: its branch's head, or its default branch's for a pinned pack), downloaded once when wanted (a row of the list at the top, or its panel opened); the
   // page drawn again once when it has come. A download that failed is held as no notes, and said in the log.
   function wantNotes(key) {
     const entry = noteEntry(key);

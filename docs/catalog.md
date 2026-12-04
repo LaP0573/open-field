@@ -54,7 +54,7 @@ Each entry lives in `catalog/packs/<id>.json`, named identically to its `id`. Ex
 | `folders` | 0–8 disk folders declared by the card under `user/pf/`, each with `name` (shown in disk mode) and `place` (subdirectory name). In branch-tracking entries: allowlist of folders the pack may request. |
 | `picture` | Optional thumbnail for `listed` entries: `{"path": ..., "sha256": ..., "bytes": ...}` (pinned) or `{"path": ...}` (branch-tracking). See [A picture](#a-picture). |
 | `files` | Optional extra files for the pack's own folders, 0–8 items, `listed` entries only: `{"path": ..., "sha256": ..., "bytes": ..., "to": ...}` (pinned) or `{"path": ..., "to": ...}` (branch-tracking). See [Files for the pack's folders](#files-for-the-packs-folders). |
-| `changes` | Optional notes on what is new in each version, shown on the install page: a list of `{"version": ..., "date": ..., "items": [...]}` (pinned) or `{"path": ...}` (branch-tracking). See [What's new](#whats-new). |
+| `changes` | Optional notes on what is new in each version, shown on the install page: `{"path": "<file>.json"}`, a file in your repository that you change without a pull request here (only the base's entry holds its list itself). See [What's new](#whats-new). |
 
 `base.pack`'s entry uses `offers_level` instead of `level` to advertise the highest base level it provides. Entries requiring a higher level are rejected.
 
@@ -113,40 +113,40 @@ Files need a base newer than release 0.33 (its door places files in a pack's fol
 
 ## What's new
 
-An entry can say what changed in each version of its pack, in `changes`. The install page shows these notes in two places. With a unit connected, it lists what every update would bring: the notes of each version between the one on the unit and the newest. And on the pack's tile, the version number opens the pack's whole history.
+Your pack can say what changed in each version. The install page shows these notes in two places. With a unit connected, it lists what every update would bring: the notes of each version between the one on the unit and the newest. And on the pack's tile, the version number opens the pack's whole history.
 
-A pinned entry carries the notes itself, newest first:
-
-```json
-"changes": [
-  {"version": 3, "date": "2026-12-04", "items": ["The blue knob scrolls a long note."]},
-  {"version": 2, "items": ["Notes are kept over a restart.", "Long lines no longer run off the screen."]}
-]
-```
-
-Add the new version's note in the same pull request that updates `commit`, `sha256`, `bytes` and `version`.
-
-A branch-tracking entry names a file instead, because its entry here does not change when you push a new version:
+The notes live in a file in your own repository, so you change them whenever you like, without a pull request here. Your entry only names it:
 
 ```json
 "changes": {"path": "changes.json"}
 ```
 
-That file lives in your repository on the followed branch and holds the same list under one key, `{"changes": [...]}`. Push it together with the new `.pack`. The install page reads it when a visitor's unit has an older version of your pack, or when they open your pack's history.
+The file holds a list under one key, newest first:
+
+```json
+{"changes": [
+  {"version": 3, "date": "2026-12-04", "items": ["The blue knob scrolls a long note."]},
+  {"version": 2, "items": ["Notes are kept over a restart.", "Long lines no longer run off the screen."]}
+]}
+```
+
+Where the page reads it: for a branch-tracking entry, the head of the branch it follows; for a pinned entry, the head of your repository's default branch (`HEAD`), not the pinned commit. So you can write the next version's note before its pull request is merged: the page leaves out notes above the version it offers, and shows them once that version is listed. It reads the file when a visitor's unit has an older version of your pack, or when they open your pack's history.
 
 The rules:
 
-- `changes` is optional. Only `listed` entries may have it (and the base's own entry, whose notes also name the `release` they came out in, such as `"0.36"`; no other entry's may).
+- `changes` is optional. A pack's entry (`listed`) holds the path alone: a repo-relative `.json` path under the same rules as a picture's path. A list in a pack's entry is refused, and `reserved` and `retired` entries have no `changes`.
+- The file is UTF-8 JSON of at most 64 KB (65,536 bytes): an object with the one key `changes`.
 - The list holds 1 to 30 notes, newest first, each version once.
-- `version` is a whole number from 1 to the entry's `version` (in a branch-tracking file: to the version of the `.pack` on the branch).
+- `version` is a whole number from 1. In a branch-tracking pack's file, it goes no higher than the version of the `.pack` on the branch; a pinned pack's may go higher than its entry's (the page waits for it).
 - `items` holds 1 to 8 lines, each 1 to 160 plain ASCII characters, not spaces alone.
 - `date` is optional: the day the version came out, as `YYYY-MM-DD`, a day the calendar has.
 - A note has no other keys.
-- A branch-tracking entry's `changes` is the path alone, a repo-relative `.json` path under the same rules as a picture's path. The file is UTF-8 JSON of at most 64 KB (65,536 bytes).
 
-Write the lines for the people who play your pack: what they will see, hear or press that they could not before. "Hold shift and turn blue to scroll" tells them more than "refactored the scroll handler".
+Write the lines for the people who play your pack: what they will see, hear or press that they could not before. "Hold shift and turn blue to scroll" tells them more than "refactored the scroll handler". For a file in use, see [fx train's](https://github.com/LaP0573/open-field-packs/blob/main/fx%20train/changes.json), named by its entry, `catalog/packs/fx train.json`.
 
-`catalog_check.py` refuses an entry whose notes break these rules, and `--fetch` holds a branch-tracking file the same way. The install page trusts neither: a note out of form is left out, and the rest are shown. Notes may be corrected at any time, a typo in an old one included.
+open-field's own entry, the base's, is the one exception: it is released from this repository, so it keeps the same list in the entry itself, and each note also names the `release` it came out in, such as `"0.36"`.
+
+`catalog_check.py` holds the path, and `--fetch` downloads the file from where the page reads it and holds it to these rules. The install page trusts none of it: a note out of form is left out, and the rest are shown. Notes may be corrected at any time, a typo in an old one included.
 
 ## A picture
 
@@ -213,7 +213,7 @@ During GitHub Pages deployment (`.github/workflows/pages.yml`), `catalog/` is me
 - `base.pack` (always installed; not toggleable).
 - All `listed` entries matching the unit's firmware, grouped under their first category with description, author, version, dependencies, size, and selection toggle.
 - A `latest from <author>'s <branch>` badge on branch-tracking entries.
-- What is new ([What's new](#whats-new)): with a unit connected, the notes of every version between the unit's and the newest, for the base and for each pack with an update out; and each pack's whole history behind the version number on its tile. A branch-tracking entry's notes file is fetched from the head of its branch when it is first needed.
+- What is new ([What's new](#whats-new)): with a unit connected, the notes of every version between the unit's and the newest, for the base and for each pack with an update out; and each pack's whole history behind the version number on its tile. A pack's notes file is fetched from its repository when it is first needed: the head of the followed branch, or of the default branch for a pinned pack. The base's notes come with the listing.
 - The security notice: **a pack is a program that can read and write the files on your unit: take packs only from people you trust**.
 
 **Downloads and verification:**
@@ -240,7 +240,7 @@ python -I tools/catalog_check.py --files <folder>
 5. **Open a PR touching only `catalog/packs/<id>.json`** (avoiding merge conflicts with other authors). Describe what the pack does, how you tested it, and where its source lives. `.github/workflows/listing.yml` automatically fetches your binary and validates the entry.
 6. **Review.** The maintainer reviews your source, tests the pack on hardware, and merges or provides feedback. Once merged, the next site publish makes it live.
 
-To release a new version of a pinned pack, open a PR updating `commit`, `sha256`, `bytes`, and bumping `version`. Switching between pinned and branch-tracking also goes through a PR.
+To release a new version of a pinned pack, open a PR updating `commit`, `sha256`, `bytes`, and bumping `version`. Switching between pinned and branch-tracking also goes through a PR. The version's note goes into your notes file, in your own repository, with no PR ([What's new](#whats-new)).
 
 ## A pull request that still changes catalog/packs.json
 
@@ -254,7 +254,7 @@ If you have an older PR modifying `catalog/packs.json`:
 
 Branch-tracking entries specify `"follow": "<branch>"` instead of `"commit"`. The install page loads the `.pack` from the branch head on every visit. `version` sets the minimum accepted version (initially the reviewed version) and can never decrease.
 
-**Publishing updates:** push a new `.pack` at the same path on that branch with a higher `version` in its recipe—no PR to `open-field` is needed (GitHub's CDN may cache the previous file for up to 5 minutes). Changing `folders`, `needs`, `firmware`, `repository`, `path`, or `follow` still requires a PR.
+**Publishing updates:** push a new `.pack` at the same path on that branch with a higher `version` in its recipe—no PR to `open-field` is needed (GitHub's CDN may cache the previous file for up to 5 minutes). Push the version's note in your notes file with it ([What's new](#whats-new)). Changing `folders`, `needs`, `firmware`, `repository`, `path`, or `follow` still requires a PR.
 
 **Client-side validation performed in the browser before offering a branch-tracking pack:**
 1. File size ≤ 2 MB (2,097,152 bytes).
@@ -320,6 +320,10 @@ The catalog enforces global uniqueness (case-insensitive) for pack `id`s and dis
 
 Keybindings are not reserved in the catalog; if two packs claim the same key combination, their authors coordinate directly.
 
+A pack's notes ([What's new](#whats-new)) are held to their form, not read for what they say: they are the author's own words, and they can change at any time without a pull request here.
+
 ## Security notice
 
 Packs run native code inside the firmware with no sandboxing. Maintainer review checks source code and tests on hardware at the time of listing, but is not a security guarantee—and subsequent pushes to branch-tracking packs are completely unreviewed.
+
+A pack's "what's new" notes are its author's words, read from their repository when the page shows them and shown as plain text. Nobody here reviews them.

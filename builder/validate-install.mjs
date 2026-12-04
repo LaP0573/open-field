@@ -561,12 +561,19 @@ async function selfChecks() {
   const odd = readChanges([note(3, { date: "2026-02-30", release: "v0.36" }), note(2, { date: "4 dec", release: "1234.1" })]);
   check("a bad date or release is kept as null", odd.length === 2 && odd.every((c) => c.date === null && c.release === null), JSON.stringify(odd));
   check("thirty versions' notes at most", readChanges(Array.from({ length: 40 }, (_, n) => note(40 - n))).length === 30 && readChanges(Array.from({ length: 40 }, (_, n) => note(40 - n)))[29].version === 11);
-  check("a pinned entry's notes, up to its version", changesOf(entry("one", { version: 3, changes: [note(4), note(3), note(1)] })).map((c) => c.version).join() === "3,1" &&
+  const baseNoted = { ...entry("base", { version: 3, changes: [note(4), note(3), note(1)] }), status: "bundled" };
+  check("the base's notes, from its entry, up to its version", changesOf(baseNoted).map((c) => c.version).join() === "3,1" &&
     changesOf(entry("one")).length === 0 && changesOf(followed({ changes: { path: "changes.json" } })).length === 0);
+  check("a list in a pack's entry is none: its notes are a file in its repository", changesOf(entry("one", { version: 3, changes: [note(3)] })).length === 0 &&
+    changesPath(entry("one", { changes: [note(3)] })) === null);
+  check("a path in the base's entry is none", changesPath({ ...baseNoted, changes: { path: "changes.json" } }) === null);
   const noted = followed({ follow: "dev-1.x", changes: { path: "fx train/changes.json" } });
   check("a followed entry's notes file: a path on its branch", changesPath(noted) === "fx train/changes.json" &&
     changesLink(noted) === RAW + "someone/veff/refs/heads/dev-1.x/fx%20train/changes.json");
-  check("a notes file out of form, or a pinned entry's, is none", changesPath(entry("one", { changes: { path: "changes.json" } })) === null &&
+  const pinnedNoted = entry("one", { version: 3, changes: { path: "notes/changes.json" } });
+  check("a pinned entry's notes file: a path at the head of its default branch, never its commit", changesPath(pinnedNoted) === "notes/changes.json" &&
+    changesLink(pinnedNoted) === RAW + "someone/packs/HEAD/notes/changes.json" && !changesLink(pinnedNoted).includes(pinnedNoted.commit), changesLink(pinnedNoted));
+  check("a notes file out of form is none", changesPath(entry("one", { changes: { path: "../changes.json" } })) === null &&
     changesPath(followed({ changes: { path: "../changes.json" } })) === null && changesPath(followed({ changes: { path: "changes.txt" } })) === null &&
     changesPath(followed({ changes: { path: "a//changes.json" } })) === null && changesPath(followed({ changes: [note(1)] })) === null && changesPath(followed()) === null);
   throws("a notes file's link needs one in form", () => changesLink(followed()), /no notes file in form/);
@@ -574,6 +581,9 @@ async function selfChecks() {
   const got2 = await downloadChanges(noted, answer(json({ changes: [note(3), note(2), note(1, { date: "2026-12-04" })] })));
   check("a followed entry's notes are downloaded from its branch and read up to its version", got2.map((c) => c.version).join() === "2,1" && got2[1].date === "2026-12-04" &&
     answer.asked?.url === changesLink(noted) && answer.asked?.options?.redirect === "error", JSON.stringify(got2));
+  const got3 = await downloadChanges(pinnedNoted, answer(json({ changes: [note(5), note(4), note(3), note(1)] })));
+  check("a pinned entry's notes are downloaded from its default branch, those above its version left out", got3.map((c) => c.version).join() === "3,1" &&
+    answer.asked?.url === RAW + "someone/packs/HEAD/notes/changes.json", JSON.stringify(got3));
   for (const [what, e, get, words] of [
     ["a notes file larger than the page takes is refused", noted, answer(new Uint8Array(64 * 1024 + 1)), /more than the 65,536 the page takes for its notes/],
     ["a notes file that is not JSON is refused", noted, answer(json("{changes: [")), /not JSON/],

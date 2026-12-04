@@ -24,5 +24,8 @@
   ],
   "picture": {
     "path": "lfo/picture.png"
+  },
+  "changes": {
+    "path": "lfo/changes.json"
   }
 }

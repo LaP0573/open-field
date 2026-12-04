@@ -193,7 +193,7 @@ See [docs/base.md](base.md) for levels 1–3, and the dedicated guides for [leve
 
 For custom artwork instructions, `tools/picture_make.py` tests building an SVG locally against a copy of your device's display assets, and `tools/picture_delta.py` computes delta-format artwork patches.
 
-Before contributing changes, read [CONTRIBUTING.md](../CONTRIBUTING.md)—especially the rules against including firmware bytes or assets. To publish your pack on the install page, add a catalog entry ([docs/catalog.md](catalog.md)).
+Before contributing changes, read [CONTRIBUTING.md](../CONTRIBUTING.md)—especially the rules against including firmware bytes or assets. To publish your pack on the install page, add a catalog entry ([docs/catalog.md](catalog.md)). Keep a `changes.json` in your repository that says what each version brings, and name it in your catalog entry: the install page shows it to everyone whose OP-1 has an older one, and you change it without a pull request here ([What's new](catalog.md#whats-new)).
 
 ## 7. A pack that changes the firmware
 

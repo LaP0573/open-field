@@ -15,5 +15,8 @@
   "folders": [],
   "picture": {
     "path": "8 tracks/picture.png"
+  },
+  "changes": {
+    "path": "8 tracks/changes.json"
   }
 }

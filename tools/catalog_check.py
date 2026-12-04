@@ -55,13 +55,16 @@ names its path alone, and its file is the one at the head of the branch, downloa
 that but the size and the SHA-256 it does not name, and to 100 KB at most.
 
 A listed or bundled entry may also name its `changes`, what is new in each version, which the install page shows. A
-pinned entry's and the base's are a list in the entry, newest first: one to thirty notes, each a `version` (from 1 to
-the entry's own, each lower than the one before), its `items` (one to eight lines of one to 160 plain characters) and
-maybe a `date` (YYYY-MM-DD, one the calendar has); the base's notes each name the `release` they came out in too
-(0.0 to 999.999), and no other entry's do. A followed entry's changes name a path alone, a .json file at the head of
-its branch, as its picture does: its entry does not change when a new version comes out, so a list in it would go
-stale. That file, downloaded with the pack's, is held to 64 KB at most, JSON in UTF-8, an object whose one key
-`changes` holds a list under the same rules, its versions at most the version in the pack file's header.
+listed entry's, pinned or followed, name a path alone, a .json file in the pack's own repository, so that its author
+changes the notes without a pull request here: read at the head of the branch a followed entry follows, and at the
+head of the repository's default branch (the ref HEAD) for a pinned one, never at its commit. That file, downloaded
+with the pack's, is held to 64 KB at most, JSON in UTF-8, an object whose one key `changes` holds a list, newest
+first: one to thirty notes, each a `version` (from 1, each lower than the one before), its `items` (one to eight lines
+of one to 160 plain characters) and maybe a `date` (YYYY-MM-DD, one the calendar has). A followed entry's versions are
+at most the version in the pack file's header; a pinned entry's default branch may be ahead of its pin, so its notes
+may go above the entry's version (the page leaves those out). The base's entry, bundled, holds its list in the entry
+under the same rules, its versions at most the entry's own, each note naming the `release` it came out in too (0.0 to
+999.999), which no other's does.
 
 A listed entry may also name `files`, none to eight: extra files of its repository that the install page puts into the
 pack's own folders (`to`, under user/pf/, its first part one of the entry's folders' places). A pinned entry names each
@@ -151,7 +154,8 @@ KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE, FILES, 
 CHANGES_MOST = 30                                               # notes in `changes` at most
 CHANGE_ITEMS_MOST = 8                                           # items in one note at most
 CHANGE_ITEM_LONGEST = 160                                       # an item's characters at most
-CHANGES_LARGEST = 64 * 1024                                     # a followed entry's changes file at most this many bytes
+CHANGES_LARGEST = 64 * 1024                                     # a listed entry's changes file at most this many bytes
+DEFAULT_HEAD = "HEAD"                                           # in a raw link for a ref: the head of the repository's default branch
 CHANGES_HOLDERS = ("listed", "bundled")                         # the statuses whose entries may name changes
 RELEASE_FORM = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}")            # the base's notes: the release they came out in
 FILES_MOST = 8                                                  # items in `files` at most
@@ -363,22 +367,22 @@ def changes_list_faults(changes, most_version=None, whose="the entry's", base=Fa
 
 
 def changes_faults(entry, status, followed):
-    """The form of an entry's changes: a list in a pinned listed entry and in the bundled base's
-    (changes_list_faults), a path alone in a followed entry's, the file at the head of its branch."""
+    """The form of an entry's changes: a list in the bundled base's (changes_list_faults); a path alone in a listed
+    entry's, pinned or followed, a file in the pack's own repository (changes_link says where)."""
     changes = entry[CHANGES]
     faults = [] if status in CHANGES_HOLDERS else ["only a listed or a bundled entry has changes"]
-    if not followed:
+    if status == "bundled":
         if isinstance(changes, dict):
-            return faults + ["its changes are a path, and only a followed entry's changes are a file: a pinned or a "
-                             "bundled entry's are a list of notes in the entry"]
+            return faults + ["its changes are a path, and the base's changes are a list of notes in its entry, each "
+                             "naming its release: it is released from this repository with them"]
         most = entry["version"] if is_int(entry.get("version")) and entry["version"] >= 1 else None
-        return faults + changes_list_faults(changes, most, "the entry's", status == "bundled")
+        return faults + changes_list_faults(changes, most, "the entry's", True)
     if isinstance(changes, list):
-        return faults + ["its changes are a list, and a followed entry's changes are a path alone: its entry does not "
-                         "change when a new version comes out, so a list here would go stale; name a .json file at the "
-                         "head of its branch"]
+        return faults + ["its changes are a list, and a pack's changes are a path alone: its notes live in the pack's "
+                         "own repository, so its author can change them without a pull request here; name a .json file "
+                         "there, {\"path\": \"changes.json\"}"]
     if not isinstance(changes, dict) or set(changes) != {"path"}:
-        return faults + ["its changes are not a path alone: a followed entry's changes are a .json file at the head of its branch"]
+        return faults + ["its changes are not a path alone: a pack's changes are a .json file in its own repository"]
     path = changes["path"]
     if not plain(path, 200) or not path.lower().endswith(".json"):
         faults.append("its changes' path is not one to two hundred plain characters ending in .json")
@@ -388,9 +392,10 @@ def changes_faults(entry, status, followed):
 
 
 def changes_file_faults(entry, data, most_version=None):
-    """What is not in order with a followed entry's changes file, as texts: at most CHANGES_LARGEST bytes, JSON in
+    """What is not in order with a listed entry's changes file, as texts: at most CHANGES_LARGEST bytes, JSON in
     UTF-8, an object whose one key `changes` holds a list as changes_list_faults takes one (no release), its versions
-    at most `most_version`, the version in the pack file's header when that file is at hand."""
+    at most `most_version` when it is given: a followed entry's pack file's header version. A pinned entry's file is
+    read from its default branch, which may be ahead of the pin, so it is given none."""
     if len(data) > CHANGES_LARGEST:
         return ["its changes file has %d bytes, and a changes file has at most %d" % (len(data), CHANGES_LARGEST)]
     try:
@@ -902,6 +907,14 @@ def raw_link(entry, path=None):
     return RAW % (owner, name, at, urllib.parse.quote(path or entry["path"]))
 
 
+def changes_link(entry):
+    """Where the install page reads a listed entry's changes file: the head of the branch a followed entry follows, the
+    head of the default branch (HEAD) for a pinned one, never its commit, so that its notes change without a new pin."""
+    owner, name = REPOSITORY_FORM.fullmatch(entry["repository"]).groups()
+    at = BRANCH_HEAD + entry[FOLLOW] if FOLLOW in entry else DEFAULT_HEAD
+    return RAW % (owner, name, at, urllib.parse.quote(entry[CHANGES]["path"]))
+
+
 def fetch(url, largest=LARGEST):
     """The file at a link, up to the largest a pack may be (or `largest`)."""
     request = urllib.request.Request(url, headers={"User-Agent": "open-field-catalog-check"})
@@ -995,16 +1008,17 @@ def check(listing, known_firmwares, before=None, folders=(), download=False, get
                 if shown is not None:
                     faults += picture_file_faults(picture, shown)
                     held += ", its picture held"
-            if followed and CHANGES in entry and where is not None and where.startswith("https://"):   # downloaded: its changes file too, from the branch head
-                link = raw_link(entry, entry[CHANGES]["path"])
+            if (CHANGES in entry and isinstance(entry[CHANGES], dict) and isinstance(entry[CHANGES].get("path"), str)
+                    and where is not None and where.startswith("https://")):   # downloaded: its changes file too, from a branch head
+                link = changes_link(entry)
                 get_notes = (lambda link: fetch(link, CHANGES_LARGEST)) if get is fetch else get
                 try:
                     notes = get_notes(link)
                 except Exception as problem:
                     faults.append("its changes could not be downloaded from %s: %s" % (link, problem))
                 else:
-                    try:
-                        most = pack_build.parse(data)[0]["version"] if data is not None else None
+                    try:                                        # a pinned entry's default branch may be ahead of its pin: no ceiling
+                        most = pack_build.parse(data)[0]["version"] if followed and data is not None else None
                     except UNREADABLE:                          # the file's own faults say why
                         most = None
                     faults += changes_file_faults(entry, notes, most)

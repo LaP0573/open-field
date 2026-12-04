@@ -591,16 +591,17 @@ export async function downloadPicture(entry, get = fetchRaw) {
 
 // ---- what's new: an entry's notes for each version of its pack (or of the base) ----
 //
-// A pinned entry and the base's entry may carry `changes`, a list newest first: {version, date?, items, release?}
-// (`release`, "0.36", the base's alone). A followed entry's notes change with its branch, so it names a file there
-// instead, `changes: {path}`, a JSON object {changes: [...]} with the same list. tools/catalog_check.py holds the
-// listing's to that form; the page trusts none of it all the same, and leaves out what is out of form, object by object,
-// rather than refuse the pack.
+// A listed entry, pinned or followed, may name its notes file in its own repository, `changes: {path}`, a JSON object
+// {changes: [...]}, a list newest first: {version, date?, items}; its author changes it without a pull request here.
+// It is read at the head of the branch a followed entry follows, and at the head of the default branch (HEAD) for a
+// pinned one, never at its commit. The base's entry alone carries its list in the entry, each note with its `release`
+// ("0.36"). tools/catalog_check.py holds the listing's to that form; the page trusts none of it all the same, and leaves
+// out what is out of form, object by object, rather than refuse the pack.
 
 export const CHANGES_MOST = 30;                 // the most versions' notes the page keeps for an entry
 export const CHANGE_ITEMS_MOST = 8;             // the most lines a version's notes have
 export const CHANGE_ITEM_LONGEST = 160;         // the longest line, in characters
-export const CHANGES_LARGEST = 64 * 1024;       // the largest notes file the page takes from a branch
+export const CHANGES_LARGEST = 64 * 1024;       // the largest notes file the page takes from a pack's repository
 const RELEASE = /^[0-9]{1,3}\.[0-9]{1,3}$/;
 
 // A line the page may show as it is: 1 to `most` printable ASCII characters, not all spaces (no line break, no tab).
@@ -629,30 +630,34 @@ export function readChanges(value, upTo = null) {
   return kept;
 }
 
-// An entry's notes from the listing itself (a pinned entry's or the base's), up to its version; [] for none.
+// The base's notes from the listing itself, up to its version; [] for none, and for any other entry (a pack's notes
+// are a file in its repository: changesPath).
 export function changesOf(entry) {
-  return entry && Array.isArray(entry.changes) ? readChanges(entry.changes, entry.version) : [];
+  return entry && entry.status === "bundled" && Array.isArray(entry.changes) ? readChanges(entry.changes, entry.version) : [];
 }
 
-// The path of a followed entry's notes file on its branch, if it names one in form (a path as a picture's is judged,
-// ending in .json), or null.
+// The path of a listed entry's notes file in its repository, pinned or followed, if it names one in form (a path as a
+// picture's is judged, ending in .json), or null (the base's entry: its notes are a list in it).
 export function changesPath(entry) {
-  const c = entry && entry.follow !== undefined ? entry.changes : null;
+  const c = entry && entry.status !== "bundled" ? entry.changes : null;
   if (!c || typeof c !== "object" || Array.isArray(c) || typeof c.path !== "string" || !/\.json$/i.test(c.path)) return null;
   return c.path.split("/").every((part) => part && part !== "." && part !== ".." && PATH_PART.test(part)) ? c.path : null;
 }
 
-// The link of a followed entry's notes file: the head of the branch it follows (built as pictureLink builds a followed
-// picture's).
+// The link of a listed entry's notes file: the head of the branch a followed entry follows (built as pictureLink builds
+// a followed picture's), the head of the default branch (HEAD) for a pinned one: never its commit, so the notes change
+// without a new pin.
 export function changesLink(entry) {
   const found = REPOSITORY.exec(entry.repository), path = changesPath(entry);
   if (!found || !path) throw new Error(entry.id + ": no notes file in form");
-  return RAW + found[1] + "/" + found[2] + "/refs/heads/" + branchOf(entry) + "/" + path.split("/").map(encodeURIComponent).join("/");
+  const at = entry.follow !== undefined ? "refs/heads/" + branchOf(entry) : "HEAD";
+  return RAW + found[1] + "/" + found[2] + "/" + at + "/" + path.split("/").map(encodeURIComponent).join("/");
 }
 
-// A followed entry's notes, downloaded from its branch: readChanges of the file's `changes`, up to the entry's version
-// (the file's, once resolveFollowed took it). An error that names the pack when the file cannot be had, is larger than
-// CHANGES_LARGEST, is not JSON, or is not an object with a `changes` list.
+// A listed entry's notes, downloaded from its repository (changesLink): readChanges of the file's `changes`, up to the
+// entry's version (a followed entry's: the file's, once resolveFollowed took it; a pinned entry's default branch may be
+// ahead of its pin, and its notes above the version offered are left out). An error that names the pack when the file
+// cannot be had, is larger than CHANGES_LARGEST, is not JSON, or is not an object with a `changes` list.
 export async function downloadChanges(entry, get = fetchRaw) {
   const url = changesLink(entry);
   let bytes;
