@@ -1053,7 +1053,7 @@ class UsbTests(Base):
                 with self.assertRaises(DiskError) as caught:
                     change()
                 self.assertEqual(caught.exception.kind, 'unproven')
-                for words_ in ('product id is 0x%04x' % product, 'was tried with the id 0x0102 only', '--list-only',
+                for words_ in ('product id is 0x%04x' % product, "not the OP-1 Field's 0x0102", '--list-only',
                                'send what it prints'):
                     self.assertIn(words_, str(caught.exception))
             self.assertFalse(set(self.unit.ops) & CHANGING, self.unit.ops)

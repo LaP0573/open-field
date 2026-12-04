@@ -649,11 +649,11 @@ async function selfChecks() {
   check("the folder's check refuses a bootloader the model does not know", !c6.ok && /knows the bootloaders/.test(c6.lines[0]), c6.lines.join("; "));
   await on2.writeText(NAMES.plan, JSON.stringify(noBl));
   check("the folder's check refuses a plan with no bootloader", !(await checkFolder(on2)).ok && !(await checkFolder(on2, { bootloader: "1000.2.0" })).ok);
-  // The one write reported on 1000.2.0 (2026-11-20, it landed): its disk, with os.ldr and base.pack as the plan put
+  // A write on 1000.2.0 (2026-11-20, it landed): its disk, with os.ldr and base.pack as the plan put
   // them, counted 541 records and 2547 index nodes before the pad. Only these counts are kept here.
   const landed = { records: 541, nodes: 2547, recordBatches: 6, nodeBatches: 26 };
   const landedPad = recommendPad(landed, { bootloader: "1000.2.0" });
-  check("the counts of the write reported on 1000.2.0 get its pad, 14,400,000 bytes", landedPad?.bytes === 14_400_000, String(landedPad?.bytes));
+  check("the counts of a write on 1000.2.0 get its pad, 14,400,000 bytes", landedPad?.bytes === 14_400_000, String(landedPad?.bytes));
   check("on 1000.1.1 that disk lands with no pad", placement(landed, BL).pass && !placement(landed, { bootloader: "1000.2.0" }).pass);
   // the two profiles differ in the heap's base alone, so a buffer of 1000.2.0's stands 0x60c8 above 1000.1.1's
   let cases = 0, off = 0;

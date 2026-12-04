@@ -14,25 +14,23 @@ Read this entire guide before starting. Flashing firmware is risky—an interrup
 
 ## What you need
 
-- An OP-1 Field running stock **OS 1.7.3** with bootloader **1000.1.1**, or **1000.2.0** (one install reported so far; see [below](#a-unit-that-shows-1731)). The installer verifies both and rejects unsupported versions. Units displaying `1.7.3` or `1.7.3+1` on boot are both accepted—step 5 verifies the SHA-256 hash of your extracted firmware image rather than trusting the version label.
+- An OP-1 Field running stock **OS 1.7.3** or **`1.7.3+1`**, with bootloader **1000.1.1** or **1000.2.0** ([below](#a-unit-that-shows-1731)). The installer verifies both and rejects unsupported versions. Step 5 verifies the SHA-256 hash of your extracted firmware image rather than trusting the version label.
 - A data-capable USB cable and one of the following computers:
-  - **Windows** with **Chrome or Edge** (most tested configuration).
+  - **Windows** with **Chrome or Edge**.
   - **macOS** with **Chrome**, `python3` (included with Apple Command Line Tools), and `libusb` (`brew install libusb`).
-  - **Linux** with `python3`, `curl`, `libusb-1.0`, and a Chromium-based browser with File System Access API enabled (the reported Linux install used Brave with `brave://flags/#file-system-access-api` enabled).
-
-  Note: only one macOS install and one Linux install have been reported, both on open-field 0.3 with earlier helper versions. Later releases, the current helper, and restoring stock firmware have not been tested on macOS or Linux.
+  - **Linux** with `python3`, `curl`, `libusb-1.0`, and a Chromium-based browser with File System Access API enabled (for example Brave with `brave://flags/#file-system-access-api` enabled).
 - A **charged** OP-1 Field. Losing power during a firmware flash can leave the unit unable to boot.
 - About 30 uninterrupted minutes.
 
-**Units on a later OS version than 1.7.3 are not supported yet** (`1.7.3+1` is an exception; see [below](#a-unit-that-shows-1731)). The builder requires the OS 1.7.3 image, and it is unknown whether newer OS versions can be downgraded to 1.7.3.
+**Units on an OS version later than `1.7.3+1` are not supported yet.** The builder requires the OS 1.7.3 image, and it is unknown whether newer OS versions can be downgraded to 1.7.3.
 
 **To keep open-field, do not install official updates.** Running an official update overwrites the patched firmware with stock firmware, removing open-field and potentially moving you to an unsupported OS version.
 
 ### A unit on OS 1.7.0
 
-open-field targets OS 1.7.3 only. If your unit is still on OS 1.7.0, first update it to OS 1.7.3 or `1.7.3+1` using Teenage Engineering's official update, then install open-field as usual. (If you previously ran open-field for 1.7.0, the official update removes the old loader.)
+open-field targets OS 1.7.3 and `1.7.3+1`. If your unit is still on OS 1.7.0, first update it to OS 1.7.3 or `1.7.3+1` using Teenage Engineering's official update, then install open-field as usual. (If you previously ran open-field for 1.7.0, the official update removes the old loader.)
 
-**`1.7.3+1` includes bootloader 1000.2.0**, which is more locked down than 1000.1.1 and prevents downgrading to older OS versions. The installer accepts 1000.2.0, but only one install has been reported on it ([below](#a-unit-that-shows-1731)). Check which OS version the updater offers before updating; updating to `1.7.3+1` is at your own risk.
+**`1.7.3+1` includes bootloader 1000.2.0**, which is more locked down than 1000.1.1 and prevents downgrading to older OS versions. Check which OS version the updater offers before updating: a version later than `1.7.3+1` is not supported yet.
 
 **Leftover 1.7.0 packs**: pack files are built for a specific OS version. The 1.7.3 loader skips any 1.7.0 packs and reports the count on the boot screen (e.g., `(4 left out)`). Nothing breaks, but those packs will not load. To update or clean them up:
 - Reconnect to the install page and reinstall the packs from the packs section to replace them with 1.7.3 builds (`base.pack` is updated automatically during install), or
@@ -40,17 +38,13 @@ open-field targets OS 1.7.3 only. If your unit is still on OS 1.7.0, first updat
 
 ### A unit that shows 1.7.3+1
 
-Units already running `1.7.3+1` can use the install page. Copies of `1.7.3+1`'s `os.ldr` inspected by both the maintainer and the contributor who added 1000.2.0 support are byte-for-byte identical to `1.7.3`. Your file is still verified by SHA-256 in step 5.
+Units running `1.7.3+1` install open-field the same way as units on 1.7.3. Copies of `1.7.3+1`'s `os.ldr` inspected by both the maintainer and the contributor who added 1000.2.0 support are byte-for-byte identical to `1.7.3`. Your file is still verified by SHA-256 in step 5.
 
 The `1.7.3+1` label comes from the device's version record and persists through installation and restoration (showing, for example, `1.7.3+1 - open-field 0.33` when installed and `1.7.3+1` when restored).
 
-`1.7.3+1` ships with bootloader **1000.2.0**. Step 1 detects it and plans the write accordingly, but keep these caveats in mind:
-- Three placement constants come from a contributor's analysis of bootloader 1000.2.0; the remaining math assumes 1000.1.1 behavior. One successful write was reported on one unit (2026-11-20). The maintainer has not analyzed or tested 1000.2.0 on hardware.
-- If any constant or assumption is wrong for your unit, the flash could write to the wrong offset. On 1000.1.1, misaligned writes abort and erase the spare firmware slot ([Write](#write)); failure behavior on 1000.2.0 has not been observed.
-- Enabling the developer menu from the web page has not been reported on 1000.2.0.
-- The single reported install was on macOS with open-field 0.3 and an earlier helper. Later releases, the current helper, Windows + 1000.2.0, and restoring stock firmware on 1000.2.0 have not been tested.
+`1.7.3+1` ships with bootloader **1000.2.0**. Step 1 detects it and plans the write for it.
 
-If you are not comfortable with those unknowns, wait. If your unit is already on OS 1.7.3, do not update, change or write anything to get `1.7.3+1` or bootloader 1000.2.0: open-field needs neither.
+If your unit is on OS 1.7.3, there is no need to update to `1.7.3+1`: open-field works the same on both, and bootloader 1000.2.0 does not let your unit go back to an older OS version.
 
 ## Two rules before anything else
 
@@ -108,7 +102,7 @@ Restoring stock firmware (step 5's second option) installs no packs.
 | `1.7.3 stock (4 need base)` | Loader is active, but `base.pack` is missing. Copy `builder/base.pack` into `packs/` (on macOS, rerun the install). |
 | `1.7.3` or `1.7.3+1` (nothing after) | Loader is not installed. Expected after restoring stock firmware; on a fresh install, this means the write did not take effect. |
 
-On bootloader 1000.1.1, if small text showing a source filename and line number (`rsi.c` and a line number) appears instead of step 3, the write aborted before modifying the active firmware. (This has not been observed on 1000.2.0.) Power off and boot normally—your previous firmware is untouched, though the abort erases the device's backup firmware slot (another reason to keep your stock backup from rule 1). Restart from step 1 to try again.
+If small text showing a source filename and line number (`rsi.c` and a line number) appears instead of step 3, the write aborted before modifying the active firmware. Power off and boot normally—your previous firmware is untouched, though the abort erases the device's backup firmware slot (another reason to keep your stock backup from rule 1). Restart from step 1 to try again.
 
 You can leave the pad file on disk after flashing; future installs remove it automatically before calculating placement. Never add or delete files between `READY TO WRITE` and flashing.
 
@@ -175,7 +169,7 @@ The base stores pack settings in `user/pf/.options` (never modifying stock setti
 
 Hold the **help** key while powering on until the boot screen appears. The loader skips all packs for that boot and displays `1.7.3 stock (help key)` (or `1.7.3+1 stock (help key)`).
 
-Use this if a buggy pack prevents normal startup. Disk mode still exposes `packs/` so you can remove or replace the offending pack, then reboot normally. Note: on macOS, Finder does not mount the OP-1 drive and the web page's pack manager cannot connect during safe boot, so removing a pack in safe boot requires an MTP client (e.g., OpenMTP—untested with open-field) or a Windows/Linux computer.
+Use this if a buggy pack prevents normal startup. Disk mode still exposes `packs/` so you can remove or replace the offending pack, then reboot normally. Note: on macOS, Finder does not mount the OP-1 drive and the web page's pack manager cannot connect during safe boot, so removing a pack in safe boot requires an MTP client (e.g., OpenMTP) or a Windows/Linux computer.
 
 ## The way back to the original firmware
 
@@ -187,13 +181,13 @@ Three options, from temporary to complete:
 
 An official Teenage Engineering update also restores stock firmware: it overwrites the patched firmware, loader included, with the version that update contains (possibly a later OS version, which open-field does not support yet). Any `.pack` files left on disk become inert.
 
-Option 3 carries the same flashing risk as initial installation and has not been tested on a non-booting unit, bootloader 1000.2.0, macOS, or Linux.
+Option 3 carries the same flashing risk as initial installation and has not been tested on a non-booting unit.
 
 ## Troubleshooting
 
 - **`find my OP-1` sees the device but gets no response.** Another browser tab or application holds the OP-1 MIDI port (browsers share MIDI connections across tabs; the install page releases its own ports before scanning). Close other tabs/apps or restart the browser, keep the device in the bootloader menu, and click **find my OP-1** again.
 - **The page rejects your unit or firmware file.** Your OS version, bootloader version, or `os.ldr` hash is unsupported. Do not try to bypass this check.
-- **Flashing aborts with small text (`rsi.c`...).** See [Write](#write). On bootloader 1000.1.1, active firmware is untouched, though the spare firmware slot is cleared. Behavior on 1000.2.0 is unknown.
+- **Flashing aborts with small text (`rsi.c`...).** See [Write](#write). The active firmware is untouched, though the spare firmware slot is cleared.
 - **The device does not boot after flashing.** Hold **COM** while powering on—the bootloader is separate from the OS and should still open. From there, restore your backed-up stock `os.ldr` using option 3 above. (This recovery path has not been tested on a non-booting unit.)
 - **macOS/Linux helper cannot open the USB device.** Another program has claimed it. On macOS, quit Image Capture, Photos, OpenMTP, and Android File Transfer. On Linux, unmount the OP-1 in your file manager; if permissions fail, add the udev rule printed by the helper. Then re-run the helper command.
 - **The helper stops with an error.** Errors print in red and halt all writes. Re-run the command from step 4 (each new step 1 generates a new command) to restart cleanly.

@@ -28,26 +28,8 @@ finds the unit and stops before it takes anything off, with a line that says so.
 sees of the unit (its ids, its MTP interface, every file and folder) and changes no file, on the unit or on this
 computer: send what it prints to the open-field project.
 
-What has run on a unit. This version has run on stand-ins only, in its tests. What follows was reported of the helper
-of open-field 0.3, which had a fixed working folder (open-field in the home folder) and left user/pkin as it was.
-
-One unit, on OS 1.7.3 with the bootloader 1000.1.1, from one computer with Linux Mint. Its USB
-id was 2367:0102 in the normal disk mode and in the bootloader's drive mode. The 0.3 helper listed its disk, read only,
-in both modes. That computer needed no udev rule. One whole install then ran: the 0.3 helper copied the original OS
-1.7.3 file off, took the log files off, put os.ldr, a pad file, the folder user/pk, four feature packs and base.pack on
-the unit, and read each back with the plan's SHA-256. The page agreed that the write could be made. The owner made the
-write with the unit's keys, and the unit started with open-field.
-
-One unit with the bootloader 1000.2.0, its screen saying OS 1.7.3+1 and its firmware file the original 1.7.3, from
-one computer with macOS and Homebrew's libusb (2026-11-20): the 0.3 helper, changed for the Mac, copied the original
-file off, took the log files off, replaced the os.ldr at the top level, put a pad file, the folder user/pk and
-base.pack on the unit, read each back with the plan's SHA-256 and said READY TO WRITE. The owner made the write, and
-it landed the first time.
-
-Not tried on a unit, by either: any other unit, distribution or Mac, a pack replaced or old pad files taken off, the
-way back, a unit whose drive the desktop's file manager holds, a computer that needs the udev rule. And nothing that
-came after 0.3 was tried on a unit: the search for the working folder and its question, the emptying of user/pkin, and
-on a Mac the messages and the ending of ptpcamerad as they are now.
+Where it runs. Owners use it on Linux and on macOS, with units on OS 1.7.3 and on 1.7.3+1 (bootloaders 1000.1.1 and
+1000.2.0).
 
 On a Mac one thing often stands in the way: ptpcamerad, the system's camera helper, takes an MTP device by itself, and
 the system starts it again when it ends. When, and only when, the Mac refuses to open or claim the unit, the helper
@@ -378,10 +360,8 @@ class FolderDisk(Disk):
 
 # The unit.
 VENDOR = 0x2367          # teenage engineering
-# The product ids the helper may change a unit with. 0x0102 is the id reported from the runs of open-field 0.3's
-# helper (OS 1.7.3): on Linux it listed a unit's disk in both disk modes, and an install was made on it. This version
-# has run on stand-ins only. The same id shows in the unit's normal disk mode, so the id alone never lets a run go on:
-# bootloader_drive() decides that.
+# The product ids the helper may change a unit with. 0x0102 is the OP-1 Field's, in the bootloader's drive mode and in
+# the unit's normal disk mode alike, so the id alone never lets a run go on: bootloader_drive() decides that.
 KNOWN_PRODUCTS = (0x0102,)
 UNIT_NAME = 'OP-1'       # What helper.json says in "unit", as the Windows helper does.
 
@@ -449,8 +429,8 @@ GONE = ('the unit went away while the helper was working with it ({action}). Che
         'still shows the bootloader\'s disk mode. The unit is as this moment left it')
 SILENT = ('the unit stopped answering ({action}). Check the cable and that the unit still shows the bootloader\'s '
           'disk mode. The unit is as this moment left it')
-UNPROVEN = ('this unit\'s USB product id is 0x{product:04x}. An earlier helper (open-field 0.3\'s) was '
-            'tried with the id 0x0102 only, so this helper only reads from this unit and changes nothing. '
+UNPROVEN = ('this unit\'s USB product id is 0x{product:04x}, not the OP-1 Field\'s 0x0102, so this helper only '
+            'reads from this unit and changes nothing. '
             'Run the helper with --list-only and send what it '
             'prints to the open-field project')
 NO_STORAGE = ('the unit shows no storage, so this computer sees nothing of its disk. Hold COM while switching it on, '

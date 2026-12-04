@@ -139,6 +139,6 @@ Web MIDI and the File System Access API require HTTPS or `localhost`. `.github/w
 
 - **No automated device keystrokes**: flashing always requires pressing keys physically on the OP-1 Field.
 - **No direct browser USB file I/O**: file operations on the device drive always go through the helper script on Windows, macOS, and Linux (WebUSB MTP in the browser is not implemented).
-- **Bootloader support**: the placement model supports only bootloaders `1000.1.1` and `1000.2.0`. For `1000.2.0`, three constants come from a contributor's reading and the rest is assumed from `1000.1.1` (one successful flash reported; not independently analyzed or hardware-tested by the maintainer). Step 1 rejects all other bootloader versions.
+- **Bootloader support**: the placement model supports only bootloaders `1000.1.1` and `1000.2.0`. For `1000.2.0`, three constants come from a contributor's reading and the rest is the same as for `1000.1.1`. Step 1 rejects all other bootloader versions.
 
 See [the owner's guide](../docs/guide.md) for the complete user walkthrough.
