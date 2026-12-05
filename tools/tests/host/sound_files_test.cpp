@@ -34,6 +34,17 @@ static std::vector<std::string> events;             // what the unit called, in 
 static std::vector<std::string> lines;              // its log lines
 static unsigned wakes, frees, rests, map_asked, map_asked_none;
 static std::map<std::string, int> sizes;            // the disk: a file's size by path
+static std::map<std::string, std::string> contents; // base 58: the bytes of the files a case gives bytes
+static bool rename_replaces = true;                 // base 58: the file system's rename replaces a target
+static bool rename_fails = false;                   // base 58: every rename answers that it was not made
+static bool steps_kept = false;                     // base 58: the disk kept after every change, for the cuts
+static std::vector<std::map<std::string, std::string>> steps;
+static void step_keep() {
+    if (!steps_kept) return;
+    std::map<std::string, std::string> disk;
+    for (const auto& f : sizes) disk[f.first] = contents.count(f.first) ? contents[f.first] : std::string("#") + std::to_string(f.second);
+    steps.push_back(disk);
+}
 
 static std::string format(const char* f, ...) {
     char text[512];
@@ -81,7 +92,8 @@ static void string_ctor(void* s, const char* text) {
     *(unsigned*)(p + 0x14) = (unsigned)n;
 }
 static void stock_free(void* p) { ++frees; free(p); }
-static int file_size(const char* path) { auto f = sizes.find(path); return f == sizes.end() ? -1 : f->second; }
+static unsigned size_asks;                          // base 58: the sizes asked, for a take that must touch no file
+static int file_size(const char* path) { ++size_asks; auto f = sizes.find(path); return f == sizes.end() ? -1 : f->second; }
 
 // The addresses the unit names, for the stand-ins below.
 enum : unsigned {
@@ -159,34 +171,55 @@ static unsigned screen_of_type(unsigned type) {
 static unsigned cycles, slow, calling = 1, documents_made, documents_freed;
 static int document_answer = 2;
 static std::string document_type[2];                // the keeps unit's answer of the slot's type, synth and drum
+static std::map<const void*, std::string> json_texts;
 static int json_write(const void* path, const void* document) {
-    (void)document;
-    sizes[string_text(path)] = 120;
+    auto t = json_texts.find(document);
+    std::string text = t == json_texts.end() ? std::string("document") : t->second;
+    sizes[string_text(path)] = t == json_texts.end() ? 120 : (int)text.size();
+    contents[string_text(path)] = text;
     events.push_back(format("json write %s", string_text(path).c_str()));
+    step_keep();
     return 1;
 }
 // The JSON values the original_folder's decision reads (module/build_b55_folder.h): sixteen bytes, the kind byte at +4
 // as the keeps unit's kind_of reads it; an object's members and a value's text kept beside, by the value's address.
-enum { KIND_NULL = 0, KIND_STRING = 4, KIND_OBJECT = 7 };
-static std::map<const void*, std::string> json_texts;
+enum { KIND_NULL = 0, KIND_STRING = 4, KIND_LIST = 6, KIND_OBJECT = 7 };
 static std::map<const void*, std::map<std::string, unsigned*>> json_members;
+static std::map<const void*, std::vector<unsigned*>> json_lists;
 static std::vector<unsigned*> json_made;
-static void json_destroy(void* value) { ++documents_freed; json_texts.erase(value); }
+static void json_destroy(void* value) { ++documents_freed; json_texts.erase(value); json_members.erase(value); json_lists.erase(value); }
 static int file_rename(const char* from, const char* to) {
     auto f = sizes.find(from);
-    if (f == sizes.end()) return 0;
+    if (f == sizes.end() || rename_fails) return 0;
+    if (!rename_replaces && sizes.count(to) && std::string(from) != to) {
+        events.push_back(format("rename refused %s %s", from, to));
+        return 0;
+    }
     sizes[to] = f->second;
     sizes.erase(f);
+    if (contents.count(from)) contents[to] = contents[from]; else contents.erase(to);
+    contents.erase(from);
     events.push_back(format("rename %s %s", from, to));
+    step_keep();
     return 1;
 }
-static int file_remove(const char* path) { events.push_back(format("remove %s", path)); return sizes.erase(path) ? 0 : -1; }
-static int make_folders(const char* path) { (void)path; return 1; }
+static int file_remove(const char* path) {
+    events.push_back(format("remove %s", path));
+    contents.erase(path);
+    int gone = sizes.erase(path) ? 0 : -1;
+    step_keep();
+    return gone;
+}
+static int make_folders(const char* path) { events.push_back(format("make %s", path)); return 1; }
 static void file_copy(const void* to, const void* from) {
     events.push_back(format("copy %s %s", string_text(from).c_str(), string_text(to).c_str()));
     auto f = sizes.find(string_text(from));
-    if (f != sizes.end()) sizes[string_text(to)] = f->second;
+    if (f != sizes.end()) {
+        sizes[string_text(to)] = f->second;
+        if (contents.count(string_text(from))) contents[string_text(to)] = contents[string_text(from)];
+    }
     cycles += 4000;
+    step_keep();
 }
 #define STOCK_JSON_WRITE json_write
 #define STOCK_JSON_DESTROY json_destroy
@@ -226,6 +259,38 @@ extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json, char* t
     return document_answer;
 }
 
+// Base 58: the keeps unit's set: the stock slots files modelled as eight documents each (`stock_slots`, their types in
+// `stock_types`), each written with the base's members as "<document>+m"; one read counted a call.
+static std::vector<std::string> stock_slots[2], stock_types[2];
+static unsigned sets_read;
+static bool stock_unread;
+extern "C" int op1f_keeps_sound_set(u32 host, void* json, char* types, u32 room) {
+    ++sets_read;
+    events.push_back(format("set read %u", host));
+    if (types && room) for (unsigned s = 0; s < 8; ++s) types[s * room] = 0;
+    if (stock_unread || host > 1) return -1;
+    std::string text = "[";
+    for (size_t i = 0; i < stock_slots[host].size(); ++i) {
+        text += (i ? "," : "") + stock_slots[host][i] + "+m";
+        if (types && room && i < 8) snprintf(types + i * room, room, "%s", stock_types[host][i].c_str());
+    }
+    if (json) json_texts[json] = text + "]";
+    return (int)stock_slots[host].size();
+}
+
+// Base 58: the keeps unit's read of a set's element type: the sets of a pack's folder modelled as their elements' types
+// (`set_types`, "(none)" an element that is not an object); one read counted a call.
+static std::map<std::string, std::vector<std::string>> set_types;
+static unsigned set_type_reads;
+extern "C" int op1f_keeps_set_type(const char* path, u32 slot, char* type, u32 room) {
+    ++set_type_reads;
+    if (type && room) type[0] = 0;
+    auto f = set_types.find(path);
+    if (f == set_types.end() || slot >= f->second.size() || f->second[slot] == "(none)") return -1;
+    if (type && room) snprintf(type, room, "%s", f->second[slot].c_str());
+    return 1;
+}
+
 // ---------------------------------------------------------------- the original_folder's decision, as the keeps unit
 // takes it in (module/build_r6b_keeps.cpp: the list jobs' read, L1 and L3, and their put, L2 and L4)
 
@@ -261,7 +326,16 @@ static void json_text(void* v, const char* text) {
     json_texts[v] = text;
 }
 static unsigned json_assign(void* to, const void* from) {
+    if (to == from) return 0;
+    std::map<std::string, unsigned*> members;
+    std::vector<unsigned*> list;
+    if (json_members.count(from)) members = json_members[from];
+    if (json_lists.count(from)) list = json_lists[from];
     memcpy(to, from, 16);
+    json_members.erase(to);
+    json_lists.erase(to);
+    if (!members.empty() || ((const unsigned char*)from)[4] == KIND_OBJECT) json_members[to] = members;
+    if (!list.empty()) json_lists[to] = list;
     auto f = json_texts.find(from);
     if (f != json_texts.end()) json_texts[to] = f->second;
     else json_texts.erase(to);
@@ -274,6 +348,17 @@ static unsigned json_assign(void* to, const void* from) {
 #define STOCK_JSON_PLACE json_place
 #define STOCK_JSON_TEXT json_text
 #define STOCK_JSON_ASSIGN json_assign
+// Base 58: a list's size and element, and a value made of a kind.
+static unsigned json_size(const void* v) { auto f = json_lists.find(v); return f == json_lists.end() ? 0u : (unsigned)f->second.size(); }
+static unsigned json_null[4];
+static const void* json_element(const void* v, unsigned i) {
+    auto f = json_lists.find(v);
+    return f == json_lists.end() || i >= f->second.size() ? (const void*)json_null : (const void*)f->second[i];
+}
+static void json_make(void* v, int kind) { memset(v, 0, 16); ((unsigned char*)v)[4] = (unsigned char)kind; }
+#define STOCK_JSON_SIZE json_size
+#define STOCK_JSON_ELEMENT json_element
+#define STOCK_JSON_MAKE json_make
 
 #include "../../../module/build_b55_folder.h"
 
@@ -347,6 +432,15 @@ static void fresh(const char* name) {
     events.clear();
     lines.clear();
     sizes.clear();
+    contents.clear();
+    rename_replaces = true;
+    rename_fails = false;
+    steps_kept = false;
+    steps.clear();
+    stock_unread = false;
+    sets_read = 0;
+    set_types.clear();
+    set_type_reads = 0;
     memset(voices_of, 0, sizeof voices_of);
     wakes = frees = rests = map_asked = map_asked_none = 0;
     slow = 1000;
@@ -357,6 +451,7 @@ static void fresh(const char* name) {
     op1f_sounds_frame();                                              // two frames with no list job: every slot clear
     op1f_sounds_frame();
     wakes = 0;
+    size_asks = 0;
 }
 
 // The frames of the display thread, `n` of them.
@@ -405,7 +500,7 @@ static void queue_cases() {
     std::string long_name(35, 'a'), longest(34, 'a');
     sizes["user/pf/tp/" + longest + ".json"] = 1;
     bool names = op1f_sound_load(CARD, 0, "", OP1F_KEEP_SYNTH, 0) < 0 && op1f_sound_load(CARD, 0, ".pad", OP1F_KEEP_SYNTH, 0) < 0
-        && op1f_sound_load(CARD, 0, "a/b", OP1F_KEEP_SYNTH, 0) < 0 && op1f_sound_load(CARD, 0, "p\x01", OP1F_KEEP_SYNTH, 0) < 0
+        && op1f_sound_load(CARD, 0, "a/b/c", OP1F_KEEP_SYNTH, 0) < 0 && op1f_sound_load(CARD, 0, "p\x01", OP1F_KEEP_SYNTH, 0) < 0
         && op1f_sound_load(CARD, 0, long_name.c_str(), OP1F_KEEP_SYNTH, 0) < 0 && op1f_sound_load(CARD, 0, nullptr, OP1F_KEEP_SYNTH, 0) < 0;
     check("queue: a bad name refused below 0, thirty-four characters taken",
           names && op1f_sound_load(CARD, 0, longest.c_str(), OP1F_KEEP_SYNTH, 0) == 1);
@@ -683,7 +778,7 @@ static void save_cases() {
     *(unsigned*)(j.b + 4) = 3;
     unsigned char source[0x1c] = { 0 };
     sizes["user/pf/tp/pad.raw"] = 5002;
-    op1f_sounds_copy_synth(j.b, (const FwString*)source);
+    op1f_sounds_copy_synth(j.b, (const FwString*)source, nullptr);
     op1f_sounds_flag_synth(3, j.b);
     check("keep: a job the base posted remembers the file it copied from", sounds.known[0][3].valid && sounds.known[0][3].size == 5002);
     Job other;
@@ -1072,6 +1167,599 @@ static void line_cases() {
     check("line: no more than forty-eight lines said a start", lines.size() == 48, format("%zu", lines.size()));
 }
 
+// ---------------------------------------------------------------- base 58: names with a sub folder, sets, moved recordings
+
+static const unsigned A_STOPPED = 0x8f002f98u;
+static const unsigned LIST_SYNTH_56 = 0x8401e88cu, LIST_DRUM_56 = 0x8401e760u;
+
+// The disk at every step kept (`steps`, the first the disk before): at each, the recording `bytes` is in exactly one of
+// the two files, and no other file holds it.
+static bool one_file_each_step(const std::string& bytes, const std::string& a, const std::string& b, std::string* why) {
+    for (size_t i = 0; i < steps.size(); ++i) {
+        unsigned in = 0;
+        for (const auto& f : steps[i]) in += f.second == bytes;
+        bool there = (steps[i].count(a) && steps[i].at(a) == bytes) || (steps[i].count(b) && steps[i].at(b) == bytes);
+        if (in != 1 || !there) {
+            *why = format("step %zu: the recording in %u file(s)", i, in);
+            return false;
+        }
+    }
+    return true;
+}
+
+// A set's job as the worker runs it: its table, slot and path, the worker's job word pointing at it.
+static void set_job(Job& j, unsigned table, unsigned slot, const std::string& path) {
+    job_make(j, path);
+    *(unsigned*)(j.b + 0) = table;
+    *(unsigned*)(j.b + 4) = slot;
+    words[A_RUNNING] = (unsigned)(size_t)j.b;
+}
+
+// A set as the plain reader leaves it: a list of eight objects, each with its name.
+static unsigned* set_document(unsigned count = 8) {
+    unsigned* list = json_value(KIND_LIST);
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned* d = json_document(nullptr);
+        unsigned* n = json_value(KIND_STRING);
+        json_texts[n] = format("sound %u", i);
+        json_members[d]["name"] = n;
+        json_lists[list].push_back(d);
+    }
+    return list;
+}
+static std::string name_of(const void* d) {
+    const void* m = json_member(d, "name");
+    return m == nullptr ? std::string("(none)") : json_cstring(m) ? json_cstring(m) : "(not a text)";
+}
+
+// The list job of the set modelled: its read through the keeps unit's take, then its recording's copy place (the stub:
+// the copy made only when the C function answers a source).
+static int job_read(unsigned host, Job& j, unsigned* document) {
+    return list_set_take(host, string_text(j.b + 8).c_str(), 1, document);
+}
+static const void* job_copy(unsigned host, Job& j, const char* slot_file) {
+    unsigned char stock[0x1c], destination[0x1c];
+    string_ctor(stock, "user/audio/preset_synth/x/stock.raw");
+    string_ctor(destination, slot_file);
+    const void* got = host ? op1f_sounds_copy_drum(j.b, (const FwString*)stock, (const FwString*)destination)
+                           : op1f_sounds_copy_synth(j.b, (const FwString*)stock, (const FwString*)destination);
+    if (got) file_copy(destination, got);
+    free(*(char**)(stock + 4));
+    free(*(char**)(destination + 4));
+    return got;
+}
+
+static void names_cases() {
+    fresh("names");
+    calling = 1;
+    sizes["user/pf/tp/t1/pad.json"] = 10;
+    std::string sub16(16, 's'), file34(34, 'f');
+    sizes["user/pf/tp/" + sub16 + "/" + file34 + ".json"] = 10;
+    int a = op1f_sound_load(CARD, 0, "t1/pad", OP1F_KEEP_SYNTH, 0);
+    int b = op1f_sound_load(CARD, 0, (sub16 + "/" + file34).c_str(), OP1F_KEEP_SYNTH, 1);
+    int c = op1f_sound_load(CARD, 0, "a-z_09/pad", OP1F_KEEP_SYNTH, 2);
+    op1f_sounds_key_turn();
+    check("name: a sub folder taken, sixteen characters and a name of thirty-four, posted with its path",
+          a == 1 && b == 1 && c == OP1F_NO_FILE && picked("post").size() == 2 && picked("post")[0] == "post synth 0 user/pf/tp/t1/pad.json",
+          format("%d %d %d ", a, b, c) + joined(events));
+    const char* refused[] = { "a/b/c", "a//b", "../x", "..", "../../x", "/x", "x/", "T1/x", "t.1/x", "t 1/x", "t1/.x", "t1/../x" };
+    bool all = true;
+    std::string which;
+    for (const char* n : refused) {
+        sizes[std::string("user/pf/tp/") + n + ".json"] = 1;
+        int got[5] = { op1f_sound_load(CARD, 0, n, OP1F_KEEP_SYNTH, 0), op1f_sound_save(CARD, 0, n, OP1F_KEEP_SYNTH, 0, 0),
+                       op1f_sound_set_save(CARD, 0, n, OP1F_KEEP_SYNTH), op1f_sound_give(CARD, 0, n, OP1F_KEEP_SYNTH, 0),
+                       op1f_sound_set_load(CARD, 0, n, OP1F_KEEP_SYNTH, 0, 0) };
+        for (int g : got) if (g != OP1F_BAD_NAME) { all = false; which += std::string(n) + format(" %d; ", g); }
+    }
+    check("name: two slashes, a slash at either end, . and .., a character not of a-z 0-9 _ - refused by every call", all, which);
+    std::string sub17(17, 's'), file35(35, 'f');
+    check("name: a sub folder of seventeen or a name of thirty-five refused",
+          op1f_sound_load(CARD, 0, (sub17 + "/pad").c_str(), OP1F_KEEP_SYNTH, 0) == OP1F_BAD_NAME
+          && op1f_sound_load(CARD, 0, ("t1/" + file35).c_str(), OP1F_KEEP_SYNTH, 0) == OP1F_BAD_NAME
+          && op1f_sound_give(CARD, 0, (sub17 + "/pad").c_str(), OP1F_KEEP_SYNTH, 0) == OP1F_BAD_NAME);
+    fresh("names save");
+    document_type[0] = "fm";
+    events.clear();
+    a = op1f_sound_save(CARD, 0, "t2/pad", OP1F_KEEP_SYNTH, 3, 0);
+    check("name: a save makes the sub folder, then writes into it", a == 1 && sizes.count("user/pf/tp/t2/pad.json") && !picked("make user/pf/tp/t2/").empty()
+          && events.size() > 0, format("%d ", a) + joined(events));
+}
+
+static void set_save_cases() {
+    fresh("set save");
+    calling = 1;
+    for (unsigned k = 0; k < 2; ++k) {
+        stock_slots[k].clear();
+        stock_types[k].clear();
+        for (unsigned i = 0; i < 8; ++i) {
+            stock_slots[k].push_back(format("{%s %u}", k ? "kit" : "patch", i));
+            stock_types[k].push_back(k ? (i < 6 ? "drum" : "dbox") : (i % 2 ? "fm" : "sampler"));
+        }
+    }
+    sizes["user/audio/synth/synth_0.raw"] = 4;
+    contents["user/audio/synth/synth_0.raw"] = "rec0";
+    events.clear();
+    int a = op1f_sound_set_save(CARD, 0, "t1/synth_slots", OP1F_KEEP_SYNTH);
+    std::string want = "[{patch 0}+m,{patch 1}+m,{patch 2}+m,{patch 3}+m,{patch 4}+m,{patch 5}+m,{patch 6}+m,{patch 7}+m]";
+    check("set save: written, answers 1, the stock slots file read once", a == 1 && sets_read == 1, format("%d %u ", a, sets_read) + joined(events));
+    check("set save: the file is the stock file's eight documents, each with the base's members", contents["user/pf/tp/t1/synth_slots.json"] == want,
+          contents["user/pf/tp/t1/synth_slots.json"]);
+    check("set save: through the temporary file renamed over the pack's, the sub folder made", !sizes.count("tmp/op1f_sound.json")
+          && !picked("rename tmp/op1f_sound.json user/pf/tp/t1/synth_slots.json").empty() && !picked("make user/pf/tp/t1/").empty(), joined(events));
+    bool raw = false;
+    for (const std::string& e : events) raw = raw || e.find(".raw") != std::string::npos;
+    check("set save: touches no recording", !raw && contents["user/audio/synth/synth_0.raw"] == "rec0", joined(events));
+    a = op1f_sound_set_save(CARD, 0, "t1/drum_slots", OP1F_KEEP_DRUM);
+    check("set save: the drum's set from the drum's slots file", a == 1 && contents["user/pf/tp/t1/drum_slots.json"].find("{kit 7}+m]") != std::string::npos,
+          contents["user/pf/tp/t1/drum_slots.json"]);
+    // Not now.
+    words[A_DISK] = 1;
+    bool disk = op1f_sound_set_save(CARD, 0, "t1/synth_slots", OP1F_KEEP_SYNTH) == 0;
+    words[A_DISK] = 0;
+    words[A_RUNNING] = list_job_at(0x0a000600u, LIST_SYNTH, 5);
+    bool list = op1f_sound_set_save(CARD, 0, "t1/drum_slots", OP1F_KEEP_DRUM) == 0;
+    words[A_RUNNING] = 0;
+    frames(2);
+    words[A_RUNNING] = 0x0a000100u;
+    words[0x0a000100u] = 0x8401e940u; bytes[0x0a000100u + 4] = 1; words[0x0a000100u + 8] = 6;   // a drum element's write
+    bool write_drum = op1f_sound_set_save(CARD, 0, "t1/drum_slots", OP1F_KEEP_DRUM) == 0;
+    bool write_other = op1f_sound_set_save(CARD, 0, "t1/synth_slots", OP1F_KEEP_SYNTH) == 1;
+    words[A_RUNNING] = 0;
+    sizes["user/pf/tp/kit.json"] = 10;
+    op1f_sound_load(CARD, 0, "kit", OP1F_KEEP_DRUM, 4);
+    bool queued = op1f_sound_set_save(CARD, 0, "t1/drum_slots", OP1F_KEEP_DRUM) == 0;
+    check("set save: not now while the disk mode is open, a list job runs, a write of the kind's element runs, a load of the kind waits",
+          disk && list && write_drum && write_other && queued, format("%d %d %d %d %d", disk, list, write_drum, write_other, queued));
+    calling = 0;
+    bool frame = op1f_sound_set_save(CARD, 0, "t1/synth_slots", OP1F_KEEP_SYNTH) == OP1F_NOT_NOW;
+    calling = 1;
+    check("set save: refused: not from the pack's frame function, a bad kind, a folder not the card's", frame
+          && op1f_sound_set_save(CARD, 0, "t1/x", 4) == OP1F_BAD_VALUE && op1f_sound_set_save(CARD, 1, "t1/x", OP1F_KEEP_SYNTH) == OP1F_NO_FOLDER);
+    fresh("set save unread");
+    stock_unread = true;
+    events.clear();
+    a = op1f_sound_set_save(CARD, 0, "t1/synth_slots", OP1F_KEEP_SYNTH);
+    check("set save: the slots file gave no set: not now, nothing written", a == 0 && picked("json").empty() && picked("rename").empty(),
+          format("%d ", a) + joined(events));
+}
+
+static void give_cases() {
+    for (unsigned replaces = 0; replaces < 2; ++replaces) {
+        fresh(replaces ? "give" : "give, a rename that does not replace");
+        calling = 1;
+        rename_replaces = replaces != 0;
+        for (unsigned k = 0; k < 2; ++k) {
+            stock_slots[k].assign(8, "{}");
+            stock_types[k].clear();
+            for (unsigned i = 0; i < 8; ++i) stock_types[k].push_back(k ? (i == 7 ? "dbox" : "drum") : (i == 1 ? "fm" : i == 2 ? "" : "sampler"));
+        }
+        sizes["user/audio/synth/synth_0.raw"] = 6;
+        contents["user/audio/synth/synth_0.raw"] = "A-rec0";
+        sizes["user/pf/tp/t1/synth_0.raw"] = 3;                       // an older give of that tape: replaced
+        contents["user/pf/tp/t1/synth_0.raw"] = "old";
+        sizes["user/audio/drum/drum_3.raw"] = 7;
+        contents["user/audio/drum/drum_3.raw"] = "A-kit-3";
+        steps_kept = true;
+        step_keep();
+        int a = op1f_sound_give(CARD, 0, "t1/synth_0", OP1F_KEEP_SYNTH, 0);
+        std::string why;
+        bool cut = one_file_each_step("A-rec0", "user/audio/synth/synth_0.raw", "user/pf/tp/t1/synth_0.raw", &why);
+        if (replaces) {
+            check("give: the slot's recording moved byte for byte, the slot's file gone, the pack's older one replaced, answers 1",
+                  a == 1 && contents["user/pf/tp/t1/synth_0.raw"] == "A-rec0" && !sizes.count("user/audio/synth/synth_0.raw") && picked("copy").empty(),
+                  format("%d ", a) + joined(events));
+            check("give: a cut between each two steps leaves the recording in one file", cut && steps.size() == 2, why + " " + joined(events));
+        } else {
+            check("give: a rename that does not replace: the pack's older file removed, then the rename; a cut between leaves the recording in one file",
+                  a == 1 && contents["user/pf/tp/t1/synth_0.raw"] == "A-rec0" && cut && steps.size() == 3
+                  && picked("remove") == std::vector<std::string>{ "remove user/pf/tp/t1/synth_0.raw" }, format("%d ", a) + why + " " + joined(events));
+        }
+        if (!replaces) continue;
+        a = op1f_sound_give(CARD, 0, "t1/drum_3", OP1F_KEEP_DRUM, 3);
+        check("give: the drum's too", a == 1 && contents["user/pf/tp/t1/drum_3.raw"] == "A-kit-3" && !sizes.count("user/audio/drum/drum_3.raw"), joined(events));
+        events.clear();
+        sizes["user/audio/synth/synth_1.raw"] = 5;                    // left from a sampler before: the fm sound has none
+        sizes["user/audio/synth/synth_4.raw"] = 0;
+        sizes["user/audio/drum/drum_7.raw"] = 5;
+        int none[5] = { op1f_sound_give(CARD, 0, "t1/synth_0", OP1F_KEEP_SYNTH, 0),   // given already: its file gone
+                        op1f_sound_give(CARD, 0, "t1/synth_1", OP1F_KEEP_SYNTH, 1), op1f_sound_give(CARD, 0, "t1/synth_4", OP1F_KEEP_SYNTH, 4),
+                        op1f_sound_give(CARD, 0, "t1/synth_5", OP1F_KEEP_SYNTH, 5), op1f_sound_give(CARD, 0, "t1/drum_7", OP1F_KEEP_DRUM, 7) };
+        bool all = true;
+        for (int n : none) all = all && n == OP1F_NO_FILE;
+        check("give: OP1F_NO_FILE for a slot with no recording file, an empty one or a type with none; nothing touched",
+              all && picked("rename").empty() && picked("remove").empty() && sizes.count("user/audio/synth/synth_1.raw") && sizes.count("user/audio/drum/drum_7.raw"),
+              format("%d %d %d %d %d ", none[0], none[1], none[2], none[3], none[4]) + joined(events));
+        sizes["user/audio/synth/synth_2.raw"] = 4;
+        check("give: a slot whose type is not said gives the file it has", op1f_sound_give(CARD, 0, "t1/synth_2", OP1F_KEEP_SYNTH, 2) == 1);
+        check("give: the slots file read once a frame a kind for the types", sets_read == 2, format("%u", sets_read));
+        frames(1);
+        sizes["user/audio/synth/synth_6.raw"] = 4;
+        bytes[0x08023214u + 0xeu + 6u] = 1;
+        bool recording = op1f_sound_give(CARD, 0, "t1/synth_6", OP1F_KEEP_SYNTH, 6) == 0;
+        bytes[0x08023214u + 0xeu + 6u] = 0;
+        words[A_DISK] = 1;
+        bool disk = op1f_sound_give(CARD, 0, "t1/synth_6", OP1F_KEEP_SYNTH, 6) == 0;
+        words[A_DISK] = 0;
+        words[A_RUNNING] = list_job_at(0x0a000600u, LIST_DRUM, 1);
+        bool list = op1f_sound_give(CARD, 0, "t1/synth_6", OP1F_KEEP_SYNTH, 6) == 0;
+        words[A_RUNNING] = 0;
+        frames(2);
+        sizes["user/pf/tp/pad.json"] = 10;
+        op1f_sound_load(CARD, 0, "pad", OP1F_KEEP_SYNTH, 6);
+        bool queued = op1f_sound_give(CARD, 0, "t1/synth_6", OP1F_KEEP_SYNTH, 6) == 0;
+        calling = 0;
+        bool frame = op1f_sound_give(CARD, 0, "t1/synth_6", OP1F_KEEP_SYNTH, 6) == OP1F_NOT_NOW;
+        check("give: not now as the save (its recording not yet in its file, the disk mode, a list job, a load of the slot), refused outside the frame",
+              recording && disk && list && queued && frame && sizes.count("user/audio/synth/synth_6.raw"), format("%d %d %d %d %d", recording, disk, list, queued, frame));
+    }
+}
+
+static void set_load_cases() {
+    fresh("set load");
+    calling = 1;
+    sizes["user/pf/tp/t2/synth_slots.json"] = 100;
+    sizes["user/pf/tp/t2/drum_slots.json"] = 100;
+    int a = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 3, 0);
+    int b = op1f_sound_set_load(CARD, 0, "t2/drum_slots", OP1F_KEEP_DRUM, 5, OP1F_SOUND_TAKE_FILE);
+    op1f_sounds_key_turn();
+    check("set load: queued and posted as op1f_sound_load, a bad flag refused", a == 1 && b == 1 && picked("post").size() == 2
+          && op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 3, 1) == OP1F_BAD_VALUE, format("%d %d ", a, b) + joined(events));
+    Job j;
+    set_job(j, LIST_SYNTH_56, 3, "user/pf/tp/t2/synth_slots.json");
+    unsigned* document = set_document();
+    int ok = job_read(0, j, document);
+    check("set load: element [slot] of the set taken at the job's read", ok == 1 && json_kind(document) == KIND_OBJECT && name_of(document) == "sound 3",
+          format("%d ", ok) + name_of(document));
+    unsigned char stock[0x1c] = { 0 };
+    const void* got = op1f_sounds_raw_synth(j.b, (const FwString*)stock);
+    Job d;
+    set_job(d, LIST_DRUM_56, 5, "user/pf/tp/t2/drum_slots.json");
+    unsigned* kit = set_document();
+    job_read(1, d, kit);
+    const void* got_drum = op1f_sounds_raw_drum(d.b, (const FwString*)stock);
+    check("set load: the stock-named recording beside the set, synth_N.raw and drum_N.raw", got != stock && string_text(got) == "user/pf/tp/t2/synth_3.raw"
+          && got_drum != stock && string_text(got_drum) == "user/pf/tp/t2/drum_5.raw" && name_of(kit) == "sound 5",
+          string_text(got) + " " + (got_drum == stock ? std::string("stock's") : string_text(got_drum)));
+    Job plain;
+    set_job(plain, LIST_SYNTH_56, 3, "user/pf/tp/t2/pad.json");
+    unsigned* object = json_document(nullptr);
+    ok = list_set_take(0, "user/pf/tp/t2/pad.json", 1, object);
+    got = op1f_sounds_raw_synth(plain.b, (const FwString*)stock);
+    check("set load: a read that is not a set unbinds the job before: <name>.raw as op1f_sound_load", ok == 1 && sounds.set_job[0] == nullptr
+          && string_text(got) == "user/pf/tp/t2/pad.raw", string_text(got));
+    set_job(j, LIST_SYNTH_56, 3, "user/pf/tp/t2/synth_slots.json");
+    unsigned* short_set = set_document(2);
+    ok = job_read(0, j, short_set);
+    check("set load: a set with no element for the slot: a null document, the read answers failed", ok == 0 && json_kind(short_set) == KIND_NULL,
+          format("%d %u", ok, json_kind(short_set)));
+    set_job(j, LIST_SYNTH_56, 3, "user/pf/tp/t2/synth_slots.json");
+    words[A_RUNNING] = 0;
+    unsigned* nobody = set_document();
+    bool none = job_read(0, j, nobody) == 0;
+    words[A_RUNNING] = (unsigned)(size_t)j.b;
+    unsigned* elsewhere = set_document();
+    bool other = list_set_take(0, "user/pf/tp/t3/synth_slots.json", 1, elsewhere) == 0;
+    words[A_RUNNING] = (unsigned)(size_t)d.b;                          // a drum job running at a synth read
+    unsigned* crossed = set_document();
+    bool cross = job_read(0, j, crossed) == 0;
+    check("set load: no job running, a job of another path or kind: not taken, the read answers failed", none && other && cross && sounds.set_job[0] == nullptr,
+          format("%d %d %d", none, other, cross));
+    unsigned* stock_list = set_document();
+    set_job(j, LIST_SYNTH_56, 3, "user/synth/x/list.json");
+    check("set load: a list read for a job not of a pack's folder left as it is", list_set_take(0, "user/synth/x/list.json", 1, stock_list) == 1
+          && json_kind(stock_list) == KIND_LIST && json_size(stock_list) == 8);
+    for (unsigned* v : json_made) delete[] v;
+    json_made.clear();
+    json_members.clear();
+    json_lists.clear();
+    json_texts.clear();
+}
+
+// Base 58: the unit's synth slots and the set t2/synth_slots, every slot a sampler but slot 1, an fm sound.
+static void sampler_sets() {
+    stock_slots[0].assign(8, "{}");
+    stock_types[0].assign(8, "sampler");
+    stock_types[0][1] = "fm";
+    set_types["user/pf/tp/t2/synth_slots.json"] = stock_types[0];
+}
+
+static void take_cases() {
+    // The take with the slot's old file removed by the job before (the job may delete it) and with it there.
+    for (unsigned old = 0; old < 3; ++old) {
+        fresh(old == 0 ? "take" : old == 1 ? "take over the slot's file" : "take, a rename that does not replace");
+        rename_replaces = old != 2;
+        sizes["user/pf/tp/t2/synth_slots.json"] = 100;
+        sizes["user/pf/tp/t2/synth_4.raw"] = 6;
+        contents["user/pf/tp/t2/synth_4.raw"] = "B-rec4";
+        if (old) { sizes["user/audio/synth/synth_4.raw"] = 6; contents["user/audio/synth/synth_4.raw"] = "A-rec4"; }
+        int a = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 4, OP1F_SOUND_TAKE_FILE);
+        op1f_sounds_key_turn();
+        Job j;
+        set_job(j, LIST_SYNTH_56, 4, "user/pf/tp/t2/synth_slots.json");
+        job_read(0, j, set_document());
+        steps_kept = true;
+        step_keep();
+        events.clear();
+        const void* got = job_copy(0, j, "user/audio/synth/synth_4.raw");
+        std::string why;
+        bool cut = one_file_each_step("B-rec4", "user/pf/tp/t2/synth_4.raw", "user/audio/synth/synth_4.raw", &why);
+        bool moved = a == 1 && got == nullptr && contents["user/audio/synth/synth_4.raw"] == "B-rec4" && !sizes.count("user/pf/tp/t2/synth_4.raw") && picked("copy").empty();
+        if (old == 0)
+            check("take: the pack's file renamed onto the slot's own, no copy, gone from the pack's folder", moved && steps.size() == 2, joined(events));
+        else if (old == 1)
+            check("take: the same over the slot's old file", moved && steps.size() == 2 && picked("remove").empty(), joined(events));
+        else
+            check("take: a rename that does not replace: the slot's old file removed, then the rename", moved && steps.size() == 3
+                  && picked("remove") == std::vector<std::string>{ "remove user/audio/synth/synth_4.raw" }, joined(events));
+        check("take: a cut between each two steps leaves the recording in one file", cut, why + " " + joined(events));
+        if (old) continue;
+        words[A_RUNNING] = 0;
+        frames(1);
+        check("take: said in one line once no list job runs", lines.size() == 1
+              && lines[0].find("sounds: 1 recording(s) taken into their slots' files by rename, 0 of the slots' own moved beside the set first, 0 copied as before (not renamed), 0 in neither file") != std::string::npos, joined(lines));
+        for (unsigned* v : json_made) delete[] v;
+        json_made.clear(); json_members.clear(); json_lists.clear(); json_texts.clear();
+    }
+    // Without the flag, a stopped job, a rename not made: the job's copy, the pack's file stays.
+    for (unsigned way = 0; way < 3; ++way) {
+        fresh(way == 0 ? "take, no flag" : way == 1 ? "take, stopped" : "take, not renamed");
+        sizes["user/pf/tp/t2/drum_slots.json"] = 100;
+        sizes["user/pf/tp/t2/drum_2.raw"] = 6;
+        contents["user/pf/tp/t2/drum_2.raw"] = "B-kit2";
+        op1f_sound_set_load(CARD, 0, "t2/drum_slots", OP1F_KEEP_DRUM, 2, way == 0 ? 0u : (unsigned)OP1F_SOUND_TAKE_FILE);
+        op1f_sounds_key_turn();
+        Job j;
+        set_job(j, LIST_DRUM_56, 2, "user/pf/tp/t2/drum_slots.json");
+        job_read(1, j, set_document());
+        if (way == 1) bytes[A_STOPPED] = 1;
+        if (way == 2) rename_fails = true;
+        events.clear();
+        const void* got = job_copy(1, j, "user/audio/drum/drum_2.raw");
+        bool copied = got != nullptr && string_text(got) == "user/pf/tp/t2/drum_2.raw" && sizes.count("user/pf/tp/t2/drum_2.raw") && picked("copy").size() == 1;
+        if (way == 0) check("take: without the flag the recording copied, the pack's file stays", copied && contents["user/audio/drum/drum_2.raw"] == "B-kit2", joined(events));
+        if (way == 1) check("take: a stopped job copies as before, the pack's file stays", copied && picked("rename").empty(), joined(events));
+        if (way == 2) check("take: a rename not made leaves the job's copy, the pack's file stays", copied && sounds.take_failed == 1, joined(events));
+        for (unsigned* v : json_made) delete[] v;
+        json_made.clear(); json_members.clear(); json_lists.clear(); json_texts.clear();
+    }
+    // A take holds while a load of the slot waits or runs.
+    fresh("take held");
+    sizes["user/pf/tp/t2/synth_slots.json"] = 100;
+    sizes["user/pf/tp/pad.json"] = 10;
+    op1f_sound_load(CARD, 0, "pad", OP1F_KEEP_SYNTH, 1);
+    bool queued = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 1, OP1F_SOUND_TAKE_FILE) == 0;
+    bool other = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 2, OP1F_SOUND_TAKE_FILE) == 1;
+    bool plain = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 1, 0) == 1;
+    op1f_sounds_key_turn();
+    words[A_RUNNING] = list_job_at(0x0a000600u, LIST_SYNTH, 5);
+    frames(1);
+    bool running = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 5, OP1F_SOUND_TAKE_FILE) == 0;
+    words[A_RUNNING] = 0;
+    frames(1);
+    bool seen = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 5, OP1F_SOUND_TAKE_FILE) == 0;
+    frames(1);
+    bool clear = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 5, OP1F_SOUND_TAKE_FILE) == 1;
+    check("take: answers 0 while a load of the slot waits, runs or was seen at the last frame; another slot or no flag queued",
+          queued && other && plain && running && seen && clear, format("%d %d %d %d %d %d", queued, other, plain, running, seen, clear));
+
+    // A take asked again after a cut: the recording already renamed onto the slot's own file, none beside the set. The
+    // list job removes the slot's own recording file when it starts (0x8d4eac64, the first call of 0x8d4ecb04 and of
+    // 0x8d4ec194), before its read: so the call moves it beside the set, and the job takes it back by rename.
+    {
+        fresh("take, the slot's own moved beside the set first");
+        set_active(0);
+        sampler_sets();
+        sizes["user/pf/tp/t2/synth_slots.json"] = 100;
+        sizes["user/audio/synth/synth_4.raw"] = 6;
+        contents["user/audio/synth/synth_4.raw"] = "B-rec4";
+        steps_kept = true;
+        step_keep();
+        int a = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 4, OP1F_SOUND_TAKE_FILE);
+        std::string at_call = joined(picked("rename"));
+        op1f_sounds_key_turn();
+        Job j;
+        set_job(j, LIST_SYNTH_56, 4, "user/pf/tp/t2/synth_slots.json");
+        int removed = file_remove("user/audio/synth/synth_4.raw");                // the job's start
+        unsigned* element = set_document();
+        int ok = job_read(0, j, element);
+        unsigned char stock[0x1c] = { 0 };
+        std::string load = string_text(op1f_sounds_raw_synth(j.b, (const FwString*)stock));
+        bool there = sizes.count(load) && contents[load] == "B-rec4";
+        const void* got = job_copy(0, j, "user/audio/synth/synth_4.raw");
+        std::string why;
+        bool cut = one_file_each_step("B-rec4", "user/audio/synth/synth_4.raw", "user/pf/tp/t2/synth_4.raw", &why);
+        words[A_RUNNING] = 0;
+        frames(1);
+        std::string said = joined(lines);
+        check("take after a cut: the slot's own moved beside the set at the call, the job's removal finds none, loaded from beside, renamed back: its bytes kept",
+              a == 1 && at_call == "rename user/audio/synth/synth_4.raw user/pf/tp/t2/synth_4.raw" && removed == -1 && ok == 1 && name_of(element) == "sound 4"
+              && load == "user/pf/tp/t2/synth_4.raw" && there && got == nullptr && contents["user/audio/synth/synth_4.raw"] == "B-rec4"
+              && !sizes.count("user/pf/tp/t2/synth_4.raw") && picked("copy").empty(), at_call + " | " + load + " | " + joined(events));
+        check("take after a cut: a cut between each two steps leaves the recording in one file", cut, why + " " + joined(events));
+        check("take after a cut: said as moved beside the set first",
+              said.find("sounds: 1 recording(s) taken into their slots' files by rename, 1 of the slots' own moved beside the set first, 0 copied as before (not renamed), 0 in neither file") != std::string::npos, said);
+        for (unsigned* v : json_made) delete[] v;
+        json_made.clear(); json_members.clear(); json_lists.clear(); json_texts.clear();
+    }
+    // Neither file: the take goes on; the job's read of the recording fails, and it makes no copy (the sound with no
+    // recording).
+    {
+        fresh("take, neither file");
+        set_active(0);
+        sizes["user/pf/tp/t2/synth_slots.json"] = 100;
+        int a = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 4, OP1F_SOUND_TAKE_FILE);
+        bool quiet = picked("rename").empty() && picked("remove").empty();
+        op1f_sounds_key_turn();
+        Job j;
+        set_job(j, LIST_SYNTH_56, 4, "user/pf/tp/t2/synth_slots.json");
+        unsigned* element = set_document();
+        int ok = job_read(0, j, element);
+        unsigned char stock[0x1c] = { 0 };
+        std::string load = string_text(op1f_sounds_raw_synth(j.b, (const FwString*)stock));
+        words[A_RUNNING] = 0;
+        frames(1);
+        std::string said = joined(lines);
+        check("take, neither file: queued, nothing renamed or removed at the call, the load from beside the set (no file), said as in neither",
+              a == 1 && quiet && ok == 1 && load == "user/pf/tp/t2/synth_4.raw" && !sizes.count("user/audio/synth/synth_4.raw")
+              && said.find("0 of the slots' own moved beside the set first, 0 copied as before (not renamed), 1 in neither file") != std::string::npos,
+              load + " | " + joined(events) + " | " + said);
+        for (unsigned* v : json_made) delete[] v;
+        json_made.clear(); json_members.clear(); json_lists.clear(); json_texts.clear();
+    }
+    // A slot whose type has no recording: its file is not moved (the job's own removal as before); not from the frame
+    // function: OP1F_NOT_NOW; a move not made: OP1F_FAILED, the slot's file whole, nothing queued.
+    {
+        fresh("take, the slot's own not moved");
+        set_active(0);
+        sampler_sets();
+        sizes["user/pf/tp/t2/synth_slots.json"] = 100;
+        sizes["user/audio/synth/synth_1.raw"] = 6;                                 // slot 1: an fm sound
+        sizes["user/audio/synth/synth_4.raw"] = 6;
+        contents["user/audio/synth/synth_4.raw"] = "B-rec4";
+        int fm = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 1, OP1F_SOUND_TAKE_FILE);
+        bool fm_still = picked("rename").empty() && sizes.count("user/audio/synth/synth_1.raw");
+        calling = 0;
+        int input = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 4, OP1F_SOUND_TAKE_FILE);
+        calling = 1;
+        sounds.moved_this_frame = 0;                                               // the next frame (fm's check was this one's)
+        rename_fails = true;
+        int failed = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 4, OP1F_SOUND_TAKE_FILE);
+        rename_fails = false;
+        check("take after a cut: a type with no recording not moved; not from the frame function OP1F_NOT_NOW; a move not made OP1F_FAILED, said, nothing queued",
+              fm == 1 && fm_still && input == OP1F_NOT_NOW && failed == OP1F_FAILED && sounds.in == 1 && contents["user/audio/synth/synth_4.raw"] == "B-rec4"
+              && !sizes.count("user/pf/tp/t2/synth_4.raw") && lines.size() == 1 && lines[0].find("could NOT move user/audio/synth/synth_4.raw beside the set") != std::string::npos,
+              format("%d %d %d ", fm, input, failed) + joined(events) + " | " + joined(lines));
+    }
+    // No move wanted. The slot has no file of its own: nothing read, queued at once, from the input function too. The
+    // slot's file there: from the frame function only, held before anything is read (OP1F_NOT_NOW from the input
+    // function, 0 for a second such call in the frame); the set's sound for the slot has no recording: the slot's file
+    // left to the job's own removal, as the unit's load does, and queued.
+    {
+        fresh("take, no move wanted");
+        set_active(0);
+        sampler_sets();
+        set_types["user/pf/tp/t2/synth_slots.json"][4] = "fm";
+        sizes["user/pf/tp/t2/synth_slots.json"] = 100;
+        sizes["user/audio/synth/synth_4.raw"] = 6;
+        sizes["user/audio/synth/synth_6.raw"] = 6;
+        contents["user/audio/synth/synth_4.raw"] = "A-rec4";
+        calling = 0;
+        int none = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 5, OP1F_SOUND_TAKE_FILE);
+        int input = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 4, OP1F_SOUND_TAKE_FILE);
+        unsigned reads = sets_read + set_type_reads;
+        calling = 1;
+        int fm = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 4, OP1F_SOUND_TAKE_FILE);
+        unsigned checked = sets_read + set_type_reads;
+        int again = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 6, OP1F_SOUND_TAKE_FILE);
+        check("take, no move wanted: queued from the input function with no slot file; the slot's file there: OP1F_NOT_NOW from the input function and 0 for a second in the frame, nothing read for them; not moved when the set's sound has no recording",
+              none == 1 && input == OP1F_NOT_NOW && reads == 0 && fm == 1 && again == 0 && sets_read + set_type_reads == checked && sounds.in == 2
+              && picked("rename").empty() && contents["user/audio/synth/synth_4.raw"] == "A-rec4" && sizes.count("user/audio/synth/synth_6.raw")
+              && sounds.take_kept == 0, format("%d %d %u %d %d ", none, input, reads, fm, again) + joined(events));
+    }
+    // One move a frame: a second take that wants one answers 0 until the next frame.
+    {
+        fresh("take, one move a frame");
+        set_active(0);
+        sampler_sets();
+        sizes["user/pf/tp/t2/synth_slots.json"] = 100;
+        sizes["user/audio/synth/synth_4.raw"] = 6;
+        sizes["user/audio/synth/synth_6.raw"] = 6;
+        int first = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 4, OP1F_SOUND_TAKE_FILE);
+        int second = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 6, OP1F_SOUND_TAKE_FILE);
+        bool one = picked("rename").size() == 1 && sizes.count("user/audio/synth/synth_6.raw");
+        frames(1);
+        int next = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 6, OP1F_SOUND_TAKE_FILE);
+        check("take, one move a frame: the second answers 0 with its file in place, moved at the next frame", first == 1 && second == 0 && one && next == 1
+              && sizes.count("user/pf/tp/t2/synth_6.raw") && !sizes.count("user/audio/synth/synth_6.raw") && sounds.take_kept == 2, format("%d %d %d ", first, second, next) + joined(events));
+    }
+    // Disk mode open: 0 before any file call.
+    {
+        fresh("take, disk mode open");
+        sampler_sets();
+        sizes["user/pf/tp/t2/synth_slots.json"] = 100;
+        sizes["user/audio/synth/synth_4.raw"] = 6;
+        words[A_DISK] = 1;
+        int a = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 4, OP1F_SOUND_TAKE_FILE);
+        words[A_DISK] = 0;
+        check("take, disk mode open: 0, no size asked, nothing read, renamed or queued", a == 0 && size_asks == 0 && sets_read == 0 && set_type_reads == 0
+              && events.empty() && sounds.in == 0, format("%d %u ", a, size_asks) + joined(events));
+    }
+    // Beside the set at the call and at the job's read, gone by the copy place: still no copy over the slot's file.
+    fresh("take, gone at the copy place");
+    sizes["user/pf/tp/t2/synth_slots.json"] = 100;
+    sizes["user/pf/tp/t2/synth_4.raw"] = 6;
+    sizes["user/audio/synth/synth_4.raw"] = 5;
+    contents["user/audio/synth/synth_4.raw"] = "A-old";
+    int beside_there = op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 4, OP1F_SOUND_TAKE_FILE);
+    bool not_moved = picked("rename").empty();
+    op1f_sounds_key_turn();
+    {
+        Job j;
+        set_job(j, LIST_SYNTH_56, 4, "user/pf/tp/t2/synth_slots.json");
+        job_read(0, j, set_document());
+        sizes.erase("user/pf/tp/t2/synth_4.raw");
+        events.clear();
+        const void* got = job_copy(0, j, "user/audio/synth/synth_4.raw");
+        check("take: the set's recording gone by the copy place: nothing copied or renamed, counted in neither", beside_there == 1 && not_moved && got == nullptr
+              && events.empty() && contents["user/audio/synth/synth_4.raw"] == "A-old" && sounds.take_kept == 0 && sounds.take_missing == 1, joined(events));
+        for (unsigned* v : json_made) delete[] v;
+        json_made.clear(); json_members.clear(); json_lists.clear(); json_texts.clear();
+    }
+
+    // The queue's own look at a take, inside its mask (two threads asking a take of one slot at once).
+    fresh("take queued once");
+    sizes["user/pf/tp/t2/synth_slots.json"] = 100;
+    int first = queue_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 3, OP1F_SOUND_TAKE_FILE);
+    int second = queue_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 3, OP1F_SOUND_TAKE_FILE);
+    int third = queue_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 3, 0);
+    check("take: the queue's own look, in its mask, queues one take a slot", first == 1 && second == 0 && third == 1 && sounds.in == 2,
+          format("%d %d %d", first, second, third));
+
+    // op1f_sound_busy through a take: 1 until the rename and the job's end, 0 two frames after; the same after a copy.
+    for (unsigned fallback = 0; fallback < 2; ++fallback) {
+        fresh(fallback ? "busy, a copy" : "busy");
+        set_active(0);
+        rename_fails = fallback != 0;
+        sizes["user/pf/tp/t2/synth_slots.json"] = 100;
+        sizes["user/pf/tp/t2/synth_4.raw"] = 6;
+        contents["user/pf/tp/t2/synth_4.raw"] = "B-rec4";
+        bool none = op1f_sound_busy(OP1F_KEEP_SYNTH, 4) == 0;
+        op1f_sound_set_load(CARD, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, 4, OP1F_SOUND_TAKE_FILE);
+        std::string seen = format("%d", op1f_sound_busy(OP1F_KEEP_SYNTH, 4));              // queued
+        op1f_sounds_key_turn();
+        seen += format("%d", op1f_sound_busy(OP1F_KEEP_SYNTH, 4));                         // posted
+        Job j;
+        set_job(j, LIST_SYNTH_56, 4, "user/pf/tp/t2/synth_slots.json");
+        job_read(0, j, set_document());
+        frames(2);
+        seen += format("%d", op1f_sound_busy(OP1F_KEEP_SYNTH, 4));                         // its job runs
+        listed(SYNTH, 4, "user/pf/tp/t2/synth_slots.json");
+        bytes[A_FLAG_SYNTH] = 0;
+        op1f_sounds_key_turn();
+        frames(2);
+        seen += format("%d", op1f_sound_busy(OP1F_KEEP_SYNTH, 4));                         // applied, told loaded; no rename yet
+        bool before = sizes.count("user/pf/tp/t2/synth_4.raw") && !sizes.count("user/audio/synth/synth_4.raw");
+        job_copy(0, j, "user/audio/synth/synth_4.raw");
+        seen += format("%d", op1f_sound_busy(OP1F_KEEP_SYNTH, 4));                         // renamed or copied, the job still running
+        words[A_RUNNING] = 0;
+        frames(1);
+        seen += format("%d", op1f_sound_busy(OP1F_KEEP_SYNTH, 4));                         // the job gone one frame
+        frames(2);
+        seen += format("%d", op1f_sound_busy(OP1F_KEEP_SYNTH, 4));                         // two frames more with nothing moving: ended
+        bool landed = contents["user/audio/synth/synth_4.raw"] == "B-rec4" && sizes.count("user/pf/tp/t2/synth_4.raw") == (fallback ? 1u : 0u);
+        if (!fallback)
+            check("busy: 1 from a take's call through its post, its job and its apply (told loaded) until the rename, 0 once the job is gone and two frames saw nothing move",
+                  none && before && landed && seen == "1111110", seen + " " + joined(events));
+        else
+            check("busy: the same when the take falls back to the job's copy", none && before && landed && seen == "1111110", seen + " " + joined(events));
+        for (unsigned* v : json_made) delete[] v;
+        json_made.clear(); json_members.clear(); json_lists.clear(); json_texts.clear();
+    }
+    check("busy: a bad kind or slot refused below 0", op1f_sound_busy(0, 0) < 0 && op1f_sound_busy(OP1F_KEEP_TAPE, 0) < 0 && op1f_sound_busy(OP1F_KEEP_DRUM, 8) < 0
+          && op1f_sound_busy(OP1F_KEEP_DRUM, -1) < 0);
+}
+
 int main() {
     queue_cases();
     apply_cases();
@@ -1083,6 +1771,11 @@ int main() {
     folder_cases();
     stopped_cases();
     guard_cases();
+    names_cases();
+    set_save_cases();
+    give_cases();
+    set_load_cases();
+    take_cases();
     line_cases();
     unsigned failed = 0;
     for (const std::string& name : named_order) {

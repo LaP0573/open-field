@@ -1343,8 +1343,11 @@ extern "C" int op1f_keeps_read_drum(const char* path, void* json) {
 #include "build_b55_folder.h"
 
 extern "C" int op1f_keeps_read_list_synth(const char* path, void* json) OP1F_NAMED("op1f_keeps_read_list_synth");
+// Base 58: a set of a pack's folder read by a job the base posted: its element [the job's slot] is the document the job
+// goes on with (list_set_take), before the members are taken.
 extern "C" int op1f_keeps_read_list_synth(const char* path, void* json) {
     int ok = STOCK_JSON_READ_FILE(path, json);
+    ok = list_set_take(0, path, ok, json);
     waiting_take(FROM_LIST_SYNTH, ok ? json : 0);
     list_folder_take(0, path, ok, json);
     return ok;
@@ -1353,6 +1356,7 @@ extern "C" int op1f_keeps_read_list_synth(const char* path, void* json) {
 extern "C" int op1f_keeps_read_list_drum(const char* path, void* json) OP1F_NAMED("op1f_keeps_read_list_drum");
 extern "C" int op1f_keeps_read_list_drum(const char* path, void* json) {
     int ok = STOCK_JSON_READ_FILE(path, json);
+    ok = list_set_take(1, path, ok, json);
     waiting_take(FROM_LIST_DRUM, ok ? json : 0);
     list_folder_take(1, path, ok, json);
     return ok;
@@ -1614,6 +1618,73 @@ extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json, char* t
     }
     if (!ready) return 0;
     return (int)put_values(host * (u32)SLOTS + slot, &display_copy, json, 0, 0);
+}
+
+// Base 58: a kind's set for a pack's folder (module/build_b55_sounds.cpp, op1f_sound_set_save and op1f_sound_give, the
+// display thread): the slots file read once with the plain reader, as op1f_keeps_sound_document reads it. `json` (when
+// not 0) made a list of its elements in their order, each of the first eight that is an object a copy with the slot's
+// values put in as members (the display thread's copy), every other element as it is; `types` (when not 0) eight texts
+// of `room` bytes, each element's member `type` when it is a text, else empty. Answers the members put in all, or -1
+// when the file was not read or is not a list; `json` is the caller's to destroy either way.
+extern "C" int op1f_keeps_sound_set(u32 host, void* json, char* types, u32 room) OP1F_NAMED("op1f_keeps_sound_set");
+extern "C" int op1f_keeps_sound_set(u32 host, void* json, char* types, u32 room) {
+    if (json) STOCK_JSON_MAKE(json, KIND_LIST);
+    if (types && room)
+        for (u32 s = 0; s < (u32)SLOTS; ++s) types[s * room] = 0;
+    if (host >= (u32)HOSTS) return -1;
+    Json file;
+    STOCK_JSON_MAKE(&file, KIND_NULL);
+    int read = STOCK_JSON_READ_FILE(host ? "user/drum_slots.json" : "user/synth_slots.json", &file);
+    if (!read || kind_of(&file) != (u32)KIND_LIST) {
+        STOCK_JSON_DESTROY(&file);
+        return -1;
+    }
+    u32 n = STOCK_JSON_SIZE(&file), put = 0;
+    for (u32 i = 0; i < n; ++i) {
+        const void* element = STOCK_JSON_ELEMENT(&file, i);
+        int object = element != 0 && kind_of(element) == (u32)KIND_OBJECT;
+        if (types && room && i < (u32)SLOTS && object && STOCK_JSON_HAS(element, "type")) {
+            const void* v = STOCK_JSON_MEMBER(element, "type");
+            if (v != 0 && kind_of(v) == (u32)KIND_STRING) copy_text(types + i * room, STOCK_JSON_CSTRING(v), room);
+        }
+        if (!json) continue;
+        if (object && i < (u32)SLOTS && ready) {
+            Json one;
+            STOCK_JSON_MAKE(&one, KIND_NULL);
+            STOCK_JSON_ASSIGN(&one, element);
+            put += put_values(host * (u32)SLOTS + i, &display_copy, &one, 0, 0);
+            STOCK_JSON_APPEND(json, &one);
+            STOCK_JSON_DESTROY(&one);
+        } else {
+            STOCK_JSON_APPEND(json, element);
+        }
+    }
+    STOCK_JSON_DESTROY(&file);
+    return (int)put;
+}
+
+// Base 58: element [slot] of a set in a pack's folder (module/build_b55_sounds.cpp, op1f_sound_set_load before it moves a
+// slot's own recording beside the set; the display thread or the key thread): `path` read whole with the plain reader,
+// the element's member `type` into `type` (`room` bytes) when it is a text, else an empty text. Answers 1 when the
+// element is an object, else -1 (the file not read, not a list, or no object at [slot]).
+extern "C" int op1f_keeps_set_type(const char* path, u32 slot, char* type, u32 room) OP1F_NAMED("op1f_keeps_set_type");
+extern "C" int op1f_keeps_set_type(const char* path, u32 slot, char* type, u32 room) {
+    if (type && room) type[0] = 0;
+    Json file;
+    STOCK_JSON_MAKE(&file, KIND_NULL);
+    int found = -1;
+    if (STOCK_JSON_READ_FILE(path, &file) && kind_of(&file) == (u32)KIND_LIST && STOCK_JSON_SIZE(&file) > slot) {
+        const void* element = STOCK_JSON_ELEMENT(&file, slot);
+        if (element != 0 && kind_of(element) == (u32)KIND_OBJECT) {
+            found = 1;
+            if (type && room && STOCK_JSON_HAS(element, "type")) {
+                const void* v = STOCK_JSON_MEMBER(element, "type");
+                if (v != 0 && kind_of(v) == (u32)KIND_STRING) copy_text(type, STOCK_JSON_CSTRING(v), room);
+            }
+        }
+    }
+    STOCK_JSON_DESTROY(&file);
+    return found;
 }
 
 // From the stubs at the preset's save (the main task): the synth's (host 0) or the drum's (1), `slot` where the save

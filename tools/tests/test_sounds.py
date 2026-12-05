@@ -3,7 +3,9 @@ held, 0 when full or while the disk mode is open, below 0 for a bad name, slot, 
 posts on the key thread, the order of the applies (the instrument not active first, the active one's playing slot
 last; a slot the firmware's consumer applied that pass skipped), the voices put to rest as the list's pick does, the
 recording's path of a job the base posted and stock's left for every other (for its load and for its copy into the slot's
-own file), one log line a batch of loads, and the guard of the knob words' read.
+own file), one log line a batch of loads, and the guard of the knob words' read. Base 58: names with one sub folder, a
+kind's set saved from the slots file read once, a slot's recording given by rename, element [slot] of a set loaded with
+its stock-named recording, and the take (a rename in place of the job's copy), with a cut between every two disk steps.
 tools/tests/host/sound_files_test.cpp is built once for a 32-bit target and run once, every case inside, each a named
 check this test holds. Built with emscripten and node where both are at hand, else with Visual Studio's compiler for
 x86 (found by vswhere, or OP1F_VCVARSALL); skipped where neither is."""
@@ -154,6 +156,56 @@ CHECKS = [
     "line: the next batch its own line",
     "line: the widest under 260 with the logger's prefix",
     "line: no more than forty-eight lines said a start",
+    # base 58: names with a sub folder, sets, moved recordings
+    "name: a sub folder taken, sixteen characters and a name of thirty-four, posted with its path",
+    "name: two slashes, a slash at either end, . and .., a character not of a-z 0-9 _ - refused by every call",
+    "name: a sub folder of seventeen or a name of thirty-five refused",
+    "name: a save makes the sub folder, then writes into it",
+    "set save: written, answers 1, the stock slots file read once",
+    "set save: the file is the stock file's eight documents, each with the base's members",
+    "set save: through the temporary file renamed over the pack's, the sub folder made",
+    "set save: touches no recording",
+    "set save: the drum's set from the drum's slots file",
+    "set save: not now while the disk mode is open, a list job runs, a write of the kind's element runs, a load of the kind waits",
+    "set save: refused: not from the pack's frame function, a bad kind, a folder not the card's",
+    "set save: the slots file gave no set: not now, nothing written",
+    "give: a rename that does not replace: the pack's older file removed, then the rename; a cut between leaves the recording in one file",
+    "give: the slot's recording moved byte for byte, the slot's file gone, the pack's older one replaced, answers 1",
+    "give: a cut between each two steps leaves the recording in one file",
+    "give: the drum's too",
+    "give: OP1F_NO_FILE for a slot with no recording file, an empty one or a type with none; nothing touched",
+    "give: a slot whose type is not said gives the file it has",
+    "give: the slots file read once a frame a kind for the types",
+    "give: not now as the save (its recording not yet in its file, the disk mode, a list job, a load of the slot), refused outside the frame",
+    "set load: queued and posted as op1f_sound_load, a bad flag refused",
+    "set load: element [slot] of the set taken at the job's read",
+    "set load: the stock-named recording beside the set, synth_N.raw and drum_N.raw",
+    "set load: a read that is not a set unbinds the job before: <name>.raw as op1f_sound_load",
+    "set load: a set with no element for the slot: a null document, the read answers failed",
+    "set load: no job running, a job of another path or kind: not taken, the read answers failed",
+    "set load: a list read for a job not of a pack's folder left as it is",
+    "take: the pack's file renamed onto the slot's own, no copy, gone from the pack's folder",
+    "take: a cut between each two steps leaves the recording in one file",
+    "take: said in one line once no list job runs",
+    "take: the same over the slot's old file",
+    "take: a rename that does not replace: the slot's old file removed, then the rename",
+    "take: without the flag the recording copied, the pack's file stays",
+    "take: a stopped job copies as before, the pack's file stays",
+    "take: a rename not made leaves the job's copy, the pack's file stays",
+    "take: answers 0 while a load of the slot waits, runs or was seen at the last frame; another slot or no flag queued",
+    "take after a cut: the slot's own moved beside the set at the call, the job's removal finds none, loaded from beside, renamed back: its bytes kept",
+    "take after a cut: a cut between each two steps leaves the recording in one file",
+    "take after a cut: said as moved beside the set first",
+    "take, neither file: queued, nothing renamed or removed at the call, the load from beside the set (no file), said as in neither",
+    "take after a cut: a type with no recording not moved; not from the frame function OP1F_NOT_NOW; a move not made OP1F_FAILED, said, nothing queued",
+    "take, no move wanted: queued from the input function with no slot file; the slot's file there: OP1F_NOT_NOW from the input function and 0 for a second in the frame, nothing read for them; not moved when the set's sound has no recording",
+    "take, one move a frame: the second answers 0 with its file in place, moved at the next frame",
+    "take, disk mode open: 0, no size asked, nothing read, renamed or queued",
+    "take: the set's recording gone by the copy place: nothing copied or renamed, counted in neither",
+    "take: the queue's own look, in its mask, queues one take a slot",
+    "busy: 1 from a take's call through its post, its job and its apply (told loaded) until the rename, 0 once the job is gone and two frames saw nothing move",
+    "busy: the same when the take falls back to the job's copy",
+    "busy: a bad kind or slot refused below 0",
 ]
 
 
@@ -234,6 +286,12 @@ class SoundFilesTheCopyIntoTheSlotsFile(unittest.TestCase):
             self.assertIn("CALL %s;" % asks, code, stub)
             self.assertEqual(code[-3:], ["P1.H = 0x8d4e;", "P1.L = 0xa984;", "JUMP (P1);"], stub)
             self.assertEqual(code[code.index("CALL %s;" % asks) - 1], "R0 = P5;", stub)
+            # base 58: the destination handed as the third argument; an answer 0 (a take) returns with no copy
+            self.assertEqual(code[code.index("CALL %s;" % asks) - 2], "R2 = R0;", stub)
+            after = code[code.index("CALL %s;" % asks):]
+            self.assertIn("CC = R1 == 0;", after, stub)
+            self.assertEqual(after[after.index("CC = R1 == 0;") + 2], "RTS;", stub)
+            self.assertTrue(after[after.index("CC = R1 == 0;") + 1].startswith("IF !CC JUMP"), stub)
 
 
 class SoundFilesTheKeyLoopsOrder(unittest.TestCase):
@@ -271,6 +329,9 @@ class SoundFilesTheFolderInTheKeepsUnit(unittest.TestCase):
         for name, host in (("op1f_keeps_read_list_synth", 0), ("op1f_keeps_read_list_drum", 1)):
             code = self.body(source, name)
             self.assertLess(code.index("STOCK_JSON_READ_FILE(path, json)"), code.index("list_folder_take(%d, path, ok, json)" % host), name)
+            # base 58: a set's element taken right after the read, before the members and the folder are taken
+            self.assertLess(code.index("STOCK_JSON_READ_FILE(path, json)"), code.index("ok = list_set_take(%d, path, ok, json)" % host), name)
+            self.assertLess(code.index("ok = list_set_take(%d, path, ok, json)" % host), code.index("waiting_take("), name)
         code = self.body(source, "list_put")
         self.assertLess(code.index("list_folder_put(host, json)"), code.index("(host ? STOCK_DRUM_PUT : STOCK_SYNTH_PUT)(record, slot, json, flag)"))
         for name, host in (("op1f_keeps_put_synth", 0), ("op1f_keeps_put_drum", 1)):
