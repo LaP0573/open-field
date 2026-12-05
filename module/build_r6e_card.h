@@ -2316,4 +2316,82 @@ extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char
 // The mark of a base that offers op1f_sound_load and op1f_sound_save (a constant 1).
 extern "C" const unsigned op1f_sounds_1 OP1F_NAMED("op1f_sounds_1");
 
+// Base 55: the tape view (module/build_r48_tape_view.cpp). Up to here every word is the earlier parts' (the sound
+// files last); this part only adds behind it. No new level or kind of ask.
+//
+// One record the base holds: where each tape track is drawn on the tape screen now, and how tape time maps to columns.
+// A pack that draws the tracks elsewhere or at another time scale says so (op1f_tape_view_say); a pack that draws on
+// the tracks reads it (op1f_tape_view) and places its marks by it. Neither knows the other. With no pack saying
+// anything the record holds the stock tape screen's own layout. The record is about the tape screen only: a reader
+// still checks, as before, that the tape screen is showing and that no pack's page is over it.
+//
+// The rules.
+//   1. What is said holds for the frame it is said in and for the next one (Op1fFrame.frame N and N + 1). After that
+//      the base answers with the stock layout for that part again: a pack that stops drawing so just stops saying.
+//   2. The two parts are apart: one pack may say the rows and another the time scale. The latest saying of a part wins
+//      (frame functions run in file-name order, so of two packs in one frame the later file).
+//   3. A reader whose frame function runs before the sayer's sees what was said in the frame before (rule 1); a change
+//      of layout reaches it one frame late.
+//   4. Columns and tape frames: use op1f_tape_view_column and op1f_tape_view_at (below), which hold every sum inside
+//      32 bits and need no division of the pack's. A pack that wants its own sums: with W = frames256 >> 8 and
+//      F = frames256 & 255, the frame at column c is place + n x W + ((n x F) >> 8) for n = c - head; marks are drawn
+//      only inside left to right - 1. The reader reads the tape's place itself.
+//   5. The stock answer (nobody said the part): tracks 1 to 4 on the stock tape screen's four bands (top rows 166, 173,
+//      180, 187, 5 rows each), tracks 5 to 8 rows 0; head 240, left 0, right 480, frames256 282240 (1,102.5 frames a
+//      column, 40 columns a second at any tempo).
+//   6. The record says where the tracks' bands are, nothing about who paints last.
+//   7. The log: one line for a card's first say of a part (the base keeps up to 16 cards a part across fall backs; a
+//      further card's say is taken without a line);
+//      one line for a fall back to stock only when the part had been said in at least 60 frames in a row, and after
+//      such a line the part's next say has its line again. A sayer that flickers logs its first say and nothing after.
+//   8. A say that would have a reader paint outside the picture is refused, and nothing changes: rows, a track with
+//      rows under 0, or rows above 0 with top under 0 or top + rows above 224; time, left under 0, right above 480,
+//      right not above left, frames256 under 256 or 8388608 (2^23) and above, head under -4096 or above 4096.
+//
+// A pack that uses it takes these names as optional (weak) ones on its own declarations, so it still runs on an older
+// base: there it uses its own numbers for the stock tape screen. The mark's address is not 0 on base 55 on.
+extern "C" const char op1f_tape_view_1 OP1F_NAMED("op1f_tape_view_1");
+
+struct Op1fTapeTrack { short top, rows; };     // the first screen row of the track's band and how many rows it takes;
+                                               // rows 0: the track is not shown now
+struct Op1fTapeView {
+    unsigned bytes;            // 60: this record's size (a later base may add to its end: read past 60 only when bytes says so)
+    unsigned rows_said;        // 0: track[] is the stock tape screen's own; else Op1fFrame.frame of the frame it was said in
+    unsigned time_said;        // the same for the time part (head, left, right, frames256)
+    int head;                  // time: the column the tape's place is drawn at
+    int left, right;           // time: the tracks' area, its first column and the one after its last
+    unsigned frames256;        // time: tape frames (44,100 a second) a column, x 256; never 0
+    Op1fTapeTrack track[8];    // rows: tape tracks 1 to 8
+};                             // 28 + 32 = 60 bytes
+static_assert(sizeof(Op1fTapeTrack) == 4 && OP1F_PLACE_IN(Op1fTapeTrack, rows) == 2, "a tape track's band is 4 bytes at base 55");
+static_assert(sizeof(Op1fTapeView) == 60 && OP1F_PLACE_IN(Op1fTapeView, rows_said) == 4 && OP1F_PLACE_IN(Op1fTapeView, time_said) == 8 &&
+              OP1F_PLACE_IN(Op1fTapeView, head) == 12 && OP1F_PLACE_IN(Op1fTapeView, left) == 16 && OP1F_PLACE_IN(Op1fTapeView, right) == 20 &&
+              OP1F_PLACE_IN(Op1fTapeView, frames256) == 24 && OP1F_PLACE_IN(Op1fTapeView, track) == 28,
+              "the tape view is 60 bytes at base 55");
+
+enum { OP1F_TAPE_VIEW_ROWS = 1, OP1F_TAPE_VIEW_TIME = 2 };
+
+// What holds in this frame. Never 0. Display thread only (a frame function, a page's paint). The record is the
+// base's: read it, do not keep the pointer's contents across frames.
+extern "C" const Op1fTapeView* op1f_tape_view(void) OP1F_NAMED("op1f_tape_view");
+
+// A pack that draws the tracks elsewhere, or at another time scale, says so from its frame function, in every frame
+// in which it draws them so. `parts` names what it says: OP1F_TAPE_VIEW_ROWS (track[] is read), OP1F_TAPE_VIEW_TIME
+// (head, left, right and frames256 are read), or both; the other part is left as it is. view->bytes is 60 or more (a
+// later base takes a record of base 55's 60 bytes still). 0 when taken; not 0 when refused (card 0, view 0 or
+// view->bytes under 60, parts 0 or unknown bits, or a part rule 8 refuses), and then nothing changes.
+extern "C" int op1f_tape_view_say(const Op1fCard* card, unsigned parts, const Op1fTapeView* view) OP1F_NAMED("op1f_tape_view_say");
+
+// The column a tape frame is drawn at, the tape's place being `place` frames: head + (frame - place) x 256 /
+// frames256, rounded to the nearest (a half away from the head). 1 and *column set when it lies in left to
+// right - 1; 0 when it is outside (then *column is left alone). column 0: refused, answers 0. By the record that holds
+// in this frame; display thread only.
+extern "C" int op1f_tape_view_column(unsigned frame, unsigned place, int* column) OP1F_NAMED("op1f_tape_view_column");
+
+// The tape frame drawn at a column, the tape's place being `place` frames: place + floor((column - head) x
+// frames256 / 256), the column held within 8192 of the head; 0 for a column before the tape's start. By the record
+// that holds in this frame; display thread only. It rounds down and op1f_tape_view_column to the nearest: where a
+// column covers fewer than two tape frames (frames256 under 512) the column of the frame at column c may be c - 1.
+extern "C" unsigned op1f_tape_view_at(int column, unsigned place) OP1F_NAMED("op1f_tape_view_at");
+
 #endif
