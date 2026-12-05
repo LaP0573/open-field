@@ -1,50 +1,50 @@
 """The base's tape view (module/build_r48_tape_view.cpp, base 55) on the PC: tools/tests/host/tape_view_test.cpp built
-once for a 32-bit target and run, every case in that one program. With em++ and node, as the tree's other host tests;
-else with a clang++ that builds for a 32-bit target (on Windows, Visual Studio's). Skipped where none is at hand. Also
+once for a 32-bit target and run, every case in that one program. Built with emscripten and node where both are at
+hand, else with Visual Studio's compiler for x86 (found by vswhere, or OP1F_VCVARSALL); skipped where neither is. Also
 the tree's side: the names exported, the source listed, the header's declarations."""
-import glob
 import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOST = os.path.join(ROOT, "tools", "tests", "host")
-TEST = os.path.join(HOST, "tape_view_test.cpp")
+MODULE = os.path.join(ROOT, "module")
+HARNESS = os.path.join(HOST, "tape_view_test.cpp")
+VSWHERE = os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), "Microsoft Visual Studio", "Installer", "vswhere.exe")
 
 
-def clang():
-    """A clang++ and its flags for a 32-bit program this PC runs, or None."""
-    found = shutil.which("clang++")
-    if not found and sys.platform == "win32":
-        for root in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
-            if root:
-                hits = sorted(glob.glob(os.path.join(root, "Microsoft Visual Studio", "*", "*", "VC", "Tools", "Llvm", "bin", "clang++.exe")))
-                if hits:
-                    found = hits[-1]
-                    break
-    if not found:
+def vcvarsall():
+    given = os.environ.get("OP1F_VCVARSALL", "")
+    if given and os.path.exists(given):
+        return given
+    if os.name != "nt" or not os.path.exists(VSWHERE):
         return None
-    return [found, "--target=i686-pc-windows-msvc"] if sys.platform == "win32" else [found, "-m32"]
+    found = subprocess.run([VSWHERE, "-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                            "-property", "installationPath"], capture_output=True, text=True)
+    path = os.path.join(found.stdout.strip(), "VC", "Auxiliary", "Build", "vcvarsall.bat") if found.stdout.strip() else ""
+    return path if path and os.path.exists(path) else None
 
 
 def build_and_run(out):
-    flags = ["-std=c++11", "-DOP1F_HOST", "-I", os.path.join(ROOT, "module"), TEST]
+    """The harness built and run once: its output, or None when no compiler is at hand."""
     if shutil.which("em++") and shutil.which("node"):
         js = os.path.join(out, "tape_view_test.js")
-        subprocess.run(["em++"] + flags + ["-o", js], check=True, capture_output=True)
+        subprocess.run(["em++", "-std=c++17", "-DOP1F_HOST", "-I", MODULE, HARNESS, "-o", js], check=True, capture_output=True)
         return subprocess.run(["node", js], capture_output=True, text=True)
-    compiler = clang()
-    if not compiler:
+    found = vcvarsall()
+    if found is None:
         return None
-    exe = os.path.join(out, "tape_view_test.exe")
-    built = subprocess.run(compiler + flags + ["-o", exe], capture_output=True, text=True)
+    script = os.path.join(out, "build.bat")
+    with open(script, "w", encoding="ascii", newline="\r\n") as f:
+        f.write('@echo off\ncall "%s" x64_x86 >nul 2>&1\ncl /nologo /std:c++17 /EHsc /W3 /Od /DOP1F_HOST /I "%s" /Fe:tape_view_test.exe "%s" || exit /b 1\n'
+                % (found, MODULE, HARNESS))
+    built = subprocess.run(["cmd", "/d", "/c", script], cwd=out, capture_output=True, text=True, errors="replace")
     if built.returncode:
-        raise AssertionError(built.stderr)
-    return subprocess.run([exe], capture_output=True, text=True)
+        raise AssertionError("the harness does not build: " + built.stdout[-4000:])
+    return subprocess.run([os.path.join(out, "tape_view_test.exe")], capture_output=True, text=True, errors="replace")
 
 
 class TapeView(unittest.TestCase):
@@ -52,7 +52,7 @@ class TapeView(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out:
             done = build_and_run(out)
         if done is None:
-            self.skipTest("needs em++ and node, or a clang++ for a 32-bit target")
+            self.skipTest("needs em++ and node, or Visual Studio's compiler")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("tape view host test: ok", done.stdout)
 

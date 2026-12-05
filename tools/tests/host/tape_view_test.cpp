@@ -3,8 +3,8 @@
 // each refusal at its edge changing nothing, the record's size and places, the log's lines (a flickering sayer, two
 // cards taking turns, more than 16 cards) and the two helpers against exact sums. Built for a 32-bit target (the card
 // header holds four-byte addresses), once for every case:
-//   em++ -std=c++11 -DOP1F_HOST -I module tools/tests/host/tape_view_test.cpp -o <out>.js && node <out>.js
-// or a clang++ for a 32-bit target. tools/tests/test_tape_view.py runs it. VERBOSE=1 prints the base's lines.
+//   em++ -std=c++17 -DOP1F_HOST -I module tools/tests/host/tape_view_test.cpp -o <out>.js && node <out>.js
+// or Visual Studio's compiler for x86. tools/tests/test_tape_view.py runs it. VERBOSE=1 prints the base's lines.
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
