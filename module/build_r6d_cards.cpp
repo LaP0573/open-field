@@ -845,6 +845,8 @@ extern "C" void op1f_drum_frame() OP1F_NAMED("op1f_drum_frame") __attribute__((w
 extern "C" unsigned op1f_drum_ride(unsigned slot, unsigned* card, unsigned* ask, unsigned* count) OP1F_NAMED("op1f_drum_ride") __attribute__((weak));
 extern "C" int op1f_drum_holds(unsigned card_slot, unsigned ask) OP1F_NAMED("op1f_drum_holds") __attribute__((weak));
 #endif
+// R48 (base 55): the tape view's frame work (module/build_r48_tape_view.cpp), weak: away, nothing of it.
+extern "C" void op1f_tape_view_tick() OP1F_NAMED("op1f_tape_view_tick") __attribute__((weak));
 static struct {
     u32 screen;                                         // the drum sampler's screen, asked once; 0 before
 } drumpage;
@@ -3791,6 +3793,7 @@ extern "C" void op1f_cards_frame() {
     if (&op1f_sample_frame != 0) op1f_sample_frame();       // R17 (base 39): the sample unit's, behind the engines unit's
     if (&op1f_sounds_frame != 0) op1f_sounds_frame();       // base 55: the sound files unit's
     if (&op1f_drum_frame != 0) op1f_drum_frame();           // R21 (base 43): the drum unit's, behind the sample unit's
+    if (&op1f_tape_view_tick != 0) op1f_tape_view_tick(); // R48 (base 55): the tape view's parts said two frames ago back to stock, before any frame function
     said_passed();                                         // R4: the pictures a card of level 6 carries and a screen was not served
     Op1fStanding standing;
     int stands = op1f_seq_standing(&standing);              // R3: does a pack's page stand in for the sequencer's screen now
