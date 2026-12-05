@@ -33,6 +33,8 @@
 
 import { sha256 } from "./install.mjs";
 import { firmwareOf, checkName, checkPath, PLACE_MOST } from "./door.mjs";
+import { readManual, MANUAL_LARGEST, MANUAL_CARDS_MOST, MANUAL_BLOCKS_MOST, MANUAL_PICTURES_MOST, MANUAL_PICTURE_LARGEST, MANUAL_PICTURE_SIDE_MOST,
+  MANUAL_TABLE_COLUMNS_MOST, MANUAL_TABLE_ROWS_MOST } from "./manual.mjs";
 
 export const LISTING_FILE = "packs.json";                     // beside the page, put there by the host's pages
 export const RAW = "https://raw.githubusercontent.com/";       // the only site the page downloads from
@@ -174,6 +176,17 @@ export function readListing(data, firmware) {
   for (const entry of offered.values()) categories.find((c) => c.key === entry.categories[0]).entries.push(entry);
   const labels = new Map(categories.map((c) => [c.key, c.label]));
   return { base, offered, categories: categories.filter((c) => c.entries.length), labels, otherFirmware, problems };
+}
+
+// The note under the packs. `arrived`: the page's files have come (the listing among them, or not); until then the
+// listing is still being read, and a slow connection must not read as a page without one. `listing`: readListing's
+// answer, or null when none came.
+export const LISTING_READING = "Reading the listing of packs…";
+export const LISTING_MISSING = "The listing of packs isn't beside this page, so there's nothing to pick from here.";
+export function listingNote(arrived, listing) {
+  if (!arrived) return LISTING_READING;
+  if (!listing) return LISTING_MISSING;
+  return listing.otherFirmware ? listing.otherFirmware + " pack(s) of the listing are for another OS version and aren't shown." : "";
 }
 
 // ---- browsing the listing: the day a pack was listed, the newest, a search, and what changed since a last visit ----
@@ -587,6 +600,178 @@ export async function downloadPicture(entry, get = fetchRaw) {
     if (width > PICTURE_WIDEST || height > PICTURE_TALLEST) throw new Error(said + ", more than the " + PICTURE_WIDEST + " by " + PICTURE_TALLEST + " the page takes");
   }
   return bytes;
+}
+
+// ---- what's new: an entry's notes for each version of its pack (or of the base) ----
+//
+// A listed entry, pinned or followed, may name its notes file in its own repository, `changes: {path}`, a JSON object
+// {changes: [...]}, a list newest first: {version, date?, items}; its author changes it without a pull request here.
+// It is read at the head of the branch a followed entry follows, and at the head of the default branch (HEAD) for a
+// pinned one, never at its commit. The base's entry alone carries its list in the entry, each note with its `release`
+// ("0.36"): open-field's own notes, kept in catalog/changes.json and put into the base's entry when the listing is
+// joined into packs.json (catalog/packs/base.json changes only at a release). tools/catalog_check.py holds the listing's to that form; the page trusts none of it all the same, and leaves
+// out what is out of form, object by object, rather than refuse the pack.
+
+export const CHANGES_MOST = 30;                 // the most versions' notes the page keeps for an entry
+export const CHANGE_ITEMS_MOST = 8;             // the most lines a version's notes have
+export const CHANGE_ITEM_LONGEST = 160;         // the longest line, in characters
+export const CHANGES_LARGEST = 64 * 1024;       // the largest notes file the page takes from a pack's repository
+const RELEASE = /^[0-9]{1,3}\.[0-9]{1,3}$/;
+
+// A line the page may show as it is: 1 to `most` printable ASCII characters, not all spaces (no line break, no tab).
+export function plainLine(text, most) {
+  return typeof text === "string" && text.length >= 1 && text.length <= most && /^[\x20-\x7e]+$/.test(text) && /\S/.test(text);
+}
+
+// The notes of a list as the listing gives them, clean: [{version, date, release, items}], newest first, `date` and
+// `release` a string or null. Never throws: an object out of form is left out (a bad version, no good line, a version
+// not below the one kept before it, or above `upTo` when that is a number); a bad date or release is null; bad lines are
+// left out and the first CHANGE_ITEMS_MOST good ones kept; CHANGES_MOST objects at most.
+export function readChanges(value, upTo = null) {
+  if (!Array.isArray(value)) return [];
+  const kept = [];
+  for (const c of value) {
+    if (kept.length >= CHANGES_MOST) break;
+    if (!c || typeof c !== "object" || Array.isArray(c)) continue;
+    const version = c.version;
+    if (!Number.isInteger(version) || version < 1) continue;
+    if (typeof upTo === "number" && version > upTo) continue;
+    if (kept.length && version >= kept[kept.length - 1].version) continue;
+    const items = (Array.isArray(c.items) ? c.items : []).filter((t) => plainLine(t, CHANGE_ITEM_LONGEST)).slice(0, CHANGE_ITEMS_MOST);
+    if (!items.length) continue;
+    kept.push({ version, date: listedDate(c.date), release: typeof c.release === "string" && RELEASE.test(c.release) ? c.release : null, items });
+  }
+  return kept;
+}
+
+// The base's notes from the listing itself, up to its version; [] for none, and for any other entry (a pack's notes
+// are a file in its repository: changesPath).
+export function changesOf(entry) {
+  return entry && entry.status === "bundled" && Array.isArray(entry.changes) ? readChanges(entry.changes, entry.version) : [];
+}
+
+// The path of a listed entry's notes file in its repository, pinned or followed, if it names one in form (a path as a
+// picture's is judged, ending in .json), or null (the base's entry: its notes are a list in it).
+export function changesPath(entry) {
+  const c = entry && entry.status !== "bundled" ? entry.changes : null;
+  if (!c || typeof c !== "object" || Array.isArray(c) || typeof c.path !== "string" || !/\.json$/i.test(c.path)) return null;
+  return c.path.split("/").every((part) => part && part !== "." && part !== ".." && PATH_PART.test(part)) ? c.path : null;
+}
+
+// The link of a listed entry's notes file: the head of the branch a followed entry follows (built as pictureLink builds
+// a followed picture's), the head of the default branch (HEAD) for a pinned one: never its commit, so the notes change
+// without a new pin.
+export function changesLink(entry) {
+  const found = REPOSITORY.exec(entry.repository), path = changesPath(entry);
+  if (!found || !path) throw new Error(entry.id + ": no notes file in form");
+  const at = entry.follow !== undefined ? "refs/heads/" + branchOf(entry) : "HEAD";
+  return RAW + found[1] + "/" + found[2] + "/" + at + "/" + path.split("/").map(encodeURIComponent).join("/");
+}
+
+// A listed entry's notes, downloaded from its repository (changesLink): readChanges of the file's `changes`, up to the
+// entry's version (a followed entry's: the file's, once resolveFollowed took it; a pinned entry's default branch may be
+// ahead of its pin, and its notes above the version offered are left out). An error that names the pack when the file
+// cannot be had, is larger than CHANGES_LARGEST, is not JSON, or is not an object with a `changes` list.
+export async function downloadChanges(entry, get = fetchRaw) {
+  const url = changesLink(entry);
+  let bytes;
+  try { bytes = await fileAt(url, get, CHANGES_LARGEST, " for its notes"); } catch (e) { throw new Error(entry.id + ": the notes file " + e.message); }
+  let parsed;
+  try { parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+  catch { throw new Error(entry.id + ": the notes file is not JSON"); }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !Array.isArray(parsed.changes)) throw new Error(entry.id + ": the notes file has no list of changes");
+  return readChanges(parsed.changes, entry.version);
+}
+
+// ---- a pack's manual: a Markdown file in its repository ----
+//
+// A listed entry, pinned or followed, may name its manual, `manual: {path}`, a Markdown file (.md) in its own
+// repository, read where its notes file is read (the head of the branch it follows, or of the default branch), so its
+// author changes it without a pull request here. The page reads it into a tree (manual.mjs: readManual) and draws only
+// that; the pictures it names come from the same repository at the same place, each held to the PNG signature and its
+// size. No entry needs a manual.
+
+export { readManual, MANUAL_LARGEST, MANUAL_CARDS_MOST, MANUAL_BLOCKS_MOST, MANUAL_PICTURES_MOST, MANUAL_PICTURE_LARGEST, MANUAL_PICTURE_SIDE_MOST,
+  MANUAL_TABLE_COLUMNS_MOST, MANUAL_TABLE_ROWS_MOST };
+
+// A path of the repository a manual or its picture may have: 1 to 200 characters, parts in form, none `.` or `..`,
+// ending in `ending`.
+function filePathOk(path, ending) {
+  if (typeof path !== "string" || path.length < 1 || path.length > 200 || !ending.test(path)) return false;
+  return path.split("/").every((part) => part && part !== "." && part !== ".." && PATH_PART.test(part));
+}
+
+// The path of a listed entry's manual in its repository, if it names one in form (ending in .md), or null (the base's
+// entry and a reserved one have none).
+export function manualPath(entry) {
+  const m = entry && entry.status === "listed" ? entry.manual : null;
+  if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+  return filePathOk(m.path, /\.md$/i) ? m.path : null;
+}
+
+// Where a listed entry's manual is read: the head of the branch a followed entry follows, the head of the default
+// branch (HEAD) for a pinned one, never its commit.
+function manualPlace(entry) {
+  const found = REPOSITORY.exec(entry.repository);
+  if (!found || !manualPath(entry)) throw new Error(entry.id + ": no manual in form");
+  return RAW + found[1] + "/" + found[2] + "/" + (entry.follow !== undefined ? "refs/heads/" + branchOf(entry) : "HEAD") + "/";
+}
+
+// The link of a listed entry's manual (built as changesLink builds its notes file's).
+export function manualLink(entry) {
+  return manualPlace(entry) + manualPath(entry).split("/").map(encodeURIComponent).join("/");
+}
+
+// A listed entry's manual, downloaded from its repository (manualLink) and read (readManual): the tree, or an error
+// that names the pack when the file cannot be had, is larger than MANUAL_LARGEST or is not UTF-8 text.
+export async function downloadManual(entry, get = fetchRaw) {
+  const url = manualLink(entry);
+  let bytes;
+  try { bytes = await fileAt(url, get, MANUAL_LARGEST, " for its manual"); } catch (e) { throw new Error(entry.id + ": the manual " + e.message); }
+  let text;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { throw new Error(entry.id + ": the manual is not UTF-8 text"); }
+  return readManual(text, manualPath(entry));
+}
+
+// The link of one picture of an entry's manual: `path` a repository path as readManual gives it (parts in form, ending
+// in .png), in the same repository at the same place as the manual.
+export function manualPictureLink(entry, path) {
+  const at = manualPlace(entry);
+  if (!filePathOk(path, /\.png$/i)) throw new Error(entry.id + ": no picture of its manual in form");
+  return at + path.split("/").map(encodeURIComponent).join("/");
+}
+
+// One picture of an entry's manual, downloaded and held to MANUAL_PICTURE_LARGEST bytes, the PNG signature and the width
+// and height its header (IHDR) gives, each 1 to MANUAL_PICTURE_SIDE_MOST pixels: the bytes, or an error that names the
+// pack.
+export async function downloadManualPicture(entry, path, get = fetchRaw) {
+  const url = manualPictureLink(entry, path);
+  let bytes;
+  try { bytes = await fileAt(url, get, MANUAL_PICTURE_LARGEST, " for a manual's picture"); } catch (e) { throw new Error(entry.id + ": the manual's picture " + e.message); }
+  if (![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => bytes[i] === b)) throw new Error(entry.id + ": the manual's picture is not a PNG");
+  // the first chunk of a PNG is its header: 13 bytes long, named IHDR, its width and its height first (big-endian)
+  if (bytes.length < 24 || ![0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52].every((b, i) => bytes[8 + i] === b)) throw new Error(entry.id + ": the manual's picture's PNG has no header where it should be");
+  const read = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), width = read.getUint32(16), height = read.getUint32(20);
+  if (!width || !height || width > MANUAL_PICTURE_SIDE_MOST || height > MANUAL_PICTURE_SIDE_MOST) {
+    throw new Error(entry.id + ": the manual's picture is " + width + " by " + height + " pixels, not 1 to " + MANUAL_PICTURE_SIDE_MOST + " each side");
+  }
+  return bytes;
+}
+
+// The notes of the versions after `from` up to `to` (from < version <= to), newest first: what is new for a unit that
+// has `from`. No `from` (null): every version up to `to`; no `to` (null): no upper end.
+export function changesSince(list, from, to) {
+  return (Array.isArray(list) ? list : []).filter((c) => (from == null || c.version > from) && (to == null || c.version <= to));
+}
+
+const MONTHS_SMALL = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+// A note's date as the page says it, the browser's language aside: "4 dec" in today's year, "4 dec 2025" in another;
+// "" for none or a date out of form.
+export function changeDate(date, today = new Date()) {
+  if (!listedDate(date)) return "";
+  const [y, m, d] = date.split("-").map(Number), words = d + " " + MONTHS_SMALL[m - 1];
+  return y === today.getFullYear() ? words : words + " " + y;
 }
 
 // ---- likes: the like counter of likes/, the page's one other site ----

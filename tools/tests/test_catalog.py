@@ -152,6 +152,10 @@ class TheTreesListing(unittest.TestCase):
         self.assertEqual(faults, [])
         said, in_order = run(the_listing)
         self.assertTrue(in_order, said)
+        notes = os.path.join(check.CATALOG, check.NOTES)              # open-field's own notes, when there: in the base's joined entry
+        if os.path.isfile(notes):
+            base = next(entry for entry in the_listing["packs"] if entry["id"] == check.BASE_ID)
+            self.assertEqual(base["changes"], check.read_json(notes)["changes"])
 
     def test_every_entry_of_this_tree_names_one_of_its_categories_and_a_firmware_it_has_a_profile_for(self):
         the_listing = tree_listing()[0]
@@ -466,6 +470,390 @@ class Downloads(unittest.TestCase):
         said, in_order = run(listing(old), before=listing(pinned), download=True, get=get)       # a pinned entry comes to follow
         self.assertTrue(in_order, said)
         self.assertEqual(asked, ["https://raw.githubusercontent.com/someone/some-pack/refs/heads/main/build/tester.pack"])
+
+
+CHANGES = [{"version": 2, "date": "2026-12-04", "items": ["One line of words.", "Another."]}, {"version": 1, "items": ["The first."]}]
+NOTES = {"path": "notes/changes.json"}                          # a listed entry's changes: a file in its own repository
+
+
+def made_up_base(**change):
+    """A bundled base's entry, made up: no file is read for it here."""
+    entry = {"id": "base", "author": "open-field", "status": "bundled", "categories": ["library"], "description": "The base.",
+             "path": "builder/base.pack", "sha256": "0" * 64, "bytes": 1000, "version": 27, "firmware": "1.7.3", "places": 0,
+             "needs": [], "folders": [], "offers_level": 6}
+    entry.update(change)
+    return entry
+
+
+def base_folder(notes=None, **change):
+    """A listing's folder whose base is made_up_base(**change), with open-field's notes file catalog/changes.json
+    holding `notes` (bytes as they are, anything else as JSON) when they are given."""
+    files = files_of(dict(listing(), packs=[made_up_base(**change)]))
+    if notes is not None:
+        files[check.NOTES] = notes if isinstance(notes, bytes) else check.joined_text(notes).encode("utf-8")
+    return files
+
+
+class TheChangesOfEachVersion(unittest.TestCase):
+    """`changes`: what is new in each version, which the install page shows. A listed entry's, pinned or followed, are
+    a file in its own repository; the base's are open-field's own, the folder's catalog/changes.json, which the join
+    puts into the base's joined entry as a list. The entries and files are made up."""
+
+    def faults(self, entry):
+        return "\n".join(check.entry_faults(entry, {"tools": "tools", "library": "library"}, FIRMWARES))
+
+    def test_a_listed_entry_s_changes_name_a_path_alone_pinned_or_followed(self):
+        data = pack()
+        for made in (entry_for, followed_for):
+            with self.subTest(entry=made.__name__):
+                entry = made(data, changes={"path": "notes/changes (1).json"})
+                self.assertEqual(self.faults(entry), "")
+                said, in_order = run(listing(entry))
+                self.assertTrue(in_order, said)
+                for changes, words in (({"path": "a.json", "sha256": "0" * 64}, "not a path alone"), ({}, "not a path alone"),
+                                       ("a.json", "not a path alone"), ({"path": "a.txt"}, "ending in .json"),
+                                       ({"path": 5}, "ending in .json"), ({"path": "x" * 196 + ".json"}, "ending in .json"),
+                                       ({"path": "../a.json"}, "not a plain path inside the repository"),
+                                       ({"path": "/a.json"}, "not a plain path inside the repository")):
+                    with self.subTest(changes=changes):
+                        said, in_order = run(listing(made(data, changes=changes)))
+                        self.assertFalse(in_order, said)
+                        self.assertIn(words, said)
+                said, in_order = run(listing(dict(entry, status="retired")))
+                self.assertFalse(in_order, said)
+                self.assertIn("only a listed or a bundled entry has changes", said)
+
+    def test_a_list_in_a_listed_entry_is_refused_with_why(self):
+        data = pack()
+        for made in (entry_for, followed_for):
+            with self.subTest(entry=made.__name__):
+                said, in_order = run(listing(made(data, changes=copy.deepcopy(CHANGES))))
+                self.assertFalse(in_order, said)
+                self.assertIn("its changes are a list, and a pack's changes are a path alone: its notes live in the pack's "
+                              "own repository, so its author can change them without a pull request here", said)
+
+    def test_the_base_s_list_and_each_refusal_of_one(self):
+        note = {"version": 27, "release": "0.12", "items": ["x"]}
+        self.assertEqual(self.faults(made_up_base(changes=[dict(note, date="2026-12-04"), dict(note, version=26, release="0.11")])), "")
+        for changes, words in (
+                ({"path": "changes.json"}, "its changes are a path, and the base's changes are a list of notes, each naming its "
+                                           "release: open-field's own, from catalog/changes.json"),
+                ("notes", "not a list of one to 30 notes"),
+                ([], "not a list of one to 30 notes"),
+                ([dict(note) for _ in range(31)], "not a list of one to 30 notes"),
+                (["x"], "its changes' note 1 is not an object"),
+                ([dict(note, title="x")], "keys a note does not know: title"),
+                ([{"release": "0.12", "items": ["x"]}], "its changes' note 1 lacks version"),
+                ([{"version": 27, "release": "0.12"}], "its changes' note 1 lacks items"),
+                ([{"version": 27, "items": ["x"]}], "note 1 lacks release"),
+                ([dict(note, version="27")], "not a whole number from 1"),
+                ([dict(note, version=True)], "not a whole number from 1"),
+                ([dict(note, version=0)], "not a whole number from 1"),
+                ([dict(note, version=28)], "version is 28, above the entry's version 27"),
+                ([dict(note, version=26), dict(note, version=27)], "note 2's version is 27, not lower than the note before it (26)"),
+                ([dict(note), dict(note)], "note 2's version is 27, not lower than the note before it (27)"),
+                ([dict(note, date="2026-02-30")], "date is not a day YYYY-MM-DD"),
+                ([dict(note, date="4 December")], "date is not a day YYYY-MM-DD"),
+                ([dict(note, items=[])], "items are not one to 8 lines"),
+                ([dict(note, items=["x"] * 9)], "items are not one to 8 lines"),
+                ([dict(note, items=["x" * 161])], "items are not one to 8 lines"),
+                ([dict(note, items=["one\ntwo"])], "items are not one to 8 lines"),
+                ([dict(note, items=["   "])], "items are not one to 8 lines"),   # the page would leave such a line out
+                ([dict(note, items="x")], "items are not one to 8 lines")):
+            with self.subTest(changes=changes):
+                self.assertIn(words, self.faults(made_up_base(changes=changes)))
+        for release in ("12", "0.1234", "v0.12", 0.12, "1.2.3"):
+            with self.subTest(release=release):
+                self.assertIn("release is not one like 0.12", self.faults(made_up_base(changes=[dict(note, release=release)])))
+        self.assertEqual(self.faults(made_up_base(changes=[dict(note, items=["x" * 160] * 8)])), "")
+        self.assertEqual(self.faults(made_up_base(changes=[dict(note, version=n) for n in range(30, 0, -1)], version=30)), "")
+
+    def test_only_a_listed_or_a_bundled_entry_has_changes(self):
+        for status in ("reserved", "retired"):
+            with self.subTest(status=status):
+                entry = dict(reserved("later"), status=status, changes=dict(NOTES))
+                said, in_order = run(listing(entry))
+                self.assertFalse(in_order, said)
+                self.assertIn("only a listed or a bundled entry has changes", said)
+
+    def test_a_followed_entry_s_changes_file_is_downloaded_from_the_head_of_its_branch_and_held(self):
+        data = pack(version=3)
+        entry = followed_for(data, version=2, changes=dict(NOTES))
+        good = json.dumps({"changes": [{"version": 3, "date": "2026-12-04", "items": ["x"]}, {"version": 2, "items": ["y"]}]}).encode("utf-8")
+        asked = []
+
+        def get(url):
+            asked.append(url)
+            return good if url.endswith(".json") else data
+        said, in_order = run(listing(entry), download=True, get=get)
+        self.assertTrue(in_order, said)
+        self.assertIn("ok: tester (listed, follows main, its file held, its changes held)", said)
+        self.assertEqual(asked[1], "https://raw.githubusercontent.com/someone/some-pack/refs/heads/main/notes/changes.json")
+        largest = good[:-1] + b" " * (check.CHANGES_LARGEST - len(good)) + b"}"
+        said, in_order = run(listing(entry), download=True, get=lambda url: largest if url.endswith(".json") else data)
+        self.assertTrue(in_order, said)
+        above = json.dumps({"changes": [{"version": 4, "items": ["x"]}]}).encode("utf-8")
+        for notes, words in ((largest + b" ", "its changes file has 65537 bytes, and a changes file has at most 65536"),
+                             (b"not json", "its changes file is not JSON in UTF-8"),
+                             (b"\xff\xfe", "its changes file is not JSON in UTF-8"),
+                             (b"[]", "not an object with the one key changes"),
+                             (b'{"changes": [], "more": 1}', "not an object with the one key changes"),
+                             (b'{"changes": []}', "its changes file: its changes are not a list"),
+                             (json.dumps({"changes": [{"version": 3, "release": "0.1", "items": ["x"]}]}).encode("utf-8"), "keys a note does not know: release"),
+                             (above, "its changes file: its changes' note 1's version is 4, above the pack file's version 3")):
+            with self.subTest(words=words):
+                said, in_order = run(listing(entry), download=True, get=lambda url, n=notes: n if url.endswith(".json") else data)
+                self.assertFalse(in_order, said)
+                self.assertIn(words, said)
+
+        def lost(url):
+            if url.endswith(".json"):
+                raise OSError("nobody home")
+            return data
+        said, in_order = run(listing(entry), download=True, get=lost)
+        self.assertFalse(in_order, said)
+        self.assertIn("its changes could not be downloaded from https://raw.githubusercontent.com/someone/some-pack/refs/heads/main/notes/changes.json", said)
+
+    def test_a_pinned_entry_s_changes_file_is_read_from_its_default_branch_and_may_be_ahead_of_its_pin(self):
+        data = pack(version=2)
+        entry = entry_for(data, changes={"path": "notes/two words.json"})
+        ahead = json.dumps({"changes": [{"version": 5, "date": "2026-12-04", "items": ["Not pinned yet."]}, {"version": 2, "items": ["y"]}]}).encode("utf-8")
+        asked = []
+
+        def get(url):
+            asked.append(url)
+            return ahead if url.endswith(".json") else data
+        said, in_order = run(listing(entry), download=True, get=get)
+        self.assertTrue(in_order, said)
+        self.assertIn("its file held, its changes held", said)
+        self.assertEqual(asked[1], "https://raw.githubusercontent.com/someone/some-pack/HEAD/notes/two%20words.json")
+        self.assertEqual(check.changes_link(entry), asked[1])
+        self.assertNotIn(COMMIT, asked[1])
+        for notes, words in ((b"not json", "its changes file is not JSON in UTF-8"),
+                             (json.dumps({"changes": [{"version": 2, "items": ["x"]}, {"version": 2, "items": ["y"]}]}).encode("utf-8"), "not lower than the note before it"),
+                             (json.dumps({"changes": [{"version": 2, "release": "0.1", "items": ["x"]}]}).encode("utf-8"), "keys a note does not know: release")):
+            with self.subTest(words=words):
+                said, in_order = run(listing(entry), download=True, get=lambda url, n=notes: n if url.endswith(".json") else data)
+                self.assertFalse(in_order, said)
+                self.assertIn(words, said)
+        said, in_order = run(listing(entry), download=True, get=lambda url: (_ for _ in ()).throw(OSError("nobody home")) if url.endswith(".json") else data)
+        self.assertFalse(in_order, said)
+        self.assertIn("its changes could not be downloaded from https://raw.githubusercontent.com/someone/some-pack/HEAD/notes/two%20words.json", said)
+
+    def test_a_changes_file_with_no_pack_file_at_hand_is_held_to_versions_from_1(self):
+        notes = json.dumps({"changes": [{"version": 99, "items": ["x"]}]}).encode("utf-8")
+        self.assertEqual(check.changes_file_faults({}, notes), [])
+        self.assertIn("not a whole number from 1", "\n".join(check.changes_file_faults({}, json.dumps({"changes": [{"version": 0, "items": ["x"]}]}).encode("utf-8"))))
+
+    def test_the_join_carries_them_unchanged(self):
+        entry = entry_for(pack(), changes=dict(NOTES))
+        joined, faults = check.join(files_of(listing(entry)))
+        self.assertEqual(faults, [])
+        self.assertEqual(next(e for e in joined["packs"] if e["id"] == "tester")["changes"], NOTES)
+        self.assertEqual(json.loads(check.joined_text(joined))["packs"][1]["changes"], NOTES)
+
+    BASE_NOTES = [{"version": 27, "release": "0.12", "date": "2026-12-04", "items": ["x"]}, {"version": 26, "release": "0.11", "items": ["y"]}]
+
+    def test_open_field_s_notes_are_a_file_of_their_own_joined_into_the_base_s_entry(self):
+        """catalog/changes.json: the base's entry is one of the release's own files and changes only at a release, and
+        a note may change with none. Joined, the list is the base's entry's, where the install page reads it."""
+        joined, faults = check.join(base_folder({"changes": self.BASE_NOTES}))
+        self.assertEqual(faults, [])
+        self.assertEqual(joined["packs"][0]["changes"], self.BASE_NOTES)
+        self.assertEqual(check.listing_faults(joined, FIRMWARES), ([], {}))   # the form alone: the made-up base has no file
+        again = json.loads(check.joined_text(joined))               # the joined file read back: its base's list is in order
+        self.assertEqual(again, joined)
+        self.assertEqual(check.listing_faults(again, FIRMWARES), ([], {}))
+        plain, faults = check.join(base_folder())                    # no notes file: joined as before, the base with none
+        self.assertEqual(faults, [])
+        self.assertEqual(plain, dict(listing(), packs=[made_up_base()]))
+
+    def test_open_field_s_notes_file_out_of_form_is_refused_and_left_out(self):
+        note = self.BASE_NOTES[0]
+        for notes, words in ((b'{"changes": [', "catalog/changes.json is not JSON in UTF-8: "),
+                             (b"\xff\xfe", "catalog/changes.json is not JSON in UTF-8: "),
+                             ([note], "catalog/changes.json is not a JSON object"),
+                             ({"changes": [note], "more": 1}, "catalog/changes.json is not an object with the one key changes"),
+                             ({"notes": [note]}, "catalog/changes.json is not an object with the one key changes"),
+                             ({"changes": []}, "catalog/changes.json: its changes are not a list of one to 30 notes"),
+                             ({"changes": [dict(note, version=28)]}, "catalog/changes.json: its changes' note 1's version is 28, above the base entry's version 27"),
+                             ({"changes": [{"version": 27, "items": ["x"]}]}, "catalog/changes.json: its changes' note 1 lacks release")):
+            with self.subTest(words=words):
+                joined, faults = check.join(base_folder(notes))
+                self.assertEqual(len(faults), 1, faults)
+                self.assertTrue(faults[0].startswith(words), faults)
+                self.assertNotIn("changes", joined["packs"][0])        # left out, and refused as a fault of the listing
+                said, in_order = run(joined, layout=faults)
+                self.assertFalse(in_order, said)
+                self.assertIn("REFUSED: the listing: " + words, said)
+        faults = check.join(dict(files_of(listing()), **{check.NOTES: check.joined_text({"changes": self.BASE_NOTES}).encode("utf-8")}))[1]
+        self.assertEqual(faults, ["catalog/changes.json holds open-field's notes, and the listing has no bundled base's entry, "
+                                  "catalog/packs/base.json, to carry them"])
+
+    def test_changes_in_the_base_s_own_file_are_refused_with_where_they_go(self):
+        for notes in (None, {"changes": self.BASE_NOTES}):
+            with self.subTest(notes=notes):
+                joined, faults = check.join(base_folder(notes, changes=self.BASE_NOTES))
+                self.assertEqual(faults, ["catalog/packs/base.json holds changes: open-field's own notes go into catalog/changes.json, "
+                                          "because the base's entry is one of the release's own files and changes only at a release, "
+                                          "and a note may change with none"])
+                said, in_order = run(joined, layout=faults)
+                self.assertFalse(in_order, said)
+
+
+MANUAL = {"path": "docs/manual.md"}                             # a listed entry's manual: a Markdown file in its own repository
+MANUAL_TEXT = ("# Tester\n\nA pack that tests.\n\n![The page](page.png)\n\n## Play\n\n`shift` + `T3`\n\n"
+               "- `blue`: the speed\n\n> A tip.\n").encode("utf-8")
+
+
+class TheManual(unittest.TestCase):
+    """`manual`: a listed entry's manual, a Markdown file in its own repository, which the install page shows in a
+    panel. Named and read as a listed entry's changes file is. The entries and files are made up."""
+
+    def faults(self, entry):
+        return "\n".join(check.entry_faults(entry, {"tools": "tools", "library": "library"}, FIRMWARES))
+
+    def test_a_listed_entry_s_manual_names_a_path_alone_pinned_or_followed(self):
+        data = pack()
+        for made in (entry_for, followed_for):
+            with self.subTest(entry=made.__name__):
+                entry = made(data, changes=dict(NOTES), manual={"path": "help/the manual (1).MD"})
+                self.assertEqual(self.faults(entry), "")
+                said, in_order = run(listing(entry))
+                self.assertTrue(in_order, said)
+                for manual, words in (({"path": "a.md", "sha256": "0" * 64}, "its manual is not a path alone"),
+                                      ({}, "its manual is not a path alone"), ("a.md", "its manual is not a path alone"),
+                                      ([{"path": "a.md"}], "its manual is not a path alone"),
+                                      ({"path": "a.txt"}, "ending in .md"), ({"path": "a.json"}, "ending in .md"),
+                                      ({"path": 5}, "ending in .md"), ({"path": "x" * 198 + ".md"}, "ending in .md"),
+                                      ({"path": "aé.md"}, "ending in .md"),
+                                      ({"path": "../a.md"}, "not a plain path inside the repository"),
+                                      ({"path": "/a.md"}, "not a plain path inside the repository"),
+                                      ({"path": "a//b.md"}, "not a plain path inside the repository"),
+                                      ({"path": "./a.md"}, "not a plain path inside the repository"),
+                                      ({"path": "a/b#c.md"}, "not a plain path inside the repository")):
+                    with self.subTest(manual=manual):
+                        said, in_order = run(listing(made(data, manual=manual)))
+                        self.assertFalse(in_order, said)
+                        self.assertIn(words, said)
+                self.assertEqual(self.faults(made(data, manual={"path": "x" * 197 + ".md"})), "")
+
+    def test_only_a_listed_entry_has_a_manual(self):
+        for status in ("reserved", "retired"):
+            with self.subTest(status=status):
+                said, in_order = run(listing(dict(reserved("later"), status=status, manual=dict(MANUAL))))
+                self.assertFalse(in_order, said)
+                self.assertIn("only a listed entry has a manual", said)
+        said = self.faults(made_up_base(manual=dict(MANUAL)))
+        self.assertIn("only a listed entry has a manual", said)
+        said, in_order = run(listing(dict(followed_for(pack()), status="retired", manual=dict(MANUAL))))
+        self.assertFalse(in_order, said)
+        self.assertIn("only a listed entry has a manual", said)
+
+    def test_a_followed_entry_s_manual_is_downloaded_from_the_head_of_its_branch_and_held(self):
+        data = pack(version=3)
+        entry = followed_for(data, version=2, changes=dict(NOTES), manual=dict(MANUAL))
+        notes = json.dumps({"changes": [{"version": 3, "items": ["x"]}]}).encode("utf-8")
+        asked = []
+
+        def get(url):
+            asked.append(url)
+            return MANUAL_TEXT if url.endswith(".md") else notes if url.endswith(".json") else data
+        said, in_order = run(listing(entry), download=True, get=get)
+        self.assertTrue(in_order, said)
+        self.assertIn("ok: tester (listed, follows main, its file held, its changes held, its manual held)", said)
+        self.assertEqual(asked[2], "https://raw.githubusercontent.com/someone/some-pack/refs/heads/main/docs/manual.md")
+        self.assertEqual(check.manual_link(entry), asked[2])
+        self.assertFalse(any(url.endswith(".png") for url in asked))          # its pictures are counted, not downloaded
+        largest = MANUAL_TEXT + b" " * (check.MANUAL_LARGEST - len(MANUAL_TEXT))
+        twelve = b"".join(b"![%d](shots/%d.png)\n\n" % (n, n) for n in range(12))
+        fenced = twelve + b"```\n![in a fence](x.png)\n```\n" + b"Text ![inline](y.png) is no picture alone.\n"
+        for text in (largest, b"", twelve, fenced, MANUAL_TEXT.replace(b"\n", b"\r\n")):
+            with self.subTest(text=text[:40]):
+                said, in_order = run(listing(entry), download=True, get=lambda url, t=text: t if url.endswith(".md") else notes if url.endswith(".json") else data)
+                self.assertTrue(in_order, said)
+        for text, words in ((largest + b" ", "its manual file has 65537 bytes, and a manual file has at most 65536"),
+                            (b"\xff\xfe", "its manual file is not text in UTF-8"),
+                            (b"# A\n\x00\n", "its manual file holds a NUL character"),
+                            (twelve + b"  ![thirteen](13.png)  \n", "its manual file names 13 pictures, and a manual names at most 12")):
+            with self.subTest(words=words):
+                said, in_order = run(listing(entry), download=True, get=lambda url, t=text: t if url.endswith(".md") else notes if url.endswith(".json") else data)
+                self.assertFalse(in_order, said)
+                self.assertIn("REFUSED: tester: " + words, said)
+        # a picture is counted as the install page reads one: brackets in pairs in its alt text, parentheses in its
+        # path, a title after it
+        for line in ("![a](p(1).png)", "![a [1]](p1.png)", '![a](p1.png "t)")', "![a](p1.png 't')", "![a](p1.png (t))",
+                     "  ![](p.png)\t", "![a \\] b](p.png)"):
+            with self.subTest(line=line):
+                self.assertTrue(check.manual_picture(line))
+                thirteen = twelve + line.encode("utf-8") + b"\n"
+                said, in_order = run(listing(entry), download=True, get=lambda url, t=thirteen: t if url.endswith(".md") else notes if url.endswith(".json") else data)
+                self.assertFalse(in_order, said)
+                self.assertIn("its manual file names 13 pictures", said)
+        for line in ("![a](p.png) and more", "see ![a](p.png)", "![a] (p.png)", "![a](p.png t)", "[a](p.png)", "![a](p.png", "!["):
+            with self.subTest(line=line):
+                self.assertFalse(check.manual_picture(line))
+
+        def lost(url):
+            if url.endswith(".md"):
+                raise OSError("nobody home")
+            return notes if url.endswith(".json") else data
+        said, in_order = run(listing(entry), download=True, get=lost)
+        self.assertFalse(in_order, said)
+        self.assertIn("REFUSED: tester: its manual could not be downloaded from https://raw.githubusercontent.com/someone/some-pack/refs/heads/main/docs/manual.md", said)
+
+    def test_a_pinned_entry_s_manual_is_read_from_its_default_branch(self):
+        data = pack(version=2)
+        entry = entry_for(data, manual={"path": "the manual.md"})
+        asked = []
+
+        def get(url):
+            asked.append(url)
+            return MANUAL_TEXT if url.endswith(".md") else data
+        said, in_order = run(listing(entry), download=True, get=get)
+        self.assertTrue(in_order, said)
+        self.assertIn("its file held, its manual held", said)
+        self.assertEqual(asked[1], "https://raw.githubusercontent.com/someone/some-pack/HEAD/the%20manual.md")
+        self.assertEqual(check.manual_link(entry), asked[1])
+        self.assertNotIn(COMMIT, asked[1])
+        said, in_order = run(listing(entry), download=True, get=lambda url: b"\xc3" if url.endswith(".md") else data)
+        self.assertFalse(in_order, said)
+        self.assertIn("its manual file is not text in UTF-8", said)
+        said, in_order = run(listing(entry), download=True, get=lambda url: (_ for _ in ()).throw(OSError("nobody home")) if url.endswith(".md") else data)
+        self.assertFalse(in_order, said)
+        self.assertIn("its manual could not be downloaded from https://raw.githubusercontent.com/someone/some-pack/HEAD/the%20manual.md", said)
+
+    def test_with_the_listing_before_a_new_manual_is_a_change(self):
+        data = pack(version=3)
+        old = followed_for(data)
+        asked = []
+
+        def get(url):
+            asked.append(url)
+            return MANUAL_TEXT if url.endswith(".md") else data
+        said, in_order = run(listing(old), before=listing(old), download=True, get=get)
+        self.assertTrue(in_order, said)
+        self.assertEqual(asked, [])
+        named = dict(old, manual=dict(MANUAL))
+        for new, then in ((named, old), (dict(old, manual={"path": "other.md"}), named)):   # named, or named otherwise
+            with self.subTest(new=new):
+                del asked[:]
+                said, in_order = run(listing(new), before=listing(then), download=True, get=get)
+                self.assertTrue(in_order, said)
+                self.assertEqual(len(asked), 2, said)
+                self.assertTrue(asked[1].endswith("/" + new[check.MANUAL]["path"]))
+        del asked[:]
+        said, in_order = run(listing(named), before=listing(named), download=True, get=get)   # the same manual: nothing read
+        self.assertTrue(in_order, said)
+        self.assertEqual(asked, [])
+
+    def test_the_join_carries_it_unchanged(self):
+        entry = entry_for(pack(), manual=dict(MANUAL))
+        joined, faults = check.join(files_of(listing(entry)))
+        self.assertEqual(faults, [])
+        self.assertEqual(next(e for e in joined["packs"] if e["id"] == "tester")["manual"], MANUAL)
+        self.assertEqual(json.loads(check.joined_text(joined))["packs"][1]["manual"], MANUAL)
+
 
 
 class AFollowedEntry(unittest.TestCase):
@@ -1290,11 +1678,12 @@ class TheFolder(unittest.TestCase):
 
     def test_any_other_file_is_refused(self):
         files = files_of(listing())
-        for stray in ("README.md", "packs/notes.txt", "packs/tester.JSON", "packs/more/tester.json", "listing/listing.json", "packs.json.bak"):
+        for stray in ("README.md", "packs/notes.txt", "packs/tester.JSON", "packs/more/tester.json", "listing/listing.json", "packs.json.bak",
+                      "packs/changes.json.bak", "Changes.json", "notes/changes.json"):     # changes.json is known at the folder's top alone
             with self.subTest(stray=stray):
                 joined, faults = check.join(dict(files, **{stray: b"{}"}))
-                self.assertEqual(faults, ["catalog/%s is no part of the listing, which is catalog/listing.json and one file a pack, "
-                                          "catalog/packs/<id>.json" % stray])
+                self.assertEqual(faults, ["catalog/%s is no part of the listing, which is catalog/listing.json, one file a pack, "
+                                          "catalog/packs/<id>.json, and maybe open-field's own notes, catalog/changes.json" % stray])
                 self.assertEqual([entry["id"] for entry in joined["packs"]], ["base"])
 
     def test_listing_json_holds_the_about_and_the_categories_and_nothing_else(self):
@@ -1354,8 +1743,8 @@ class TheFolder(unittest.TestCase):
             write_files(folder, files)
             self.assertEqual(check.read_folder(folder), files)
             joined, faults = check.read_listing(folder)
-            self.assertEqual(faults, ["catalog/packs/deep/stray.json is no part of the listing, which is catalog/listing.json and "
-                                      "one file a pack, catalog/packs/<id>.json"])
+            self.assertEqual(faults, ["catalog/packs/deep/stray.json is no part of the listing, which is catalog/listing.json, "
+                                      "one file a pack, catalog/packs/<id>.json, and maybe open-field's own notes, catalog/changes.json"])
             path = os.path.join(folder, "joined.json")
             with open(path, "w", encoding="utf-8") as f:
                 f.write(check.joined_text(joined))

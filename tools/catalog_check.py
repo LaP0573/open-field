@@ -14,7 +14,7 @@ files into one listing, the entries sorted by their ids, and holds that listing.
 is not JSON in UTF-8 or not an object, a pack's file not named after its entry's id, a listing.json that is missing or
 holds more than the about and the categories, two pack files named alike but for small letters and capitals, a
 pack file named after a device Windows keeps (con, aux, nul, com1 and the like: git cannot put it on a Windows
-computer), and any other file are refused. The listing was one file,
+computer), and any other file but catalog/changes.json, open-field's own notes (below), are refused. The listing was one file,
 catalog/packs.json, before 2026-11-25: that file is refused with words of its own, and only a listing before a change
 (`--before`) may still be one. With `--join`, the joined listing is written into one file when the folder is in order,
 and nothing else is checked: the install page reads that file beside it, as packs.json. That file also holds, as
@@ -53,6 +53,27 @@ An entry's picture (a transparent PNG thumbnail, 5:4, at most 600x480 and 100 KB
 repository at the same commit: its size, its SHA-256, and what its IHDR and chunks say. A followed entry's picture
 names its path alone, and its file is the one at the head of the branch, downloaded with the pack's: held to all of
 that but the size and the SHA-256 it does not name, and to 100 KB at most.
+
+A listed or bundled entry may also name its `changes`, what is new in each version, which the install page shows. A
+listed entry's, pinned or followed, name a path alone, a .json file in the pack's own repository, so that its author
+changes the notes without a pull request here: read at the head of the branch a followed entry follows, and at the
+head of the repository's default branch (the ref HEAD) for a pinned one, never at its commit. That file, downloaded
+with the pack's, is held to 64 KB at most, JSON in UTF-8, an object whose one key `changes` holds a list, newest
+first: one to thirty notes, each a `version` (from 1, each lower than the one before), its `items` (one to eight lines
+of one to 160 plain characters) and maybe a `date` (YYYY-MM-DD, one the calendar has). A followed entry's versions are
+at most the version in the pack file's header; a pinned entry's default branch may be ahead of its pin, so its notes
+may go above the entry's version (the page leaves those out). The base's notes, open-field's own, lie in a file of
+their own, catalog/changes.json, an object whose one key `changes` holds the list under the same rules, its versions at
+most the base entry's own, each note naming the `release` it came out in too (0.0 to 999.999), which no other's does.
+The join puts that list into the base's joined entry, as `changes`, where the install page reads it. The base's file,
+catalog/packs/base.json, holds none: it is one of the release's own files (tools/build_all.py), which change only at a
+release, and a note may be mended with no release.
+
+A listed entry, pinned or followed, may also name its `manual`, which the install page shows in a panel: a path alone,
+a .md file in the pack's own repository, read where its changes file is read (the head of the branch it follows, or of
+the default branch), so that its author changes it without a pull request here. That file, downloaded with the
+pack's, is held to 64 KB at most, text in UTF-8 with no NUL character, and at most twelve pictures, each a Markdown
+image alone on its line (outside a fenced block), which are counted and not downloaded. The base names none.
 
 A listed entry may also name `files`, none to eight: extra files of its repository that the install page puts into the
 pack's own folders (`to`, under user/pf/, its first part one of the entry's folders' places). A pinned entry names each
@@ -108,6 +129,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOG = os.path.join(ROOT, "catalog")                        # the listing: a folder of files, joined into one by `join`
 SHARED = "listing.json"                                         # in it: what the packs share, the about and the categories
 PACKS = "packs"                                                 # in it: one file a pack, packs/<id>.json, its one entry
+NOTES = "changes.json"                                          # in it: open-field's own notes of each release, joined into the base's entry
+BASE_ID = "base"                                                # the id of the base's entry, catalog/packs/base.json, which the joined notes go into
 OLD = "packs.json"                                              # the listing as one file, before 2026-11-25
 SHARED_KEYS = {"about", "categories"}                           # listing.json's keys, every one, and no other
 SINCE = "2026-11-25"                                            # since when the listing is one file a pack
@@ -137,7 +160,19 @@ PINNED = ("commit", "sha256", "bytes", "places") + OPTIONAL     # what a followe
 FOLLOWING = ("listed", "retired")                               # the statuses that may follow a branch
 PICTURE = "picture"                                             # a listed entry's thumbnail, beside its pack
 FILES = "files"                                                 # a listed entry's extra files, put into the pack's own folders on install
-KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE, FILES))
+CHANGES = "changes"                                             # a listed or bundled entry's notes of each version, newest first
+MANUAL = "manual"                                               # a listed entry's manual, a Markdown file in its own repository
+KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE, FILES, CHANGES, MANUAL))
+MANUAL_LARGEST = 64 * 1024                                      # a manual file at most this many bytes
+MANUAL_PICTURES_MOST = 12                                       # pictures a manual names at most
+FENCE = re.compile(r"[ \t]*```")                                # a fenced block's first or last line: no picture inside one
+CHANGES_MOST = 30                                               # notes in `changes` at most
+CHANGE_ITEMS_MOST = 8                                           # items in one note at most
+CHANGE_ITEM_LONGEST = 160                                       # an item's characters at most
+CHANGES_LARGEST = 64 * 1024                                     # a listed entry's changes file at most this many bytes
+DEFAULT_HEAD = "HEAD"                                           # in a raw link for a ref: the head of the repository's default branch
+CHANGES_HOLDERS = ("listed", "bundled")                         # the statuses whose entries may name changes
+RELEASE_FORM = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}")            # the base's notes: the release they came out in
 FILES_MOST = 8                                                  # items in `files` at most
 FILES_LARGEST = 32 * 1024 * 1024                                # one file at most this many bytes
 FILE_TO_BYTES = (3, 39)                                         # the length of `to`, in bytes, from and to
@@ -301,6 +336,155 @@ def picture_faults(picture, followed=False):
     if not (is_int(picture["bytes"]) and 0 < picture["bytes"] <= PICTURE_LARGEST):
         faults.append("its picture's size is not a number of bytes from 1 to %d" % PICTURE_LARGEST)
     return faults
+
+
+def changes_list_faults(changes, most_version=None, whose="the entry's", base=False):
+    """The form of a list of changes, newest first: one to CHANGES_MOST notes, each {version, items} and maybe a date,
+    the base's (`base`) with its release too. A version is at most `most_version` (`whose` version), when it is known."""
+    if not isinstance(changes, list) or not 0 < len(changes) <= CHANGES_MOST:
+        return ["its changes are not a list of one to %d notes, newest first" % CHANGES_MOST]
+    needed = {"version", "items"} | ({"release"} if base else set())
+    allowed = needed | {"date"}
+    faults, before = [], None
+    for number, note in enumerate(changes, 1):
+        what = "its changes' note %d" % number
+        if not isinstance(note, dict):
+            faults.append("%s is not an object of a version, its items and maybe a date" % what)
+            continue
+        missing, other = sorted(needed - set(note)), sorted(set(note) - allowed)
+        if missing:
+            faults.append("%s lacks %s%s" % (what, ", ".join(missing), ": each of the base's notes names its release" if "release" in missing else ""))
+        if other:
+            faults.append("%s has keys a note does not know: %s (a note has a version, its items, maybe a date%s)"
+                          % (what, ", ".join(other), " and its release" if base else "; only the base's notes name a release"))
+        version = note.get("version")
+        if "version" in note:
+            if not (is_int(version) and version >= 1):
+                faults.append("%s's version is not a whole number from 1" % what)
+            elif most_version is not None and version > most_version:
+                faults.append("%s's version is %d, above %s version %d" % (what, version, whose, most_version))
+            elif before is not None and version >= before:
+                faults.append("%s's version is %d, not lower than the note before it (%d): the notes go newest first, "
+                              "each version once" % (what, version, before))
+            if is_int(version) and version >= 1:
+                before = version
+        if "date" in note and not date_in_form(note["date"]):
+            faults.append("%s's date is not a day YYYY-MM-DD that the calendar has" % what)
+        if "items" in note:
+            items = note["items"]
+            if (not isinstance(items, list) or not 0 < len(items) <= CHANGE_ITEMS_MOST
+                    or any(not plain(item, CHANGE_ITEM_LONGEST) or not item.strip() for item in items)):
+                faults.append("%s's items are not one to %d lines, each of one to %d plain characters and not spaces alone"
+                              % (what, CHANGE_ITEMS_MOST, CHANGE_ITEM_LONGEST))
+        if base and "release" in note and not (isinstance(note["release"], str) and RELEASE_FORM.fullmatch(note["release"])):
+            faults.append("%s's release is not one like 0.12: one to three digits, a dot, one to three digits" % what)
+    return faults
+
+
+def changes_faults(entry, status, followed):
+    """The form of an entry's changes: a list in the bundled base's (changes_list_faults), as a joined listing holds it
+    (the folder keeps it in catalog/changes.json, and `join` refuses one in catalog/packs/base.json); a path alone in a
+    listed entry's, pinned or followed, a file in the pack's own repository (changes_link says where)."""
+    changes = entry[CHANGES]
+    faults = [] if status in CHANGES_HOLDERS else ["only a listed or a bundled entry has changes"]
+    if status == "bundled":
+        if isinstance(changes, dict):
+            return faults + ["its changes are a path, and the base's changes are a list of notes, each naming its release: "
+                             "open-field's own, from catalog/%s in this repository" % NOTES]
+        most = entry["version"] if is_int(entry.get("version")) and entry["version"] >= 1 else None
+        return faults + changes_list_faults(changes, most, "the entry's", True)
+    if isinstance(changes, list):
+        return faults + ["its changes are a list, and a pack's changes are a path alone: its notes live in the pack's "
+                         "own repository, so its author can change them without a pull request here; name a .json file "
+                         "there, {\"path\": \"changes.json\"}"]
+    if not isinstance(changes, dict) or set(changes) != {"path"}:
+        return faults + ["its changes are not a path alone: a pack's changes are a .json file in its own repository"]
+    path = changes["path"]
+    if not plain(path, 200) or not path.lower().endswith(".json"):
+        faults.append("its changes' path is not one to two hundred plain characters ending in .json")
+    elif any(part in ("", ".", "..") or not PATH_PART.fullmatch(part) for part in path.split("/")):
+        faults.append("its changes' path is not a plain path inside the repository: parts of letters, digits, spaces and . _ ( ) + -, parted by /")
+    return faults
+
+
+def changes_file_faults(entry, data, most_version=None):
+    """What is not in order with a listed entry's changes file, as texts: at most CHANGES_LARGEST bytes, JSON in
+    UTF-8, an object whose one key `changes` holds a list as changes_list_faults takes one (no release), its versions
+    at most `most_version` when it is given: a followed entry's pack file's header version. A pinned entry's file is
+    read from its default branch, which may be ahead of the pin, so it is given none."""
+    if len(data) > CHANGES_LARGEST:
+        return ["its changes file has %d bytes, and a changes file has at most %d" % (len(data), CHANGES_LARGEST)]
+    try:
+        value = json.loads(data.decode("utf-8"))
+    except ValueError as problem:                               # UnicodeDecodeError and JSONDecodeError both
+        return ["its changes file is not JSON in UTF-8: %s" % problem]
+    if not isinstance(value, dict) or set(value) != {"changes"}:
+        return ["its changes file is not an object with the one key changes"]
+    return ["its changes file: %s" % fault for fault in changes_list_faults(value["changes"], most_version, "the pack file's")]
+
+
+def manual_faults(entry, status):
+    """The form of a listed entry's manual, pinned or followed: a path alone, a .md file in the pack's own repository
+    (manual_link says where), judged as a changes path is."""
+    manual = entry[MANUAL]
+    faults = [] if status == "listed" else ["only a listed entry has a manual"]
+    if not isinstance(manual, dict) or set(manual) != {"path"}:
+        return faults + ["its manual is not a path alone: a pack's manual is a .md file in its own repository, "
+                         "{\"path\": \"manual.md\"}"]
+    path = manual["path"]
+    if not plain(path, 200) or not path.lower().endswith(".md"):
+        faults.append("its manual's path is not one to two hundred plain characters ending in .md")
+    elif any(part in ("", ".", "..") or not PATH_PART.fullmatch(part) for part in path.split("/")):
+        faults.append("its manual's path is not a plain path inside the repository: parts of letters, digits, spaces and . _ ( ) + -, parted by /")
+    return faults
+
+
+def manual_picture(line):
+    """Whether a line is a picture alone on it, as the install page reads one (builder/manual.mjs's pictureLine):
+    `![alt](path)` or `![alt](path "title")`, the whole of the line but for the blanks around it. The alt text may hold
+    brackets in pairs, the path parentheses."""
+    line = line.strip()
+    if not line.startswith("![") or not line.endswith(")"):
+        return False
+    depth, k = 0, 1
+    while k < len(line):
+        if line[k] == "\\":
+            k += 2
+            continue
+        if line[k] == "[":
+            depth += 1
+        elif line[k] == "]":
+            depth -= 1
+            if depth == 0:
+                break
+        k += 1
+    if k >= len(line) or line[k + 1:k + 2] != "(":
+        return False
+    said = line[k + 2:-1].strip().partition(" ")[2].strip()
+    return not said or (len(said) >= 2 and (said[0], said[-1]) in (('"', '"'), ("'", "'"), ("(", ")")))
+
+
+def manual_file_faults(data):
+    """What is not in order with a listed entry's manual file, as texts: at most MANUAL_LARGEST bytes, text in UTF-8
+    with no NUL character, and at most MANUAL_PICTURES_MOST pictures, each a Markdown image alone on its line outside a
+    fenced block. The pictures are counted, not downloaded: the install page holds each one when it shows it."""
+    if len(data) > MANUAL_LARGEST:
+        return ["its manual file has %d bytes, and a manual file has at most %d" % (len(data), MANUAL_LARGEST)]
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as problem:
+        return ["its manual file is not text in UTF-8: %s" % problem]
+    if "\0" in text:
+        return ["its manual file holds a NUL character: a manual is text"]
+    pictures, fenced = 0, False
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if FENCE.match(line):
+            fenced = not fenced
+        elif not fenced and manual_picture(line):
+            pictures += 1
+    if pictures > MANUAL_PICTURES_MOST:
+        return ["its manual file names %d pictures, and a manual names at most %d" % (pictures, MANUAL_PICTURES_MOST)]
+    return []
 
 
 def to_faults(to, places):
@@ -509,6 +693,10 @@ def entry_faults(entry, categories, known_firmwares):
         if status != "listed":                                  # the base row shows no picture
             faults.append("only a listed entry has a picture")
         faults += picture_faults(entry[PICTURE], followed)      # a followed entry's: its path alone, at the head of its branch
+    if CHANGES in entry:
+        faults += changes_faults(entry, status, followed)       # a followed entry's: its path alone, as its picture's
+    if MANUAL in entry:
+        faults += manual_faults(entry, status)                  # a path alone, pinned or followed, read as the changes file is
     return faults
 
 
@@ -789,7 +977,7 @@ def changed(entry, before):
     keys = LOCATION + (FOLLOW, "sha256") + (FOLLOWED[3:] if FOLLOW in entry else ())
     for old in before.get("packs", []):
         if isinstance(old, dict) and old.get("id") == entry["id"]:
-            return any(old.get(key) != entry.get(key) for key in keys + (PICTURE, FILES))
+            return any(old.get(key) != entry.get(key) for key in keys + (PICTURE, FILES, CHANGES, MANUAL))
     return True
 
 
@@ -799,6 +987,22 @@ def raw_link(entry, path=None):
     owner, name = REPOSITORY_FORM.fullmatch(entry["repository"]).groups()
     at = BRANCH_HEAD + entry[FOLLOW] if FOLLOW in entry else entry["commit"]
     return RAW % (owner, name, at, urllib.parse.quote(path or entry["path"]))
+
+
+def changes_link(entry):
+    """Where the install page reads a listed entry's changes file: the head of the branch a followed entry follows, the
+    head of the default branch (HEAD) for a pinned one, never its commit, so that its notes change without a new pin."""
+    owner, name = REPOSITORY_FORM.fullmatch(entry["repository"]).groups()
+    at = BRANCH_HEAD + entry[FOLLOW] if FOLLOW in entry else DEFAULT_HEAD
+    return RAW % (owner, name, at, urllib.parse.quote(entry[CHANGES]["path"]))
+
+
+def manual_link(entry):
+    """Where the install page reads a listed entry's manual, as its changes file (changes_link): the head of the branch
+    a followed entry follows, the head of the default branch (HEAD) for a pinned one, never its commit."""
+    owner, name = REPOSITORY_FORM.fullmatch(entry["repository"]).groups()
+    at = BRANCH_HEAD + entry[FOLLOW] if FOLLOW in entry else DEFAULT_HEAD
+    return RAW % (owner, name, at, urllib.parse.quote(entry[MANUAL]["path"]))
 
 
 def fetch(url, largest=LARGEST):
@@ -894,6 +1098,32 @@ def check(listing, known_firmwares, before=None, folders=(), download=False, get
                 if shown is not None:
                     faults += picture_file_faults(picture, shown)
                     held += ", its picture held"
+            if (CHANGES in entry and isinstance(entry[CHANGES], dict) and isinstance(entry[CHANGES].get("path"), str)
+                    and where is not None and where.startswith("https://")):   # downloaded: its changes file too, from a branch head
+                link = changes_link(entry)
+                get_notes = (lambda link: fetch(link, CHANGES_LARGEST)) if get is fetch else get
+                try:
+                    notes = get_notes(link)
+                except Exception as problem:
+                    faults.append("its changes could not be downloaded from %s: %s" % (link, problem))
+                else:
+                    try:                                        # a pinned entry's default branch may be ahead of its pin: no ceiling
+                        most = pack_build.parse(data)[0]["version"] if followed and data is not None else None
+                    except UNREADABLE:                          # the file's own faults say why
+                        most = None
+                    faults += changes_file_faults(entry, notes, most)
+                    held += ", its changes held"
+            if (MANUAL in entry and isinstance(entry[MANUAL], dict) and isinstance(entry[MANUAL].get("path"), str)
+                    and where is not None and where.startswith("https://")):   # downloaded: its manual too, from a branch head
+                link = manual_link(entry)
+                get_manual = (lambda link: fetch(link, MANUAL_LARGEST)) if get is fetch else get
+                try:
+                    manual = get_manual(link)
+                except Exception as problem:
+                    faults.append("its manual could not be downloaded from %s: %s" % (link, problem))
+                else:
+                    faults += manual_file_faults(manual)
+                    held += ", its manual held"
             if FILES in entry and where is not None and where.startswith("https://"):   # downloaded: its files too, from the same place
                 get_file = (lambda link: fetch(link, FILES_LARGEST)) if get is fetch else get
                 shown = 0
@@ -954,14 +1184,26 @@ def join(files, old_form=False):
     missing or with keys other than the about and the categories, two pack files named alike but for small letters and
     capitals, a pack file named after a device Windows keeps (device_name), and any other file. A packs.json is refused with words
     of its own. With `old_form`, a folder that holds packs.json alone is a listing before 2026-11-25: that file's
-    listing, with no fault."""
+    listing, with no fault.
+    changes.json, when it is there, holds open-field's own notes, {"changes": [...]}, held as the base's list
+    (changes_list_faults, its versions at most the base entry's): joined, the list is the base's entry's `changes`, as
+    the install page reads it. The base's own file, packs/base.json, holds none: it is one of the release's own files,
+    which change only at a release, and the notes must be able to change with none."""
     if old_form and set(files) == {OLD}:
         listing, fault = parsed(OLD, files[OLD])
         return (listing if listing is not None else {}), ([] if fault is None else [fault])
-    listing, faults, packs, alike = {}, [], [], {}
+    listing, faults, packs, alike, notes = {}, [], [], {}, None
     for path in sorted(files):
         parts = path.split("/")
-        if path == OLD:
+        if path == NOTES:
+            value, fault = parsed(path, files[path])
+            if fault:
+                faults.append(fault)
+            elif set(value) != {CHANGES}:
+                faults.append("catalog/%s is not an object with the one key changes: open-field's own notes, newest first" % NOTES)
+            else:
+                notes = value[CHANGES]
+        elif path == OLD:
             faults.append("catalog/%s: the listing is one file a pack since %s, and each entry goes into "
                           "catalog/%s/<id>.json (docs/catalog.md)" % (OLD, SINCE, PACKS))
         elif path == SHARED:
@@ -991,14 +1233,28 @@ def join(files, old_form=False):
                               "catalog/%s/%s.json" % (path, json.dumps(named, ensure_ascii=False), PACKS, named))
             packs.append((named if isinstance(named, str) else parts[1][:-len(".json")], entry))
         else:
-            faults.append("catalog/%s is no part of the listing, which is catalog/%s and one file a pack, catalog/%s/<id>.json"
-                          % (path, SHARED, PACKS))
+            faults.append("catalog/%s is no part of the listing, which is catalog/%s, one file a pack, catalog/%s/<id>.json, "
+                          "and maybe open-field's own notes, catalog/%s" % (path, SHARED, PACKS, NOTES))
     for paths in alike.values():
         if len(paths) > 1:
             faults.append("%s are named alike but for small letters and capitals: a Windows or Mac computer keeps only one "
                           "of them, so no two ids may differ in that alone" % " and ".join("catalog/" + path for path in paths))
     if SHARED not in files:
         faults.append("catalog/%s is missing: it holds the listing's about and its categories" % SHARED)
+    base = next((entry for named, entry in packs if named == BASE_ID and entry.get("status") == "bundled"), None)
+    if base is not None and CHANGES in base:
+        faults.append("catalog/%s/%s.json holds changes: open-field's own notes go into catalog/%s, because the base's entry "
+                      "is one of the release's own files and changes only at a release, and a note may change with none"
+                      % (PACKS, BASE_ID, NOTES))
+    elif notes is not None and base is None:
+        faults.append("catalog/%s holds open-field's notes, and the listing has no bundled base's entry, catalog/%s/%s.json, to carry them"
+                      % (NOTES, PACKS, BASE_ID))
+    elif notes is not None:
+        most = base["version"] if is_int(base.get("version")) and base["version"] >= 1 else None
+        found = ["catalog/%s: %s" % (NOTES, fault) for fault in changes_list_faults(notes, most, "the base entry's", True)]
+        faults += found
+        if not found:                                           # joined: the base's entry carries them, as the install page reads it
+            packs = [(named, dict(entry, **{CHANGES: notes}) if entry is base else entry) for named, entry in packs]
     listing["packs"] = [entry for _key, entry in sorted(packs, key=lambda pair: (pair[0].casefold(), pair[0]))]
     return listing, faults
 

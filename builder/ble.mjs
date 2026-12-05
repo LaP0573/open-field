@@ -355,7 +355,7 @@ export class BleDoorIo {
     });
   }
 
-  // On USB the page leaves for after.html here; on Bluetooth it stays, keeps the device and waits for the unit to come back.
+  // On USB the page drops its MIDI frame here; on Bluetooth it keeps the device and waits for the unit to come back.
   letGo(why = "restart") {
     this.waiting = why;
     try { this.onLetGo(why); } catch (e) { /* the page's own handler */ }

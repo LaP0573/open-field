@@ -460,6 +460,7 @@ class TheExamplePack(unittest.TestCase):
 
 PAGES = ("README.md", "CONTRIBUTING.md", "AGENTS.md", "NOTICE.md", "THIRD-PARTY.md")
 LINK = re.compile(r"\[[^\]\n]*\]\(([^)\s]+)\)")
+FENCED = re.compile(r"(?ms)^```.*?^```[^\n]*$|`[^`\n]+`")    # a fenced block or a code span: an example, whose links are not the page's own
 NAMED = re.compile(r"`((?:tools|docs|module|packs|examples|profiles|builder|linker|hooks|pictures)/[^`\s]*)[^`]*`")
 
 
@@ -501,7 +502,7 @@ class ThePages(unittest.TestCase):
     def test_every_link_leads_to_a_file_of_the_tree_and_every_anchor_to_a_heading(self):
         seen = 0
         for page in pages():
-            for target in LINK.findall(text(*page.split("/"))):
+            for target in LINK.findall(FENCED.sub("", text(*page.split("/")))):
                 if target.startswith(("http://", "https://", "mailto:")):
                     continue
                 seen += 1
@@ -733,7 +734,7 @@ class ThePagesOnAHost(unittest.TestCase):
 
     def test_every_module_the_page_imports_is_beside_it(self):
         files = self.page_files()
-        self.assertEqual(sorted(files), ["ble.mjs", "catalog.mjs", "door.mjs", "ferret.mjs", "index.html", "install.mjs", "ldr.mjs", "packs-live.mjs", "patch.mjs", "placement.mjs", "room.mjs"])
+        self.assertEqual(sorted(files), ["ble.mjs", "catalog.mjs", "door.mjs", "ferret.mjs", "index.html", "install.mjs", "ldr.mjs", "manual.mjs", "packs-live.mjs", "patch.mjs", "placement.mjs", "room.mjs"])
 
     def test_the_page_names_no_absolute_path_and_loads_nothing_from_another_site(self):
         for name, content in self.page_files().items():
@@ -926,14 +927,15 @@ class ThePageSStorage(unittest.TestCase):
         self.assertIn('const OLDER_OS = ["1.7.0", "1.7.0+0"];', self.page)
         self.assertIn("} else if (blOk && OLDER_OS.includes(id.os_version)) {", self.page)
         # one refusal for every bootloader, built of nodes as the version in it comes from the device: the words of its
-        # one warn span, a sentence written over two literals read as one, ask for the update and say its risk
+        # one warn span, a sentence written over two literals read as one, ask for the update and say what 1.7.3+1's bootloader does
         branch = re.search(r"\n      \} else if \(blOk && OLDER_OS\.includes\(id\.os_version\)\) \{\n(.*?)\n      \} else \{\n", self.page, re.S).group(1)
         branch = re.sub(r'"\s*\+\s*"', "", branch)
         refusal = re.findall(r'\$\("gate"\)\.replaceChildren\(spanOf\("warn", (.*?)\)\);\n', branch, re.S)
         self.assertEqual(len(refusal), 1)
         self.assertIn("Update it to OS 1.7.3 or 1.7.3+1 with Teenage Engineering's own update first, then come back to this page.", refusal[0])
         self.assertIn("1.7.3+1 comes with a new bootloader, 1000.2.0, that is more locked down and doesn't let your OP-1 go back to an "
-                      "older OS version: updating to it is at your own risk.", refusal[0])
+                      "older OS version.", refusal[0])
+        self.assertNotIn("risk", refusal[0])
         self.assertNotIn("innerHTML", branch)
 
 

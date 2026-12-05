@@ -1337,10 +1337,16 @@ extern "C" int op1f_keeps_read_drum(const char* path, void* json) {
 
 // R6b (M3): stands in for the synth's list job's read of the sound picked (L1), and the drum's (L3): the plain reader
 // (path, document), then the members taken at once, before anything else touches the document.
+// Base 55: a sound file of a pack's folder keeps its own original_folder, taken at the read (list_folder_take) and put
+// back at the put (list_put): the decision is module/build_b55_folder.h's, which the PC's test of the sound files
+// takes in too.
+#include "build_b55_folder.h"
+
 extern "C" int op1f_keeps_read_list_synth(const char* path, void* json) OP1F_NAMED("op1f_keeps_read_list_synth");
 extern "C" int op1f_keeps_read_list_synth(const char* path, void* json) {
     int ok = STOCK_JSON_READ_FILE(path, json);
     waiting_take(FROM_LIST_SYNTH, ok ? json : 0);
+    list_folder_take(0, path, ok, json);
     return ok;
 }
 
@@ -1348,6 +1354,7 @@ extern "C" int op1f_keeps_read_list_drum(const char* path, void* json) OP1F_NAME
 extern "C" int op1f_keeps_read_list_drum(const char* path, void* json) {
     int ok = STOCK_JSON_READ_FILE(path, json);
     waiting_take(FROM_LIST_DRUM, ok ? json : 0);
+    list_folder_take(1, path, ok, json);
     return ok;
 }
 
@@ -1441,6 +1448,7 @@ static void list_put(u32 host, void* record, int slot, void* json, int flag) {
     u32 kind = host ? (u32)FROM_LIST_DRUM : (u32)FROM_LIST_SYNTH;
     if (waiting_kind != kind) waiting_take(kind, json);
     if (host == 0) engine_assign((u8*)record + RECORD_DOCUMENT, json, kind, 0);    // R6: before the firmware builds the sound
+    list_folder_put(host, json);                                                    // base 55: the file's own folder, before the put
     (host ? STOCK_DRUM_PUT : STOCK_SYNTH_PUT)(record, slot, json, flag);
     u32 on = 0;
     int at = record_slot((u32)record, &on);
@@ -1573,6 +1581,39 @@ static u32 put_values(u32 index, Holder* copy, void* document, const u32* own, i
     }
     if (tape && tape_loads != loads) return 0;                                      // whole, but the tape changed since: no pack told
     return put;
+}
+
+// Base 55: a sound saved into a pack's folder (module/build_b55_sounds.cpp, the display thread): `json` made here, the
+// slot's document as the unit's own save takes it (0x8d4f3408 through 0x8d4fd144): element [slot] of the slots file,
+// user/synth_slots.json or user/drum_slots.json, read whole with the plain reader and copied, with no mask (the copy
+// allocates; nothing of the base allocates with the interrupts masked). Read with no lock: the unit replaces that file
+// whole, a temporary file renamed over it (read in the job 0x8d4ea120), so a read sees it before or after a write,
+// never half of one. Then the slot's values put in as
+// members with the display thread's own copy. No OP1F_KEPT_SAVED is told: the unit's own sound was not saved. Answers
+// the members put, or -1 when the file was not read, is not a list of the slot, or its element is not an object
+// (not now: the save answers 0); `json` is the caller's to destroy either way. `type` (room bytes) gets the element's
+// member `type` when it is a text (cut to the room), else an empty text: the save tells by it whether the slot's
+// sound has a recording.
+extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json, char* type, u32 room) OP1F_NAMED("op1f_keeps_sound_document");
+extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json, char* type, u32 room) {
+    if (type && room) type[0] = 0;
+    STOCK_JSON_MAKE(json, KIND_NULL);
+    if (host >= (u32)HOSTS || slot >= (u32)SLOTS) return -1;
+    Json file;
+    STOCK_JSON_MAKE(&file, KIND_NULL);
+    int read = STOCK_JSON_READ_FILE(host ? "user/drum_slots.json" : "user/synth_slots.json", &file);
+    if (read && kind_of(&file) == (u32)KIND_LIST && STOCK_JSON_SIZE(&file) > slot) {
+        const void* element = STOCK_JSON_ELEMENT(&file, slot);
+        if (element != 0 && kind_of(element) == (u32)KIND_OBJECT) STOCK_JSON_ASSIGN(json, element);
+    }
+    STOCK_JSON_DESTROY(&file);
+    if (kind_of(json) != (u32)KIND_OBJECT) return -1;
+    if (type && room && STOCK_JSON_HAS(json, "type")) {
+        const void* v = STOCK_JSON_MEMBER(json, "type");
+        if (v != 0 && kind_of(v) == (u32)KIND_STRING) copy_text(type, STOCK_JSON_CSTRING(v), room);
+    }
+    if (!ready) return 0;
+    return (int)put_values(host * (u32)SLOTS + slot, &display_copy, json, 0, 0);
 }
 
 // From the stubs at the preset's save (the main task): the synth's (host 0) or the drum's (1), `slot` where the save

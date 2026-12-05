@@ -40,13 +40,21 @@ extern "C" void op1f_dcplb_read(u32* out) asm("op1f_dcplb_read");   // module/bu
 extern "C" void op1f_dcplb_write(const u32* job) asm("op1f_dcplb_write");
 
 enum : u32 { DCPLB_DATA0 = 0x1fc00200u, PAGES = 4, CPROPS_MASK = 0x7000u, CPROPS_IO = 0x4000u };
-struct Page { u32 addr, stock; };
+// The four pages in their parts, put together at run time: a page's start address is its top byte, and the data word
+// the firmware gives it is its page size (PSIZE, bits 19:16: 1 is 4 KiB, 8 is 64 MiB), its cache properties (CPROPS,
+// bits 14:12: 0 not cacheable, 1 cacheable write-back) and the bits all four share (valid, user read and write,
+// supervisor write, dirty). Held so, the built base carries no row of the firmware's own data: the four whole
+// (address, word) pairs, in this order, stand byte for byte in the firmware image, and no built file may hold them.
+enum : u32 { DCPLB_SHARED = 0x9du };
+struct Page { unsigned char top, psize, cprops; };
 static const Page PAGE[PAGES] = {
-    { 0x70000000u, 0x0001009du },                      // SMC bank 0
-    { 0x40000000u, 0x0008109du },                      // SPI2's memory-mapped window, first half
-    { 0x44000000u, 0x0008109du },                      // and second half
-    { 0x38000000u, 0x0001009du },                      // the OTP
+    { 0x70, 1, 0 },                                     // SMC bank 0: 4 KiB, not cacheable
+    { 0x40, 8, 1 },                                     // SPI2's memory-mapped window, first half: 64 MiB, cacheable write-back
+    { 0x44, 8, 1 },                                     // and second half
+    { 0x38, 1, 0 },                                     // the OTP: 4 KiB, not cacheable
 };
+static u32 page_addr(u32 i) { return (u32)PAGE[i].top << 24; }
+static u32 page_stock(u32 i) { return (u32)PAGE[i].psize << 16 | (u32)PAGE[i].cprops << 12 | DCPLB_SHARED; }
 // 1 changed, 2 already I/O device space, 3 not found, 4 an unexpected word: left alone, 5 found twice: left alone,
 // 6 written but it reads back wrong
 static const char* const SAYS[] = { "-", "changed", "already I/O device space", "NOT FOUND", "AN UNEXPECTED WORD: LEFT ALONE", "FOUND TWICE: LEFT ALONE", "WRITTEN, BUT IT READS BACK WRONG" };
@@ -64,12 +72,12 @@ extern "C" void op1f_device_cplb_settle() {
         u32 found = 0;
         idx[i] = 16; before[i] = 0; state[i] = 3;
         for (u32 j = 0; j < 16u; ++j)
-            if (r[1 + j] == PAGE[i].addr && (r[17 + j] & 1u)) { if (!found) idx[i] = j; ++found; }
+            if (r[1 + j] == page_addr(i) && (r[17 + j] & 1u)) { if (!found) idx[i] = j; ++found; }
         if (!found) continue;
         before[i] = r[17 + idx[i]];
         if (found > 1u) state[i] = 5;
-        else if (before[i] == PAGE[i].stock) { job[k] = DCPLB_DATA0 + 4u * idx[i]; job[4 + k] = (PAGE[i].stock & ~(u32)CPROPS_MASK) | CPROPS_IO; ++k; state[i] = 1; }
-        else if (before[i] == ((PAGE[i].stock & ~(u32)CPROPS_MASK) | CPROPS_IO)) state[i] = 2;
+        else if (before[i] == page_stock(i)) { job[k] = DCPLB_DATA0 + 4u * idx[i]; job[4 + k] = (page_stock(i) & ~(u32)CPROPS_MASK) | CPROPS_IO; ++k; state[i] = 1; }
+        else if (before[i] == ((page_stock(i) & ~(u32)CPROPS_MASK) | CPROPS_IO)) state[i] = 2;
         else state[i] = 4;
     }
     if (k) {
@@ -80,9 +88,9 @@ extern "C" void op1f_device_cplb_settle() {
     u32 good = 0;
     for (u32 i = 0; i < PAGES; ++i) {
         u32 after = idx[i] < 16u ? r[17 + idx[i]] : 0u;
-        if (state[i] == 1u && after != ((PAGE[i].stock & ~(u32)CPROPS_MASK) | CPROPS_IO)) state[i] = 6;
+        if (state[i] == 1u && after != ((page_stock(i) & ~(u32)CPROPS_MASK) | CPROPS_IO)) state[i] = 6;
         if (state[i] == 1u || state[i] == 2u) ++good;
-        STOCK_LOG(state[i] <= 2u ? 3 : 1, LOG_FILE, 1, "cplb: the page %x (data CPLB %u): %x before, %x now: %s", PAGE[i].addr, idx[i], before[i], after, SAYS[state[i] <= 6u ? state[i] : 0u]);
+        STOCK_LOG(state[i] <= 2u ? 3 : 1, LOG_FILE, 1, "cplb: the page %x (data CPLB %u): %x before, %x now: %s", page_addr(i), idx[i], before[i], after, SAYS[state[i] <= 6u ? state[i] : 0u]);
     }
     settled_good = good + 1;
     STOCK_LOG(good == (u32)PAGES ? 2 : 1, LOG_FILE, 2, "cplb: %u of %u device pages are I/O device space: a core load never reaches them speculatively (the freeze with the sound held)%s",
@@ -101,8 +109,8 @@ extern "C" void op1f_device_cplb_again(u32 ms) {
     for (u32 i = 0; i < PAGES; ++i) {
         now[i] = 0;
         for (u32 j = 0; j < 16u; ++j)
-            if (r[1 + j] == PAGE[i].addr && (r[17 + j] & 1u)) { now[i] = r[17 + j]; break; }
-        if (now[i] == ((PAGE[i].stock & ~(u32)CPROPS_MASK) | CPROPS_IO)) ++good;
+            if (r[1 + j] == page_addr(i) && (r[17 + j] & 1u)) { now[i] = r[17 + j]; break; }
+        if (now[i] == ((page_stock(i) & ~(u32)CPROPS_MASK) | CPROPS_IO)) ++good;
     }
     STOCK_LOG(good == (u32)PAGES ? 2 : 1, LOG_FILE, 3, "cplb: again, 12 s after the base's first frame: %u of %u device pages are I/O device space (%u at the first frame; the data words now %x %x %x %x)%s",
               good, (u32)PAGES, settled_good - 1u, now[0], now[1], now[2], now[3], good == (u32)PAGES ? "" : "; THE OTHERS ARE NOT: put back since, or never changed");

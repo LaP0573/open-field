@@ -15,5 +15,11 @@
   "folders": [],
   "picture": {
     "path": "sidechain/picture.png"
+  },
+  "changes": {
+    "path": "sidechain/changes.json"
+  },
+  "manual": {
+    "path": "sidechain/manual.md"
   }
 }

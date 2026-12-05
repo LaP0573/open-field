@@ -1053,7 +1053,7 @@ class UsbTests(Base):
                 with self.assertRaises(DiskError) as caught:
                     change()
                 self.assertEqual(caught.exception.kind, 'unproven')
-                for words_ in ('product id is 0x%04x' % product, 'was tried with the id 0x0102 only', '--list-only',
+                for words_ in ('product id is 0x%04x' % product, "not the OP-1 Field's 0x0102", '--list-only',
                                'send what it prints'):
                     self.assertIn(words_, str(caught.exception))
             self.assertFalse(set(self.unit.ops) & CHANGING, self.unit.ops)
@@ -2012,11 +2012,11 @@ class ShownOverUsb(OverUsb):
 
 
 class UnknownId(unittest.TestCase):
-    def test_the_id_that_was_tried_is_an_earlier_helpers(self):
+    def test_the_message_names_this_units_id_and_the_op1_fields(self):
         said = H.UNPROVEN.format(product=OTHER)
-        self.assertIn('An earlier helper', said)
-        self.assertIn('0.3', said)
-        self.assertNotIn('This helper has', said)
+        self.assertIn('0x%04x' % OTHER, said)
+        self.assertIn("not the OP-1 Field's 0x0102", said)
+        self.assertIn('only reads from this unit and changes nothing', said)
 
 
 if __name__ == '__main__':

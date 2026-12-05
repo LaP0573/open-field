@@ -66,7 +66,7 @@
   .dots i { width: 10px; height: 10px; border-radius: 50%; }
   .tag { color: var(--mid); font-size: 12px; }
   .top nav { margin-left: auto; display: flex; align-items: center; gap: 30px; font-size: 13px; }
-  .top nav a { text-decoration: none; padding: 3px 0; }
+  .top nav a { text-decoration: none; padding: 3px 0; white-space: nowrap; }
   .theme { display: inline-flex; align-items: center; gap: 5px; padding-left: 22px; border-left: 1px solid var(--line); font-size: 12px; color: var(--soft); }
   .theme button { background: none; border: 0; border-bottom: 1px solid transparent; padding: 3px 0; font: inherit; color: var(--mid); cursor: pointer; }
   .theme button.on { color: var(--ink); border-bottom-color: var(--ink); }
@@ -141,6 +141,109 @@
   .result p { margin: 0 0 10px; }
   .result ul { list-style: none; margin: 0; padding: 0; font-size: 13px; }
   .result li { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+  /* what's new: the notes between what the unit has and the newest versions, and a pack's whole history in a panel */
+  .news { border: 1px solid var(--ink); background: var(--panel); margin: 34px 0 0; }
+  .news > h4 { margin: 0; padding: 10px 20px; font: 500 12px var(--mono); color: var(--mid); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; border-bottom: 1px solid var(--ink); }
+  .news.shut > h4 { border-bottom: 0; }
+  .news > h4 b { color: var(--ink); font-weight: 500; }
+  .news > h4 .act { margin-left: auto; }
+  .news .row { display: grid; grid-template-columns: 190px minmax(0, 1fr) auto; gap: 0 28px; padding: 14px 20px; border-top: 1px solid var(--line); align-items: start; }
+  .news .row:first-of-type { border-top: 0; }
+  .news .who b { display: block; font-size: 22px; font-weight: 400; letter-spacing: -.025em; line-height: 1.1; }
+  .news .who .ver { display: inline-flex; align-items: center; font: 11px var(--mono); color: var(--ink); margin-top: 6px; }
+  .news .row > .act { margin-top: 2px; }
+  .news .none { font-size: 12px; color: var(--mid); padding-top: 5px; }
+  .log { list-style: none; margin: 0; padding: 0; font-size: 13px; color: var(--ink2); }
+  .log > li { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 14px; padding: 6px 0; }
+  .log > li + li { border-top: 1px solid var(--line); }
+  .log .v { font: 11px var(--mono); color: var(--ink); padding-top: 2px; white-space: nowrap; }
+  .log .v i { font-style: normal; color: var(--mid); margin-left: 8px; }
+  .log .items span { display: block; }
+  .log .items span + span { margin-top: 3px; }
+  .log .items .linkish { font-size: 12px; color: var(--mid); }
+  .log li.old, .log li.old .v { color: var(--mid); }
+  .log li.mark { display: block; padding: 8px 0 7px; font: 11px var(--mono); color: var(--blue); }
+  .log li.mark .dot { margin-right: 8px; }
+  .tile .meta .chg { font: inherit; color: var(--ink); }
+  .base .side .linkish { font: 11px var(--mono); color: var(--mid); }
+  .rail #railNew { display: block; margin-top: 6px; font-size: 12px; color: var(--mid); }
+  dialog.sheet { width: min(620px, calc(100vw - 32px)); max-height: min(720px, calc(100vh - 48px)); padding: 0; border: 1px solid var(--ink); background: var(--paper); color: var(--ink); overflow: auto; }
+  dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
+  dialog.sheet header { display: flex; align-items: baseline; gap: 14px; padding: 18px 22px 12px; border-bottom: 1px solid var(--ink); position: sticky; top: 0; background: var(--paper); }
+  dialog.sheet header h3 { margin: 0; font-size: 30px; font-weight: 300; letter-spacing: -.03em; line-height: 1; }
+  dialog.sheet header span { font: 11px var(--mono); color: var(--mid); }
+  dialog.sheet header .linkish { margin-left: auto; font-size: 12px; color: var(--mid); }
+  dialog.sheet .log { padding: 8px 22px 16px; }
+  dialog.sheet .none { margin: 0; padding: 14px 22px 18px; font-size: 12px; color: var(--mid); }
+  dialog.sheet footer { padding: 12px 22px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 12px; font: 11px var(--mono); color: var(--mid); position: sticky; bottom: 0; background: var(--paper); }
+  dialog.sheet footer .act { margin-left: auto; }
+  /* a pack's manual: a wider panel of cards, each a thin outline with a small light title, the keys drawn as key caps
+     and the knobs as their coloured dots; a card with a picture or a knobs legend has them in a column at its right */
+  .tile .meta.has-man { align-items: center; }
+  .tile .meta .side { display: inline-flex; align-items: center; gap: 10px; }
+  .tile .meta .man { height: 22px; padding: 0 10px; border: 1px solid var(--ink); border-radius: 11px; font: 11px var(--mono); color: var(--ink);
+    background: transparent; cursor: pointer; white-space: nowrap; }
+  .tile .meta .man:hover, .tile .meta .man:focus-visible { background: var(--ink); color: var(--on-ink); }
+  dialog.sheet.manual { width: min(860px, calc(100vw - 32px)); max-height: min(880px, calc(100vh - 48px)); }
+  dialog.manual .man { padding: 4px 22px 22px; }
+  dialog.manual .man > .none { margin: 0; padding: 14px 0 4px; font-size: 12px; color: var(--mid); }
+  dialog.manual footer .src { margin-left: auto; }
+  dialog.manual .lead { margin-top: 14px; font-size: 15px; line-height: 1.5; color: var(--ink); }
+  dialog.manual .man .lead p { font-size: 15px; line-height: 1.5; color: var(--ink); max-width: 66ch; }
+  dialog.manual .lead.face { display: flex; align-items: center; gap: 24px; }
+  dialog.manual .lead.face .words { flex: 1; min-width: 0; }
+  dialog.manual .lead.face > .pic { flex: none; width: 150px; height: 120px; object-fit: contain; }
+  dialog.manual .lead.face > svg.pic { visibility: hidden; }
+  dialog.manual section.card { border: 1px solid var(--ink); border-radius: 10px; padding: 16px 18px 18px; margin-top: 12px; }
+  dialog.manual section.card.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 20px; align-items: start; }
+  dialog.manual section.card.two > h4 { grid-column: 1 / -1; }
+  dialog.manual section.card.one .col { max-width: 66ch; }
+  dialog.manual .card h4 { margin: 0 0 12px; font-size: 18px; font-weight: 300; letter-spacing: -.01em; text-transform: lowercase; }
+  dialog.manual .col > :last-child, dialog.manual .lead .words > :last-child { margin-bottom: 0; }
+  dialog.manual .man p { margin: 0 0 10px; font-size: 13px; line-height: 1.55; color: var(--ink2); }
+  dialog.manual .man h5 { margin: 14px 0 4px; font-size: 13px; font-weight: 500; text-transform: lowercase; }
+  dialog.manual .col > h5:first-child { margin-top: 0; }
+  dialog.manual .keys { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
+  dialog.manual .keys .key { display: inline-flex; align-items: center; justify-content: center; height: 26px; min-width: 26px; padding: 0 8px;
+    border: 1px solid var(--ink); border-radius: 6px; font: 11px var(--mono); color: var(--ink); }
+  dialog.manual .keys .j { font-size: 12px; color: var(--mid); }
+  dialog.manual .keys .knob .d { width: 14px; height: 14px; }
+  dialog.manual .k { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border: 1px solid var(--ink); border-radius: 4px;
+    font: 10.5px var(--mono); color: var(--ink); vertical-align: baseline; white-space: nowrap; }
+  dialog.manual .knob { display: inline-flex; align-items: center; gap: 5px; font: 11px var(--mono); color: var(--ink); white-space: nowrap; vertical-align: baseline; }
+  dialog.manual .knob .d { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--grey));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 35%, transparent); }
+  dialog.manual .d.blue { --c: var(--blue); } dialog.manual .d.ochre { --c: var(--ochre); }
+  dialog.manual .d.grey { --c: var(--grey); } dialog.manual .d.orange { --c: var(--red); }
+  dialog.manual ul.knobs { list-style: none; margin: 0 0 12px; padding: 0; font-size: 12.5px; color: var(--ink2); }
+  dialog.manual ul.knobs li { display: flex; align-items: baseline; gap: 8px; }
+  dialog.manual ul.knobs li + li { margin-top: 5px; }
+  dialog.manual ul.knobs li > .knob { flex: none; }
+  dialog.manual ul.list, dialog.manual ol.steps { margin: 0 0 10px; padding-left: 18px; font-size: 13px; line-height: 1.5; color: var(--ink2); }
+  dialog.manual ul.list { list-style: square; }
+  dialog.manual ol.steps { list-style: decimal; }
+  dialog.manual ul.list li::marker { color: var(--mid); }
+  dialog.manual ol.steps li::marker { font: 11px var(--mono); color: var(--mid); }
+  dialog.manual ul.list li + li, dialog.manual ol.steps li + li { margin-top: 3px; }
+  dialog.manual .note { margin: 0 0 10px; padding-left: 12px; border-left: 2px solid var(--ochre); font-size: 12.5px; line-height: 1.5; color: var(--mid); }
+  dialog.manual figure.pic { margin: 0 0 12px; min-height: 90px; border-radius: 8px; background: var(--panel); display: flex; align-items: center; justify-content: center; }
+  dialog.manual figure.pic.on { min-height: 0; background: none; display: block; }
+  dialog.manual figure.pic img { display: block; width: 100%; height: auto; border-radius: 8px; background: #f3f3f0; }
+  dialog.manual figure.pic .alt { padding: 10px 14px; font-size: 12px; color: var(--mid); text-align: center; }
+  dialog.manual table { border-collapse: collapse; margin: 0 0 12px; }
+  dialog.manual td, dialog.manual th { padding: 5px 10px 5px 0; font-size: 12.5px; text-align: left; vertical-align: top; color: var(--ink2); }
+  dialog.manual th { font: 11px var(--mono); color: var(--mid); font-weight: 400; }
+  dialog.manual td:first-child, dialog.manual th:first-child { min-width: 104px; }
+  dialog.manual tr + tr td, dialog.manual tbody tr:first-child td { border-top: 1px solid var(--line); }
+  dialog.manual pre { margin: 0 0 12px; padding: 8px 10px; border-radius: 6px; background: var(--panel); font: 11.5px var(--mono); color: var(--ink); overflow-x: auto; white-space: pre; }
+  dialog.manual a { text-underline-offset: 3px; }
+  @media (max-width: 700px) {
+    dialog.manual section.card { padding: 14px; }
+    dialog.manual section.card.two { grid-template-columns: minmax(0, 1fr); }
+    dialog.manual section.card.two .col + .col { margin-top: 12px; }
+    dialog.manual .lead.face { flex-direction: column-reverse; align-items: flex-start; gap: 4px; }
+    dialog.manual .lead.face > .pic { width: 120px; height: 96px; }
+  }
 
   /* 2 packs */
   .filters { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 13px; margin: -6px 0 20px; }
@@ -291,7 +394,7 @@
   .logbox summary { cursor: pointer; font: 500 12px var(--mono); color: var(--mid); }
   .logbox .lines { margin-top: 8px; }
 
-  .foot { border-top: 1px solid var(--ink); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; padding: 22px 0 60px; font-size: 12px; color: var(--mid); line-height: 1.5; }
+  .foot { border-top: 1px solid var(--ink); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; padding: 22px 0 60px; font-size: 12px; color: var(--mid); line-height: 1.5; }
   .foot b { color: var(--ink); font-weight: 500; }
 
   @media (max-width: 1280px) {
@@ -304,6 +407,7 @@
   }
   @media (max-width: 1200px) { .page { grid-template-columns: minmax(0, 1fr); } .rail { display: none; } }
   @media (max-width: 1060px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .strip li { padding: 9px 9px; gap: 6px; } }
+  @media (min-width: 781px) and (max-width: 960px) { .top nav a.coffee { display: none; } }   /* too tight for it on one line; the footer keeps it */
   @media (max-width: 900px) {
     .unit { grid-template-columns: minmax(0, 1fr); gap: 24px; }
     .strip, .strip.five { grid-template-columns: repeat(4, minmax(0, 1fr)); border-width: 1px 0 0 1px; }
@@ -336,6 +440,8 @@
     .filters .find { margin-left: 0; width: 100%; }
     .filters .find input { flex: 1; width: auto; }
     .install-h h3 { font-size: 28px; }
+    .news .row { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 14px; } .news .row > .log, .news .row > .none { grid-column: 1 / -1; grid-row: 2; }
+    .log > li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   }
   @media (max-width: 560px) {
     .wrap { padding: 0 16px; }
@@ -457,13 +563,13 @@
   <header class="top">
     <a class="brand" href="#sec-unit"><span class="dots"><i style="background:var(--blue)"></i><i style="background:var(--ochre)"></i><i style="background:var(--grey)"></i><i style="background:var(--red)"></i></span>open-field</a>
     <span class="tag">custom firmware for the OP-1 field - unofficial</span>
-    <nav><a href="#sec-unit">your OP-1</a><a href="#sec-packs">packs</a><a href="https://github.com/LaP0573/open-field" target="_blank" rel="noopener">source ↗</a>
+    <nav><a href="#sec-unit">your OP-1</a><a href="#sec-packs">packs</a><a href="https://github.com/LaP0573/open-field" target="_blank" rel="noopener">source ↗</a><a class="coffee" href="https://ko-fi.com/loudfrog" target="_blank" rel="noopener">buy me a coffee ↗</a>
       <span class="theme" role="group" aria-label="colour theme"><button type="button" data-t="light">light</button>/<button type="button" data-t="dark">dark</button></span></nav>
   </header>
 
   <div class="page">
     <aside class="rail">
-      <div class="small">current open-field version<b id="railOs">OS 1.7.3</b><span class="rel" id="railRelease">?</span></div>
+      <div class="small">current open-field version<b id="railOs">OS 1.7.3</b><span class="rel" id="railRelease">?</span><button type="button" class="linkish hidden" id="railNew">what's new</button></div>
     </aside>
 
     <main>
@@ -551,6 +657,7 @@
             <button type="button" class="linkish note" id="reinstall">reinstall or go back to the original firmware</button>
           </div>
         </div>
+        <div class="news hidden" id="newsBox" data-m="ours update loader packs"></div>
         <div class="result hidden" id="afterBox">
           <h4>what the start made of each file</h4>
           <p id="afterWords"></p>
@@ -564,7 +671,6 @@
           <div class="install-top">
             <p class="note"><b>Unofficial, and at your own risk.</b> open-field isn't made, endorsed or supported by Teenage Engineering, and it isn't affiliated with them. A firmware change can leave a unit unable to start for good, and installing this will void the warranty of your device. Whether to do it is your decision alone.</p>
             <p class="warn hidden" id="notWindows" data-on="other">The install needs a computer: Windows, a Mac or Linux. It won't work on a phone or a tablet.</p>
-            <p class="warn hidden" data-on="mac">Installing from a Mac has been reported once, in Chrome, on an earlier release. This one hasn't been tried there.</p>
             <p class="note" id="loaderInfo">Loading…</p>
             <p class="warn hidden" id="loadError"></p>
           </div>
@@ -650,7 +756,7 @@
                     <label><input type="radio" name="what" value="new" checked> the latest version of the open-field custom firmware</label>
                     <label><input type="radio" name="what" value="back"> my backup of the original firmware</label></p>
                   <p id="backupLine">A copy of your current firmware called <code id="stockName">os-1.7.3-yours.ldr</code> has been created in the folder you picked, make sure to back this up somewhere.</p>
-                  <p class="note hidden" id="planBl">Planned for bootloader 1000.2.0: one install reported so far, the way back untried.</p>
+                  <p class="note hidden" id="planBl">Planned for bootloader 1000.2.0.</p>
                   <p><button type="button" class="btn" id="go" disabled>put the files on your OP-1</button></p>
                 </div>
                 <p class="warn" id="planError"></p>
@@ -682,7 +788,6 @@
                   <div class="legend"><span><span class="num">1</span>hold <b>COM</b> and switch on</span><span><span class="num">2</span><b>3</b> for the developer menu</span><span><span class="num">3</span><b>4</b> writes</span><span class="warn">never <b>1</b></span></div>
                 </div>
                 <p class="note" id="stopNote">If small text shows up instead, naming a source file and a line (<code>rsi.c</code> and a number), the write stopped before it could install the firmware. You can switch it off. Your firmware is intact, and your OP-1 still runs the firmware it had before. You can run the install again from step 1.</p>
-                <p class="note hidden" id="stopNote20">If small text shows up instead, that hasn't been seen on bootloader 1000.2.0. Don't count on the write having stopped or on your firmware being intact. Ask on open-field's GitHub before you try again.</p>
               </div>
             </li>
             <li class="step later" id="s8">
@@ -711,7 +816,7 @@
           <svg class="pic" viewBox="0 0 120 96" aria-hidden="true"><path d="M6 82H114"/><path d="M22 82L58 24l36 58"/><path d="M58 24l-5-9M58 24l5-9"/><path class="fi" d="M58 42L47 82h22z"/><path d="M102 82V56"/><path class="fr" d="M102 56l11 4.5-11 4.5z"/><path d="M11 82l2-5M15 82l1-4M80 82l-1-4"/></svg>
           <div><h3>base</h3><p>Every other pack runs on top of this one. It's part of open-field, so it comes with the install and updates along with it.</p>
             <div class="by">by open-field · <a class="src" href="https://github.com/LaP0573/open-field" target="_blank" rel="noopener">docs + source ↗</a></div></div>
-          <div class="side"><span class="st" id="baseState"><span class="dot" style="--c:var(--grey)"></span>comes with the install</span><span id="baseAct"></span></div>
+          <div class="side"><span class="st" id="baseState"><span class="dot" style="--c:var(--grey)"></span>comes with the install</span><button type="button" class="linkish hidden" id="baseNew">what's new</button><span id="baseAct"></span></div>
         </div>
         <div class="grid" id="grid"></div>
         <input type="file" id="pickPacks" class="hidden" accept=".pack" multiple>
@@ -738,6 +843,7 @@
     <p><b>unofficial.</b> open-field is not made, endorsed or supported by Teenage Engineering, and it's not affiliated with them. Changing a device's firmware is at your own risk.</p>
     <p><b>no firmware changes hands.</b> This page builds your new firmware file from the one already on your OP-1, right here in the browser. Not a byte of it is downloaded or uploaded.</p>
     <p><b>open source, MIT.</b> The loader, the base, the packs and this page are all on GitHub. <a href="https://github.com/LaP0573/open-field" target="_blank" rel="noopener">source ↗</a> Finding your OP-1 in its bootloader reuses code of <a href="https://github.com/bagofwaffles/ferret" target="_blank" rel="noopener">Ferret</a> and open-xy (MIT).</p>
+    <p><b>made in my spare time.</b> If open-field made your OP-1 more fun, you can <a href="https://ko-fi.com/loudfrog" target="_blank" rel="noopener">buy me a coffee ↗</a></p>
   </footer>
 </div>
 
@@ -751,15 +857,19 @@
   </div>
 </div>
 
+<dialog class="sheet" id="sheet"></dialog>
+<dialog class="sheet manual" id="manual"></dialog>
+
 <script type="module">
   import { Session } from "./ferret.mjs";
+  import { MidiFrame } from "./door.mjs";
   import { buildImage, ours } from "./patch.mjs";
   import { NAMES, prepare, readHelper, checkFolder, sha256 } from "./install.mjs";
   import { LISTING_FILE, readListing, resolveFollowed } from "./catalog.mjs";
 
   const $ = (id) => document.getElementById(id);
   const SUPPORTED_BL = ["1000.1.1", "1000.1.1+0",    // te-boot answers "1000.1.1" (2026-11-15); its screen says "+0"
-    "1000.2.0", "1000.2.0+0"];                       // one install reported on it, from a Mac (2026-11-20)
+    "1000.2.0", "1000.2.0+0"];                       // the bootloader of OS 1.7.3+1
   const FIRMWARE = "1.7.3";                          // the one firmware this page builds for: the original OS 1.7.3
   const SUPPORTED_OS = [FIRMWARE, FIRMWARE + "+0", FIRMWARE + "+1"];    // a label proves nothing: step 5's SHA-256 check decides
   const OLDER_OS = ["1.7.0", "1.7.0+0"];             // a unit on it is told to update to OS 1.7.3 first
@@ -851,7 +961,7 @@
     const os = gate && gate.os === FIRMWARE + "+1" ? gate.os : FIRMWARE, newer = !!gate && bootloaderKey(gate.bl) === "1000.2.0";
     $("backStart").textContent = os;
     if (basePack) $("startWords").textContent = os + " - open-field " + basePack.release;
-    show("planBl", newer); show("stopNote", !newer); show("stopNote20", newer);
+    show("planBl", newer);
   }
   // step 1's words are nodes, never markup: the versions in them come from the device
   function spanOf(cls, ...parts) {
@@ -863,10 +973,7 @@
   const AGAIN = "If you update this OP-1 or switch to another one, press find my OP-1 again.";
   function passedWords(bl, os) {
     const read = "Bootloader " + bl + ", OS " + os + ". ";
-    if (bootloaderKey(bl) !== "1000.2.0") return [spanOf("ok", read + "Both are fine. ✔"), " ", AGAIN];
-    return [spanOf("ok", read + "You can use it."), " ", spanOf("warn", "Only one install has been reported on this bootloader, from a Mac on an earlier release. " +
-      "Windows and the way back haven't been tried on it. If the placement is wrong for your OP-1, the write can fail. " +
-      "On 1000.1.1 that erases the spare copy of the firmware, and on 1000.2.0 nobody has seen what it does."), " ", AGAIN];
+    return [spanOf("ok", read + "Both are fine. ✔"), " ", AGAIN];
   }
 
   // A step is greyed only while it cannot be done yet, and marked done when what it asks for is seen to be done.
@@ -962,7 +1069,9 @@
       show("loaderInfo", false);
       $("loadError").textContent = "Couldn't load the page's files (" + e.message + ")." + (location.protocol === "file:" ? " Open this page from a web address, not from a file." : "");
       show("loadError");
-      window.dispatchEvent(new CustomEvent("open-field-files", { detail: { manifest: null, listingData: null, basePack: null } }));
+      // kept as on success: a failure before the first wait fires the event before the packs' script listens
+      window.openFieldFiles = { manifest: null, listingData: null, basePack: null };
+      window.dispatchEvent(new CustomEvent("open-field-files", { detail: window.openFieldFiles }));
       return;
     }
     // the listing of packs, beside the page: without it the packs section offers no pack, and the install goes on all the same
@@ -997,15 +1106,19 @@
   }
   // The page holds the bootloader's MIDI ports only while it asks it something, and gives every port of the OP-1 back
   // before it does: a port left open while the unit goes away (switched off, or into another mode) kept the browser
-  // from finding it again, and a reload then froze the browser (the owner's fault of 2026-11-20).
+  // from finding it again, and a reload then froze the browser (the owner's fault of 2026-11-20). Its MIDI access lives
+  // in a frame of its own (door.mjs's MidiFrame), dropped with the session: a session of the page's own could outlive a
+  // later pack change's restart, and on Windows such a session goes stale across it.
+  const bootFrame = new MidiFrame(document);
   function bootSession() {
-    return new Session((o) => navigator.requestMIDIAccess(o), () => log("your OP-1 went away from USB MIDI", "warn"), 2500, {
+    return new Session((o) => bootFrame.access(o), () => log("your OP-1 went away from USB MIDI", "warn"), 2500, {
       onProgress: (m) => log(m),
       onPorts: ({ inputs, outputs }) => log("MIDI ports: " + [...inputs, ...outputs].map((p) => '"' + p.name + '"').join(", ")),
     });
   }
   function letGoOfBootloader() {
     if (session) { try { session.close(); } catch { /* never opened */ } session = null; }
+    bootFrame.drop();
   }
   function letGoOfEveryPort() {
     if (window.openFieldLetGoOfMidi) window.openFieldLetGoOfMidi();   // the packs section's MIDI access and ports, first
@@ -1036,14 +1149,13 @@
         if (folderHandle) await useFolder(folderHandle);         // the new mark into the folder
       } else if (blOk && OLDER_OS.includes(id.os_version)) {
         // one refusal for every bootloader: the site served a page for OS 1.7.0 before, and no longer does
-        $("gate").replaceChildren(spanOf("warn", "Your OP-1 runs OS " + id.os_version + ", and this page is for OS 1.7.3 only. Stop here on this OP-1. " +
+        $("gate").replaceChildren(spanOf("warn", "Your OP-1 runs OS " + id.os_version + ", and this page is for OS 1.7.3 and 1.7.3+1. Stop here on this OP-1. " +
           "Update it to OS 1.7.3 or 1.7.3+1 with Teenage Engineering's own update first, then come back to this page. " +
-          "1.7.3+1 comes with a new bootloader, 1000.2.0, that is more locked down and doesn't let your OP-1 go back to an older OS version: " +
-          "updating to it is at your own risk."));
+          "1.7.3+1 comes with a new bootloader, 1000.2.0, that is more locked down and doesn't let your OP-1 go back to an older OS version."));
         log("refused: OS " + id.os_version + "; update to OS 1.7.3 or 1.7.3+1 first", "warn");
       } else {
-        $("gate").replaceChildren(spanOf("warn", (blOk ? "OS " + id.os_version + " isn't 1.7.3" : "Bootloader " + (id.bl_version || "?") + " isn't 1000.1.1 or 1000.2.0") +
-          ". open-field is made for OS 1.7.3 with bootloader 1000.1.1 or 1000.2.0 only. Stop here on this OP-1."));
+        $("gate").replaceChildren(spanOf("warn", (blOk ? "OS " + id.os_version + " isn't 1.7.3 or 1.7.3+1" : "Bootloader " + (id.bl_version || "?") + " isn't 1000.1.1 or 1000.2.0") +
+          ". open-field is made for OS 1.7.3 and 1.7.3+1, with bootloader 1000.1.1 or 1000.2.0. Stop here on this OP-1."));
         log("refused: not the supported versions", "warn");
       }
     } catch (e) { $("findStatus").textContent = ""; log("couldn't reach your OP-1: " + (e.message || e), "warn"); }
@@ -1399,26 +1511,34 @@
 <script type="module">
   // The live list of packs: the door in base.pack answers this page over USB MIDI while the OP-1 plays as usual.
   // door.mjs talks to it, packs-live.mjs holds what is on the unit against the listing and turns the ticks into a plan.
-  // Only a MIDI port named OP-1 is ever opened, and only while the page talks to the unit: connect, a change, the check
-  // after a restart. Between them the ports are closed. When the unit goes away while the page is idle, the page drops
-  // its MIDI access too, and it gives everything back before step 1's find my OP-1 talks to the bootloader: a port
+  // Only a MIDI port named OP-1 is ever opened, and the page holds MIDI at all only while it talks to the unit: connect,
+  // a change, the check after a restart. At each talk's end the ports are closed and the access dropped with its frame,
+  // so the page holds nothing between talks: on Windows the browser says nothing when the unit restarts (its ports stay
+  // "connected", no event comes) and any session alive through it is stale afterwards, a fresh one asked meanwhile too
+  // (measured on the unit, 2026-12-04). The page gives everything back before step 1's find my OP-1 talks to the bootloader: a port
   // held while the unit restarted into its bootloader kept find my OP-1 from getting an answer, and a reload then froze
-  // the browser (the owner's fault of 2026-11-20). On the answer that says the unit restarts, the page gives the port
-  // back, drops its MIDI access and leaves for after.html, which holds no MIDI; back here, it finds the unit again
-  // and holds every file to the record it kept in the browser's storage (one record a firmware). The same door answers
-  // over Bluetooth MIDI too (ble.mjs, the Bluetooth part below), one way at a time; over Bluetooth the page stays
-  // through a restart and connects to the same unit again.
+  // the browser (the owner's fault of 2026-11-20). The page's MIDI access lives in a hidden frame of its own (door.mjs's
+  // MidiFrame), and dropping the access removes the frame: on Windows, Chrome kept a stale OP-1 when a page's MIDI
+  // session lived across the unit's restart, and only ending that session (leaving for after.html did, until now) let
+  // the unit be reached again; a frame removed ends it while the page stays. On the answer that says the unit restarts,
+  // the page gives the port back, drops its access and its frame, and follows the restart here (followRestart): once
+  // the unit is down it looks again, a fresh frame for each try, and holds every file to the record it kept in the
+  // browser's storage (one record a firmware). Gone during a talk, the unit is watched for (watchForUnit) and connected
+  // again when it's back. The same door answers over Bluetooth MIDI too (ble.mjs, the Bluetooth part below), one way
+  // at a time; over Bluetooth too the page follows a restart and connects to the same unit again.
   import * as D from "./door.mjs";
   import * as B from "./ble.mjs";
   import * as P from "./packs-live.mjs";
   import * as R from "./room.mjs";
-  import { readListing, knownVersions, fileName, download, downloadFile, filesOf, pictureOf, pictureLink, downloadPicture, checkPickedFile,
-    listedWords, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince,
+  import { readListing, listingNote, knownVersions, fileName, download, downloadFile, filesOf, pictureOf, pictureLink, downloadPicture, checkPickedFile,
+    listedWords, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince, changesOf, changesPath, downloadChanges, changesSince, changeDate,
+    manualPath, downloadManual, downloadManualPicture,
     LIKES_NOTE, likesAddress, likeCounts, sendLike, readLiked, likeAfter, likeWords, topLiked } from "./catalog.mjs";
 
   const $ = (id) => document.getElementById(id);
   const FW = window.openFieldFirmware;               // the firmware this page is for, from the install's own script
   const say = (msg, cls) => (window.openFieldLog ? window.openFieldLog(msg, cls) : null);
+  // leaving: the page has let go on the answer that says the unit restarts, until it looks for the unit again (backCheck)
   let access = null, input = null, output = null, stopFlag = false, leaving = false, running = false, cancelAsked = false;
   let ble = null, bleFollow = false;     // the Bluetooth io in use (null: the page talks over USB); a restart over Bluetooth followed
   let files = null, listing = null, known = new Map(), base = null;
@@ -1441,6 +1561,23 @@
   // the pack files picked on this computer with the + tile, each checkPickedFile's answer with its bytes as `data`: they
   // belong to the computer, not to the unit, so they stay through a connect, a disconnect and a change that didn't go
   let picked = [];
+  // what's new: each row's notes by its key, for a pack that names a notes file in its repository (pinned or followed):
+  // { entry, list }, list null while the file comes and [] once it failed (never tried again). The base's notes are in
+  // the listing (changesOf). The list at the top's rows as render found them, the list folded or not (kept in the
+  // browser), and the key of the row whose panel is open.
+  const notesHeld = new Map();
+  const NEWS_KEY = "of-news";
+  let newsNow = [], sheetKey = null;
+  // a pack's manual: each by its key, for a pack that names a manual file in its repository: { entry, tree }, tree null
+  // while the file comes and an Error once it failed (said once in the log, never tried again); the key of the pack
+  // whose manual is open; its pictures by their place, each downloaded once (the Promise of its object URL), and the
+  // object URLs of those that have loaded, so that a panel drawn again shows them at once
+  const manualsHeld = new Map();
+  let manualKey = null;
+  const manualPictures = new Map();
+  const manualLoaded = new Map();
+  const manualFailed = new Set();
+  let newsShut = (() => { try { return !!store() && store().getItem(NEWS_KEY) === "shut"; } catch (e) { return false; } })();
   // What each pack file takes of the loader's room, by its SHA-256 (room.mjs footOf): from the files the page holds, its
   // own base.pack and the files picked on this computer, and from the listing's files that are on the unit or that a
   // change would send, each downloaded once and held to the listing as for a change (a followed file: the bytes checked
@@ -1478,6 +1615,8 @@
   // the client of the way in use: USB's, or over Bluetooth one of its own for each connection (bleConnect)
   const usbClient = new D.DoorClient(io, { onFault: (f) => say("door: " + f.text) });
   let client = usbClient;
+  // the frame the page's MIDI access lives in (door.mjs's MidiFrame says why): dropping the access removes the frame
+  const midiFrame = new D.MidiFrame(document);
 
   function closeQuietly(port) {
     try { const p = port.close(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* already closed */ }
@@ -1500,33 +1639,43 @@
     if (output !== outs[0]) { if (output) closeQuietly(output); output = outs[0]; }
     return true;
   }
-  // The page's MIDI access dropped: no port, no listener. The next connect asks the browser again (no prompt then).
-  function dropAccess() { if (access) { access.onstatechange = null; access = null; } }
+  // The page's MIDI access dropped and its frame removed, which ends the browser's MIDI session: no port, no listener.
+  // The next connect asks the browser again in a fresh frame (no prompt then).
+  function dropAccess() { if (access) { access.onstatechange = null; access = null; } midiFrame.drop(); }
   function forgetUnit() { client.hello = null; unit = null; rowsNow = null; choices = null; resolved = null; }
-  // A port of the OP-1 went away. Its ports are closed at once. While the page is idle it keeps nothing of the unit
-  // after that, and says so unless the install steps are open. During a change or the check after a restart the access
-  // stays: the page looks for the unit to come back through it.
+  // A port of the OP-1 went away (the access is held only during a talk, so this comes during one; Windows may never say
+  // it). Its ports are closed at once. It is noted (goneInTalk), and at the talk's end (guarded) the page keeps nothing
+  // of the unit, says so unless the install steps are open, and watches for the unit to come back (unitWentAway).
+  // During a restart the page follows (leaving) it follows the unit itself.
+  let goneInTalk = false;
   function onStateChange(e) {
     const p = e && e.port;
     if (!p || p.state !== "disconnected") return;
     const ours = (input && p.id === input.id) || (output && p.id === output.id);
     if (ours) releasePorts();
+    if (running && !leaving && (ours || D.isOp1PortName(p.name))) goneInTalk = true;
     if (running || leaving || !(ours || D.isOp1PortName(p.name))) return;
+    unitWentAway();
+  }
+  function unitWentAway() {
     dropAccess();
     if (!["install", "back"].includes(document.body.dataset.moment)) {
       forgetUnit();
       setMoment("connect");
       render();
-      $("connectSay").textContent = "Your OP-1 went away. Hit connect when it's back.";
+      $("connectSay").textContent = "Your OP-1 went away. The page connects again by itself when it's back.";
+      watchForUnit();
     }
   }
-  window.addEventListener("pagehide", () => { stopFlag = true; endBle(); releasePorts(); dropAccess(); });
+  window.addEventListener("pagehide", () => { stopFlag = true; endWatch(); endFollow(); endBle(); releasePorts(); dropAccess(); });
   // Step 1's find my OP-1 (the install's script) calls this before it talks to the bootloader, and so does the
-  // install's own start: the packs section gives back every port and its access, whatever it was doing, and forgets
-  // the unit, which is about to restart into its bootloader. A Bluetooth connection is closed too.
+  // install's own start: the packs section gives back every port and its access, whatever it was doing (a restart it
+  // follows included), and forgets the unit, which is about to restart into its bootloader. A Bluetooth connection is
+  // closed too.
   window.openFieldLetGoOfMidi = () => {
-    if (leaving) return;
     stopFlag = true;
+    endWatch();
+    endFollow();
     endBle();
     releasePorts();
     dropAccess();
@@ -1534,35 +1683,133 @@
     render();
   };
 
+  // The page's MIDI access, asked through its frame (door.mjs's MidiFrame), never through the page's own navigator.
   async function midiAccess() {
     if (access) return access;
-    if (!navigator.requestMIDIAccess) throw new Error("This browser has no MIDI. " + (window.openFieldBrowserHint || "Use Chrome or Edge on a computer."));
-    try { access = await navigator.requestMIDIAccess({ sysex: true }); }
-    catch (e) { throw new Error("The browser didn't give the page MIDI (" + (e && e.name ? e.name : e) + "). Allow it in the browser's prompt or its site settings and try again."); }
+    let a;
+    try { a = await midiFrame.access({ sysex: true }); }
+    catch (e) {
+      if (e && e.message === D.NO_MIDI) throw new Error(D.NO_MIDI + " " + (window.openFieldBrowserHint || "Use Chrome or Edge on a computer."));
+      if (e && e.name === "AbortError") throw e;       // the frame dropped while it asked: its access is never used
+      throw new Error("The browser didn't give the page MIDI (" + (e && e.name ? e.name : e) + "). Allow it in the browser's prompt or its site settings and try again.", { cause: e });
+    }
+    access = a;
     access.onstatechange = onStateChange;
     return access;
   }
+  // the browser said no to MIDI (its prompt or its site settings): asking again won't change that
+  function refusedMidi(e) { const n = e && e.cause ? e.cause.name : ""; return n === "NotAllowedError" || n === "SecurityError"; }
 
-  // On the answer that says the unit restarts (the ports are closed already): the record kept, the access dropped,
-  // and this page replaced by after.html in the same tab, all before the unit goes away.
+  // On the answer that says the unit restarts (the ports are closed already): the record kept, the access and its
+  // frame dropped before the unit goes away, then the restart followed on this page (followRestart).
   function letGo(why) {
     if (leaving) return;
     leaving = true; stopFlag = true;
-    D.letGoOfMidi({
-      keepRecord: (w) => keepRecord(w),
-      releasePorts: () => releasePorts(),
-      dropAccess: () => { if (access) { access.onstatechange = null; access = null; } },
-      navigate: (url) => location.replace("./" + url),
-    }, why);
+    endWatch();
+    D.letGoOfMidi({ keepRecord, releasePorts, dropAccess, follow: (w) => followRestart(w) }, why);
   }
   // the record of the change, marked as waiting for the unit's restart (or for it to be switched off and on)
   function keepRecord(w) { const rec = D.loadRecord(store(), FW); if (rec) { rec.phase = w === "power" ? "not finished" : "restarting"; D.saveRecord(store(), FW, rec); } }
+
+  // The restart followed here, where the page used to leave for after.html: the "restarting" state shown, then, once
+  // the talk under way has ended and the unit is down, backCheck looks for it with a fresh frame for each try.
+  const USB_DOWN_MS = 4000;              // the unit goes down about 1.5 s after its answer: a look before this could find it still up
+  const USB_BACK_SLOW_MS = 40000;        // the look's "quit the browser" words not before this: a unit with many packs takes a while to start
+  // the restarting words while the page follows a restart (followRestart); the looking words for look again, or a page
+  // opened with a change not checked yet
+  const USB_WORDS = Object.freeze({
+    restarting: "Your OP-1 is restarting. The page connects again by itself once it's back, then checks every file it sent.",
+    restartingNoRecord: "Your OP-1 is restarting. The page connects again by itself once it's back.",
+    looking: "The page is looking for your OP-1. It connects by itself once it's back, then checks every file it sent.",
+    lookingNoRecord: "The page is looking for your OP-1. It connects by itself once it's back.",
+  });
+  let followTimer = null, followTurn = 0;
+  function followRestart(why) {
+    const turn = ++followTurn, at = performance.now();
+    setMoment("back", true);
+    $("backSay").textContent = "";
+    card("restarting", "", "", 1, 1);
+    if (why === "power") {
+      // switched off and on by hand: the page waits for look again. A look now would hold the unit while it is being
+      // switched off, and find it still asking to be switched off and on.
+      $("backWords").textContent = BLE_WORDS.power;
+      refreshButtons();
+      return;
+    }
+    $("backWords").textContent = D.recordPending(D.loadRecord(store(), FW)) ? USB_WORDS.restarting : USB_WORDS.restartingNoRecord;
+    refreshButtons();
+    // the look, once no talk runs: a talk still running when the timer comes is waited out again, the look never skipped
+    const look = () => {
+      if (turn !== followTurn) return;
+      if (running) { whenIdle().then(look); return; }
+      const rec = D.loadRecord(store(), FW);
+      backCheck(D.recordPending(rec) ? rec : null, { following: true });
+    };
+    whenIdle().then(() => {
+      if (turn !== followTurn) return;
+      followTimer = setTimeout(() => { followTimer = null; look(); }, Math.max(0, USB_DOWN_MS - (performance.now() - at)));
+    });
+  }
+  // A follow not looking yet ended (look again, disconnect, find my OP-1, the page's end): the page holds on again.
+  function endFollow() { followTurn++; if (followTimer) { clearTimeout(followTimer); followTimer = null; } leaving = false; refreshButtons(); }
+
+  // Gone while the page was idle: every WATCH_EVERY_MS, for WATCH_LIMIT_MS at most, a fresh frame asks for MIDI, reads
+  // the names and states of its ports (none opened, none listened to) and is dropped at once, so nothing of the page
+  // holds the unit between looks. An OP-1 input and output both connected: connect runs, quietly (connectNow's quiet:
+  // ports with no answer yet, the unit still starting, are looked at again), and once it reaches the unit the watch ends. One watch
+  // at a time; connect, connect over Bluetooth, a change, find my OP-1, the install steps and the page's end end it,
+  // and it never looks while a talk runs.
+  // Ports back but no answer (connectNow's quiet miss: the unit still starting) are looked at again, WATCH_MISSES times
+  // at most; then the page says nothing answers, as connect would. A "no door" (an OP-1 that answers, its base not
+  // started yet) is let go of and looked at again too, but it is no miss: only a second one in a row is said, as
+  // connect says it (the moment found), and the watch ends.
+  const WATCH_EVERY_MS = 2000, WATCH_LIMIT_MS = 600000, WATCH_MISSES = 3;
+  const NOTHING_ANSWERS = "The port is there but nothing answers. Switch your OP-1 off and on, then hit connect again.";
+  let watch = null;                      // { timer, frame, until, misses, noDoor } while the page watches
+  function watchForUnit() {
+    endWatch();
+    const w = { timer: null, frame: null, until: performance.now() + WATCH_LIMIT_MS, misses: 0, noDoor: 0 };
+    watch = w;
+    const look = async () => {
+      w.timer = null;
+      if (watch !== w) return;
+      if (performance.now() >= w.until) { watch = null; $("connectSay").textContent = "Your OP-1 went away. Hit connect when it's back."; return; }
+      if (!running) {
+        let back = false;
+        w.frame = new D.MidiFrame(document);
+        try { back = op1Connected(await w.frame.access({ sysex: true })); } catch (e) { /* no MIDI this time: the next look asks again */ }
+        if (w.frame) w.frame.drop();
+        w.frame = null;
+        if (watch !== w) return;
+        if (back) {
+          let ran = false, got;
+          await guarded(async () => { ran = true; got = await connectNow({ quiet: true, noDoorBefore: w.noDoor > 0 }); });
+          if (watch !== w) return;
+          if (ran) {
+            w.noDoor = got === "no door" ? w.noDoor + 1 : 0;
+            if (got !== "missed" && got !== "no door") { watch = null; return; }
+            if (got === "missed" && ++w.misses >= WATCH_MISSES) { watch = null; setMoment("connect"); $("connectSay").textContent = NOTHING_ANSWERS; return; }
+          }
+        }
+      }
+      w.timer = setTimeout(look, WATCH_EVERY_MS);
+    };
+    w.timer = setTimeout(look, WATCH_EVERY_MS);
+  }
+  function endWatch() { const w = watch; watch = null; if (w) { if (w.timer) clearTimeout(w.timer); if (w.frame) w.frame.drop(); w.frame = null; } }
+  // an OP-1 input and an OP-1 output both connected: the names and states read, no port opened or listened to
+  function op1Connected(a) {
+    let i = false, o = false;
+    a.inputs.forEach((p) => { if (D.isOp1PortName(p.name) && p.state === "connected") i = true; });
+    a.outputs.forEach((p) => { if (D.isOp1PortName(p.name) && p.state === "connected") o = true; });
+    return i && o;
+  }
 
   // ---------- Bluetooth: the second way to the door (ble.mjs) ----------
   // One way at a time: the page talks over USB or over Bluetooth. Over Bluetooth the connection stays up between talks
   // (it holds no USB port; find my OP-1 and the install steps close it as they give the USB ports back), and disconnect
   // closes it. The owner picks the unit once; the page never asks again for that unit. A restart is followed on this
-  // page, not on after.html: the record kept as over USB, the "restarting" state shown, then backCheck, which connects to
+  // page, as over USB: the record kept, the "restarting" state shown, then backCheck, which connects to
   // the same unit again (bleReachAgain) and holds every file to the record. A connection that ends while the page is idle
   // is said and connect is shown again; the page connects again by itself only after a restart.
 
@@ -1592,6 +1839,7 @@
   // refuses it for want of the owner's gesture), then one talk like the others.
   function connectBleClick() {
     if (running || ble || !B.bluetoothAvailable(navigator.bluetooth)) return;
+    endWatch();                          // a unit watched for on USB: this way is the owner's pick now
     const io = new B.BleDoorIo({ bluetooth: navigator.bluetooth, clock, onFault: (f) => say("bluetooth: " + f.text), onDrop: () => bleDropped(io), onLetGo: (why) => bleLetGo(io, why) });
     const opening = io.open();
     opening.catch(() => {});             // what came of the pick is read in bleConnect
@@ -1786,12 +2034,23 @@
     }
   }
 
-  async function connectNow() {
+  // opts.quiet: the watch's try (watchForUnit). Ports not there, no MIDI this time, or ports back but no answer yet (the
+  // unit still starting) is a miss: the ports and the access with its frame dropped, nothing said, "missed" returned.
+  // A first "no door" is let go of the same way, "no door" returned, as reachDoorAgain counts it (the base may not have
+  // started yet); with opts.noDoorBefore (the watch's last try was one too) it is said as connect says it.
+  // Not quiet (a press of connect over USB): the page asks in a fresh frame, whatever access it held before.
+  async function connectNow(opts = {}) {
+    const quiet = !!opts.quiet;
     if (ble) {
       // over Bluetooth (bleConnect): the connection is up already
       if (!ble.connected) { setMoment("connect"); $("connectSay").textContent = BLE_WORDS.gone; return; }
+    } else if (quiet) {
+      try { await midiAccess(); } catch (e) { dropAccess(); return "missed"; }
+      if (!takePorts()) { dropAccess(); return "missed"; }
     } else {
       $("connectSay").textContent = "Looking for your OP-1…";
+      releasePorts();
+      dropAccess();
       await midiAccess();
       if (!takePorts()) {
         setMoment("connect");
@@ -1809,7 +2068,9 @@
       $("connectSay").textContent = r.kind === "no door" ? BLE_WORDS.noDoor : BLE_WORDS.noUnit;
       return;
     }
-    if (r.kind === "no unit") { setMoment("connect"); $("connectSay").textContent = "The port is there but nothing answers. Switch your OP-1 off and on, then hit connect again."; return; }
+    if (r.kind === "no unit" && quiet) { releasePorts(); dropAccess(); return "missed"; }
+    if (r.kind === "no door" && quiet && !opts.noDoorBefore) { releasePorts(); dropAccess(); return "no door"; }
+    if (r.kind === "no unit") { setMoment("connect"); $("connectSay").textContent = NOTHING_ANSWERS; return; }
     if (r.kind === "no door") { setMoment("found"); say("an OP-1 answered, and no door of open-field"); return; }
     $("otherInstall").classList.add("hidden");
     if (r.kind === "restarting") { setMoment("back"); return; }
@@ -1843,6 +2104,7 @@
       await client.followApply({ onState: (s) => { $("asksSay").textContent = D.applyProgressWords(s); } });
       return;
     }
+    $("changeSay").textContent = "";                 // an earlier talk's error (the unit gone mid-send): the list read now is what's on it
     await readUnit();
     showStart(h);
     render();
@@ -1854,14 +2116,16 @@
     if (words) say(words);
   }
 
-  $("connect").addEventListener("click", () => guarded(connectNow));
-  $("tryAgain").addEventListener("click", () => guarded(connectNow));
-  $("disconnect").addEventListener("click", () => { stopFlag = true; endBle(); releasePorts(); dropAccess(); forgetUnit(); setMoment("connect"); render(); });
+  $("connect").addEventListener("click", () => { endWatch(); guarded(connectNow); });
+  $("tryAgain").addEventListener("click", () => { endWatch(); guarded(connectNow); });
+  $("disconnect").addEventListener("click", () => { stopFlag = true; endBle(); releasePorts(); dropAccess(); endWatch(); endFollow(); forgetUnit(); setMoment("connect"); render(); });
 
-  // One talk with the unit at a time; at its end, whatever came of it, the ports are closed again.
+  // One talk with the unit at a time; at its end, whatever came of it, the ports are closed and the access dropped with
+  // its frame (the next talk asks afresh), so no session of the page is alive if the unit restarts between talks. The unit
+  // gone during the talk (goneInTalk) and no restart followed: what the page does then (unitWentAway).
   async function guarded(fn) {
     if (running) return;
-    running = true; refreshButtons();
+    running = true; goneInTalk = false; refreshButtons();
     try { await fn(); }
     catch (e) {
       const words = wordsOf(e);
@@ -1869,7 +2133,14 @@
       for (const id of ["connectSay", "changeSay", "backSay"]) $(id).textContent = words;
       if (!leaving && document.body.dataset.moment !== "back") setMoment(unit && rowsNow ? momentFor() : "connect");
     }
-    finally { running = false; if (!leaving) releasePorts(); refreshButtons(); }
+    finally {
+      running = false;
+      const gone = goneInTalk && !leaving;
+      goneInTalk = false;
+      if (!leaving) { releasePorts(); dropAccess(); }
+      if (gone) unitWentAway();
+      refreshButtons();
+    }
   }
 
   // ---------- the rows, the ticks and the bar ----------
@@ -1957,15 +2228,21 @@
     if (!live) resolved = null;
     renderFilters(live);
     const fig = live ? roomFigures() : null;
+    // what's new: the rows with an update out, their notes files asked for once
+    newsNow = live && listing ? P.newsRows(rowsNow, notesKnown()) : [];
+    for (const n of newsNow) wantNotes(n.key);
     renderBase(live);
     renderTiles(live);
+    renderNews(live);
+    if (sheetKey !== null && $("sheet").open) fillSheet(sheetKey);
+    if (manualKey !== null && $("manual").open) { wantManual(manualKey); fillManual(manualKey); }
     renderAlso(live);
     renderBar(live, fig);
     renderRoom(fig);
     if (live) renderHeader();
     if (!leaving && live && !["asks", "back", "install"].includes(document.body.dataset.moment)) setMoment(momentFor());
     logsLink();
-    $("listingNote").textContent = !listing ? "The listing of packs isn't beside this page, so there's nothing to pick from here." : listing.otherFirmware ? listing.otherFirmware + " pack(s) of the listing are for another OS version and aren't shown." : "";
+    $("listingNote").textContent = listingNote(files !== null, listing);   // files: null until the install's script has handed them over
   }
 
   function liveNow() { return !!(unit && rowsNow && client.protocol >= 3); }
@@ -1994,19 +2271,387 @@
   function renderBase(live) {
     const st = $("baseState"), a = $("baseAct");
     a.replaceChildren();
+    // the base's notes, when the listing has them: "what's new" in the rail and under the base's state
+    const baseNotes = !!listing && changesOf(listing.base).length > 0;
+    $("railNew").classList.toggle("hidden", !baseNotes);
+    $("baseNew").classList.toggle("hidden", !baseNotes);
     if (!live) { st.innerHTML = '<span class="dot" style="--c:var(--grey)"></span>comes with the install' + (base ? " · open-field " + base.release : ""); return; }
     const r = rowsNow.base;
     const colour = r.state === P.STATE.update ? "var(--ochre)" : r.state === P.STATE.absent ? "var(--grey)" : "var(--blue)";
     st.innerHTML = "";
     st.append(Object.assign(el("span", "dot"), { style: "--c:" + colour }), document.createTextNode(P.baseWords(rowsNow) + (r.unit && r.unit.size ? " · " + kb(r.unit.size) : "")));
-    if (P.updateOffered(r) && resolved && resolved.baseFor && resolved.baseFor.length && !choices.updates.has(P.BASE)) {
-      // packs-live.mjs rule 11: a pack's files bring the page's base, locked while that pack comes
-      a.append(act("update queued ↑", "q", null, true, resolved.view.get(P.BASE).why));
-    } else if (P.updateOffered(r)) {
-      const on = choices.updates.has(P.BASE);
-      a.append(act(on ? "update queued ↑" : "update to " + (base ? base.release : "?") + " ↑", on ? "q" : "up", () => choose(() => { if (on) choices.updates.delete(P.BASE); else choices.updates.add(P.BASE); })));
+    const u = baseUpdate();
+    if (u) a.append(updateAct(u, "update to " + (base ? base.release : "?") + " ↑", "update queued ↑"));
+  }
+
+  // ---------- the update buttons, one rule for a row wherever its button is: its tile or the base row, what's new, the panel ----------
+
+  // The base's update: { queued, disabled, title, press }, or null when none is offered.
+  function baseUpdate() {
+    if (!rowsNow || !P.updateOffered(rowsNow.base)) return null;
+    // packs-live.mjs rule 11: a pack's files bring the page's base, locked while that pack comes
+    if (resolved && resolved.baseFor && resolved.baseFor.length && !choices.updates.has(P.BASE)) return { queued: true, disabled: true, title: resolved.view.get(P.BASE).why, press: null };
+    const on = choices.updates.has(P.BASE);
+    return { queued: on, disabled: false, title: "", press: () => choose(() => { if (on) choices.updates.delete(P.BASE); else choices.updates.add(P.BASE); }) };
+  }
+  // A listed pack's update on the unit (r its row, v its view): the same, or null.
+  function packUpdate(r, v) {
+    if (!r || !v || v.picked || !r.unit || !P.updateOffered(r) || v.action === P.ACTION.remove) return null;
+    const queued = v.action === P.ACTION.update;
+    return { queued, disabled: v.locked && queued, title: v.locked ? v.why : "", press: () => choose(() => { if (choices.updates.has(r.key)) choices.updates.delete(r.key); else choices.updates.add(r.key); }) };
+  }
+  // A row's update by its key, the base's or a listed pack's, when the unit is live.
+  function updateOf(key) {
+    if (!liveNow() || !resolved) return null;
+    if (key === P.BASE) return baseUpdate();
+    const r = rowsNow.listed.find((x) => x.key === key);
+    return r ? packUpdate(r, resolved.view.get(key)) : null;
+  }
+  function updateAct(u, label, queuedLabel) { return act(u.queued ? queuedLabel : label, u.queued ? "q" : "up", u.press, u.disabled, u.title); }
+
+  // ---------- what's new: the notes of each version, at the top and in a pack's panel ----------
+
+  // The entry of a row's notes: the listing's base, or the listed pack whose file has that key.
+  function noteEntry(key) {
+    if (!listing) return null;
+    if (key === P.BASE) return listing.base || null;
+    for (const e of listing.offered.values()) if (fileName(e).toLowerCase() === key) return e;
+    return null;
+  }
+  function hasNotes(entry) { return !!entry && (changesOf(entry).length > 0 || changesPath(entry) !== null); }
+  // A row's notes: a list (newest first); null while its notes file comes; undefined for a file not asked for yet.
+  function notesOf(key) {
+    const entry = noteEntry(key);
+    if (!entry) return [];
+    if (changesPath(entry) === null) return changesOf(entry);
+    const held = notesHeld.get(key);
+    return held && held.entry === entry ? held.list : undefined;
+  }
+  // The rows' notes known now, for P.newsRows.
+  function notesKnown() {
+    const known = new Map();
+    for (const key of [P.BASE, ...rowsNow.listed.map((r) => r.key)]) { const list = notesOf(key); if (Array.isArray(list)) known.set(key, list); }
+    return known;
+  }
+  // A pack's notes file (changesLink: its branch's head, or its default branch's for a pinned pack), downloaded once when wanted (a row of the list at the top, or its panel opened); the
+  // page drawn again once when it has come. A download that failed is held as no notes, and said in the log.
+  function wantNotes(key) {
+    const entry = noteEntry(key);
+    if (!entry || changesPath(entry) === null) return;
+    const held = notesHeld.get(key);
+    if (held && held.entry === entry) return;
+    const asked = { entry, list: null };
+    notesHeld.set(key, asked);
+    downloadChanges(entry).then((list) => { asked.list = list; }, (e) => { asked.list = []; say("no notes for " + entry.id + ": " + (e && e.message ? e.message : e), "warn"); })
+      .then(() => { if (notesHeld.get(key) === asked) render(); });
+  }
+  function noteLabel(key, c) { return key === P.BASE ? c.release || "base " + c.version : "v" + c.version; }
+  function noteLine(key, c, cls) {
+    const li = el("li", cls), v = el("span", "v", noteLabel(key, c)), items = el("span", "items");
+    const date = changeDate(c.date);
+    if (date) v.append(el("i", "", date));
+    for (const t of c.items) items.append(el("span", "", t));
+    li.append(v, items);
+    return li;
+  }
+  function linkish(text, press, title) { const b = el("button", "linkish", text); b.type = "button"; if (title) b.title = title; b.addEventListener("click", press); return b; }
+  const NEWS_MOST = 6;    // the most versions a row of the list at the top shows; its panel has the rest
+
+  function renderNews(live) {
+    const box = $("newsBox");
+    box.replaceChildren();
+    box.classList.toggle("hidden", !live || !newsNow.length);
+    if (!live || !newsNow.length) return;
+    box.classList.toggle("shut", newsShut);
+    const ups = newsNow.map((n) => updateOf(n.key)).filter(Boolean);
+    const allQueued = ups.length > 0 && ups.every((u) => u.queued);
+    // what a press changes: the updates not queued yet that can be; or, once all are queued, every one the owner queued.
+    // Taking them out goes by the choices themselves: a pack's update locked because it comes with the new base is free
+    // again once the base's goes with it, in the same press.
+    const free = allQueued ? newsNow.filter((n) => choices.updates.has(n.key)) : ups.filter((u) => !u.disabled && !u.queued);
+    const all = act(allQueued ? "all queued ↑" : "update all ↑", allQueued ? "q" : "up", () => choose(() => {
+      for (const n of newsNow) {
+        if (allQueued) { choices.updates.delete(n.key); continue; }
+        const u = updateOf(n.key);
+        if (u && !u.disabled && !u.queued) choices.updates.add(n.key);
+      }
+    }), !free.length);
+    const fold = linkish(newsShut ? "show" : "hide", () => {
+      newsShut = !newsShut;
+      try { if (store()) { if (newsShut) store().setItem(NEWS_KEY, "shut"); else store().removeItem(NEWS_KEY); } } catch (e) {}
+      renderNews(liveNow());
+    });
+    const h = el("h4");
+    h.append(el("b", "", "what's new for your OP-1"), document.createTextNode(P.newsWords(newsNow)), fold, all);
+    box.append(h);
+    if (newsShut) return;
+    for (const n of newsNow) {
+      const row = el("div", "row"), who = el("div", "who"), ver = el("span", "ver");
+      ver.append(Object.assign(el("span", "dot"), { style: "--c:var(--ochre)" }), document.createTextNode(n.fromWords + " → " + n.toWords));
+      who.append(el("b", "", n.id), ver);
+      let body;
+      if (notesOf(n.key) === null) body = el("div", "none", "reading its notes…");
+      else if (!n.changes.length) body = el("div", "none", n.kind === "base" ? "No notes for this release." : "No notes from its author for this version.");
+      else {
+        body = el("ul", "log");
+        for (const c of n.changes.slice(0, NEWS_MOST)) body.append(noteLine(n.key, c, ""));
+        const more = n.changes.length - NEWS_MOST;
+        if (more > 0) {
+          const li = el("li"), items = el("span", "items");
+          items.append(linkish("and " + more + " earlier " + (more === 1 ? "version" : "versions"), () => openSheet(n.key)));
+          li.append(el("span", "v"), items);
+          body.append(li);
+        }
+      }
+      const u = updateOf(n.key);
+      row.append(who, body, u ? updateAct(u, "update ↑", "queued ↑") : el("span"));
+      box.append(row);
     }
   }
+
+  // A row's panel: every version's notes up to the one offered, where the unit is among them, and its update.
+  function openSheet(key) {
+    if (!noteEntry(key)) return;
+    wantNotes(key);
+    sheetKey = key;
+    fillSheet(key);
+    const d = $("sheet");
+    if (!d.open) d.showModal();
+  }
+  function fillSheet(key) {
+    const d = $("sheet"), entry = noteEntry(key);
+    if (!entry) { d.close(); return; }
+    const isBase = key === P.BASE, live = liveNow() && !!resolved;
+    const r = live ? (isBase ? rowsNow.base : rowsNow.listed.find((x) => x.key === key)) : null;
+    const top = d.scrollTop;
+    const hd = el("header");
+    hd.append(el("h3", "", isBase ? "open-field" : entry.id), el("span", "", isBase ? "every release" : "by " + entry.author + " · every version"), linkish("close", () => d.close()));
+    const parts = [hd];
+    const list = notesOf(key);
+    const upTo = isBase ? (base ? base.version : null) : entry.version;
+    const notes = Array.isArray(list) ? changesSince(list, null, upTo) : [];
+    if (list === null || list === undefined) parts.push(el("p", "none", "reading its notes…"));
+    else if (!notes.length) parts.push(el("p", "none", "No notes from its author yet."));
+    else {
+      const ul = el("ul", "log");
+      // with a live unit that has it: the notes newer than its version, the line that says which it has, then the older
+      const has = r && (isBase || r.unit) && typeof r.unitVersion === "number" ? r.unitVersion : null;
+      const markLine = () => {
+        const m = el("li", "mark");
+        m.append(Object.assign(el("span", "dot"), { style: "--c:var(--blue)" }), document.createTextNode("your OP-1 has " + (isBase ? r.unitRelease || "base " + has : "v" + has)));
+        return m;
+      };
+      let marked = has === null;
+      for (const c of notes) {
+        const old = has !== null && c.version <= has;
+        if (old && !marked) { ul.append(markLine()); marked = true; }
+        ul.append(noteLine(key, c, old ? "old" : ""));
+      }
+      if (!marked) ul.append(markLine());
+      parts.push(ul);
+    }
+    const u = r ? updateOf(key) : null;
+    if (u) {
+      const ft = el("footer");
+      ft.append(document.createTextNode(isBase ? P.baseWords(rowsNow) : P.stateWords(r, resolved.view.get(key))), updateAct(u, "update ↑", "queued ↑"));
+      parts.push(ft);
+    }
+    d.replaceChildren(...parts);
+    d.scrollTop = top;
+  }
+  $("sheet").addEventListener("close", () => { sheetKey = null; });
+  // a click on the dimmed page around a panel closes it (Esc closes it by itself)
+  function closeOutside(d) {
+    d.addEventListener("click", (e) => {
+      if (e.target !== d) return;
+      const b = d.getBoundingClientRect();
+      if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) d.close();
+    });
+  }
+  closeOutside($("sheet"));
+
+  // A pack's manual file (manualPath: its branch's head, or its default branch's for a pinned pack), downloaded once
+  // when its panel opens; the panel drawn again when it has come. A download that failed is held as its Error, said
+  // once in the log.
+  function wantManual(key) {
+    const entry = noteEntry(key);
+    if (!entry || manualPath(entry) === null) return;
+    const held = manualsHeld.get(key);
+    if (held && held.entry === entry) return;
+    const asked = { entry, tree: null };
+    manualsHeld.set(key, asked);
+    downloadManual(entry).then((tree) => { asked.tree = tree; }, (e) => {
+      asked.tree = e instanceof Error ? e : new Error(String(e));
+      say("no manual for " + entry.id + ": " + asked.tree.message, "warn");
+    }).then(() => { if (manualsHeld.get(key) === asked && manualKey === key && $("manual").open) fillManual(key); });
+  }
+  function openManual(key) {
+    const entry = noteEntry(key);
+    if (!entry || manualPath(entry) === null) return;
+    // a manual or a picture that could not be read is asked for again at each opening, never in between
+    const held = manualsHeld.get(key);
+    if (held && held.tree instanceof Error) manualsHeld.delete(key);
+    for (const k of manualFailed) manualPictures.delete(k);
+    manualFailed.clear();
+    wantManual(key);
+    manualKey = key;
+    fillManual(key);
+    const d = $("manual");
+    if (!d.open) d.showModal();
+  }
+  function manualSource(entry) { return Object.assign(el("a", "src", "source ↗"), { href: entry.repository, target: "_blank", rel: "noopener" }); }
+  // The panel: the pack's name, the manual's lead and cards, and where it is kept. Everything from the file goes in
+  // as text or as a checked link, never as markup.
+  function fillManual(key) {
+    const d = $("manual"), entry = noteEntry(key);
+    if (!entry || manualPath(entry) === null) { d.close(); return; }
+    const held = manualsHeld.get(key);
+    const tree = held && held.entry === entry ? held.tree : null;
+    const top = d.scrollTop;
+    const hd = el("header");
+    hd.append(el("h3", "", entry.id), el("span", "", "by " + entry.author + " · manual"), linkish("close", () => d.close()));
+    const body = el("div", "man");
+    if (tree instanceof Error) {
+      const p = el("p", "none", "The manual could not be read just now. It is kept in the pack's own repository: ");
+      p.append(manualSource(entry));
+      body.append(p);
+    } else if (!tree) body.append(el("p", "none", "reading the manual…"));
+    else drawManual(body, entry, tree);
+    const ft = el("footer");
+    ft.append(document.createTextNode("kept by " + entry.author + " in the pack's own repository"), manualSource(entry));
+    d.replaceChildren(hd, body, ft);
+    d.scrollTop = top;
+  }
+  // The lead above the cards; a file with no card has its lead drawn as one card with no title.
+  function drawManual(body, entry, tree) {
+    const lead = Array.isArray(tree.lead) ? tree.lead : [], cards = Array.isArray(tree.cards) ? tree.cards : [];
+    if (!cards.length) {
+      if (lead.length) body.append(manualCard(entry, null, lead));
+      else body.append(el("p", "none", "This manual has nothing in it yet."));
+      return;
+    }
+    if (lead.length) {
+      const l = el("div", "lead"), words = el("div", "words");
+      for (const b of lead) { const e = manualBlock(entry, b); if (e) words.append(e); }
+      l.append(words);
+      // the pack's own picture beside the lead, the tile's, when the listing has one
+      if (pictureOf(entry)) { l.classList.add("face"); l.append(picFor(entry)); }
+      body.append(l);
+    }
+    for (const c of cards) if (c) body.append(manualCard(entry, typeof c.title === "string" ? c.title : null, Array.isArray(c.blocks) ? c.blocks : []));
+  }
+  // A card: its text in one column; with a knobs legend or a picture, those in a second column at its right (the
+  // legend first, then the pictures), one column again on a narrow screen.
+  function manualCard(entry, title, blocks) {
+    const s = el("section", "card");
+    if (title) s.append(el("h4", "", title));
+    const aside = (b) => !!b && (b.kind === "knobs" || b.kind === "pic");
+    const left = blocks.filter((b) => !aside(b));
+    const right = [...blocks.filter((b) => b && b.kind === "knobs"), ...blocks.filter((b) => b && b.kind === "pic")];
+    const column = (list) => { const col = el("div", "col"); for (const b of list) { const e = manualBlock(entry, b); if (e) col.append(e); } return col; };
+    if (left.length && right.length) { s.classList.add("two"); s.append(column(left), column(right)); }
+    else { if (!right.length) s.classList.add("one"); s.append(column(blocks)); }
+    return s;
+  }
+  // A knob as the unit shows it: its coloured dot (the colour by a class from the four knobs alone) and its own words.
+  const KNOBS = ["blue", "ochre", "grey", "orange"];
+  function manualKnob(knob, text) {
+    const k = el("span", "knob"), dot = el("i", "d");
+    if (KNOBS.includes(knob)) dot.classList.add(knob);
+    k.append(dot);
+    if (text) k.append(document.createTextNode(text));
+    return k;
+  }
+  // A run of text: plain, bold, italic, a key cap, a knob, or a link that opens elsewhere (only an https address).
+  function manualRuns(parent, runs) {
+    if (!Array.isArray(runs)) return parent;
+    for (const r of runs) {
+      if (!r || typeof r.text !== "string") continue;
+      if (r.t === "b" || r.t === "i") parent.append(el(r.t, "", r.text));
+      else if (r.t === "key") parent.append(el("span", "k", r.text));
+      else if (r.t === "knob") parent.append(manualKnob(r.knob, r.text));
+      else if (r.t === "link") {
+        const a = el("a", "", r.text);
+        if (typeof r.href === "string" && /^https:\/\//.test(r.href)) { a.href = r.href; a.target = "_blank"; a.rel = "noopener noreferrer"; }
+        parent.append(a);
+      } else parent.append(document.createTextNode(r.text));
+    }
+    return parent;
+  }
+  // A block of the manual as its element; null for a kind the page doesn't know.
+  function manualBlock(entry, b) {
+    if (!b) return null;
+    const items = (tag, cls, list) => { const l = el(tag, cls); for (const runs of Array.isArray(list) ? list : []) l.append(manualRuns(el("li"), runs)); return l; };
+    switch (b.kind) {
+      case "p": return manualRuns(el("p"), b.runs);
+      case "note": return manualRuns(el("div", "note"), b.runs);
+      case "sub": return el("h5", "", typeof b.text === "string" ? b.text : "");
+      case "list": return items("ul", "list", b.items);
+      case "steps": return items("ol", "steps", b.items);
+      case "code": return el("pre", "", typeof b.text === "string" ? b.text : "");
+      case "pic": return manualPicture(entry, b);
+      case "keys": {
+        // the keys to press as key caps, the knobs as their dots, the words between them quieter
+        const row = el("div", "keys");
+        for (const r of Array.isArray(b.runs) ? b.runs : []) {
+          if (!r || typeof r.text !== "string") continue;
+          if (r.t === "key") row.append(el("span", "key", r.text));
+          else if (r.t === "knob") row.append(manualKnob(r.knob, r.text));
+          else if (r.t === "text") { if (r.text.trim()) row.append(el("span", "j", r.text.trim())); }
+          else manualRuns(row, [r]);
+        }
+        return row;
+      }
+      case "knobs": {
+        const ul = el("ul", "knobs");
+        for (const row of Array.isArray(b.rows) ? b.rows : []) {
+          if (!row) continue;
+          const li = el("li");
+          li.append(manualKnob(row.knob, ""), manualRuns(el("span"), row.runs));
+          ul.append(li);
+        }
+        return ul;
+      }
+      case "table": {
+        const t = el("table");
+        const line = (cells, tag) => { const tr = el("tr"); for (const c of Array.isArray(cells) ? cells : []) tr.append(manualRuns(el(tag), c)); return tr; };
+        if (Array.isArray(b.head) && b.head.length) { const th = el("thead"); th.append(line(b.head, "th")); t.append(th); }
+        const tb = el("tbody");
+        for (const r of Array.isArray(b.rows) ? b.rows : []) tb.append(line(r, "td"));
+        t.append(tb);
+        return t;
+      }
+      default: return null;
+    }
+  }
+  // A picture of the manual: an empty slot at once, the picture in it once loaded (downloaded once, however often the
+  // panel is drawn); its alt text in the slot when it has no place in form or fails, the slot left out when it has none.
+  function manualPicture(entry, b) {
+    const alt = typeof b.alt === "string" ? b.alt : "";
+    const fig = el("figure", "pic");
+    const refused = () => { if (alt) { fig.classList.remove("on"); fig.replaceChildren(el("span", "alt", alt)); } else fig.remove(); };
+    if (typeof b.path !== "string" || !b.path) { if (!alt) return null; refused(); return fig; }
+    const key = entry.repository + "\n" + (entry.follow || "") + "\n" + b.path;
+    const show = (url, loadedNow) => {
+      const img = Object.assign(document.createElement("img"), { alt, decoding: "async" });
+      img.onerror = refused;
+      if (loadedNow) { fig.classList.add("on"); fig.append(img); }
+      else img.onload = () => { manualLoaded.set(key, url); fig.classList.add("on"); fig.replaceChildren(img); };
+      img.src = url;
+    };
+    if (manualLoaded.has(key)) { show(manualLoaded.get(key), true); return fig; }
+    if (!manualPictures.has(key)) {
+      const coming = downloadManualPicture(entry, b.path).then((bytes) => URL.createObjectURL(new Blob([bytes], { type: "image/png" })));
+      coming.catch(() => { manualFailed.add(key); });   // a failed picture stays failed until a manual is opened again
+      manualPictures.set(key, coming);
+    }
+    manualPictures.get(key).then((url) => show(url, false), refused);
+    return fig;
+  }
+  $("manual").addEventListener("close", () => { manualKey = null; });
+  closeOutside($("manual"));
+  $("railNew").addEventListener("click", () => openSheet(P.BASE));
+  $("baseNew").addEventListener("click", () => openSheet(P.BASE));
 
   function renderTiles(live) {
     const g = $("grid");
@@ -2038,10 +2683,25 @@
       const h3 = el("h3", "", entry.id), p = el("p", "", entry.description);
       const meta = el("div", "meta");
       const ver = "v" + entry.version;   // the listing's file; the version on the unit is in the state line above
-      const src = Object.assign(el("a", "src", "docs + source ↗"), { href: entry.repository, target: "_blank", rel: "noopener" });
+      // a pack with a manual: the button that opens it, then its repository; one without: its repository for both
+      const manHere = manualPath(entry) !== null;
+      const src = Object.assign(el("a", "src", manHere ? "source ↗" : "docs + source ↗"), { href: entry.repository, target: "_blank", rel: "noopener" });
       // its size with the files for its folder (packs-live.mjs rule 9), which go on with it
       const extra = filesOf(entry).reduce((n, f) => n + (f.bytes || 0), 0);
-      meta.append(el("span", "", ver + " · " + kb(entry.bytes + extra) + (extra ? " with " + (filesOf(entry).length === 1 ? "its file" : "its " + filesOf(entry).length + " files") : "")), src);
+      const size = " · " + kb(entry.bytes + extra) + (extra ? " with " + (filesOf(entry).length === 1 ? "its file" : "its " + filesOf(entry).length + " files") : "");
+      const notesHere = hasNotes(entry);
+      const left = el("span", "", notesHere ? undefined : ver + size);
+      // a pack with notes: its version opens its panel, every version's notes
+      if (notesHere) { const chg = linkish(ver, () => openSheet(key), "what changed in each version"); chg.classList.add("chg"); left.append(chg, document.createTextNode(size)); }
+      if (manHere) {
+        const side = el("span", "side"), man = el("button", "man", "manual");
+        man.type = "button";
+        man.title = "how to use " + entry.id;
+        man.addEventListener("click", () => openManual(key));
+        side.append(man, src);
+        meta.classList.add("has-man");
+        meta.append(left, side);
+      } else meta.append(left, src);
       const ft = el("div", "ft");
       const who = el("span", "who", "by " + entry.author);
       const acts = el("span", "acts");
@@ -2052,15 +2712,13 @@
         else if (r.unit) {
           if (v.action === P.ACTION.remove) acts.append(act("coming off −", "rm", () => choose(() => choices.ticked.add(key)), v.locked, lockWhy));
           else acts.append(act("on your OP-1 ✓", "on", () => choose(() => { choices.ticked.delete(key); choices.updates.delete(key); }), v.locked, lockWhy || "untick to take it off"));
-          if (P.updateOffered(r) && v.action !== P.ACTION.remove) {
-            const queued = v.action === P.ACTION.update;
+          const u = packUpdate(r, v);
+          if (u) {
             // named by what it does: up to a newer version, back to an older one, or the list's own file of the same version
             const back = r.unitVersion !== null && r.unitVersion !== undefined && r.unitVersion > entry.version;
             const same = r.unitVersion === null || r.unitVersion === undefined || r.unitVersion === entry.version;
             const arrow = back ? " ↓" : same ? "" : " ↑";
-            const label = queued ? "v" + entry.version + " queued" + arrow : back ? "go back to v" + entry.version + arrow : same ? "use the list's v" + entry.version : "update to v" + entry.version + arrow;
-            acts.append(act(label, queued ? "q" : "up",
-              () => choose(() => { if (choices.updates.has(key)) choices.updates.delete(key); else choices.updates.add(key); }), v.locked && queued, lockWhy));
+            acts.append(updateAct(u, back ? "go back to v" + entry.version + arrow : same ? "use the list's v" + entry.version : "update to v" + entry.version + arrow, "v" + entry.version + " queued" + arrow));
           }
         } else {
           acts.append(v.ticked ? act("added ✓", "q", () => choose(() => choices.ticked.delete(key)), v.locked, lockWhy) : act("add +", "", () => choose(() => choices.ticked.add(key)), v.locked, lockWhy));
@@ -2072,6 +2730,9 @@
         const st = el("span", "st");
         st.append(Object.assign(el("span", "dot"), { style: "--c:var(--" + P.stateColour(r, v) + ")" }), document.createTextNode(P.stateWords(r, v)));
         t.append(st);
+        // an update out with notes for what it brings, or a notes file not read yet: what's new since the unit's version, in its panel
+        const news = newsNow.find((n) => n.key === key), known = notesOf(key);
+        if (news && hasNotes(entry) && (!Array.isArray(known) || news.changes.length)) { const w = el("div", "why"); w.append(linkish("what's new since v" + news.from, () => openSheet(key))); t.append(w); }
         if (r.state === P.STATE.different) t.append(el("div", "why", r.unit && r.unit.hashError ? "Your OP-1 couldn't read it back." : "Not the listing's v" + entry.version + ". A test build or a friend's, maybe."));
         if (v && v.locked && v.why) t.append(el("div", "why", v.why));
         const filesLine = P.filesWords(r, resolved);   // rules 10 to 12: a file missing, different, after the restart, or staying
@@ -2390,13 +3051,14 @@
   // Offered only by a door of build 6 or later, which reads its log files out over MIDI. It is one talk with the unit
   // like the others (guarded): while another talk runs the link can't be pressed, and while it runs connect and the
   // change can't either. Its words say how far it is, then "saved" or why not. The files go into the .zip byte for
-  // byte as the unit has them.
+  // byte as the unit has them. While the page follows a restart (leaving) the link is hidden and a press refused: a
+  // talk then would ask for MIDI while the unit goes away.
 
   let logsWords = "", logsTimer = null;
   function logsLink() {
     const b = $("saveLogs");
-    b.classList.toggle("hidden", !client.canLogs());
-    b.disabled = running;
+    b.classList.toggle("hidden", !client.canLogs() || leaving);
+    b.disabled = running || leaving;
     b.textContent = logsWords || "save logs";
   }
   function logsSay(words, ms) {
@@ -2428,8 +3090,8 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
-  $("saveLogs").addEventListener("click", () => guarded(async () => {
-    if (!client.canLogs()) return;
+  $("saveLogs").addEventListener("click", () => { if (leaving) return; guarded(async () => {
+    if (leaving || !client.canLogs()) return;
     logsSay("saving logs…");
     try {
       if (ble) { if (!ble.connected) throw new D.DoorError("gone", "Your OP-1 isn't connected over Bluetooth any more."); }
@@ -2449,7 +3111,7 @@
       say("save logs: " + (e && e.message ? e.message : e), "warn");
       logsSay(logsStopWords(e), 8000);
     }
-  }));
+  }); });
 
   $("updateBase").addEventListener("click", () => { if (rowsNow && P.updateOffered(rowsNow.base)) choose(() => choices.updates.add(P.BASE)); });
   $("undoAll").addEventListener("click", () => { if (rowsNow) choose(() => { choices = P.initialChoices(rowsNow); picked = []; $("pickSay").textContent = ""; }); });
@@ -2487,8 +3149,10 @@
 
   $("send").addEventListener("click", () => guarded(async () => {
     if (!resolved || resolved.problems.length) return;
+    endWatch();
     const plan = resolved.plan;
     cancelAsked = false;
+    $("changeSay").textContent = "";                 // the last change's words: this one says its own
     // the ports, closed since connect, taken again for this change (over Bluetooth the connection stayed up)
     if (ble) { if (!ble.connected) throw new D.DoorError("gone", "Your OP-1 isn't connected over Bluetooth any more. Hit connect over Bluetooth."); }
     else {
@@ -2560,7 +3224,7 @@
       },
       wantsCancel: () => cancelAsked,
     });
-    if (out.stage === "applied") { card("restarting", "", "", 1, 1); return; }      // the page has let go: over USB it leaves for after.html, over Bluetooth it stays (bleLetGo)
+    if (out.stage === "applied") { card("restarting", "", "", 1, 1); return; }      // the page has let go and follows the restart here: followRestart over USB, bleLetGo over Bluetooth
     say("the change: " + out.words, out.stage === "ended" || out.stage === "refused by the unit" ? "warn" : "");
     card("nothing changed", "", "", 0, 0, "#A2A4A6");
     $("asksHead").textContent = "nothing changed";
@@ -2592,22 +3256,39 @@
     box.classList.remove("hidden");
   }
 
-  // Over Bluetooth (bleLetGo, bleConnect) the page stayed through the restart: the same unit connected again
-  // (bleBack) instead of the USB ports taken, and rec may be null (a restart with no change of this page's).
-  async function backCheck(rec) {
+  // The page stayed through the restart, and rec may be null (a restart with no change of this page's). Over USB
+  // (followRestart, look again, a page opened with a change not checked yet) each try asks for MIDI in a fresh frame
+  // when the page holds none, and a try that misses drops the access and its frame, so no MIDI session outlives a
+  // try that found no unit; a browser that refuses MIDI ends the look. Over Bluetooth (bleLetGo, bleConnect) the same
+  // unit is connected again (bleBack) instead. opts.following: the look comes from followRestart (its words say the
+  // unit restarts); otherwise the page says it is looking.
+  async function backCheck(rec, opts = {}) {
     const viaBle = ble;
     setMoment("back", true);
     $("backWords").textContent = rec && rec.phase === "not finished" ? "Your OP-1 couldn't finish and asked to be switched off and on. It finishes the change as it starts. The page is looking for it." :
-      viaBle ? (rec ? BLE_WORDS.waiting : BLE_WORDS.waitingNoRecord) : "The page is looking for it. Once its start screen has gone, the page checks every file it sent.";
+      viaBle ? (rec ? BLE_WORDS.waiting : BLE_WORDS.waitingNoRecord) :
+      opts.following ? (rec ? USB_WORDS.restarting : USB_WORDS.restartingNoRecord) : (rec ? USB_WORDS.looking : USB_WORDS.lookingNoRecord);
+    $("backSay").textContent = "";
     card("restarting", "", "", 1, 1);
-    if (!viaBle) {
-      try { await midiAccess(); }
-      catch (e) { $("backSay").textContent = e.message + " Then press look again."; return; }
-    }
     stopFlag = false; leaving = false;
     await guarded(async () => {
-      const r = viaBle ? await bleBack(viaBle, rec) :
-        await D.reachDoorAgain(client, { takePorts, setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h), onSlow: () => { $("backSay").textContent = D.QUIT_BROWSER_WORDS; } });
+      let r;
+      if (viaBle) r = await bleBack(viaBle, rec);
+      else {
+        const usb = {
+          takePorts: async () => {
+            if (!access) {
+              try { await midiAccess(); }
+              catch (e) { if (refusedMidi(e)) throw e; if (!usb.told) say("looking again: no MIDI this try (" + (e && e.name ? e.name : e) + ")"); usb.told = true; return false; }
+            }
+            return takePorts();
+          },
+          missed: () => { releasePorts(); dropAccess(); },
+          setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h), onSlow: () => { $("backSay").textContent = D.QUIT_BROWSER_WORDS; },
+        };
+        try { r = await D.reachDoorAgain(client, usb, { slowMs: USB_BACK_SLOW_MS }); }
+        catch (e) { if (!refusedMidi(e)) throw e; $("backSay").textContent = e.message + " Then press look again."; return; }
+      }
       if (r.kind === "restarting" || leaving) return;
       if ((r.kind === "door" || r.kind === "no door") && window.openFieldUnitConnected) window.openFieldUnitConnected();
       if (r.kind !== "door") {
@@ -2615,7 +3296,7 @@
         $("backSay").textContent = r.kind === "no door" ? "Your OP-1 answers, but open-field doesn't. The base didn't start. Look at its start screen." : r.kind === "stopped" ? "Stopped. Press look again." : D.QUIT_BROWSER_WORDS;
         return;
       }
-      if (!rec) { await connectNow(); return; }       // over Bluetooth, nothing of this page's to check: connect as usual
+      if (!rec) { await connectNow(); return; }       // nothing of this page's to check: connect as usual
       $("backSay").textContent = "Your OP-1 is back. Checking what's on it…";
       const c = await client.checkAfterRestart(rec, { onHash: (name) => { $("backSay").textContent = "Reading " + name + " on your OP-1…"; } });
       if (c.restarting || leaving) return;
@@ -2631,6 +3312,7 @@
       rec.checked = { at: new Date().toISOString(), allGood: c.verdict.allGood };
       D.saveRecord(store(), FW, rec);
       for (const s of rec.sent) if (s.id && Number.isInteger(s.version)) known.set(s.sha256, { id: s.id, version: s.version });
+      $("changeSay").textContent = "";                 // words from before the restart: the page stayed, so they would stay too
       await readUnit("backSay");                       // the screen in front says how far the reading is
       $("backSay").textContent = "";
       showStart(r.hello);
@@ -2646,7 +3328,7 @@
       }
     });
   }
-  $("lookAgain2").addEventListener("click", () => { const rec = D.loadRecord(store(), FW); if (rec && D.recordPending(rec)) backCheck(rec); else guarded(connectNow); });
+  $("lookAgain2").addEventListener("click", () => { endFollow(); const rec = D.loadRecord(store(), FW); if (rec && D.recordPending(rec)) backCheck(rec); else guarded(connectNow); });
   $("afterForget").addEventListener("click", () => { D.forgetRecord(store(), FW); $("afterBox").classList.add("hidden"); });
 
   // the search of the packs: the tiles follow it as it is typed; the × or Escape clears it

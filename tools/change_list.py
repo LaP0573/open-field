@@ -20,7 +20,7 @@ FORMS = {"word": "a word of data", "call": "a call", "jump": "a jump", "load": "
 PARTS = ("loader", "base")
 ABOUT = {
     "loader": "The loader's own three changes: the loader is our small piece inside the firmware file. It makes them at every start that runs at least one pack.",
-    "base": "The pack `base`, the file base.pack: the shared pack every other pack relies on. Every unit with open-field needs it. Its last five changes hand keys, knobs and a screen to a pack's page (level 2).",
+    "base": "The pack `base`, the file base.pack: the shared pack every other pack relies on. Every unit with open-field needs it. Five of its changes, the four that hand a key or a knob's turn to the mode shown and the one that asks which screen is to show, hand keys, knobs and a screen to a pack's page (level 2).",
 }
 
 

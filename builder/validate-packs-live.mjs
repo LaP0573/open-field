@@ -521,5 +521,41 @@ const row = (rows, key) => [rows.base, ...rows.listed, ...rows.others].find((r) 
   check("a followed entry's files name a path and a place only", !LF.offered.has("fol") && LF.problems.some((p) => p.startsWith("fol")), JSON.stringify(LF.problems));
 }
 
+// ---------- what's new: the rows with an update out, their notes, and the head line's words ----------
+
+{
+  const data = listingOf(R2, LATER, [], { lfo: [{ version: 8, sha256: N1.lfo.sha256 }] });
+  const files = [unitFile("base.pack", N1, "base"), unitFile("lfo.pack", N1, "lfo"), unitFile("sidechain.pack", R2, "sidechain"),
+    { name: "fx train.pack", size: 2130, sha256: N1.wink.sha256, isPack: true }];
+  const { rows } = rowsFor(data, files, { baseVersion: 17, release: "0.3" }, pageBase(R2));
+  const lfoNotes = [{ version: 9, date: "2026-12-02", release: null, items: ["nine"] }, { version: 8, date: null, release: null, items: ["eight"] }, { version: 7, date: null, release: null, items: ["seven"] }];
+  const baseNotes = [{ version: 21, date: null, release: "0.6", items: ["b21"] }, { version: 18, date: null, release: null, items: ["b18"] }, { version: 17, date: null, release: "0.3", items: ["b17"] }];
+  const news = P.newsRows(rows, new Map([["lfo.pack", lfoNotes], [P.BASE, baseNotes]]));
+  check("what's new: the base first, then lfo; not a pack on its version, not a different file of no known version", news.map((n) => n.key).join(",") === "base.pack,lfo.pack", JSON.stringify(news.map((n) => n.key)));
+  check("what's new: the base's row in releases, its notes after the unit's base up to the page's",
+    JSON.stringify(news[0]) === JSON.stringify({ key: "base.pack", kind: "base", id: "open-field", from: 17, to: 21, fromWords: "0.3", toWords: "0.6", changes: baseNotes.slice(0, 2) }), JSON.stringify(news[0]));
+  check("what's new: a pack's row in versions, its notes after the unit's version only",
+    JSON.stringify(news[1]) === JSON.stringify({ key: "lfo.pack", kind: "listed", id: "lfo", from: 8, to: 9, fromWords: "v8", toWords: "v9", changes: lfoNotes.slice(0, 1) }), JSON.stringify(news[1]));
+  const bare = P.newsRows(rows, new Map());
+  check("what's new: notes not known are none, the rows the same", bare.length === 2 && bare.every((n) => Array.isArray(n.changes) && n.changes.length === 0));
+  check("what's new: the default map is empty", P.newsRows(rows).length === 2);
+  // a base on the unit with no release said: "?"; a different file of a known lower version counts, a higher or equal one not
+  const fake = (k, state, unitVersion, offerVersion) => ({ key: k, kind: "listed", entry: { id: k.replace(/\.pack$/, "") }, state, unitVersion, offerVersion });
+  const made = { base: { key: P.BASE, kind: "base", state: P.STATE.update, unitVersion: 30, unitRelease: null, offerVersion: 31, offerRelease: "0.9" },
+    listed: [fake("a.pack", P.STATE.different, 3, 5), fake("b.pack", P.STATE.different, 6, 5), fake("c.pack", P.STATE.different, 5, 5), fake("d.pack", P.STATE.on, 5, 5),
+      fake("e.pack", P.STATE.update, 2, 4), fake("f.pack", P.STATE.absent, null, 4), fake("g.pack", P.STATE.different, null, 4)], others: [] };
+  const mn = P.newsRows(made, new Map());
+  check("what's new: a different file of a known lower version is in, in the listing's order; higher, equal, on, absent and unknown are not",
+    mn.map((n) => n.key).join(",") === "base.pack,a.pack,e.pack", JSON.stringify(mn.map((n) => n.key)));
+  check("what's new: a base whose release the unit doesn't say reads ?", mn[0].fromWords === "?" && mn[0].toWords === "0.9");
+  check("what's new: no row when the base is on and no pack is behind", P.newsRows({ base: { key: P.BASE, state: P.STATE.on }, listed: [made.listed[3]], others: [] }).length === 0);
+  check("what's new: no row when the base's state is different", P.newsRows({ base: { key: P.BASE, state: P.STATE.different, unitVersion: 30, offerVersion: 31 }, listed: [], others: [] }).length === 0);
+  const words = (base, packs) => P.newsWords([...(base ? [{ kind: "base" }] : []), ...Array.from({ length: packs }, () => ({ kind: "listed" }))]);
+  check("what's new's words: the base and packs", words(true, 4) === "open-field and 4 packs have updates out" && words(true, 1) === "open-field and 1 pack have updates out", words(true, 4) + " / " + words(true, 1));
+  check("what's new's words: the base alone, packs alone", words(true, 0) === "open-field has an update out" && words(false, 1) === "1 pack has an update out" && words(false, 3) === "3 packs have updates out");
+  check("what's new's words: nothing for none", words(false, 0) === "" && P.newsWords(undefined) === "");
+  check("what's new's words: from newsRows", P.newsWords(news) === "open-field and 1 pack have updates out" && P.newsWords(mn) === "open-field and 2 packs have updates out");
+}
+
 console.log((failed ? "FAILED: " : "OK: ") + passed + " passed, " + failed + " failed");
 process.exitCode = failed ? 1 : 0;

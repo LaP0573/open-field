@@ -2286,4 +2286,204 @@ static_assert(sizeof(Op1fWaveBlock) == OP1F_WAVE_BYTES && OP1F_PLACE_IN(Op1fWave
 // the word), so that a base before 47 leaves the pack out.
 extern "C" const unsigned op1f_wave_1 OP1F_NAMED("op1f_wave_1");
 
+// Level 7, from base 55. A sound file of one of the pack's folders put on a synth or drum slot as the unit's own sound
+// list puts a sound: user/pf/<place>/<name>.json read by the list's own load job, and, for a sampler or drum kit, its
+// recording <name>.raw beside it. `kind` OP1F_KEEP_SYNTH or OP1F_KEEP_DRUM, `slot` 0 to 7, `name` one to thirty-four
+// characters by the folders' rules for a file's name (the base adds .json). The engine and its page follow on every
+// slot, not only the one shown. From any of the pack's callbacks that the frame, input and changed calls are: it only
+// queues (sixteen at most) and the key thread posts the job. Answers 1 queued; 0 not now (the queue is full, or the
+// disk mode is open); or less than 0: OP1F_NO_FILE (no such file), OP1F_BAD_NAME, OP1F_NO_FOLDER, OP1F_BAD_VALUE (a
+// kind or slot out of range). The job's end is told as for a sound the user picks: changed(kind, slot,
+// OP1F_KEPT_LOADED).
+extern "C" int op1f_sound_load(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot) OP1F_NAMED("op1f_sound_load");
+
+// Level 7, from base 55. The sound of a synth or drum slot written into one of the pack's folders as
+// <name>.json (the slot's document with the base's members: the packs' values kept with the sound) and, for a sampler
+// (synth) or drum kit (drum) only, its recording <name>.raw beside it, so that op1f_sound_load puts it back as it was;
+// for any other type a stale <name>.raw is removed. Each file is written to a temporary file and renamed over the
+// pack's. A recording's copy takes a frame of its own. `flags` OP1F_SOUND_KEEP_RECORDING: the recording is not copied
+// again when the base knows the slot's recording is the one it loaded from that same <name>.raw and nothing has written
+// it since. From the pack's own frame function only. Answers 1 written; 0 not now, nothing written: ask again at a
+// later frame (the disk mode open; a load of that slot queued, or posted and not yet applied; a list job of any slot,
+// the unit's or the base's, running or waiting, or seen at either of the last two frames; the unit writing that slot's
+// entry of its slots file; the slot's recording not yet written to its file; the slots file giving no sound for the
+// slot; another save copied a recording in this frame); or less than 0: OP1F_NO_FILE (a sampler or drum kit whose
+// recording file is missing or empty: nothing written or removed), OP1F_NOT_NOW (not from the pack's frame function),
+// OP1F_BAD_NAME, OP1F_NO_FOLDER, OP1F_BAD_VALUE, OP1F_FAILED (the line says which step).
+enum { OP1F_SOUND_KEEP_RECORDING = 1 };
+extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot, unsigned flags) OP1F_NAMED("op1f_sound_save");
+
+// The mark of a base that offers op1f_sound_load and op1f_sound_save (a constant 1).
+extern "C" const unsigned op1f_sounds_1 OP1F_NAMED("op1f_sounds_1");
+
+// Base 55: the tape view (module/build_r48_tape_view.cpp). Up to here every word is the earlier parts' (the sound
+// files last); this part only adds behind it. No new level or kind of ask.
+//
+// One record the base holds: where each tape track is drawn on the tape screen now, and how tape time maps to columns.
+// A pack that draws the tracks elsewhere or at another time scale says so (op1f_tape_view_say); a pack that draws on
+// the tracks reads it (op1f_tape_view) and places its marks by it. Neither knows the other. With no pack saying
+// anything the record holds the stock tape screen's own layout. The record is about the tape screen only: a reader
+// still checks, as before, that the tape screen is showing and that no pack's page is over it.
+//
+// The rules.
+//   1. What is said holds for the frame it is said in and for the next one (Op1fFrame.frame N and N + 1). After that
+//      the base answers with the stock layout for that part again: a pack that stops drawing so just stops saying.
+//   2. The two parts are apart: one pack may say the rows and another the time scale. The latest saying of a part wins
+//      (frame functions run in file-name order, so of two packs in one frame the later file).
+//   3. A reader whose frame function runs before the sayer's sees what was said in the frame before (rule 1); a change
+//      of layout reaches it one frame late.
+//   4. Columns and tape frames: use op1f_tape_view_column and op1f_tape_view_at (below), which hold every sum inside
+//      32 bits and need no division of the pack's. A pack that wants its own sums: with W = frames256 >> 8 and
+//      F = frames256 & 255, the frame at column c is place + n x W + ((n x F) >> 8) for n = c - head; marks are drawn
+//      only inside left to right - 1. The reader reads the tape's place itself.
+//   5. The stock answer (nobody said the part): tracks 1 to 4 on the stock tape screen's four bands (top rows 166, 173,
+//      180, 187, 5 rows each), tracks 5 to 8 rows 0; head 240, left 0, right 480, frames256 282240 (1,102.5 frames a
+//      column, 40 columns a second at any tempo).
+//   6. The record says where the tracks' bands are, nothing about who paints last.
+//   7. The log: one line for a card's first say of a part (the base keeps up to 16 cards a part across fall backs; a
+//      further card's say is taken without a line);
+//      one line for a fall back to stock only when the part had been said in at least 60 frames in a row, and after
+//      such a line the part's next say has its line again. A sayer that flickers logs its first say and nothing after.
+//   8. A say that would have a reader paint outside the picture is refused, and nothing changes: rows, a track with
+//      rows under 0, or rows above 0 with top under 0 or top + rows above 224; time, left under 0, right above 480,
+//      right not above left, frames256 under 256 or 8388608 (2^23) and above, head under -4096 or above 4096.
+//
+// A pack that uses it takes these names as optional (weak) ones on its own declarations, so it still runs on an older
+// base: there it uses its own numbers for the stock tape screen. The mark's address is not 0 on base 55 on.
+extern "C" const char op1f_tape_view_1 OP1F_NAMED("op1f_tape_view_1");
+
+struct Op1fTapeTrack { short top, rows; };     // the first screen row of the track's band and how many rows it takes;
+                                               // rows 0: the track is not shown now
+struct Op1fTapeView {
+    unsigned bytes;            // 60: this record's size (a later base may add to its end: read past 60 only when bytes says so)
+    unsigned rows_said;        // 0: track[] is the stock tape screen's own; else Op1fFrame.frame of the frame it was said in
+    unsigned time_said;        // the same for the time part (head, left, right, frames256)
+    int head;                  // time: the column the tape's place is drawn at
+    int left, right;           // time: the tracks' area, its first column and the one after its last
+    unsigned frames256;        // time: tape frames (44,100 a second) a column, x 256; never 0
+    Op1fTapeTrack track[8];    // rows: tape tracks 1 to 8
+};                             // 28 + 32 = 60 bytes
+static_assert(sizeof(Op1fTapeTrack) == 4 && OP1F_PLACE_IN(Op1fTapeTrack, rows) == 2, "a tape track's band is 4 bytes at base 55");
+static_assert(sizeof(Op1fTapeView) == 60 && OP1F_PLACE_IN(Op1fTapeView, rows_said) == 4 && OP1F_PLACE_IN(Op1fTapeView, time_said) == 8 &&
+              OP1F_PLACE_IN(Op1fTapeView, head) == 12 && OP1F_PLACE_IN(Op1fTapeView, left) == 16 && OP1F_PLACE_IN(Op1fTapeView, right) == 20 &&
+              OP1F_PLACE_IN(Op1fTapeView, frames256) == 24 && OP1F_PLACE_IN(Op1fTapeView, track) == 28,
+              "the tape view is 60 bytes at base 55");
+
+enum { OP1F_TAPE_VIEW_ROWS = 1, OP1F_TAPE_VIEW_TIME = 2 };
+
+// What holds in this frame. Never 0. Display thread only (a frame function, a page's paint). The record is the
+// base's: read it, do not keep the pointer's contents across frames.
+extern "C" const Op1fTapeView* op1f_tape_view(void) OP1F_NAMED("op1f_tape_view");
+
+// A pack that draws the tracks elsewhere, or at another time scale, says so from its frame function, in every frame
+// in which it draws them so. `parts` names what it says: OP1F_TAPE_VIEW_ROWS (track[] is read), OP1F_TAPE_VIEW_TIME
+// (head, left, right and frames256 are read), or both; the other part is left as it is. view->bytes is 60 or more (a
+// later base takes a record of base 55's 60 bytes still). 0 when taken; not 0 when refused (card 0, view 0 or
+// view->bytes under 60, parts 0 or unknown bits, or a part rule 8 refuses), and then nothing changes.
+extern "C" int op1f_tape_view_say(const Op1fCard* card, unsigned parts, const Op1fTapeView* view) OP1F_NAMED("op1f_tape_view_say");
+
+// The column a tape frame is drawn at, the tape's place being `place` frames: head + (frame - place) x 256 /
+// frames256, rounded to the nearest (a half away from the head). 1 and *column set when it lies in left to
+// right - 1; 0 when it is outside (then *column is left alone). column 0: refused, answers 0. By the record that holds
+// in this frame; display thread only.
+extern "C" int op1f_tape_view_column(unsigned frame, unsigned place, int* column) OP1F_NAMED("op1f_tape_view_column");
+
+// The tape frame drawn at a column, the tape's place being `place` frames: place + floor((column - head) x
+// frames256 / 256), the column held within 8192 of the head; 0 for a column before the tape's start. By the record
+// that holds in this frame; display thread only. It rounds down and op1f_tape_view_column to the nearest: where a
+// column covers fewer than two tape frames (frames256 under 512) the column of the frame at column c may be c - 1.
+extern "C" unsigned op1f_tape_view_at(int column, unsigned place) OP1F_NAMED("op1f_tape_view_at");
+
+// Base 56: the tape gain (module/build_b56_tape_gain.cpp). Up to here every word is the earlier parts' (the tape view
+// last); this part only adds behind it. No new level or kind of ask.
+//
+// Any number of packs lower the tape's tracks at once, each with a function of its own; the base multiplies what they
+// ask into one gain a track. What is heard changes, and so what the album records; never what is recorded on the
+// tape, lifted or dropped.
+//
+// The rules.
+//   1. A pack joins once, from its frame function: op1f_tape_gain_join(card, fn). 1 when fn is on the list (joined
+//      now, or already); 0 when card or fn is 0 or the list is full (OP1F_TAPE_GAIN_JOINS functions). There is no
+//      leave: a pack with nothing to say leaves its gains full.
+//   2. The base calls fn(gains) on the audio thread once a block of 64 frames while the tape moves, before the tape's
+//      block is read; on a stopped tape no block is read and nothing is called. gains[0..7] are tape tracks 1 to 8,
+//      Q1.31, each 0x7fffffff (full, as recorded) on entry. fn writes the gain it wants for a track in this block, 0
+//      (silent) to 0x7fffffff; a gain below 0 counts as 0, and a gain never raises a track. Every function is handed
+//      the same eight words, set full again before each call; it keeps no pointer to them past its return.
+//   3. In fn the audio thread's rules hold, as in a level 6 stage: no line logged, no float, no division but by powers
+//      of two, no 64-bit arithmetic, no call of the base or the firmware, no wait; a few hundred cycles at most. It
+//      reads its own words (single words, where another thread writes them) and writes gains[0..7], nothing else.
+//   4. The functions' gains are multiplied, in the order they joined, into one gain a track. Tracks 1 to 4: the base
+//      multiplies it into the tape's own gain of that track for this block, which also carries a held track key's
+//      solo, so the solo, these gains and anything else that lowers the tracks there multiply. Tracks 5 to 8: the
+//      stock tape has none; the gains are offered through op1f_tape_gain to a pack that adds tape tracks.
+//   5. A pack that adds tape tracks may offer its own way to lower all of them, with the same function type (8 tracks'
+//      op1f_track_gain_join). A track lowered through both ways is lowered twice: a pack hands its function to one of
+//      the two, never both (where the other way is offered, that one; else this one).
+//   6. The log: one line when a card's function joins, one when the list is full.
+//
+// A pack that uses it takes these names as optional (weak) ones on its own declarations, so it still runs on an older
+// base, where op1f_tape_gain_join is 0 and its gains are not heard. The mark's address is not 0 on base 56 on.
+extern "C" const char op1f_tape_gain_1 OP1F_NAMED("op1f_tape_gain_1");
+
+enum { OP1F_TAPE_GAIN_TRACKS = 8, OP1F_TAPE_GAIN_JOINS = 8 };
+
+// A pack's function: this block's gain of each of the eight tracks, written into gains[0..7] (rule 2).
+typedef void (*Op1fTapeGainFn)(int* gains);
+
+// A pack's function joins the list (rule 1). From a frame function (the display thread); a pack calls it once, or
+// every frame until it answers 1: a second call with the same function changes nothing.
+extern "C" int op1f_tape_gain_join(const Op1fCard* card, Op1fTapeGainFn fn) OP1F_NAMED("op1f_tape_gain_join");
+
+// Where the base keeps each track's gain of the last block that reached the place, the product of the joined
+// functions' (tracks 1 to 8, Q1.31; a track nobody lowers is full, and all eight are full until a function has
+// joined). Written on the audio thread once a block while the tape moves, and only then: once a function has joined,
+// a stopped tape leaves the last block's gains there, so a pack that shows or applies them checks that the tape
+// moves. Never 0, and the same address always: ask once, keep the pointer, read single words on any thread.
+// For a pack that adds tape tracks: tracks 5 to 8's are its to apply; tracks 1 to 4's are applied by the base.
+extern "C" const volatile int* op1f_tape_gain(void) OP1F_NAMED("op1f_tape_gain");
+
+// Base 57: a hosted page anywhere. Up to here every word is the earlier parts' (the tape gain last); this part only
+// adds behind it, and a pack that never calls the helper below sees base 56. No new level or kind of ask.
+//
+// A host (base 44's words: a pack that runs another pack's effect at a place of its own, `which`) may show the
+// effect's own page over its own page in any mode, with the knobs routed to that effect: a tape pack's slots, a
+// mixer's lanes, not only T3 of a sound or the master (op1f_rack_page).
+//
+// The page of the instance at `which`, over the host's own page. Call it from the host's frame function, once a frame
+// while the host wants the page. It ends at a frame without the call, a mode change, the host's own page closing (its
+// op1f_page_close, or a page of another pack taking its place), the instance at `which` going away or changing, and a
+// call of op1f_rack_page or op1f_rack_page_show for another instance (one hosted page at a time).
+//   - Only for an instance whose effect declares wagons (OP1F_HOSTED_WAGONS: it plays at OP1F_PLACE_HOSTED + n); for
+//     any other OP1F_NOT_HERE, and nothing shown: the host shows the four values itself (no fallback here).
+//   - The host's own page must be open (op1f_page_open or op1f_page_show; the frame that asks for it counts), the page
+//     shown or right under the hosted page; else OP1F_NOT_NOW, and nothing shown.
+//   - The page is what T3's hosted page shows: the document the effect's pack set with op1f_page_stand_in for its ask,
+//     else the base's blank page with the effect's name. The base puts it at the next frame over the host's page as a
+//     page shown with op1f_page_show lies over another (whatever the host's page's kind), so the base's top page, the
+//     unit's popups and notices, and another pack's page shown later lie over it as over any pack's page; when it
+//     ends, the page under it shows again. While it is the page on the screen the frame's `page` names the effect's
+//     card, and the effect's ask's `shown` is told its `where` (OP1F_PLACE_HOSTED + n) and how; 0 when it goes.
+//     A host that turns to another wagon has the new effect's page in the old one's place, in the same frame.
+//   - The effect's pack's own page wins: while it has a page of its own in the mode (shown, kept under another, or
+//     asked for), the hosted page is not put; when it opens one (op1f_page_open, op1f_page_show) while the hosted page
+//     stands, the hosted page ends. Its op1f_page_close leaves the hosted page alone (that page is not its own).
+//   - Input while it is the page on the screen: the four knobs' turns, clicks (54 to 57) and presses (61 to 64), shift
+//     included, go first to the effect's pack, as on T3; a turn no pack takes moves the instance's word (as
+//     op1f_rack_page has it), a click or a press no pack takes is dropped. Every other key goes first to the host, as
+//     if its own page were on top (`mine` 1), then to the other packs and the unit: the host may take its page back
+//     with a key of its choice, by no longer calling.
+//   - `words`: four ints, in and out, exactly as op1f_rack_page's.
+// Answers a mask: bits 0 to 3 the words changed, OP1F_HOSTED_PAGE_UP while it is the page on the screen,
+// OP1F_HOSTED_PAGE_READY while it stands (the page shown, or under another page); or less than 0: OP1F_NOT_HERE (no
+// ready instance at `which`, or its effect does not declare wagons), OP1F_BAD_NAME (no such card or `which`, or
+// `words` 0), OP1F_NOT_NOW (not from the pack's frame function, or the host's page is not open). The first call for
+// an instance answers neither bit: the page comes up at the next frame. (The same holds for op1f_rack_page's first
+// call right after a hosted page anywhere.)
+extern "C" int op1f_rack_page_show(const Op1fCard* card, unsigned which, int* words) OP1F_NAMED("op1f_rack_page_show");
+
+// The mark of a base that carries out op1f_rack_page_show (a constant 1), as op1f_hosted_1 is for base 44's helpers:
+// a host that calls it names it, so that a base before 57 leaves it out.
+extern "C" const unsigned op1f_hosted_2 OP1F_NAMED("op1f_hosted_2");
+
 #endif

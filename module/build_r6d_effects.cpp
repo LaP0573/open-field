@@ -327,6 +327,9 @@ const u32 op1f_level_10 = 10;
 // read past op1f_cards_lists (or a name of the cards unit's that calls it).
 // The card's slot + 1 while the base calls that card's frame function on the caller's stack, else 0.
 extern "C" u32 op1f_cards_calling() OP1F_NAMED("op1f_cards_calling");
+// Base 57: where a host's page and its hosted page anywhere stand (module/build_r6d_base.h). Weak: away, no hosted page
+// anywhere (op1f_rack_page_show answers OP1F_NOT_NOW).
+extern "C" unsigned __attribute__((weak)) op1f_cards_hosted_stands(unsigned host) OP1F_NAMED("op1f_cards_hosted_stands");
 
 // ---- the words other units read ----
 
@@ -2129,12 +2132,16 @@ static volatile u32 rack_stamp[RACKS];                 // the cycle counter at t
 // The hosted page a host asks for (op1f_rack_page): its slot + 1 (0 for none), its layer's ask, its `which`, the
 // record + 1, the place on the screen, the frame of its last ask; `up` as the cards unit says it; the four words held
 // and those the page changed; the turns noted on the key thread, not yet moved.
+// Base 57: `show`, the page was asked by op1f_rack_page_show (anywhere, over the host's own page): `ask` 0 and `place`
+// NOWHERE then, so that no place on the screen takes it for its layer's.
+enum : u32 { NOWHERE = 0xffffffffu };
 static struct {
     volatile u32 host, record;
     u32 ask, which, place, asked, changed;
     volatile u32 up;
     u32 words[4];
     volatile int turns[4];
+    volatile u32 show;                                  // base 57
 } page;
 
 static EFFECTS_APART Lend* lend_of(u32 slot, u32 which) {                       // apart: inlined, it walked the lends with an index register
@@ -2184,6 +2191,8 @@ static int page_live() {
     if (host == 0 || record == 0 || unit.frames - page.asked > 1u || !rack_live(record - 1u) || racks[record - 1u].in.status != (u32)READY ||
         !page_may(record - 1u))
         return 0;
+    if (page.show) return effects[racks[record - 1u].effect].hosted ? 1 : 0;      // base 57: anywhere, for an effect that declares wagons
+    if (page.place >= (u32)PLACES) return 0;                                        // base 57: never NOWHERE's riding
     const Effect* l = riding(page.place);
     return is_layer(l) && l->slot == host - 1u && l->ask == page.ask && shown_place(RD32(CURRENT_MODE)) == page.place;
 }
@@ -2991,7 +3000,7 @@ extern "C" int op1f_layer_page(const Op1fCard* card, unsigned ask, unsigned whic
     const Effect* e = layer_of(slot, ask);
     if (e == 0 || (which != (u32)OP1F_LAYER_PAGE_UNIT && which != (u32)OP1F_LAYER_PAGE_OWN) || !from_frame(slot)) return 0;
     effects[e->number].page = which;
-    if (page.host == (u32)slot + 1u && page.ask == ask) page.host = 0;             // R22 (base 44): a hosted page on that layer ends at once
+    if (page.host == (u32)slot + 1u && page.ask == ask && !page.show) page.host = 0;   // R22 (base 44): a hosted page on that layer ends at once (base 57: not one anywhere)
     return 1;
 }
 
@@ -3003,6 +3012,8 @@ const u32 op1f_layer_1 = 1;
 
 // The mark of a base that carries out hosted pages (base 44).
 const u32 op1f_hosted_1 = 1;
+// Base 57: and the hosted page anywhere, op1f_rack_page_show.
+const u32 op1f_hosted_2 = 1;
 
 // JSON texts of the kinds level 7 keeps, for the kept texts: whole numbers of 32 bits, true, false, null, texts, and
 // lists and objects of these, at most DEPTH_MOST deep. The end of the value at `at` (spaces before it passed), or 0.
@@ -3307,19 +3318,21 @@ extern "C" int op1f_rack_page(const Op1fCard* card, unsigned ask, unsigned which
         if (page.host == (u32)slot + 1u && page.which == which) page.host = 0;     // its page ends (the review: no page in the fallback without a lend that rides)
         return OP1F_NOT_HERE;
     }
-    if (page.host != (u32)slot + 1u || page.ask != ask || page.which != which || page.record != r || page.place != place) {
-        u32 mask;
+    if (page.show || page.host != (u32)slot + 1u || page.ask != ask || page.which != which || page.record != r || page.place != place) {
+        u32 was_show = page.show, mask;
         MASK_OFF(mask);
         page.host = (u32)slot + 1u;
         page.record = r;
-        for (u32 i = 0; i < 4u; ++i) page.turns[i] = 0;
-        MASK_ON(mask);
-        page.ask = ask;
+        page.show = 0;                                                              // base 57: a hosted page anywhere ends
+        page.ask = ask;                                                             // base 57: the record whole before another thread reads it
         page.which = which;
         page.place = place;
+        page.asked = unit.frames;
+        for (u32 i = 0; i < 4u; ++i) page.turns[i] = 0;
+        MASK_ON(mask);
         page.changed = 0;
         for (u32 i = 0; i < 4u; ++i) page.words[i] = (u32)words[i];
-        page.asked = unit.frames;
+        if (was_show) return 0;                                                     // base 57: the bits were the page anywhere's
         return (int)((page.up ? (u32)OP1F_HOSTED_PAGE_UP : 0u) | page_ready(l, place));
     }
     page_move();
@@ -3331,6 +3344,70 @@ extern "C" int op1f_rack_page(const Op1fCard* card, unsigned ask, unsigned which
     page.changed = 0;
     page.asked = unit.frames;
     return (int)(changed | (page.up ? (u32)OP1F_HOSTED_PAGE_UP : 0u) | page_ready(l, place));
+}
+
+// Base 57: the hosted page anywhere, over the host's own page (module/build_r6e_card.h, "Base 57"). The page record is
+// op1f_rack_page's, with `show` set; the cards unit places the page (op1f_effects_hosted_show) and says where the host's
+// page and it stand (op1f_cards_hosted_stands: bit 0 the host's page open, bit 1 the hosted page stands, bit 2 it is
+// the page on the screen).
+enum { STANDS_OPEN = 1, STANDS_READY = 2, STANDS_UP = 4 };
+extern "C" int op1f_rack_page_show(const Op1fCard* card, unsigned which, int* words) {
+    int slot = slot_of(card);
+    if (slot < 0) return OP1F_BAD_NAME;
+    if (!from_frame(slot)) return OP1F_NOT_NOW;
+    if (which >= (u32)RACK_PLACES || words == 0) return OP1F_BAD_NAME;
+    u32 r = rack_current[slot][which];
+    u32 mine = page.show && page.host == (u32)slot + 1u && page.which == which ? 1u : 0u;
+    if (r == 0 || r > rack_count || racks[r - 1u].in.status != (u32)READY || !effects[racks[r - 1u].effect].hosted) {
+        if (mine) page.host = 0;                                                    // its page ends
+        return OP1F_NOT_HERE;
+    }
+    u32 stands = &op1f_cards_hosted_stands != 0 ? op1f_cards_hosted_stands((u32)slot) : 0u;
+    if ((stands & (u32)STANDS_OPEN) == 0) {
+        if (mine) page.host = 0;                                                    // the host's page is not open: its page ends
+        return OP1F_NOT_NOW;
+    }
+    u32 ready = (stands & (u32)STANDS_READY) != 0 ? (u32)OP1F_HOSTED_PAGE_READY : 0u;
+    if (!mine || page.record != r) {
+        u32 mask;
+        MASK_OFF(mask);
+        page.host = (u32)slot + 1u;
+        page.record = r;
+        page.show = 1;
+        page.ask = 0;                                                               // the record whole before another thread reads it
+        page.which = which;
+        page.place = NOWHERE;
+        page.asked = unit.frames;
+        for (u32 i = 0; i < 4u; ++i) page.turns[i] = 0;
+        MASK_ON(mask);
+        page.changed = 0;
+        for (u32 i = 0; i < 4u; ++i) page.words[i] = (u32)words[i];
+        return 0;                                                                   // placed by the cards unit at the next frame; the bits were another page's
+    }
+    page_move();
+    u32 changed = page.changed;
+    for (u32 i = 0; i < 4u; ++i) {
+        if (changed & (1u << i)) words[i] = (int)page.words[i];
+        else page.words[i] = (u32)words[i];
+    }
+    page.changed = 0;
+    page.asked = unit.frames;
+    u32 up = page.up && (stands & (u32)STANDS_UP) != 0 ? (u32)OP1F_HOSTED_PAGE_UP : 0u;
+    return (int)(changed | up | ready);
+}
+
+// Base 57: for the cards unit, the hosted page anywhere while a host wants it (module/build_r6d_base.h).
+extern "C" int op1f_effects_hosted_show(Op1fStanding* out, unsigned* host) {
+    if (out == 0 || host == 0 || !page.show || !page_live()) return 0;
+    u32 i = page.record - 1u;
+    const Rack* k = &racks[i];
+    const Effect* e = &effects[k->effect];
+    out->slot = e->slot;
+    out->ask = e->ask;
+    out->where = run_place(i);
+    out->how = (rack_on[i] ? 0u : (u32)OP1F_SHOWN_OFF) | (k->budget.off ? (u32)OP1F_STAND_OVER : 0u);
+    *host = page.host - 1u;
+    return 1;
 }
 
 extern "C" int op1f_effects_hosted(unsigned place, Op1fStanding* out) {

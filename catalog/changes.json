@@ -1,0 +1,66 @@
+{
+  "changes": [
+    {
+      "version": 56,
+      "release": "0.38",
+      "date": "2026-12-05",
+      "items": [
+        "Packs can now turn the tape's tracks down on the four stock tracks too, without 8 tracks, several at once. Nothing changes until you add one.",
+        "For pack makers: one shared way to turn the tape's tracks down, called every audio block while the tape moves."
+      ]
+    },
+    {
+      "version": 55,
+      "release": "0.37",
+      "date": "2026-12-05",
+      "items": [
+        "Fixes a freeze some engine packs could cause while you played chords.",
+        "With lots of packs on, a start's log keeps its first lines.",
+        "For pack makers: a pack can save a whole sound to a file and load it back onto a slot, samples and drum kits included.",
+        "For pack makers: a pack that moves the tape's tracks can say where it draws them, and packs that draw on the tracks follow it."
+      ]
+    },
+    {
+      "version": 54,
+      "release": "0.36",
+      "date": "2026-12-03",
+      "items": [
+        "Packs go on and come off over Bluetooth too, from Chrome on a computer.",
+        "No more flash of the stock effect page when you turn a wagon's knob in fx train."
+      ]
+    },
+    {
+      "version": 53,
+      "release": "0.35",
+      "date": "2026-12-02",
+      "items": [
+        "Take an engine pack off and its sounds' folder leaves the sound list."
+      ]
+    },
+    {
+      "version": 52,
+      "release": "0.34",
+      "date": "2026-12-02",
+      "items": [
+        "A pack can bring files for its own folder: Felt, Bows and Roads now come with their sample banks."
+      ]
+    },
+    {
+      "version": 51,
+      "release": "0.33",
+      "date": "2026-12-01",
+      "items": [
+        "For pack makers: a synth note can start at any pitch (op1f_note_on_at)."
+      ]
+    },
+    {
+      "version": 50,
+      "release": "0.32",
+      "date": "2026-11-30",
+      "items": [
+        "Low on memory, your OP-1 now tops up and says so instead of stopping.",
+        "A drum engine picked in the list keeps the sound's own kit."
+      ]
+    }
+  ]
+}

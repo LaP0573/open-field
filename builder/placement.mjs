@@ -4,9 +4,9 @@
 //
 // The model was worked out for te-boot 1000.1.1 and held against real writes.
 //
-// te-boot 1000.2.0 has a profile beside 1000.1.1's (BOOTLOADERS, below). Its numbers are a contributor's reading,
-// not read again by us, and one reported write on one unit holds them. Every verdict is for the bootloader the
-// caller names; none is assumed, and a version that is not in BOOTLOADERS gets no verdict.
+// te-boot 1000.2.0 has a profile beside 1000.1.1's (BOOTLOADERS, below). Its numbers are a contributor's reading of
+// that bootloader's code. Every verdict is for the bootloader the caller names; none is assumed, and a version that
+// is not in BOOTLOADERS gets no verdict.
 //
 // Why it matters: entry 4 reads /os.ldr into a buffer from te-boot's general allocator (8-byte aligned),
 // and its eMMC driver asserts the source is 32-byte aligned (rsi.c:311). The buffer lands 8 bytes behind
@@ -26,8 +26,8 @@ export const BOOTLOADERS = Object.freeze({
     grow: 0x200,                             // the word at 0x889eeb8c
   }),
   // 1000.2.0's numbers are the reading of the contributor of open-field's pull request 10, who found them at the
-  // addresses below in that bootloader's own code. They were not read again by us. One reported write on one
-  // unit holds them (2026-11-20): it landed, with the pad file of 14,400,000 bytes that this profile chooses.
+  // addresses below in that bootloader's own code. A write on 1000.2.0 (2026-11-20) landed, with the pad file of
+  // 14,400,000 bytes that this profile chooses.
   "1000.2.0": Object.freeze({
     heapBase: 0x88a22b3c,                    // the heap table's one entry (0x889efec8)
     heapLength: 0x01fffffc,
