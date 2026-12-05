@@ -39,9 +39,9 @@ Key memory regions relevant to packs:
 
 | Address range | Region |
 | --- | --- |
-| `0x11a00000`–`0x11a10000` | *L1 code*: fast on-chip instruction SRAM where audio DSP code runs |
+| `0x11a00000`–`0x11a0c000` | *L1 code*: fast on-chip instruction SRAM where audio DSP code runs. The 16 KiB above it (`0x11a0c000`–`0x11a10000`) is the instruction cache; nothing can be placed there. |
 | `0x80000000`–`0x90000000` | *DDR*: main memory holding most firmware code and data |
-| `0x0800....`, `0x1190....` | On-chip data memory |
+| `0x0800....`, `0x1180....`, `0x1190....`, `0x11b0....` | On-chip data memory |
 
 Addresses not covered by any record in `os.ldr` are runtime-initialized RAM (BSS, heap, or dynamic structures) whose contents only exist on a running unit.
 
@@ -211,7 +211,7 @@ python -I tools/stub_calls.py --listing build/example_trampolines_placed.dis.txt
 Packs must never write directly to firmware code memory at runtime. This is a hardware and safety requirement, not merely a convention:
 
 - DDR code sits behind separate data and instruction caches; modifying it requires flushing the data cache and invalidating the instruction cache so the CPU does not execute stale instructions.
-- L1 instruction SRAM (`0x11a00000`–`0x11a10000`) cannot be written by ordinary memory stores at all.
+- L1 instruction SRAM (`0x11a00000`–`0x11a0c000`) cannot be written by ordinary memory stores at all.
 - A partially applied set of hooks leaves the firmware in an inconsistent state.
 
 The loader handles cache maintenance, L1 SRAM writes, read-back verification, and atomic all-or-nothing installation after checking every site's CRC-32. Always declare every firmware modification in the patch table.

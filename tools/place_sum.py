@@ -39,7 +39,7 @@ import zlib
 sys.dont_write_bytecode = True          # the reader of records is loaded from beside this file: no cache is left there
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
-L1_CODE = (0x11a00000, 0x11a10000)      # the two kinds of memory the firmware's code runs from
+L1_CODE = (0x11a00000, 0x11a0c000)      # the two kinds of memory the firmware's code runs from
 DDR = (0x80000000, 0x90000000)
 HOOK = 8                                # a call, a jump or a load of ours takes eight bytes
 MOST = 14                               # the instructions under those eight end at the eighth byte or two, four or six bytes on
