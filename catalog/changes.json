@@ -1,6 +1,17 @@
 {
   "changes": [
     {
+      "version": 55,
+      "release": "0.37",
+      "date": "2026-12-05",
+      "items": [
+        "Fixes a freeze some engine packs could cause while you played chords.",
+        "With lots of packs on, a start's log keeps its first lines.",
+        "For pack makers: a pack can save a whole sound to a file and load it back onto a slot, samples and drum kits included.",
+        "For pack makers: a pack that moves the tape's tracks can say where it draws them, and packs that draw on the tracks follow it."
+      ]
+    },
+    {
       "version": 54,
       "release": "0.36",
       "date": "2026-12-03",
