@@ -254,7 +254,7 @@ A patch table specifies every firmware address a pack hooks and the handler func
 | `jump` | 3 (L1 code), 4 (DDR) | Replaces 8 bytes of code with a jump to the handler |
 | `load` | 5 | Rewrites an 8-byte register-address load instruction to load the handler address instead |
 
-*L1 code* (`0x11a00000`–`0x11a10000`) is fast on-chip SRAM used by audio DSP code. *DDR* (`0x80000000`–`0x90000000`) is main memory. The table distinguishes them because writing to L1 instruction SRAM requires a different procedure than writing to DDR.
+*L1 code* (`0x11a00000`–`0x11a0c000`) is fast on-chip SRAM used by audio DSP code. *DDR* (`0x80000000`–`0x90000000`) is main memory. The table distinguishes them because writing to L1 instruction SRAM requires a different procedure than writing to DDR.
 
 **Checksum protection.** Before patching any address, the loader hashes the live stock bytes at that address and compares the CRC-32 against `sum`. If they differ, the pack is skipped. Thus OS 1.7.3 packs will not corrupt another firmware version, and typos in addresses are caught safely. Neither profiles, tables, nor `.pack` files contain stock firmware bytes—compute checksums from your own `os.ldr` with `tools/place_sum.py` ([methods](methods.md)).
 
