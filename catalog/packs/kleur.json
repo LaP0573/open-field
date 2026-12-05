@@ -1,0 +1,20 @@
+{
+  "id": "kleur",
+  "author": "BARNIR",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "A multi-effect in the unit's lists of effects: four modules in a row (colour, motion, space, wear), each on or off, five effects each.",
+  "repository": "https://github.com/barnierg76/kleur-op1",
+  "commit": "c71e196222753c69c8d3a57b2cde585c03adc35c",
+  "path": "kleur.pack",
+  "sha256": "52ac4081c5358ececcaf6f61729301ded49d6d7f6023521d0aa548b7fdb65937",
+  "bytes": 52348,
+  "version": 6,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": []
+}
