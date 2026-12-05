@@ -1,0 +1,35 @@
+{
+  "id": "midi capture",
+  "author": "hooligan333",
+  "status": "listed",
+  "categories": [
+    "tools"
+  ],
+  "description": "Keeps every note played (keys, MIDI, sequencers) and saves it, when asked, as a standard MIDI file in its own folder.",
+  "repository": "https://github.com/hooligan333/open-field-midi-capture",
+  "commit": "9ca313d6b0c0c3d0f49e62c03f6e19f0e2df911d",
+  "path": "midi capture.pack",
+  "sha256": "ae3744e1dec7311c24554eee960b4f6acfcaab84f2e7e219f51a41cb6acc2107",
+  "bytes": 43560,
+  "version": 2,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 6,
+  "folders": [
+    {
+      "name": "midi capture",
+      "place": "midi capture"
+    },
+    {
+      "name": "capture-count",
+      "place": "midi-capture-n"
+    }
+  ],
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
