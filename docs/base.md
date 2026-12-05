@@ -88,6 +88,7 @@ Starting with base 33, new capabilities are added without incrementing the level
 | 51 | [`op1f_note_on_at`](level-5.md#four-more-helpers): a note-on that starts the note at a pitch offset, passed to the engine with the note so that it applies whichever voice the note gets | `op1f_note_at_1` |
 | 55 | [Sound files](level-7.md#sound-files-base-55): `op1f_sound_save` writes a synth or drum slot's whole sound, its recording included, into a file of the pack's folder, and `op1f_sound_load` puts such a file back on a slot as the unit's sound list does, every slot following, not only the one on screen | `op1f_sounds_1` |
 | 55 | [The tape view](#base-55-the-tape-view): one record of where each tape track is drawn on the tape screen and how tape time maps to columns, which a pack that moves the tracks says and a pack that draws on them reads | `op1f_tape_view_1` (imported weak) |
+| 56 | [The tape gain](#base-56-the-tape-gain): any number of packs lower the tape's tracks at once, each with a function of its own called every audio block while the tape moves; the base multiplies their gains into tracks 1 to 4 and offers tracks 5 to 8's to a pack that adds tracks | `op1f_tape_gain_1` (imported weak) |
 
 A pack with a card does not need to list `base` in its recipe's `works_with`—the level mark handles that dependency. The four packs in [open-field-packs](https://github.com/LaP0573/open-field-packs) (`8 tracks`, `fx train`, `lfo`, and `sidechain`) only list each other in `works_with` for symbols they exchange directly (`8 tracks` with `sidechain`, and `fx train` with `lfo`).
 
@@ -122,6 +123,32 @@ extern "C" unsigned op1f_tape_view_at(int column, unsigned place) OP1F_NAMED("op
 if (&op1f_tape_view_1 != 0) { const Op1fTapeView* v = op1f_tape_view(); /* place marks by v */ }
 else { /* the stock tape screen's own numbers */ }
 ```
+
+### Base 56: the tape gain
+
+Some packs change how loud the tape's tracks are heard: a sidechain duck, level marks along the tape, a tremolo. Each could patch the tape's playback on its own, but two packs cannot patch the same place of the firmware, so only one of them would run. The base holds that place once instead and hands it to any number of packs: each pack gives the base a function, the base calls every function once per audio block while the tape moves, and multiplies the gains they ask for into one gain per track. What is heard changes, and so does what the album records; what is recorded on the tape, lifted or dropped never changes.
+
+- **Joining.** From its frame function, a pack calls `op1f_tape_gain_join(card, fn)` once. It answers 1 when `fn` is on the list (joined now, or already), and 0 when `card` or `fn` is 0 or the list is full (`OP1F_TAPE_GAIN_JOINS`, 8 functions). A second call with the same function changes nothing, so a pack may call it every frame until it answers 1. There is no leave: a pack with nothing to say leaves its gains full.
+- **The function.** `fn(gains)` runs on the audio thread once per 64-frame block while the tape moves, before the tape's block is read. On a stopped tape no block is read and nothing is called. `gains[0]` to `gains[7]` are tape tracks 1 to 8 in Q1.31, each `0x7fffffff` (full, as recorded) on entry. The function writes the gain it wants for a track in this block, from 0 (silent) to `0x7fffffff`; a gain below 0 counts as 0, and a gain never raises a track. Every function gets the same eight words, set full again before each call; it keeps no pointer to them after it returns.
+- **Audio-thread rules.** The same as a [level 6 stage](level-6.md#a-sound-stage): no logging, no floating point, no division except by powers of two, no 64-bit arithmetic, no calls to the base or the firmware, no waiting. Keep it to a few hundred cycles. Read your own variables as single words where another thread writes them, and write only `gains[0..7]`.
+- **What the base does with them.** It multiplies the functions' gains, in the order they joined, into one gain per track. For tracks 1 to 4 it multiplies that into the tape's own gain of the track for this block, which also carries a held track key's solo, so the solo, these gains and anything else that lowers the tracks there multiply. The stock tape has no tracks 5 to 8: their gains are offered to a pack that adds tape tracks.
+- **Reading the gains.** `op1f_tape_gain()` answers where the base keeps each of the eight tracks' gain of the last block that reached its place (the product: a track nobody lowers is full, and all eight are full until a function has joined). The base writes them only on a block, while the tape moves: once a function has joined, a stopped tape leaves the last block's gains there, so a pack that shows or applies them checks that the tape moves. The address never changes: ask once and keep the pointer, then read single words on any thread. A pack that adds tape tracks applies tracks 5 to 8's to its own; tracks 1 to 4's are already applied by the base.
+- **One way per track.** A pack that adds tape tracks may offer its own way to lower all of them with the same function type (`8 tracks` offers `op1f_track_gain_join`). A track lowered through both ways is lowered twice, so a pack hands its function to one of the two, never both: where that pack's own way is offered, use it; otherwise use this one.
+- **The log.** One line when a card's function joins (`tape gain: '<pack>' joined (1 of 8)`), one warning when the list is full.
+
+A pack using the tape gain still runs on an older base if it declares the names as weak imports and checks them first; on an older base its gains are simply not heard:
+
+```cpp
+extern "C" const char op1f_tape_gain_1 OP1F_NAMED("op1f_tape_gain_1") __attribute__((weak));
+extern "C" int op1f_tape_gain_join(const Op1fCard* card, Op1fTapeGainFn fn) OP1F_NAMED("op1f_tape_gain_join") __attribute__((weak));
+
+static void my_gains(int* gains) { gains[0] = 0x40000000; }   // track 1 at half (-6 dB) in every block
+
+// in the frame function, until it answers 1:
+if (&op1f_tape_gain_1 != 0 && &op1f_tape_gain_join != 0 && !joined) joined = op1f_tape_gain_join(&my_card, my_gains);
+```
+
+The base's place is the tape's block driver's call at `0x11a08242`, just before the block is read ([the change list](changes.md)). A pack that patches that place directly would take it from the base (see [two packs at one place](level-6.md#two-packs-at-one-place-of-the-firmware)): join the list instead.
 
 ### Base 40 and the next loader
 
