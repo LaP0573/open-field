@@ -1924,7 +1924,7 @@ static const char* closed_why(u32 why) {
     if (why == CLOSED_BY_OTHER) return "another pack's page was opened";
     if (why == CLOSED_BY_INSTRUMENT) return "it waited for its mode and the instrument changed";   // R4b
     if (why == CLOSED_BY_TAKEN) return "it waited for its mode and another page took the screen";   // R4b
-    if (why == CLOSED_BY_HOST) return "its host stopped asking for it";            // base 57: the hosted page anywhere
+    if (why == CLOSED_BY_HOST) return "its host stopped asking for it, or the effect left its place";   // base 57: the hosted page anywhere
     if (why == CLOSED_BY_WAGON) return "another wagon's page took its place";      // base 57: the hosted page anywhere, a turn to another effect's wagon
     return "the pack closed it";
 }

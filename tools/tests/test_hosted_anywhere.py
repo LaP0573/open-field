@@ -68,7 +68,7 @@ class HostedAnywhere(unittest.TestCase):
 
     def test_the_log_says_the_host_stopped_asking(self):
         cards = read("module", "build_r6d_cards.cpp")
-        self.assertIn('if (why == CLOSED_BY_HOST) return "its host stopped asking for it";', cards)
+        self.assertIn('if (why == CLOSED_BY_HOST) return "its host stopped asking for it, or the effect left its place";', cards)
         # every line 8 of a close goes through closed_as, so a hosted page the base withdrew is said as its host's
         self.assertEqual(len(re.findall(r"closed_why\((?!closed_as\()", cards)), 1)   # the definition alone
 
