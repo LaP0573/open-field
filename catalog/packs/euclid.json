@@ -1,0 +1,26 @@
+{
+  "id": "euclid",
+  "author": "hooligan333",
+  "status": "listed",
+  "categories": [
+    "sequencing"
+  ],
+  "description": "A sequencer of Euclidean rhythms: four lanes for the synth and four for the drum, each its own steps, hits and rate.",
+  "repository": "https://github.com/hooligan333/open-field-euclid",
+  "commit": "6e150e7a7be0d39235467f49dd300ff2e2f8e581",
+  "path": "euclid.pack",
+  "sha256": "b85ec710e2b06e4876568d6dc55823eccd49e6d05e1d73aa83e1e160cfc78d26",
+  "bytes": 54338,
+  "version": 3,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 7,
+  "folders": [],
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
