@@ -213,7 +213,7 @@ static const u32 BASE_START = 0x8d2e4234u;
 static const u32 LOADER_END = PACK_BASE;                    // the room's first byte is the end of the loader's own code
 #endif
 
-// Where a site may lie (tools/boot_table.py: L1_CODE and DDR).
+// Where a site may lie (tools/table_build.py: L1_CODE and DDR). The L1 bound here is wider than the tools' on purpose: the L1 code memory ends at 0x11a0c000 (the 16 KiB above it is the instruction cache), the tools refuse a site there, and this constant stays as the built loaders have it.
 static const u32 L1_CODE_START = 0x11a00000u;
 static const u32 L1_CODE_END = 0x11a10000u;
 static const u32 DDR_START = 0x80000000u;
