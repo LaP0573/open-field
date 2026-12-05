@@ -1,0 +1,26 @@
+{
+  "id": "scribble",
+  "author": "hooligan333",
+  "status": "listed",
+  "categories": [
+    "modulation"
+  ],
+  "description": "An LFO layer: draw a line 1, 2, 4 or 8 bars long and it moves one value of the sound's effect or of a pack engine, in time.",
+  "repository": "https://github.com/hooligan333/open-field-scribble",
+  "commit": "73e4b6102791e1532adbadb3e1cc8f656cfd7b87",
+  "path": "scribble.pack",
+  "sha256": "ef2baf0322959a64bf5589664ce7bd8b1cc2f9b140cbfed3f233e1ce2ed98f2d",
+  "bytes": 25424,
+  "version": 1,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": [],
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
