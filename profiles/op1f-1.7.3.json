@@ -608,6 +608,13 @@
    "sum": "0x6d7644d6",
    "group": "base",
    "name": "The entry of the function every synth engine page asks, on the display thread, for a slot's eight knob words scaled by the row of the slot's engine type: it fills a vector of its own and hands it back."
+  },
+  {
+   "address": "0x11a08242",
+   "length": 8,
+   "sum": "0x1a876094",
+   "group": "base",
+   "name": "In the tape's block driver, once a block while the tape moves: the call of the firmware's function 0x8f01eab8 just before the block of the tape is read, after the tape's own gain of tracks 1 to 4 for this block is set."
   }
  ],
  "image": [
@@ -1197,6 +1204,12 @@
      "room": "op1f_sounds_page_room",
      "copies": 8,
      "does": "A jump to our stub, which, while the screen the unit shows is the page of another engine than the slot's type (a sound's engine applied, the screen request not yet made), hands the function's vector back as it stands, unfilled, so that a page never draws another engine's knob words; every other time the function goes on as before, from the instructions under the jump."
+    },
+    {
+     "address": "0x11a08242",
+     "form": "call",
+     "target": "op1f_tape_gain_place",
+     "does": "A call to ours, which makes the firmware's call as it was, then multiplies the gains the packs' joined functions ask for tracks 1 to 4 into the tape's own gain of those tracks for this block (the tape gain, base 56); with no function joined it changes nothing."
     }
    ]
   }

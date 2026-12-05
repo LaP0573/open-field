@@ -44,6 +44,7 @@
     "module/build_r17_sample.s",
     "module/build_r17_restore.cpp",
     "module/build_r48_tape_view.cpp",
+    "module/build_b56_tape_gain.cpp",
     "module/build_r6d_popups.s",
     "module/build_r6b_keeps.cpp",
     "module/build_r4_keeps.s",
@@ -156,7 +157,10 @@
     "op1f_tape_view_say",
     "op1f_tape_view_column",
     "op1f_tape_view_at",
-    "op1f_tape_view_1"
+    "op1f_tape_view_1",
+    "op1f_tape_gain_join",
+    "op1f_tape_gain",
+    "op1f_tape_gain_1"
   ],
   "pictures": [
     {

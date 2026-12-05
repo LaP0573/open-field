@@ -17,7 +17,7 @@ typedef int (*FileSizeFn)(const char* path);
 
 **The threads.** *The main thread* runs the start-up. *The display thread* draws a frame some sixty times a second; the shared part calls our frame functions from it. *The key thread* hands key presses and knob turns to the mode that is shown. *The audio thread* makes the sound, a block of 64 samples at a time, and must never wait: no log line, no file, no memory asked for there. Where the last column says "ours", it names the threads our code calls the function on today; that it is safe on another thread has not been shown.
 
-There are 148 functions bound in the sources. 130 are described below, by subject. The other 18 are listed at the end with their type and the files that bind them: their words are still to be written.
+There are 149 functions bound in the sources. 131 are described below, by subject. The other 18 are listed at the end with their type and the files that bind them: their words are still to be written.
 
 ## The log
 
@@ -197,6 +197,7 @@ The firmware keeps the tape's settings as one JSON document, read from the tape'
 
 | Address | The call | What the caller hands over and gets back | Called from |
 | --- | --- | --- | --- |
+| `0x8f01eab8` | `void tape_before_read(int* word)` | Called by the tape's block driver once a block while the tape moves, just before the block of the tape is read. Takes one argument, a pointer to a word of the driver's, and nothing on the stack. The driver uses nothing the function returns, but reads the word behind the pointer again after the call, and the function may write that word. Our code makes this call first, with the pointer as it came, leaves that word alone, then lowers tracks 1 to 4 for that block (the tape gain, base 56). | Ours: the audio thread, in place of the firmware's own call. |
 | `0x8d4f2b80` | `void* tape_root(void)` | The tape's document: a JSON value at a fixed place, the same every call. The unit stops when the document is null. | Not the audio thread. Ours: the firmware's background worker, the key thread, the main task. |
 | `0x8d4f24dc` | `int tape_set(int db, const char* key, const void* value)` | Sets a member of one of the firmware's documents to a copy of `value`, under the documents' lock, and marks that document changed. `db` picks the document: 2 is the tape's, the one `tape_root` gives. `key` is the member's name. It waits for the lock as long as it takes, so it waits while a tape's file is read or written. Gives back 1. | Not the audio thread. Ours: the firmware's background worker, in the tape's save. |
 | `0x8c0c1dd0` | `void* tape_saver(void)` | The tape's saver: an object of the firmware's, made at the first call and the same at every call after. Hand it to `notify` to have the tape saved. | Ours: the display thread. |

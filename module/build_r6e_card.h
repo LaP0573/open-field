@@ -2394,4 +2394,53 @@ extern "C" int op1f_tape_view_column(unsigned frame, unsigned place, int* column
 // column covers fewer than two tape frames (frames256 under 512) the column of the frame at column c may be c - 1.
 extern "C" unsigned op1f_tape_view_at(int column, unsigned place) OP1F_NAMED("op1f_tape_view_at");
 
+// Base 56: the tape gain (module/build_b56_tape_gain.cpp). Up to here every word is the earlier parts' (the tape view
+// last); this part only adds behind it. No new level or kind of ask.
+//
+// Any number of packs lower the tape's tracks at once, each with a function of its own; the base multiplies what they
+// ask into one gain a track. What is heard changes, and so what the album records; never what is recorded on the
+// tape, lifted or dropped.
+//
+// The rules.
+//   1. A pack joins once, from its frame function: op1f_tape_gain_join(card, fn). 1 when fn is on the list (joined
+//      now, or already); 0 when card or fn is 0 or the list is full (OP1F_TAPE_GAIN_JOINS functions). There is no
+//      leave: a pack with nothing to say leaves its gains full.
+//   2. The base calls fn(gains) on the audio thread once a block of 64 frames while the tape moves, before the tape's
+//      block is read; on a stopped tape no block is read and nothing is called. gains[0..7] are tape tracks 1 to 8,
+//      Q1.31, each 0x7fffffff (full, as recorded) on entry. fn writes the gain it wants for a track in this block, 0
+//      (silent) to 0x7fffffff; a gain below 0 counts as 0, and a gain never raises a track. Every function is handed
+//      the same eight words, set full again before each call; it keeps no pointer to them past its return.
+//   3. In fn the audio thread's rules hold, as in a level 6 stage: no line logged, no float, no division but by powers
+//      of two, no 64-bit arithmetic, no call of the base or the firmware, no wait; a few hundred cycles at most. It
+//      reads its own words (single words, where another thread writes them) and writes gains[0..7], nothing else.
+//   4. The functions' gains are multiplied, in the order they joined, into one gain a track. Tracks 1 to 4: the base
+//      multiplies it into the tape's own gain of that track for this block, which also carries a held track key's
+//      solo, so the solo, these gains and anything else that lowers the tracks there multiply. Tracks 5 to 8: the
+//      stock tape has none; the gains are offered through op1f_tape_gain to a pack that adds tape tracks.
+//   5. A pack that adds tape tracks may offer its own way to lower all of them, with the same function type (8 tracks'
+//      op1f_track_gain_join). A track lowered through both ways is lowered twice: a pack hands its function to one of
+//      the two, never both (where the other way is offered, that one; else this one).
+//   6. The log: one line when a card's function joins, one when the list is full.
+//
+// A pack that uses it takes these names as optional (weak) ones on its own declarations, so it still runs on an older
+// base, where op1f_tape_gain_join is 0 and its gains are not heard. The mark's address is not 0 on base 56 on.
+extern "C" const char op1f_tape_gain_1 OP1F_NAMED("op1f_tape_gain_1");
+
+enum { OP1F_TAPE_GAIN_TRACKS = 8, OP1F_TAPE_GAIN_JOINS = 8 };
+
+// A pack's function: this block's gain of each of the eight tracks, written into gains[0..7] (rule 2).
+typedef void (*Op1fTapeGainFn)(int* gains);
+
+// A pack's function joins the list (rule 1). From a frame function (the display thread); a pack calls it once, or
+// every frame until it answers 1: a second call with the same function changes nothing.
+extern "C" int op1f_tape_gain_join(const Op1fCard* card, Op1fTapeGainFn fn) OP1F_NAMED("op1f_tape_gain_join");
+
+// Where the base keeps each track's gain of the last block that reached the place, the product of the joined
+// functions' (tracks 1 to 8, Q1.31; a track nobody lowers is full, and all eight are full until a function has
+// joined). Written on the audio thread once a block while the tape moves, and only then: once a function has joined,
+// a stopped tape leaves the last block's gains there, so a pack that shows or applies them checks that the tape
+// moves. Never 0, and the same address always: ask once, keep the pointer, read single words on any thread.
+// For a pack that adds tape tracks: tracks 5 to 8's are its to apply; tracks 1 to 4's are applied by the base.
+extern "C" const volatile int* op1f_tape_gain(void) OP1F_NAMED("op1f_tape_gain");
+
 #endif

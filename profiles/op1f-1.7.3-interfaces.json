@@ -609,6 +609,12 @@
    "what": "The mixer's pick of the master's effect: the function in the word +0x28 of the mixer's controller's table (the word at `0x8400f2cc`). `controller` is the mixer's controller, `id` the id of the effect's row in the catalog's list `fx_types`. Our code calls it with the controller as it came.",
    "thread": "Ours: the key thread, in place of the firmware's own call."
   },
+  "0x8f01eab8": {
+   "name": "tape_before_read",
+   "group": "tape",
+   "what": "Called by the tape's block driver once a block while the tape moves, just before the block of the tape is read. Takes one argument, a pointer to a word of the driver's, and nothing on the stack. The driver uses nothing the function returns, but reads the word behind the pointer again after the call, and the function may write that word. Our code makes this call first, with the pointer as it came, leaves that word alone, then lowers tracks 1 to 4 for that block (the tape gain, base 56).",
+   "thread": "Ours: the audio thread, in place of the firmware's own call."
+  },
   "0x8f011068": {
    "name": "factory",
    "group": "sounds",
