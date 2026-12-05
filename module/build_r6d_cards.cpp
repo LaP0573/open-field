@@ -752,6 +752,8 @@ extern "C" int __attribute__((weak)) op1f_effects_ahead(Op1fStanding* out, unsig
 extern "C" int __attribute__((weak)) op1f_effects_hosted(unsigned place, Op1fStanding* out) OP1F_NAMED("op1f_effects_hosted");
 extern "C" void __attribute__((weak)) op1f_effects_hosted_up(unsigned up) OP1F_NAMED("op1f_effects_hosted_up");
 extern "C" int __attribute__((weak)) op1f_effects_hosted_turn(unsigned knob, int turn) OP1F_NAMED("op1f_effects_hosted_turn");
+// Base 57: the hosted page anywhere a host wants now (module/build_r6d_base.h). Weak: away, none.
+extern "C" int __attribute__((weak)) op1f_effects_hosted_show(Op1fStanding* out, unsigned* host) OP1F_NAMED("op1f_effects_hosted_show");
 
 // R6: the engines unit's (base 29's engines unit): its frame work, once a frame behind the effects unit's; whether
 // an engine's page stands in now; the same whatever screen is asked. Weak: away, nothing of level 9 is done here.
@@ -1167,6 +1169,33 @@ static struct {
     void* document_of[MOST][ASKS_MOST];                 // what each card set with op1f_page_stand_in, for each of its asks
     u32 set[MOST];                                      // a bit an ask: its card set a document for it (0 too)
 } stand;
+
+// Base 57: the hosted page anywhere (op1f_rack_page_show): the effect's page, put by the base into the pages of the
+// mode over its host's own page, as a page shown with op1f_page_show lies over another. The display thread's, but for
+// `up`, which the key thread reads.
+static struct {
+    u32 placed;                                         // the effect's slot + 1 whose page the base put in the pages, 0 for none
+    u32 host;                                           // its host's slot + 1
+    u32 ask, where, how;                                // the effect's ask, the `where` its `shown` is told, the effects unit's bits
+    void* document;                                     // what was put: the ask's stand-in document, or the base's blank page
+    u32 named;                                          // the blank page: the base paints the ask's name on it
+    u32 placing;                                        // its request written, not yet taken by page_frame: the host's page is kept under it whatever its kind
+    u32 replacing;                                      // with `placing`: the slot + 1 of the hosted page shown that it takes the place of (another effect's), 0 none
+    u32 told, told_slot, told_ask, told_where;          // what its `shown` was last told (0: not on the screen), and whose
+    volatile u32 up;                                    // it is the page on the screen
+    volatile u32 own;                                   // the effect's card asked for or closed a page of its own since it was put (ask(), op1f_page_close, masked): its own wins
+    volatile u32 keys;                                  // for the key thread, one word written in shows_told: 0, or 1 | placed << 8 | host << 16 while it is up
+    u32 ended;                                          // the slot + 1 of the hosted page the base withdrew last: its close is said as its host's, not its pack's
+    u32 swapped;                                        // the slot + 1 of the hosted page another effect's wagon took the place of last: its close is said so
+} shows;
+enum { CLOSED_BY_HOST = 32, CLOSED_BY_WAGON = 64 };     // base 57: the hosted page anywhere, withdrawn because its host no longer asks for it, or given way to another wagon's
+
+// Base 57: a close said for `slot` with `why`: CLOSED_BY_PACK becomes CLOSED_BY_WAGON for the hosted page another wagon's took
+// the place of, CLOSED_BY_HOST for the hosted page the base withdrew.
+static inline u32 closed_as(u32 slot, u32 why) {
+    if (why == (u32)CLOSED_BY_PACK && shows.swapped == slot + 1u) return (u32)CLOSED_BY_WAGON;
+    return why == (u32)CLOSED_BY_PACK && shows.ended == slot + 1u ? (u32)CLOSED_BY_HOST : why;
+}
 
 // R11 (base 35): the asks of kind OP1F_ASK_LFO of the cards in use, held to their form once, at the check's lines, on
 // the display thread: a bit an ask of each card's for one in order, and how many are.
@@ -1831,6 +1860,9 @@ static int ask(u32 slot, void* document, u32 how, u32 stays) {
     page_how[slot] = how;
     page_stays[slot] = stays;                                                       // R4b
     page_asked = (slot + 1u) | (mode << 8);
+    if (shows.placed == slot + 1u) shows.own = 1;                                   // base 57: the card's own page wins over the hosted page filed under it
+    if (shows.ended == slot + 1u) shows.ended = 0;                                  // base 57: its closes are its own again
+    if (shows.swapped == slot + 1u) shows.swapped = 0;                              // base 57: and after a wagon's page took its place
     MASK_ON(mask);
     return 1;
 }
@@ -1892,6 +1924,8 @@ static const char* closed_why(u32 why) {
     if (why == CLOSED_BY_OTHER) return "another pack's page was opened";
     if (why == CLOSED_BY_INSTRUMENT) return "it waited for its mode and the instrument changed";   // R4b
     if (why == CLOSED_BY_TAKEN) return "it waited for its mode and another page took the screen";   // R4b
+    if (why == CLOSED_BY_HOST) return "its host stopped asking for it";            // base 57: the hosted page anywhere
+    if (why == CLOSED_BY_WAGON) return "another wagon's page took its place";      // base 57: the hosted page anywhere, a turn to another effect's wagon
     return "the pack closed it";
 }
 
@@ -1992,6 +2026,10 @@ extern "C" void op1f_page_close(const Op1fCard* card) {
     if (slot < 0) return;
     u32 mask;
     MASK_OFF(mask);                                                                 // looked at and cleared with nothing between
+    if (shows.placed == (u32)slot + 1u && !shows.own) {                             // base 57: the hosted page filed under the card is the base's, and the card has no page of its own
+        MASK_ON(mask);
+        return;
+    }
     if ((page_asked & 0xffu) == (u32)(slot + 1)) page_asked = 0;
     op1f_slot_set(&pages.closing, (u32)slot);                                       // R1: out from under another page too
     if (away.slot1 == (u32)slot + 1u) op1f_page_aside_mode = 0;                     // R4c: its page set aside, the word cleared at once
@@ -2004,7 +2042,7 @@ extern "C" void op1f_page_close(const Op1fCard* card) {
 
 // A page closed, said by its pack's name.
 static OP1F_APART void said_closed(u32 slot, u32 why) {
-    STOCK_LOG(3, LOG_FILE, 8, "page: '%s' closed: %s; %u opened since the start", op1f_cards_2.slots[slot].card->name, closed_why(why), state.opened);
+    STOCK_LOG(3, LOG_FILE, 8, "page: '%s' closed: %s; %u opened since the start", op1f_cards_2.slots[slot].card->name, closed_why(closed_as(slot, why)), state.opened);
 }
 
 // The page kept at `at` under the shown one taken out; those above it move down. Out of line, as the loops of the
@@ -2505,13 +2543,17 @@ static OP1F_APART void page_frame(u32 frame, u32 mode) {
     if (want != 0) {
         u32* screen = page_screen(frame);
         if (screen == 0) return;                                                    // the next frame
-        if (away.slot1 == want) away_drop();                                        // R4c: its own card asks for its page: the request is the page now
-        take_out_of(want - 1u);                                                     // R1: the card's page, where it lay under, comes to the top
+        u32 hosted = shows.placing && want == shows.placed ? (shows.replacing != 0 && state.shown == shows.replacing ? 2u : 1u) : 0u;   // base 57: the hosted page anywhere put (2: in another's place)
+        if (hosted == 0) {                                                          // base 57: the hosted page is the base's, not its card's own page
+            if (away.slot1 == want) away_drop();                                    // R4c: its own card asks for its page: the request is the page now
+            take_out_of(want - 1u);                                                 // R1: the card's page, where it lay under, comes to the top
+        }
         if (state.shown == 0) {
             state.screen = screen;
             state.kept = (void*)screen[SCREEN_DOCUMENT];
-        } else if (pages.shown_how != (u32)HOW_OPEN && pages.mode == mode && (stand.on == (u32)STAND_TOP || !op1f_slot_test(&closing, state.shown - 1u))) {
-            cover(mode, want);                                                      // R1: a page shown with op1f_page_show is kept under the one that comes over it
+        } else if (hosted != 2u && (pages.shown_how != (u32)HOW_OPEN || hosted == 1u) && pages.mode == mode &&
+                   (stand.on == (u32)STAND_TOP || !op1f_slot_test(&closing, state.shown - 1u))) {
+            cover(mode, want);                                                      // R1: a page shown with op1f_page_show is kept under the one that comes over it (base 57: and its host's under the hosted page anywhere)
         } else if (stand.on == (u32)STAND_TOP) {
             if (fx.placed && fx.held != 0 && &op1f_effects_ahead != 0) under_ready();   // R6b: a ride's page: its entry held by its mode across the visit
             stand_said_gone(STOOD_BY_MODE);                                         // R3: a page of another mode takes the stand-in's place
@@ -2519,10 +2561,15 @@ static OP1F_APART void page_frame(u32 frame, u32 mode) {
             away_keep(mode);                                                        // R4c: the page that waited is set aside, not closed
         } else {
             u32 how = pages.shown_how == (u32)HOW_OPEN ? (u32)CLOSED_BY_OTHER : pages.mode != mode ? (u32)CLOSED_BY_MODE : (u32)CLOSED_BY_PACK;
-            STOCK_LOG(3, LOG_FILE, 8, "page: '%s' closed: %s; %u opened since the start", op1f_cards_2.slots[state.shown - 1].card->name, closed_why(how), state.opened);
+            STOCK_LOG(3, LOG_FILE, 8, "page: '%s' closed: %s; %u opened since the start", op1f_cards_2.slots[state.shown - 1].card->name,
+                      closed_why(closed_as(state.shown - 1u, how)), state.opened);
         }
         screen[SCREEN_DOCUMENT] = (u32)document;
         state.shown = want;
+        if (hosted != 0) {                                                          // base 57: the hosted page anywhere taken
+            shows.placing = 0;
+            shows.replacing = 0;
+        }
         pages.shown_document = document;                                            // R1
         pages.shown_how = page_how[want - 1];
         pages.mode = mode;
@@ -2546,7 +2593,7 @@ static OP1F_APART void page_frame(u32 frame, u32 mode) {
     state.shown = 0;
     ++state.closes;
     request_screen();
-    STOCK_LOG(3, LOG_FILE, 8, "page: '%s' closed: %s; %u opened since the start", op1f_cards_2.slots[was - 1].card->name, closed_why(why), state.opened);
+    STOCK_LOG(3, LOG_FILE, 8, "page: '%s' closed: %s; %u opened since the start", op1f_cards_2.slots[was - 1].card->name, closed_why(closed_as(was - 1u, why)), state.opened);
 }
 
 // The slot + 1 whose page the GUI shows now, 0 for none.
@@ -3023,7 +3070,7 @@ static OP1F_APART void stand_told(u32 screen) {
         stand.told = 0;
         tell_shown(stand.told_slot, stand.told_ask, stand.told_where, 0);
     }
-    u32 hosted = up && fx.placed && fx.placed_hosted ? 1u : 0u;                     // R22 (base 44): the hosted page is the page on the screen
+    u32 hosted = (up && fx.placed && fx.placed_hosted) || shows.up ? 1u : 0u;       // R22 (base 44): the hosted page is the page on the screen (base 57: or the one anywhere, shows_told)
     if (hosted != fx.hosted_up) {                                                   // up before its `shown`, down after the old one's
         fx.hosted_up = hosted;
         if (&op1f_effects_hosted_up != 0) op1f_effects_hosted_up(hosted);
@@ -3036,10 +3083,215 @@ static OP1F_APART void stand_told(u32 screen) {
     tell_shown(stand.slot, stand.ask, stand.where, how);
 }
 
+// ---------------------------------------------------------------- base 57: the hosted page anywhere
+
+// Where the hosted page anywhere lies: 2 the page shown, 1 under it, 0 gone (closed, or its card's own page in its place).
+// The card's own request or close since (shows.own) counts as gone: its own page wins, and the hosted page ends.
+static OP1F_APART u32 shows_at() {
+    if (shows.placed == 0 || shows.own) return 0;
+    if (state.shown == shows.placed) return pages.shown_document == shows.document ? 2u : 0u;
+    for (u32 i = stand.on == (u32)STAND_UNDER ? 1u : 0u; i < pages.count; ++i)       // the stand-in, lowest, is not it (as take_out_of has it)
+        if (pages.slot[i] == shows.placed - 1u) return pages.document[i] == shows.document ? 1u : 0u;
+    return 0;
+}
+
+// Has the card `slot` a page of its own in the mode's pages: shown, kept under, set aside, or asked for? The hosted
+// page is filed under the card's slot, so it is put only where the card has none (its own is never dropped for it).
+static OP1F_APART u32 has_own(u32 slot) {
+    if (state.shown == slot + 1u || away.slot1 == slot + 1u || (page_asked & 0xffu) == slot + 1u) return 1;
+    for (u32 i = stand.on == (u32)STAND_UNDER ? 1u : 0u; i < pages.count; ++i)
+        if (pages.slot[i] == slot) return 1;
+    return 0;
+}
+
+// The hosted page forgotten (masked: op1f_page_close and ask() read `placed` and `own` on any thread).
+static OP1F_APART void shows_forget() {
+    u32 mask;
+    MASK_OFF(mask);
+    shows.placed = 0;
+    shows.own = 0;
+    MASK_ON(mask);
+    shows.placing = 0;
+    shows.replacing = 0;
+}
+
+// Is the host's page (`host1`, its slot + 1) open in `mode`: asked and not yet taken, the page shown, or right under
+// the hosted page anywhere.
+static OP1F_APART u32 host_open(u32 host1, u32 mode) {
+    if (host1 == 0) return 0;
+    u32 asked = page_asked;
+    if ((asked & 0xffu) == host1 && (asked >> 8) == mode) return 1;
+    if (pages.mode != mode || state.shown == 0 || stand.on == (u32)STAND_TOP) return 0;
+    if (state.shown == host1) return 1;
+    if (shows.placed == 0 || shows.placing) return 0;
+    u32 n = pages.count;
+    if (state.shown == shows.placed) return n != 0 && pages.slot[n - 1u] == host1 - 1u ? 1u : 0u;
+    for (u32 i = 1; i < n; ++i)
+        if (pages.slot[i] == shows.placed - 1u) return pages.slot[i - 1u] == host1 - 1u ? 1u : 0u;
+    return 0;
+}
+
+// What the hosted page anywhere shows: the ask's stand-in document (op1f_page_stand_in), else the base's blank page
+// with its name (and its words while its place passes the sound dry), as T3's hosted page has it.
+static OP1F_APART void* shows_document(u32 slot, u32 ask, u32 how, u32* named) {
+    u32 set = (how & DRY) == 0 ? (stand.set[slot] >> ask) & 1u : 0u;
+    void* document = set ? stand.document_of[slot][ask] : 0;
+    *named = set ? 0u : 1u;
+    return document != 0 ? document : blank_page();
+}
+
+// Once a frame, before page_frame: the hosted page a host wants (op1f_effects_hosted_show) put over the host's page as
+// a request of the effect's card (op1f_page_show's), kept, or withdrawn as its card's close withdraws it: a frame
+// without the host's call, the instance gone or changed, the host's page closed or not right under it, a mode change
+// (page_frame closes it by the mode then). The base's top page up: nothing is put.
+static OP1F_APART void shows_frame(u32 mode) {
+    Op1fStanding s;
+    unsigned host = 0;
+    int asked = &op1f_effects_hosted_show != 0 && op1f_effects_hosted_show(&s, &host) && s.slot < state.seen && op1f_slot_test(&state.used, s.slot) &&
+                head_of(s.slot, s.ask) != 0 && host < state.seen && host != s.slot ? 1 : 0;
+    u32 mask;
+    if (shows.placed != 0) {
+        u32 at = shows.own ? 0u : shows.placing && (page_asked & 0xffu) == shows.placed ? 2u : shows.placing ? 0u : shows_at();
+        u32 hosting = asked && at != 0 && host + 1u == shows.host && pages.mode == mode && !op1f_slot_test(&pages.closing, host) &&
+                      host_open(shows.host, mode) ? 1u : 0u;
+        if (hosting && s.slot + 1u == shows.placed && (s.ask == shows.ask || at == 2u)) {   // kept: the same card's page, in place
+            shows.ask = s.ask;
+            shows.where = s.where;
+            shows.how = s.how;
+            u32 named = 0;
+            void* document = shows_document(s.slot, s.ask, s.how, &named);
+            if (at == 2u && document != 0 && document != shows.document) {          // the stand-in's document set or changed: the page shown takes it
+                MASK_OFF(mask);
+                if ((page_asked & 0xffu) == shows.placed && !shows.own) {
+                    page_document[s.slot] = named ? 0 : document;
+                    page_how[s.slot] = named ? (u32)HOW_BLANK : (u32)HOW_SHOW;
+                    shows.document = document;
+                    shows.named = named;
+                }
+                MASK_ON(mask);
+            }
+            if (document == shows.document) shows.named = named;                   // the same page: whether the base paints the ask's name
+            return;
+        }
+        if (hosting && at == 2u && !shows.placing && !has_own(s.slot)) {           // another effect's wagon: its page takes this one's place in the same frame
+            u32 named = 0;
+            void* document = shows_document(s.slot, s.ask, s.how, &named);
+            u32 was = shows.placed, put = 0;
+            if (document != 0) {
+                MASK_OFF(mask);
+                if ((page_asked & 0xffu) == was && !shows.own) {
+                    page_document[s.slot] = named ? 0 : document;
+                    page_how[s.slot] = named ? (u32)HOW_BLANK : (u32)HOW_SHOW;
+                    page_stays[s.slot] = 0;
+                    page_asked = (s.slot + 1u) | (mode << 8);
+                    shows.placed = s.slot + 1u;
+                    shows.own = 0;
+                    put = 1;
+                    // The old effect's page marked closed by its card: in place it is replaced all the same (page_frame), and should
+                    // another request land before page_frame it is closed, not kept under that request with nobody to end it.
+                    if (was != s.slot + 1u) op1f_slot_set(&pages.closing, was - 1u);
+                }
+                MASK_ON(mask);
+            }
+            if (put) {
+                shows.replacing = was;
+                shows.swapped = was;                                                // its close is said as a turn to another wagon
+                if (shows.ended == shows.placed) shows.ended = 0;
+                shows.ask = s.ask;
+                shows.where = s.where;
+                shows.how = s.how;
+                shows.document = document;
+                shows.named = named;
+                shows.placing = 1;
+                return;
+            }
+        }
+        if (at != 0 && pages.mode == mode) {                                       // withdrawn as its card's close withdraws it: the page under shows again
+            MASK_OFF(mask);
+            if ((page_asked & 0xffu) == shows.placed) page_asked = 0;
+            op1f_slot_set(&pages.closing, shows.placed - 1u);
+            MASK_ON(mask);
+            shows.ended = shows.placed;                                             // its close is said as its host's
+            if (shows.swapped == shows.placed) shows.swapped = 0;
+        }
+        shows_forget();
+    }
+    if (!asked || top.shown || top.wanted || stand.on == (u32)STAND_TOP || state.shown != host + 1u || pages.mode != mode ||
+        op1f_slot_test(&pages.closing, host) || has_own(s.slot))
+        return;
+    u32 named = 0;
+    void* document = shows_document(s.slot, s.ask, s.how, &named);
+    if (document == 0) return;                                                      // no blank page: nothing shown
+    u32 own = (host + 1u) | (mode << 8), put = 0;
+    MASK_OFF(mask);
+    u32 now = page_asked;
+    u32 same = page_how[host] == pages.shown_how && (page_how[host] == (u32)HOW_BLANK || page_document[host] == pages.shown_document) ? 1u : 0u;
+    if (now == 0 || (now == own && same)) {                                         // no other request waits, nor a new one of the host's
+        page_document[s.slot] = named ? 0 : document;
+        page_how[s.slot] = named ? (u32)HOW_BLANK : (u32)HOW_SHOW;
+        page_stays[s.slot] = 0;
+        page_asked = (s.slot + 1u) | (mode << 8);
+        shows.placed = s.slot + 1u;
+        shows.own = 0;
+        put = 1;
+    }
+    MASK_ON(mask);
+    if (!put) return;
+    shows.host = host + 1u;
+    shows.ask = s.ask;
+    shows.where = s.where;
+    shows.how = s.how;
+    shows.document = document;
+    shows.named = named;
+    shows.placing = 1;
+    shows.replacing = 0;
+    if (shows.ended == shows.placed) shows.ended = 0;
+    if (shows.swapped == shows.placed) shows.swapped = 0;
+}
+
+// Once a frame, after stand_told: the hosted page anywhere's `shown` (OP1F_SHOWN_UP and the effects unit's OFF bit
+// while it is the page on the screen, 0 when it no longer is), and the effects unit told it came up or left as T3's
+// hosted page is (op1f_effects_hosted_up: up before its `shown`, down after the old one's).
+static OP1F_APART void shows_told(u32 screen) {
+    u32 up = shows.placed != 0 && !shows.placing && shows_at() == 2u && !top.shown && page_on_screen(screen) == shows.placed ? 1u : 0u;
+    u32 how = up ? (u32)OP1F_SHOWN_UP | (shows.how & (u32)OP1F_SHOWN_OFF) : 0u;
+    u32 same = shows.told_slot + 1u == shows.placed && shows.told_ask == shows.ask && shows.told_where == shows.where ? 1u : 0u;
+    if (shows.told != 0 && (how == 0 || !same)) {
+        shows.told = 0;
+        tell_shown(shows.told_slot, shows.told_ask, shows.told_where, 0);
+    }
+    shows.up = up;
+    shows.keys = up ? 1u | (shows.placed << 8) | (shows.host << 16) : 0u;          // one word for the key thread (slots + 1 are at most 128)
+    u32 hosted = up || (stand_on_screen && fx.placed && fx.placed_hosted) ? 1u : 0u;
+    if (hosted != fx.hosted_up) {
+        fx.hosted_up = hosted;
+        if (&op1f_effects_hosted_up != 0) op1f_effects_hosted_up(hosted);
+    }
+    if (how == 0 || how == shows.told) return;
+    shows.told = how;
+    shows.told_slot = shows.placed - 1u;
+    shows.told_ask = shows.ask;
+    shows.told_where = shows.where;
+    tell_shown(shows.told_slot, shows.ask, shows.where, how);
+}
+
+// Base 57: for the effects unit (module/build_r6d_base.h): bit 0 the host's page open in this mode, bit 1 the hosted
+// page anywhere stands in the pages of the mode, bit 2 it is the page on the screen. The display thread.
+extern "C" unsigned op1f_cards_hosted_stands(unsigned host) OP1F_NAMED("op1f_cards_hosted_stands");
+extern "C" unsigned op1f_cards_hosted_stands(unsigned host) {
+    if (host >= state.seen) return 0;
+    u32 mode = RD32(CURRENT_MODE);
+    u32 bits = host_open(host + 1u, mode) && !op1f_slot_test(&pages.closing, host) ? 1u : 0u;
+    if (shows.placed != 0 && shows.host == host + 1u && !shows.placing && shows_at() != 0) bits |= 2u;
+    if ((bits & 2u) != 0 && shows.up) bits |= 4u;
+    return bits;
+}
+
 // R5: the base's words under an effect's name on the blank page, while its place passes the sound dry: for lack of
 // memory, or for its cost. Inside the frame call's record paint_name holds; measured first, as the name is.
-static OP1F_APART void paint_words(void* canvas) {
-    const char* words = (stand.how & (u32)OP1F_STAND_NO_ROOM) != 0 ? "no room" : (stand.how & (u32)OP1F_STAND_OVER) != 0 ? "switched off" : 0;
+// Base 57: `how`, the bits of the page painted (the stand-in's, or the hosted page anywhere's).
+static OP1F_APART void paint_words(void* canvas, u32 how) {
+    const char* words = (how & (u32)OP1F_STAND_NO_ROOM) != 0 ? "no room" : (how & (u32)OP1F_STAND_OVER) != 0 ? "switched off" : 0;
     if (words == 0) return;
     int w = op1f_paint_text(0, 0, 0, words, NAME_COLOUR, (int)WORDS_SCALE);
     op1f_paint_text(canvas, ((int)PICTURE_WIDE - w) >> 1, (int)WORDS_Y, words, NAME_COLOUR, (int)WORDS_SCALE);
@@ -3048,8 +3300,9 @@ static OP1F_APART void paint_words(void* canvas) {
 // The ask's name on the blank page, painted by the base at the top centre in its own font, while the card has set no
 // document for it. The paint helpers paint only for a card's frame call, into this frame's canvas: the frame call's
 // record names the card for the instant of the painting, and nothing of the pack's runs inside it.
-static OP1F_APART void paint_name(void* canvas) {
-    const Op1fKindHead* head = head_of(stand.slot, stand.ask);
+// Base 57: for the page of `slot`'s ask `ask`, the stand-in's or the hosted page anywhere's; `words`, its place's words too.
+static OP1F_APART void paint_name(void* canvas, u32 slot, u32 ask, u32 how, u32 words) {
+    const Op1fKindHead* head = head_of(slot, ask);
     if (canvas == 0 || head == 0) return;
     char name[OP1F_KIND_NAME];
     u32 n = 0;
@@ -3057,9 +3310,9 @@ static OP1F_APART void paint_name(void* canvas) {
     name[n] = 0;
     int wide = op1f_paint_text(0, 0, 0, name, NAME_COLOUR, (int)NAME_SCALE);         // measured: a canvas of 0 paints nothing and is not counted
     state.calling_sp = stack_here();
-    state.calling = stand.slot + 1u;
+    state.calling = slot + 1u;
     op1f_paint_text(canvas, ((int)PICTURE_WIDE - wide) >> 1, (int)NAME_Y, name, NAME_COLOUR, (int)NAME_SCALE);
-    if (fx.placed) paint_words(canvas);                                             // R5
+    if (words) paint_words(canvas, how);                                            // R5
     state.calling = 0;
 }
 
@@ -3114,8 +3367,19 @@ static OP1F_APART int hosted_takes(const Op1fInput* e) {
     return (e->key >= (u32)KNOB_CLICK_FIRST && e->key <= (u32)KNOB_CLICK_LAST) || (e->key >= (u32)KNOB_PRESS_FIRST && e->key <= (u32)KNOB_PRESS_LAST) ? 1 : 0;
 }
 
+// Base 57: the slot + 1 whose page an event goes to first: the page on the screen's; while the hosted page anywhere is
+// up, a key that is no knob's turn, click or press goes to its host, as if the host's page were on top.
+// One read of shows.keys, as shows_told last wrote it, so that the three words never come from two frames.
+static inline u32 input_page(const Op1fInput* e) {
+    u32 page = page_on_screen(e->screen), keys = shows.keys;
+    if (page == 0 || keys == 0 || page != ((keys >> 8) & 0xffu)) return page;
+    u32 knob = e->what == (u32)OP1F_TURN ? (e->key < (u32)KNOBS ? 1u : 0u)
+                                          : (e->key >= (u32)KNOB_CLICK_FIRST && e->key <= (u32)KNOB_CLICK_LAST) || (e->key >= (u32)KNOB_PRESS_FIRST && e->key <= (u32)KNOB_PRESS_LAST) ? 1u : 0u;
+    return knob ? page : (keys >> 16) & 0xffu;
+}
+
 static OP1F_APART u32 offer(Op1fInput* e) {
-    u32 page = page_on_screen(e->screen);
+    u32 page = input_page(e);                                                       // base 57
     if (page != 0 && op1f_slot_test(&state.inputs, (page - 1))) {
         e->mine = 1;
         if (taken(page - 1, e)) return page;
@@ -3141,7 +3405,7 @@ static inline __attribute__((always_inline)) void tell_watchers(u32 key, u32 who
         if (!op1f_slot_test(&bits, i) || i + 1 == who || !op1f_slot_test(&state.inputs, i)) continue;
         Op1fInput e;
         event_of(&e, OP1F_UP, key, 0, 0);
-        e.mine = page_on_screen(e.screen) == i + 1 ? 1u : 0u;
+        e.mine = input_page(&e) == i + 1 ? 1u : 0u;                                 // base 57
         input_call(i, op1f_cards_2.slots[i].card, &e);                                // R3: inside a record
         count(&watch.up[i]);
     }
@@ -3202,7 +3466,7 @@ extern "C" int op1f_input_up(int key) {
     if (who <= state.seen && op1f_slot_test(&state.inputs, (who - 1))) {
         Op1fInput e;
         event_of(&e, OP1F_UP, (u32)key, 0, 0);
-        e.mine = page_on_screen(e.screen) == who ? 1u : 0u;
+        e.mine = input_page(&e) == who ? 1u : 0u;                                   // base 57
         input_call(who - 1, op1f_cards_2.slots[who - 1].card, &e);                    // told; what it answers does not matter (R3: inside a record)
     }
     count(&input.took_up[who - 1]);
@@ -3817,11 +4081,13 @@ extern "C" void op1f_cards_frame() {
     now.screen = RD32(CURRENT_SCREEN);
     now.shift = STOCK_SHIFT() != 0 ? 1u : 0u;
     now.popup = RD8(POWER_POPUP_SHOWN) != 0 ? 1u : 0u;
+    shows_frame(now.mode);                                  // base 57: the hosted page anywhere asked, kept or withdrawn, before the page's work
     page_frame(now.frame, now.mode);
     stand_frame(now.frame, now.mode, stands, &standing);    // R3: the stand-in placed, kept or closed
     away_frame(now.frame, now.mode);                        // R4c: the page set aside back where 77 is free, or closed
     ready_frame(now.mode, now.screen);                      // R5: the entry kept ready
     stand_told(now.screen);                                 // R3: its `shown`, and the word of the sequencer's notice
+    shows_told(now.screen);                                 // base 57: the hosted page anywhere's `shown`
     u32 page = page_on_screen(now.screen);
     if (page != 0 && top.shown && stand.on == (u32)STAND_TOP && page == stand.slot + 1u) page = 0;   // R3: the stand-in under the base's top page: `shown` said 0, and `page` says it too
     now.page =page != 0 ? op1f_cards_2.slots[page - 1].card : 0;
@@ -3838,9 +4104,10 @@ extern "C" void op1f_cards_frame() {
     hold_words(&handed, now.frame, (u32)now.canvas);        // R9 (base 33): `held` and `picture`
     if (top_was || top.wanted || top.shown) now.canvas = 0; // R16 (base 38): no canvas under the base's top page, nor in the frame it is taken off; `picture` read above, from the frame's word
     hold_open(page);                                        // R9: the page this frame's calls may ask to hold
-    u32 over = top.shown || now.popup != 0 || (stand.named && stand_on_screen) ? 1u : 0u;   // R9: the base's top page, the power popup, the ask's name below
+    u32 over = top.shown || now.popup != 0 || (stand.named && stand_on_screen) || (shows.named && shows.up) ? 1u : 0u;   // R9: the base's top page, the power popup, the ask's name below (base 57: the hosted page anywhere's too)
     pages.canvas = now.canvas;                              // R1: for the paint helpers, while the frame functions are called
-    if (stand.named && stand_on_screen) paint_name(now.canvas);                 // R3: the ask's name on the blank page, while the stand-in is on the screen (R4c: the base's flag)
+    if (stand.named && stand_on_screen) paint_name(now.canvas, stand.slot, stand.ask, stand.how, fx.placed);   // R3: the ask's name on the blank page, while the stand-in is on the screen (R4c: the base's flag)
+    if (shows.named && shows.up) paint_name(now.canvas, shows.placed - 1u, shows.ask, shows.how, 1u);         // base 57: and while the hosted page anywhere is
     away_paint(now.screen);                                                   // R6b: the base's page for an engine away
     for (u32 i = 0; i < state.seen; ++i) {
         if (!op1f_slot_test(&state.framed, i)) continue;

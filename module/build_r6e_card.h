@@ -2443,4 +2443,47 @@ extern "C" int op1f_tape_gain_join(const Op1fCard* card, Op1fTapeGainFn fn) OP1F
 // For a pack that adds tape tracks: tracks 5 to 8's are its to apply; tracks 1 to 4's are applied by the base.
 extern "C" const volatile int* op1f_tape_gain(void) OP1F_NAMED("op1f_tape_gain");
 
+// Base 57: a hosted page anywhere. Up to here every word is the earlier parts' (the tape gain last); this part only
+// adds behind it, and a pack that never calls the helper below sees base 56. No new level or kind of ask.
+//
+// A host (base 44's words: a pack that runs another pack's effect at a place of its own, `which`) may show the
+// effect's own page over its own page in any mode, with the knobs routed to that effect: a tape pack's slots, a
+// mixer's lanes, not only T3 of a sound or the master (op1f_rack_page).
+//
+// The page of the instance at `which`, over the host's own page. Call it from the host's frame function, once a frame
+// while the host wants the page. It ends at a frame without the call, a mode change, the host's own page closing (its
+// op1f_page_close, or a page of another pack taking its place), the instance at `which` going away or changing, and a
+// call of op1f_rack_page or op1f_rack_page_show for another instance (one hosted page at a time).
+//   - Only for an instance whose effect declares wagons (OP1F_HOSTED_WAGONS: it plays at OP1F_PLACE_HOSTED + n); for
+//     any other OP1F_NOT_HERE, and nothing shown: the host shows the four values itself (no fallback here).
+//   - The host's own page must be open (op1f_page_open or op1f_page_show; the frame that asks for it counts), the page
+//     shown or right under the hosted page; else OP1F_NOT_NOW, and nothing shown.
+//   - The page is what T3's hosted page shows: the document the effect's pack set with op1f_page_stand_in for its ask,
+//     else the base's blank page with the effect's name. The base puts it at the next frame over the host's page as a
+//     page shown with op1f_page_show lies over another (whatever the host's page's kind), so the base's top page, the
+//     unit's popups and notices, and another pack's page shown later lie over it as over any pack's page; when it
+//     ends, the page under it shows again. While it is the page on the screen the frame's `page` names the effect's
+//     card, and the effect's ask's `shown` is told its `where` (OP1F_PLACE_HOSTED + n) and how; 0 when it goes.
+//     A host that turns to another wagon has the new effect's page in the old one's place, in the same frame.
+//   - The effect's pack's own page wins: while it has a page of its own in the mode (shown, kept under another, or
+//     asked for), the hosted page is not put; when it opens one (op1f_page_open, op1f_page_show) while the hosted page
+//     stands, the hosted page ends. Its op1f_page_close leaves the hosted page alone (that page is not its own).
+//   - Input while it is the page on the screen: the four knobs' turns, clicks (54 to 57) and presses (61 to 64), shift
+//     included, go first to the effect's pack, as on T3; a turn no pack takes moves the instance's word (as
+//     op1f_rack_page has it), a click or a press no pack takes is dropped. Every other key goes first to the host, as
+//     if its own page were on top (`mine` 1), then to the other packs and the unit: the host may take its page back
+//     with a key of its choice, by no longer calling.
+//   - `words`: four ints, in and out, exactly as op1f_rack_page's.
+// Answers a mask: bits 0 to 3 the words changed, OP1F_HOSTED_PAGE_UP while it is the page on the screen,
+// OP1F_HOSTED_PAGE_READY while it stands (the page shown, or under another page); or less than 0: OP1F_NOT_HERE (no
+// ready instance at `which`, or its effect does not declare wagons), OP1F_BAD_NAME (no such card or `which`, or
+// `words` 0), OP1F_NOT_NOW (not from the pack's frame function, or the host's page is not open). The first call for
+// an instance answers neither bit: the page comes up at the next frame. (The same holds for op1f_rack_page's first
+// call right after a hosted page anywhere.)
+extern "C" int op1f_rack_page_show(const Op1fCard* card, unsigned which, int* words) OP1F_NAMED("op1f_rack_page_show");
+
+// The mark of a base that carries out op1f_rack_page_show (a constant 1), as op1f_hosted_1 is for base 44's helpers:
+// a host that calls it names it, so that a base before 57 leaves it out.
+extern "C" const unsigned op1f_hosted_2 OP1F_NAMED("op1f_hosted_2");
+
 #endif
