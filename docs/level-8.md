@@ -291,6 +291,8 @@ The pack tool then emits a 188-byte `Op1fEffect` table: the artwork pointer at `
 
 Starting in base 45 (release 0.27), the hosted effect page opens regardless of whether your layer passed a built-in page or a custom page to `op1f_layer_page`. If your train draws a custom page over a built-in page (as `fx train` does on the master bus, over the mixer), the hosted effect page sits beneath yours and `op1f_rack_page`'s return value sets `OP1F_HOSTED_PAGE_READY` (512): close your custom page and the effect's page appears. Bases prior to 45 never set this bit, so a train that waits for it shows nothing new there.
 
+Starting in base 57, a host can also show a wagon's effect page over its own page in any mode (a tape pack's slots, a mixer's lanes), not only on T3 of a sound or the master: `op1f_rack_page_show(card, which, words)` from the frame function, once a frame while the host wants it, with its own page open. It works for an effect that declares wagons only; the knobs go to the effect, every other key to the host, and `words` and the answer read as `op1f_rack_page`'s. A host that calls it imports the mark `op1f_hosted_2`. The details are in the header, "Base 57: a hosted page anywhere".
+
 ## Two packs, and your pack's own places
 
 - **Multiple effect packs coexist.** Effects from different packs can run concurrently in different places (one on a patch and one on the master bus, or on separate patches). Each place runs one effect at a time, matching built-in behavior.
