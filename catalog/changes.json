@@ -1,6 +1,15 @@
 {
   "changes": [
     {
+      "version": 56,
+      "release": "0.38",
+      "date": "2026-12-05",
+      "items": [
+        "Packs can now turn the tape's tracks down on the four stock tracks too, without 8 tracks, several at once. Nothing changes until you add one.",
+        "For pack makers: one shared way to turn the tape's tracks down, called every audio block while the tape moves."
+      ]
+    },
+    {
       "version": 55,
       "release": "0.37",
       "date": "2026-12-05",
