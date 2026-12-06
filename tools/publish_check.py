@@ -49,7 +49,8 @@ The rules. Each has a name, which stands in front of its findings, and its numbe
   log       a file of which half the lines or more have the form of the unit's own log.
 
  found, counted and let through, each for a reason that is written beside its number below:
-  names           one name the firmware itself uses (a file, a key, a picture's node), however long;
+  names           one name the firmware itself uses (a file, a key, a picture's node), however long; in a picture, a
+                  stock tag with a name in it and no number;
   quoted          a phrase of the image's, quoted: a message, a line the unit shows (PHRASE bytes or more with white
                   space in them that are a whole string of the image, or LONG bytes or more wherever they lie in one).
                   What a screen or a log says is no secret, and a guide that quotes it is clearer than one that talks
@@ -60,9 +61,20 @@ The rules. Each has a name, which stands in front of its findings, and its numbe
   licence         the wording of a public licence (MIT, BSD), which the bootloader carries for the libraries it is built
                   with: told by where the run lies in the image, from such a licence's first words to the end of the
                   string that holds it (te-boot keeps all its notices in one string);
+  formula         a table that a public formula makes, the same in every program: a CRC's table of 256 words, whatever
+                  its polynomial (formula_table);
+  habits          the stock bytes of a place of change that stand at MANY places of the image or more: a habit of the
+                  compiler (a function's first instructions), which anyone's built code holds by chance. In a table
+                  entry they are still `table`;
   one instruction one instruction on a line that names a stock code address: a description, not a listing;
   log lines       lines in the form of the unit's log in a file that is mostly something else;
-  words           long stretches a stock picture has that are only the wording of the picture format;
+  words           what a stock picture has that is only the wording of the picture format or of the program it was
+                  drawn in: long stretches with fewer than three numbers, a declaration (`<?xml ...?>`), a comment (a
+                  drawing program's "Generator" line), a closing tag, a tag with no number and no name;
+  plain           a stock picture's few numbers of geometry, each a whole or a half pixel: the screen's own 480 by 220, a
+                  line across it, a dot. Anyone drawing on the screen meets those by chance. Plain matches and names are
+                  counted as `picture` all the same when one stock picture has eight elements of them or more
+                  (tools/picture_provenance.py, its text: a copy in bulk);
   allowed         a text that stands in the `--allow` file, one text a line: read by a person and accepted;
   no pack         a file that begins as a pack file and cannot be read as one: it is searched as a plain binary.
 
@@ -125,6 +137,7 @@ BULK_BYTES = 4096           # this many bytes of them, holds the image's texts i
 LICENCES = ((b"Permission is hereby granted", b"DEALINGS IN THE"),       # the MIT licence, from its first words to its last
             (b"Redistribution and use in source and binary forms", b"POSSIBILITY OF SUCH DAMAGE"))      # the BSD licences
 LICENCE_SPAN = 2048         # a licence's last words follow its first within this many bytes
+TABLE_ENTRIES = 256         # a CRC's table: one word for each value of a byte
 KEEP = 40                   # findings kept for one rule in one file; the count goes on
 SHOW = 6                    # findings printed for one file unless --show says otherwise
 SNIFF = 8192                # a file is text when its first bytes hold no zero byte
@@ -156,7 +169,8 @@ PIXEL_ENDINGS = {".png", ".gif", ".jpg", ".jpeg", ".webp", ".bmp", ".ico"}
 PIXEL_MAGICS = (b"\x89PNG\r\n\x1a\n", b"GIF87a", b"GIF89a", b"\xff\xd8\xff")
 
 REFUSING = ("name", "log", "table", "site", "bytes", "text", "picture", "hex", "listing", "quote")
-NOTES = ("names", "quoted", "pieces", "addresses", "licence", "one instruction", "log lines", "words", "allowed", "no pack")
+NOTES = ("names", "quoted", "pieces", "addresses", "licence", "formula", "habits", "one instruction", "log lines", "words", "plain", "allowed",
+         "no pack")
 
 LOG_LINE = re.compile(rb"^\s*\d+\.\d{3}\.\d{3}: [IWEF] \S+\[\d+\]: ")
 SVG_OPEN = re.compile(rb"<svg\b")
@@ -438,6 +452,36 @@ def counting(run):
     return False
 
 
+def formula_table(run, images):
+    """Whether a run lies whole in a table of an image that a public formula makes: TABLE_ENTRIES words of two or four
+    bytes, the first zero, each the XOR of the words whose indexes XOR to its own (T[a ^ b] = T[a] ^ T[b]). Every
+    CRC's table is one, whatever its polynomial and its byte order, and any program that checks data may carry it:
+    its bytes are the formula's, the same in every program, and not the firmware's (a file that carried only the
+    standard CRC-32 table was refused until 2026-12-06)."""
+    for address, _name in images.places(run)[:MANY]:
+        for width in (2, 4):
+            size = TABLE_ENTRIES * width
+            low = address + len(run) - size
+            low += -low % width
+            for start in range(max(low, 0), address + 1, width):
+                if bytes(width) not in images.read(start, width, stored=False):
+                    continue
+                for table in images.read(start, size, stored=False):    # one for each image that holds the place
+                    if run not in table:
+                        continue
+                    words = [int.from_bytes(table[at:at + width], "little") for at in range(0, size, width)]
+                    if words[1] and all(words[k] == words[k & (k - 1)] ^ words[k & -k] for k in range(3, TABLE_ENTRIES)):
+                        return True
+    return False
+
+
+def idiom(before, images):
+    """Whether the stock bytes of a place of change are a habit of the compiler: they stand at MANY places of the
+    images or more (a function's first instructions, which stand at hundreds of places of an image), so anyone's
+    code built by the same kind of compiler holds them by chance."""
+    return len(images.places(before)) >= MANY
+
+
 def sort_run(run, images, allowed):
     """What a shared run is: (the rule it is a finding of or None, the note it is let through under or None, what to
     show of it)."""
@@ -454,7 +498,10 @@ def sort_run(run, images, allowed):
         return None, "addresses", run
     if len(run) < RUN and any(len(images.places(run[at:at + HEX])) >= MANY for at in range(len(run) - HEX + 1)):
         return None, None, None                             # a habit of the instruction set, in hex of our own code: the
-    return "bytes", None, run                               # byte or two that follow it by chance make it no copy
+                                                            # byte or two that follow it by chance make it no copy
+    if formula_table(run, images):
+        return None, "formula", run
+    return "bytes", None, run
 
 
 def let_through(found, note, what):
@@ -497,12 +544,17 @@ def search_bytes(found, data, images, places, allowed, where, least=RUN, rule=No
     stretches [(start, end)] that another rule has counted already."""
     taken = list(counted)
     for before, sites in same_bytes(places).items():
+        common = None
         at = data.find(before)
         while at >= 0:
             if not any(start <= at and at + len(before) <= end for start, end in counted):
-                line, offset = where(at)
-                found.add("site", "the %d stock bytes of the place of change %s: %s" % (len(before), sites, before.hex()), line, offset)
-                taken.append((at, at + len(before)))
+                common = idiom(before, images) if common is None else common
+                if common:
+                    found.note("habits", "the %d stock bytes of the place of change %s: %s" % (len(before), sites, before.hex()))
+                else:
+                    line, offset = where(at)
+                    found.add("site", "the %d stock bytes of the place of change %s: %s" % (len(before), sites, before.hex()), line, offset)
+                    taken.append((at, at + len(before)))
             at = data.find(before, at + 1)
     for offset, length in ss.runs_in(images.stock, data, 0, len(data), least):
         if any(start <= offset and offset + length <= end for start, end in taken):
@@ -587,6 +639,10 @@ def judge_pictures(found, pictures, display, label="the picture", templates=Fals
     for name, counts, findings in results:
         if counts[provenance.WORDS]:
             found.note("words", count=counts[provenance.WORDS])
+        if counts[provenance.PLAIN]:
+            found.note("plain", count=counts[provenance.PLAIN])
+        if counts[provenance.NAMES]:
+            found.note("names", count=counts[provenance.NAMES])
         if not counts["all"]:
             continue
         parts = ", ".join("%d in %s" % (counts[kind], kind) for kind in provenance.KINDS if counts[kind])
@@ -612,6 +668,9 @@ def judge_pack(found, path, data, images, places, allowed, display):
     for at, site, size, group in ss.site_copies(target, places):
         copies.setdefault((at, size), []).append("0x%08x (%s)" % (site, group or "no group"))
     for (at, size), sites in sorted(copies.items()):
+        if idiom(data[at:at + size], images):
+            found.note("habits", "the %d stock bytes of the place of change %s: %s" % (size, ", ".join(sites[:3]), data[at:at + size].hex()))
+            continue
         found.add("site", "the %d stock bytes of the place of change %s, in the %s: %s"
                   % (size, ", ".join(sites[:3]), target.where(at, size)["part"], data[at:at + size].hex()), offset=at)
         stock_words.append((at, at + size))
@@ -824,11 +883,14 @@ def judge_text(found, path, data, images, places, allowed, display):
             if name not in unread:
                 loose[start:end] = b" " * (end - start)
         loose = bytes(loose)
-        for kind, finder in (("tags", display.tags), ("shapes", display.shapes), ("scaled", lambda text: scaled_loose(display, text)),
-                             ("primitives", display.primitive_elements)):
-            for start, end, source in finder(loose):
-                found.add("picture", "%s of the stock picture %s: %s" % (kind, source, loose[start:end][:80].decode("latin-1").replace("\n", " ")),
-                          data.count(b"\n", 0, start) + 1, start, count=end - start)
+        matches = display.matches(loose, scaled=lambda text: scaled_loose(display, text))
+        for kind, spans, source, _holders, note in provenance.sort_matches(display, loose, bytearray(b"\x01" * len(loose)), matches):
+            start, end = spans[0][0], spans[-1][1]
+            if note:
+                found.note(note, count=sum(last - first for first, last in spans))
+                continue
+            found.add("picture", "%s of the stock picture %s: %s" % (kind, source, loose[start:end][:80].decode("latin-1").replace("\n", " ")),
+                      data.count(b"\n", 0, start) + 1, start, count=sum(last - first for first, last in spans))
 
 
 def never(shown_path):

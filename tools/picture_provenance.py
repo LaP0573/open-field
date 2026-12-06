@@ -29,10 +29,30 @@ A stretch counts when it holds three whole numbers of geometry or more (a coordi
 row of points, a matrix). With fewer it is words of the picture format, which any two pictures drawn in this
 vocabulary share (an element's and its attributes' names, `fill="none"`, a colour of the palette, a line's width
 and cap), at most with one coordinate or one size that happens to be the same: counted apart, as `words`, and not as
-a stock picture's. Reads only; standard library only.
+a stock picture's.
+
+What chance or a drawing program brings is not counted either (since 2026-12-06, when a contributor's own background
+rectangle was refused for 23 bytes): a finding is judged by what the pack's bytes in it carry, the way
+tools/publish_check.py lets one quoted message through and refuses many.
+
+  counted   a number of geometry with a finer fraction than a half (`x="0.444"`: a drawing program's export, which
+            does not come twice by chance), or PLAIN_NUMBERS numbers or more (a path, a row of points, elements in a
+            row as the stock has them);
+  plain     fewer numbers, each a whole or a half pixel: what anyone drawing on the 480 by 220 screen writes by hand,
+            such as a rectangle the size of the screen, which many stock pictures have as their background
+            (`width="480" height="220"`), a line across the screen, a dot, a tick;
+  names     no number, a name (`id="..."`): a node's name, as the text check lets one name through;
+  words     no number and no name, or a declaration, a comment or a closing tag: the picture format's and the drawing
+            program's own words (`<?xml version="1.0" encoding="utf-8"?>`, Adobe Illustrator's "Generator" line,
+            `<g display="inline">`, `</linearGradient>`).
+
+Plain matches and names are a copy in bulk: when BULK elements of one made picture or more are let through as plain or
+names and one stock picture has them all, every one of them is counted. What HABIT stock pictures or more have (the
+background) is the screen's, and is not counted towards that bound. Reads only; standard library only.
 """
 
 import argparse
+import bisect
 import glob
 import os
 import re
@@ -52,6 +72,13 @@ SOURCES = picture_take.SOURCES
 KINDS = ("tags", "shapes", "scaled", "primitives", "stretches")      # what counts as a stock picture's
 WORDS = "words"            # counted apart: a long stretch with fewer than NUMBERS numbers of geometry in it
 NUMBERS = 3                 # one number is a coordinate, two are a point or a size; three begin to say a shape
+PLAIN = "plain"            # counted apart: a few numbers on the screen's grid of half pixels, which chance brings
+NAMES = "names"            # counted apart: a stock tag with a name in it and no number
+PLAIN_NUMBERS = 8           # fewer numbers than this, each a whole or a half pixel, are plain: one line, rectangle, circle or
+                            # ellipse, a short path. tools/picture_take.py calls a path of fewer "a stem, a box"
+BULK = 8                    # elements of one stock picture let through as plain or names, from which on they are a copy of it
+HABIT = 10                  # a tag or an element that this many stock pictures have is the screen's (the background)
+ID_VALUE = re.compile(rb'\sid\s*=\s*"([^"]+)"')
 SPACE = b" \t\r\n"            # white space is nobody's: a made picture's own space inside a stock tag is not counted
 GEOMETRY_NAMES = (b"x1", b"y1", b"x2", b"y2", b"x", b"y", b"width", b"height", b"cx", b"cy", b"r", b"rx", b"ry", b"points", b"d", b"transform", b"viewBox")
 ANY_TAG = re.compile(rb"<[A-Za-z][^<>]*>")
@@ -165,6 +192,76 @@ def with_geometry(made, mask, stretches):
     return holding, words
 
 
+def plain_numbers(values):
+    """Whether numbers of geometry are plain: at least one, fewer than PLAIN_NUMBERS, each a whole or a half pixel
+    (what a person writes by hand on the screen's grid; a 1-pixel line stands on a half)."""
+    return 0 < len(values) < PLAIN_NUMBERS and all(float(value * 2).is_integer() for value in values)
+
+
+def sort_matches(stock, made, mask, matches):
+    """What each match is: `matches` is [(kind, [(start, end)], the stock picture, the stock pictures that have it, the
+    numbers that decide or None to read the pack's own in the made picture)]; the answer is the same rows, each with
+    None (counted) or the note it is let through under: PLAIN, NAMES or WORDS (the module's text), then the bound on
+    plain matches and names in bulk."""
+    numbers = geometry_numbers(made)
+    starts = [first for first, _last in numbers]
+    out = []
+    for kind, spans, source, holders, values in matches:
+        start, end = spans[0][0], spans[-1][1]
+        if values is None:
+            values = own_numbers(made, mask, numbers, starts, start, end)
+        if kind == "tags" and made[start:start + 2] in (b"<?", b"<!", b"</"):
+            note = WORDS                                    # a declaration, a comment, a closing tag
+        elif values and not plain_numbers(values):
+            note = None
+        elif values:
+            note = PLAIN
+        elif any(all(mask[start + found.start(1):start + found.end(1)]) for found in ID_VALUE.finditer(made[start:end])):
+            note = NAMES
+        else:
+            note = WORDS
+        out.append([kind, spans, source, holders, note])
+    tag_starts = [found.start() for found in stock_search.TAG.finditer(made)]
+    elements = {}                                           # a stock picture: the made picture's elements let through that it has
+    for row in out:
+        kind, spans, source, holders, note = row
+        if note not in (PLAIN, NAMES):
+            continue
+        start, end = spans[0][0], spans[-1][1]
+        if kind == "stretches":                             # the stock pictures that have it whole, not the first one met
+            row[3] = holders = stock.holding(made[start:end]) or holders
+        if len(holders) >= HABIT:
+            continue
+        held = {bisect.bisect_right(tag_starts, numbers[at][0]) - 1 for at in range(bisect.bisect_left(starts, start), len(numbers))
+                if numbers[at][0] < end and numbers[at][1] <= end} if note == PLAIN else set()
+        held = held or {bisect.bisect_right(tag_starts, start) - 1}     # an element by its numbers, or the tag it begins in
+        for name in holders:
+            elements.setdefault(name, set()).update(held)
+    copied = {name for name, held in elements.items() if len(held) >= BULK}
+    for row in out:
+        if row[4] in (PLAIN, NAMES) and len(row[3]) < HABIT and copied & row[3]:
+            row[4] = None
+    return out
+
+
+def key_numbers(key):
+    """The numbers of a primitive's key (primitives_of), in one list."""
+    return [value for part in key[1:] for value in (part if isinstance(part, tuple) else (part,))]
+
+
+def own_numbers(made, mask, numbers, starts, start, end):
+    """The values of the numbers of geometry that stand whole in [start, end) and are the pack's own bytes. `numbers`
+    is geometry_numbers(made), in order, and `starts` their first bytes."""
+    out = []
+    for at in range(bisect.bisect_left(starts, start), len(numbers)):
+        first, last = numbers[at]
+        if first >= end:
+            break
+        if last <= end and all(mask[first:last]):
+            out.append(float(made[first:last]))
+    return out
+
+
 class Stock:
     """Every stock picture of a `content/display` folder, as what the five measures look for."""
 
@@ -176,14 +273,25 @@ class Stock:
             with open(os.path.join(folder, name), "rb") as f:
                 self.data[name] = f.read()
         self.primitives, self.scaled = {}, {}
+        self.holders = {}                   # a whole tag, or a primitive's key: the stock pictures that have it
+        self._holding = {}                  # a stretch's text: the stock pictures that have it (holding)
         for name in self.files:
+            for _start, _end, tag in stock_search.tags_of(self.data[name]):
+                self.holders.setdefault(tag, set()).add(name)
             for key, _spans in primitives_of(self.data[name]):
                 self.primitives.setdefault(key, name)
+                self.holders.setdefault(key, set()).add(name)
             for (letters, numbers), _first in picture_take._shapes(self.data[name].decode("latin-1")):
                 self.scaled.setdefault((letters, len(numbers)), []).append((numbers, name))
 
     def read(self, name):
         return self.data.get(name)
+
+    def holding(self, text):
+        """The stock pictures that have `text` as it is."""
+        if text not in self._holding:
+            self._holding[text] = {name for name in self.files if text in self.data[name]}
+        return self._holding[text]
 
     # each finder answers [(start, end, the stock picture)] in the made picture's text
 
@@ -229,6 +337,18 @@ class Stock:
         for key, spans in primitives_of(made):
             if key in self.primitives:
                 out.extend((start, end, self.primitives[key]) for start, end in spans)
+        return out
+
+    def matches(self, made, stretches=(), scaled=None):
+        """Every match in a made picture, as sort_matches takes them. `stretches` are those of `stretches` below that
+        hold geometry (with_geometry); `scaled`, when given, finds the scaled shapes in place of scaled_shapes."""
+        out = [("tags", [(start, end)], self.display.tags[tag], self.holders[tag], None) for start, end, tag in stock_search.tags_of(made)
+               if len(tag) >= stock_search.PLAIN_TAG and tag in self.display.tags]
+        out += [("shapes", [(start, end)], source, {source}, None) for start, end, source in self.shapes(made)]
+        out += [("scaled", [(start, end)], source, {source}, None) for start, end, source in (scaled or self.scaled_shapes)(made)]
+        out += [("primitives", spans, self.primitives[key], self.holders[key], key_numbers(key))
+                for key, spans in primitives_of(made) if key in self.primitives and spans]
+        out += [("stretches", [(start, end)], source, {source}, None) for start, end, source in stretches]
         return out
 
     def stretches(self, pictures, run=RUN):
@@ -332,27 +452,40 @@ def choose_sources(stock, pictures, most=SOURCES, largest=picture_make.LARGEST):
 
 
 def judge(stock, pictures):
-    """For [(name, made, mask)]: [(name, {kind: the pack's bytes it found, "all": ..., "bytes": ..., "own": ...},
-    [(kind, start, end, the stock picture, the text)])], the findings in the order of the made picture."""
+    """For [(name, made, mask)]: [(name, {kind: the pack's bytes it found, "all": ..., "bytes": ..., "own": ...,
+    "words": ..., "plain": ...}, [(kind, start, end, the stock picture, the text)])], the findings in the order of the
+    made picture. "words", "plain" and "names" are the pack's bytes let through under each (the module's text), none
+    of them in `all`."""
     stretches = stock.stretches([(made, mask) for _name, made, mask in pictures])
     out = []
     for (name, made, mask), stretch in zip(pictures, stretches):
         holding, words = with_geometry(made, mask, stretch)
-        found = {"tags": stock.tags(made), "shapes": stock.shapes(made), "scaled": stock.scaled_shapes(made),
-                 "primitives": stock.primitive_elements(made), "stretches": holding, WORDS: words}
+        rows = sort_matches(stock, made, mask, stock.matches(made, holding))
         counts, flagged, findings = {"bytes": len(made), "own": sum(mask)}, bytearray(len(made)), []
         own = bytearray(1 if bit and made[at] not in SPACE else 0 for at, bit in enumerate(mask))      # the pack's bytes that are not white space
-        counts[WORDS] = sum(sum(own[start:end]) for start, end, _source in words)
         for kind in KINDS:
             marked = bytearray(len(made))
-            for start, end, source in found[kind]:
-                if any(own[start:end]):
-                    findings.append((kind, start, end, source, made[start:end]))
-                    for at in range(start, end):
-                        if own[at]:
-                            marked[at] = flagged[at] = 1
+            for row_kind, spans, source, _holders, note in rows:
+                if row_kind != kind or note is not None:
+                    continue
+                for start, end in spans:
+                    if any(own[start:end]):
+                        findings.append((kind, start, end, source, made[start:end]))
+                        for at in range(start, end):
+                            if own[at]:
+                                marked[at] = flagged[at] = 1
             counts[kind] = sum(marked)
         counts["all"] = sum(flagged)
+        for note in (WORDS, PLAIN, NAMES):
+            spans = [span for _kind, row_spans, _source, _holders, row_note in rows if row_note == note for span in row_spans]
+            if note == WORDS:
+                spans += [(start, end) for start, end, _source in words]
+            let = bytearray(len(made))
+            for start, end in spans:
+                for at in range(start, end):
+                    if own[at] and not flagged[at]:
+                        let[at] = 1
+            counts[note] = sum(let)
         out.append((name, counts, sorted(findings, key=lambda finding: (finding[1], finding[2]))))
     return out
 
@@ -369,7 +502,7 @@ def measure_pack(stock, path, most=SOURCES):
 
 
 def total(results):
-    out = {key: 0 for key in ("bytes", "own", "all", WORDS) + KINDS}
+    out = {key: 0 for key in ("bytes", "own", "all", WORDS, PLAIN, NAMES) + KINDS}
     for _name, counts, _findings in results:
         for key in out:
             out[key] += counts[key]
@@ -377,8 +510,8 @@ def total(results):
 
 
 def line_of(counts):
-    return ("%8d bytes made, %7d of them the pack's; of those a stock picture's: %5d in tags, %5d in shapes, %5d in shapes at another size, %5d in primitives, %5d in stretches of %d with geometry; %5d in all (and %6d in stretches that are words of the format)"
-            % (counts["bytes"], counts["own"], counts["tags"], counts["shapes"], counts["scaled"], counts["primitives"], counts["stretches"], RUN, counts["all"], counts[WORDS]))
+    return ("%8d bytes made, %7d of them the pack's; of those a stock picture's: %5d in tags, %5d in shapes, %5d in shapes at another size, %5d in primitives, %5d in stretches of %d with geometry; %5d in all (and %6d words of the format, %5d plain, %5d names)"
+            % (counts["bytes"], counts["own"], counts["tags"], counts["shapes"], counts["scaled"], counts["primitives"], counts["stretches"], RUN, counts["all"], counts[WORDS], counts[PLAIN], counts[NAMES]))
 
 
 def cmd_measure(args):
