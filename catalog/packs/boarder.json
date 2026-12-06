@@ -9,7 +9,7 @@
   "repository": "https://github.com/hasis/field-packs-releases",
   "path": "packs/boarder.pack",
   "follow": "main",
-  "version": 22,
+  "version": 33,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],

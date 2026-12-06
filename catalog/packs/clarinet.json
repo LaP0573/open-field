@@ -9,7 +9,7 @@
   "repository": "https://github.com/hasis/field-packs-releases",
   "path": "packs/clarinet.pack",
   "follow": "main",
-  "version": 16,
+  "version": 23,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
