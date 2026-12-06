@@ -4,7 +4,7 @@ Every place where the loader and the base of open-field change OS 1.7.3+0 of the
 
 It holds addresses and our own words. It quotes no instruction of the firmware and gives none of its bytes. For each place the profile keeps a checksum of the firmware's own bytes there, so that the loader can tell the place before it changes it; a unit with another firmware is left as it is.
 
-There are 85 places. 2 of them are changed in the firmware file, by the builder, on the owner's own computer. The others are changed in the running firmware, in memory, at every start: 83 changes in 3 tables. A pack's places are not on this page: it names them in a profile of its own (for `8 tracks`, `fx train`, `lfo` and `sidechain`, `profile.json` in each one's folder in [open-field-packs](https://github.com/LaP0573/open-field-packs)).
+There are 86 places. 2 of them are changed in the firmware file, by the builder, on the owner's own computer. The others are changed in the running firmware, in memory, at every start: 84 changes in 3 tables. A pack's places are not on this page: it names them in a profile of its own (for `8 tracks`, `fx train`, `lfo` and `sidechain`, `profile.json` in each one's folder in [open-field-packs](https://github.com/LaP0573/open-field-packs)).
 
 ## In the firmware file, by the builder
 
@@ -27,7 +27,7 @@ The loader's own three changes: the loader is our small piece inside the firmwar
 | `0x8fcafc0a` | a call | `op1f_base_populate_stub` | In the function that builds the disk mode's folder tree: the call that makes the last of the firmware's own folders, with the step behind it. | A call to our stub, which makes the firmware's folder as before, then the folder `packs` with the pack files in it, then the folders a pack has of its own. |
 | `0x8c0b43e4` | a call | `op1f_base_text_stub` | In the start-up, where the version text is drawn on the start screen: the load of the frame buffer's address. | A call to our stub, which does the load and puts words behind the version text: open-field and the release base.pack offers, or that the unit starts as stock. |
 
-### The base, `base.pack` (80)
+### The base, `base.pack` (81)
 
 The pack `base`, the file base.pack: the shared pack every other pack relies on. Every unit with open-field needs it. Five of its changes, the four that hand a key or a knob's turn to the mode shown and the one that asks which screen is to show, hand keys, knobs and a screen to a pack's page (level 2).
 
@@ -113,6 +113,7 @@ The pack `base`, the file base.pack: the shared pack every other pack relies on.
 | `0x8d4ec42c` | a call | `op1f_sounds_copy_drum_at` | In the drum sound list's load job, after the recording's load: its call that copies the recording into the slot's own file from the path it made of the kit's folder and name, with the moves of its arguments before it. | A call to our stub, which for a job whose kit file is in a pack's folder (user/pf/) copies into the slot's own file the recording it loaded from beside that file, so that the slot keeps it through a restart, and for every other job from the path the job made; then the job goes on as before. |
 | `0x8d514790` | a jump, with a trampoline of 8 bytes | `op1f_sounds_page_entry` | The entry of the function every synth engine page asks, on the display thread, for a slot's eight knob words scaled by the row of the slot's engine type: it fills a vector of its own and hands it back. | A jump to our stub, which, while the screen the unit shows is the page of another engine than the slot's type (a sound's engine applied, the screen request not yet made), hands the function's vector back as it stands, unfilled, so that a page never draws another engine's knob words; every other time the function goes on as before, from the instructions under the jump. |
 | `0x11a08242` | a call | `op1f_tape_gain_place` | In the tape's block driver, once a block while the tape moves: the call of the firmware's function 0x8f01eab8 just before the block of the tape is read, after the tape's own gain of tracks 1 to 4 for this block is set. | A call to ours, which makes the firmware's call as it was, then multiplies the gains the packs' joined functions ask for tracks 1 to 4 into the tape's own gain of those tracks for this block (the tape gain, base 56); with no function joined it changes nothing. |
+| `0x8d4f135a` | a call | `op1f_effect_hide_stub` | In the firmware's walk of a catalog list (0x8d4f11b4), once a row before the row is appended: the load of the byte that says fazer is unlocked and of the address of the text "fazer" from the walk's frame, which the walk then uses to pass a locked fazer's row by. The walk makes the unit's effect list (the vector 0x0802339c) and six other lists. | A call to our stub, which in the unit's effect list hands the walk's comparison the name of an effect a pack's joined function hides, so that the walk passes that row by as it does a locked fazer (the effects hidden, base 59); every other row, and every row while no function has joined, goes on with the two loads as the firmware made them. |
 
 ## Words
 

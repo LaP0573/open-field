@@ -17,7 +17,7 @@ typedef int (*FileSizeFn)(const char* path);
 
 **The threads.** *The main thread* runs the start-up. *The display thread* draws a frame some sixty times a second; the shared part calls our frame functions from it. *The key thread* hands key presses and knob turns to the mode that is shown. *The audio thread* makes the sound, a block of 64 samples at a time, and must never wait: no log line, no file, no memory asked for there. Where the last column says "ours", it names the threads our code calls the function on today; that it is safe on another thread has not been shown.
 
-There are 149 functions bound in the sources. 131 are described below, by subject. The other 18 are listed at the end with their type and the files that bind them: their words are still to be written.
+There are 150 functions bound in the sources. 132 are described below, by subject. The other 18 are listed at the end with their type and the files that bind them: their words are still to be written.
 
 ## The log
 
@@ -161,6 +161,7 @@ The unit has eight synth sounds and eight drum sounds, in slots 0 to 7 each. Eac
 | `0x8d5042c0` | `void on_master(u32 on)` | The same for the master's effect. | Ours: the display thread. |
 | `0x8d50424c` | `u32 master_on(void)` | Whether the master's effect plays: the byte `on_master` sets. | Ours: in place of the firmware's own call when the master is saved. |
 | `0x8c0bb684` | `void master_pick(void* controller, u32 id)` | The mixer's pick of the master's effect: the function in the word +0x28 of the mixer's controller's table (the word at `0x8400f2cc`). `controller` is the mixer's controller, `id` the id of the effect's row in the catalog's list `fx_types`. Our code calls it with the controller as it came. | Ours: the key thread, in place of the firmware's own call. |
+| `0x8d4efd30` | `void effects_stale(void)` | Marks the unit's effect list to be made again: the next time a sound's, a drum's or the master's effect list opens, the firmware makes its rows again from the catalog instead of showing the rows it kept. Takes nothing and gives back nothing; the firmware calls it after fazer is unlocked. Our code calls it when a function joins the effects hidden and when a pack says its answers changed (base 59). | Ours: the display thread (a frame function's call). |
 | `0x8f011068` | `void* factory(u32 type, u32 index)` | Makes an effect object of a type, 0 to 10, for an index, 0 or 1, and gives it back; 0, with a line in the log, for any other type or index. Each index has one room: an object made for an index is made in the place of the one made before for it. The object's first word is its table of functions. | Ours: in place of the firmware's own call, on whatever thread that call runs. |
 | `0x8d505390` | `void build(u32 index, u32 type)` | Makes the effect object of `index` anew for a type and puts it in the index's word. A type `factory` refuses stops the unit. | Ours: the display thread. |
 | `0x8d4fee88` | `int user_sounds(void)` | The number of user sounds the unit holds, synth and drum together. It stops the unit when the synth's or the drum's total is 0, as it is before the firmware's first count: our code reads the two totals first and calls it only when both are not 0. | Ours: the display thread, with interrupts masked. |

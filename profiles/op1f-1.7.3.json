@@ -615,6 +615,13 @@
    "sum": "0x1a876094",
    "group": "base",
    "name": "In the tape's block driver, once a block while the tape moves: the call of the firmware's function 0x8f01eab8 just before the block of the tape is read, after the tape's own gain of tracks 1 to 4 for this block is set."
+  },
+  {
+   "address": "0x8d4f135a",
+   "length": 8,
+   "sum": "0x5a09246b",
+   "group": "base",
+   "name": "In the firmware's walk of a catalog list (0x8d4f11b4), once a row before the row is appended: the load of the byte that says fazer is unlocked and of the address of the text \"fazer\" from the walk's frame, which the walk then uses to pass a locked fazer's row by. The walk makes the unit's effect list (the vector 0x0802339c) and six other lists."
   }
  ],
  "image": [
@@ -1210,6 +1217,12 @@
      "form": "call",
      "target": "op1f_tape_gain_place",
      "does": "A call to ours, which makes the firmware's call as it was, then multiplies the gains the packs' joined functions ask for tracks 1 to 4 into the tape's own gain of those tracks for this block (the tape gain, base 56); with no function joined it changes nothing."
+    },
+    {
+     "address": "0x8d4f135a",
+     "form": "call",
+     "target": "op1f_effect_hide_stub",
+     "does": "A call to our stub, which in the unit's effect list hands the walk's comparison the name of an effect a pack's joined function hides, so that the walk passes that row by as it does a locked fazer (the effects hidden, base 59); every other row, and every row while no function has joined, goes on with the two loads as the firmware made them."
     }
    ]
   }

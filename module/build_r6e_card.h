@@ -2536,4 +2536,54 @@ extern "C" int op1f_sound_busy(int kind, int slot) OP1F_NAMED("op1f_sound_busy")
 // with a sub folder (a constant 1).
 extern "C" const unsigned op1f_sounds_2 OP1F_NAMED("op1f_sounds_2");
 
+// Base 59: the effects hidden (module/build_b59_effect_hide.cpp). Up to here every word is the earlier parts' (sound
+// sets last); this part only adds behind it. No new level or kind of ask.
+//
+// Any number of packs leave the unit's own effects out of the unit's effect lists, each with a function of its own that
+// says which; the base leaves out what any of them hides, and answers op1f_effect_shown for a pack that makes a list of
+// the unit's effects of its own. A sound that uses a hidden effect still loads, plays, shows its page and saves: hidden
+// is out of the list only. A pack's effect has a row of its own in the lists and is never hidden this way.
+//
+// The rules.
+//   1. The unit's effects by the firmware's number, the `type` of these calls: 0 delay, 1 grid, 2 punch, 3 phone,
+//      4 spring, 5 mother, 6 nitro, 7 cwo, 8 vocoder, 9 terminal, 10 fazer (OP1F_EFFECT_TYPES of them).
+//   2. A pack joins once, from its frame function: op1f_effect_hide_join(card, fn). 1 when fn is on the list (joined
+//      now, or already); 0 when card or fn is 0 or the list is full (OP1F_EFFECT_HIDE_JOINS functions). There is no
+//      leave: a pack that hides nothing answers 0 for every type.
+//   3. fn(type) answers not 0 to hide the unit's effect `type`, 0 to leave it to the others. The base asks it while the
+//      unit makes its effect list (on the thread that opens the list) and in op1f_effect_shown (on the caller's thread),
+//      for the types the list can show. It reads its own words (single words, where another thread writes them) and
+//      answers; no line logged, no file, no call of the base or the firmware, no wait.
+//   4. The unit's effect list is the one list of effects it shows for a synth sound (shift + T3), a drum sound and the
+//      master on the mixer. It is made once and kept, and made again at its next opening after a function joins or
+//      op1f_effect_hide_changed. A pack whose answers change calls op1f_effect_hide_changed() from its frame function.
+//   5. The list never shows the vocoder, and shows fazer only while the unit has it unlocked, whatever the functions
+//      answer. When every effect the list could show is hidden and no pack's effect has a row, the list hides nothing,
+//      so that it is never empty.
+//   6. op1f_effect_shown(type): 1 when the unit's effect list shows the unit's effect `type` as things stand, 0 when it
+//      leaves it out (a joined function hides it, the vocoder, fazer while locked); a type past the unit's (rule 1): 1.
+//      From any thread; it asks the joined functions.
+//   7. The log: one line when a card's function joins, one when the list is full.
+//
+// A pack that uses it takes these names as optional (weak) ones on its own declarations, so it still runs on an older
+// base, where op1f_effect_hide_join and op1f_effect_shown are 0 and nothing is hidden by the base. The mark's address is
+// not 0 on base 59 on.
+extern "C" const char op1f_effect_hide_1 OP1F_NAMED("op1f_effect_hide_1");
+
+enum { OP1F_EFFECT_TYPES = 11, OP1F_EFFECT_HIDE_JOINS = 8 };
+
+// A pack's function: not 0 to hide the unit's effect `type` (rules 1 and 3).
+typedef int (*Op1fEffectHideFn)(unsigned type);
+
+// A pack's function joins the list (rule 2). From a frame function (the display thread); a pack calls it once, or
+// every frame until it answers 1: a second call with the same function changes nothing.
+extern "C" int op1f_effect_hide_join(const Op1fCard* card, Op1fEffectHideFn fn) OP1F_NAMED("op1f_effect_hide_join");
+
+// A joined function's answers changed: the unit's effect list is made again at its next opening (rule 4). From a frame
+// function. Nothing while no function has joined.
+extern "C" void op1f_effect_hide_changed(void) OP1F_NAMED("op1f_effect_hide_changed");
+
+// Whether the unit's effect list shows the unit's effect `type` (rule 6).
+extern "C" int op1f_effect_shown(unsigned type) OP1F_NAMED("op1f_effect_shown");
+
 #endif

@@ -91,6 +91,7 @@ Starting with base 33, new capabilities are added without incrementing the level
 | 56 | [The tape gain](#base-56-the-tape-gain): any number of packs lower the tape's tracks at once, each with a function of its own called every audio block while the tape moves; the base multiplies their gains into tracks 1 to 4 and offers tracks 5 to 8's to a pack that adds tracks | `op1f_tape_gain_1` (imported weak) |
 | 57 | [A hosted page anywhere](level-8.md): `op1f_rack_page_show` lets a host show a wagon's effect page over its own page in any mode (a tape pack's slots, a mixer's lanes), the knobs going to the effect and every other key to the host; for effects that declare wagons | `op1f_hosted_2` |
 | 58 | [Sound sets and moved recordings](level-7.md#sound-sets-and-moved-recordings-base-58): `op1f_sound_set_save` writes a kind's eight sounds as one file shaped like the unit's slots file, `op1f_sound_give` moves a slot's recording into the pack's folder, `op1f_sound_set_load` loads a sound of such a set and, with `OP1F_SOUND_TAKE_FILE`, moves its recording onto the slot instead of copying it; names of the sound calls may hold one sub folder | `op1f_sounds_2` |
+| 59 | [The effects hidden](#base-59-the-effects-hidden): any number of packs leave the unit's own effects out of the unit's effect lists, each with a function that says which, and `op1f_effect_shown` tells a pack that makes its own list of the unit's effects which ones the lists show | `op1f_effect_hide_1` (imported weak) |
 
 A pack with a card does not need to list `base` in its recipe's `works_with`—the level mark handles that dependency. The four packs in [open-field-packs](https://github.com/LaP0573/open-field-packs) (`8 tracks`, `fx train`, `lfo`, and `sidechain`) only list each other in `works_with` for symbols they exchange directly (`8 tracks` with `sidechain`, and `fx train` with `lfo`).
 
@@ -151,6 +152,37 @@ if (&op1f_tape_gain_1 != 0 && &op1f_tape_gain_join != 0 && !joined) joined = op1
 ```
 
 The base's place is the tape's block driver's call at `0x11a08242`, just before the block is read ([the change list](changes.md)). A pack that patches that place directly would take it from the base (see [two packs at one place](level-6.md#two-packs-at-one-place-of-the-firmware)): join the list instead.
+
+### Base 59: the effects hidden
+
+Some packs leave the unit's own effects out of the unit's effect lists: an owner who never uses DELAY or PHONE wants them gone from shift + T3. A pack could patch how the list is made on its own, but two packs cannot patch the same place of the firmware, and a pack that makes a list of the unit's effects of its own (a train's wagon picker, say) could only follow one such pack by its name. The base holds the place once instead and hands it to any number of packs: each pack gives the base a function that says which of the unit's effects to hide, the base leaves out of the lists what any of them hides, and any pack can ask the base which effects the lists show.
+
+- **The effects.** The calls name the unit's effects by the firmware's number, `type`: 0 delay, 1 grid, 2 punch, 3 phone, 4 spring, 5 mother, 6 nitro, 7 cwo, 8 vocoder, 9 terminal, 10 fazer (`OP1F_EFFECT_TYPES`, 11).
+- **Joining.** From its frame function, a pack calls `op1f_effect_hide_join(card, fn)` once. It answers 1 when `fn` is on the list (joined now, or already), and 0 when `card` or `fn` is 0 or the list is full (`OP1F_EFFECT_HIDE_JOINS`, 8 functions). A second call with the same function changes nothing, so a pack may call it every frame until it answers 1. There is no leave: a pack that hides nothing answers 0 for every type.
+- **The function.** `fn(type)` answers not 0 to hide the unit's effect `type`, and 0 to leave it to the others. The base asks it while the unit makes its effect list, on the thread that opens the list, and in `op1f_effect_shown`, on the caller's thread. It reads the pack's own words (single words where another thread writes them) and answers: no logging, no files, no calls to the base or the firmware, no waiting.
+- **The lists.** The unit's effect list is the one list of effects it shows for a synth sound (shift + T3), a drum sound and the master on the mixer. The unit makes it once and keeps it. It is made again at its next opening after a function joins, and after a pack calls `op1f_effect_hide_changed()` from its frame function: a pack whose answers change calls it then. The list never shows the vocoder, and shows fazer only while the unit has it unlocked, whatever the functions answer. When every effect the list could show is hidden and no pack's effect has a row, the list hides nothing, so that it is never empty.
+- **What stays.** A pack's effect has a row of its own in the lists, under its own name, and is never hidden this way, even when it stands on a hidden effect. A sound whose effect is hidden still loads, plays, shows its effect's page and saves: hidden means out of the list only. Its list opens on the first row and picks nothing until the blue knob turns.
+- **Asking.** `op1f_effect_shown(type)` answers 1 when the unit's effect list shows the unit's effect `type` as things stand, and 0 when it leaves it out: a joined function hides it, it is the vocoder, or it is fazer while locked. A type past the unit's answers 1. From any thread.
+- **The log.** One line when a card's function joins (`effects hidden: '<pack>' joined (1 of 8)`), one warning when the list is full.
+
+A pack that hides effects, or one that asks, still runs on an older base if it declares the names as weak imports and checks them first. On an older base nothing is hidden by the base, and a pack that asks treats every effect as shown:
+
+```cpp
+extern "C" const char op1f_effect_hide_1 OP1F_NAMED("op1f_effect_hide_1") __attribute__((weak));
+extern "C" int op1f_effect_hide_join(const Op1fCard* card, Op1fEffectHideFn fn) OP1F_NAMED("op1f_effect_hide_join") __attribute__((weak));
+extern "C" int op1f_effect_shown(unsigned type) OP1F_NAMED("op1f_effect_shown") __attribute__((weak));
+
+static volatile unsigned hidden;                      // bit t: the unit's effect t hidden, set by the frame function
+static int my_hide(unsigned type) { return (hidden >> type) & 1u; }
+
+// in the frame function, until it answers 1:
+if (&op1f_effect_hide_1 != 0 && &op1f_effect_hide_join != 0 && !joined) joined = op1f_effect_hide_join(&my_card, my_hide);
+
+// in a pack that makes its own list of the unit's effects:
+int shown = &op1f_effect_shown != 0 ? op1f_effect_shown(type) : 1;
+```
+
+The base's place is in the firmware's walk of a catalog list at `0x8d4f135a`, once a row, where the walk leaves out a locked fazer ([the change list](changes.md)). A pack that patches that place directly would take it from the base (see [two packs at one place](level-6.md#two-packs-at-one-place-of-the-firmware)): join the list instead.
 
 ### Base 40 and the next loader
 

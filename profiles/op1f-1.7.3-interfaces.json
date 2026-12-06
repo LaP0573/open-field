@@ -609,6 +609,12 @@
    "what": "The mixer's pick of the master's effect: the function in the word +0x28 of the mixer's controller's table (the word at `0x8400f2cc`). `controller` is the mixer's controller, `id` the id of the effect's row in the catalog's list `fx_types`. Our code calls it with the controller as it came.",
    "thread": "Ours: the key thread, in place of the firmware's own call."
   },
+  "0x8d4efd30": {
+   "name": "effects_stale",
+   "group": "sounds",
+   "what": "Marks the unit's effect list to be made again: the next time a sound's, a drum's or the master's effect list opens, the firmware makes its rows again from the catalog instead of showing the rows it kept. Takes nothing and gives back nothing; the firmware calls it after fazer is unlocked. Our code calls it when a function joins the effects hidden and when a pack says its answers changed (base 59).",
+   "thread": "Ours: the display thread (a frame function's call)."
+  },
   "0x8f01eab8": {
    "name": "tape_before_read",
    "group": "tape",
