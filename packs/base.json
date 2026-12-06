@@ -45,6 +45,8 @@
     "module/build_r17_restore.cpp",
     "module/build_r48_tape_view.cpp",
     "module/build_b56_tape_gain.cpp",
+    "module/build_b59_extra.cpp",
+    "module/build_b59_extra.s",
     "module/build_r6d_popups.s",
     "module/build_r6b_keeps.cpp",
     "module/build_r4_keeps.s",
@@ -167,7 +169,16 @@
     "op1f_tape_view_1",
     "op1f_tape_gain_join",
     "op1f_tape_gain",
-    "op1f_tape_gain_1"
+    "op1f_tape_gain_1",
+    "op1f_extra_1",
+    "op1f_extra_join",
+    "op1f_extra_note_on",
+    "op1f_extra_note_off",
+    "op1f_extra_stop",
+    "op1f_extra_lost",
+    "op1f_extra_state",
+    "op1f_extra_now",
+    "op1f_extra_engine_twice"
   ],
   "pictures": [
     {

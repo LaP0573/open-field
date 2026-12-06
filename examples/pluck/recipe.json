@@ -1,7 +1,7 @@
 {
   "about": "The example of levels 9 and 10 (docs/level-9.md, docs/level-10.md): a synth engine in the unit's own list of engines (shift and T1 on a synth sound), among the unit's own engines by name. A plucked string: a delay line a voice, plucked by a burst of noise as loud and bright as the note. Eight values, on the four knobs and on the four knobs with shift: tone, decay, damping, pick, body, drift, noise, level. 16 KiB of working memory a voice, cleared by its reset on the display thread. Two sounds of its own, nylon and harp, in nylon.json and harp.json beside this recipe, written into a folder pluck of the unit's sound list where the unit has room for them and 20 more. T1 shows its page, the base's blank page, on which it paints the eight values as the sound plays them. It changes no place of the firmware and needs the base. tools/build_all.py builds it into out/examples/.",
   "name": "pluck",
-  "version": 2,
+  "version": 3,
   "interface": 1,
   "build": "build_r6e_pluck",
   "sources": [

@@ -180,7 +180,7 @@ Base capabilities are organized into progressive levels, each with example packs
 | 2 | Custom UI page with key and encoder input | [`yoyo`](../examples/yoyo/README.md) |
 | 3 | Device storage folders/files (optionally exposed in disk mode), page text | [`list`](../examples/list/README.md) |
 | 4 | Direct framebuffer painting, stacked pages, text positioning/measurement, file deletion, key watching | [`sketch`](../examples/sketch/README.md) |
-| 5 | Custom sequencer in the sequencer list, note monitoring | [`echo`](../examples/echo/README.md) |
+| 5 | Custom sequencer in the sequencer list, note monitoring | [`echo`](../examples/echo/README.md), [`duet`](../examples/duet/README.md) (with base 59's extra sounds) |
 | 6 | Audio processing hooks, working memory allocation, named artwork overrides, settings | [`dub`](../examples/dub/README.md) |
 | 7 | Persistent per-tape and per-patch metadata stored in device files | [`dub`](../examples/dub/README.md) |
 | 8 | Custom audio effects in synth, drum, and master effect lists | [`crush`](../examples/crush/README.md), [`ping`](../examples/ping/README.md) |

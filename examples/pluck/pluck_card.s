@@ -24,7 +24,7 @@ op1f_card_pluck_level:
 .global op1f_card_pluck
 .type op1f_card_pluck, STT_OBJECT
 op1f_card_pluck:
-    .long 0x44524143, 64, 10, 2
+    .long 0x44524143, 64, 10, 3
     .ascii "pluck"
     .fill 11, 1, 0
     .long pluck_frame

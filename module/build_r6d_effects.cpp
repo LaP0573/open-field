@@ -590,6 +590,18 @@ static int rides_layer(u32 place) {
     return is_layer(riding(place));
 }
 
+// Base 59: for the extra sounds' unit (module/build_b59_extra.cpp), on the audio thread: 1 when an extra of the sound
+// at `place` (0 to 15) plays dry, else 0 (it plays the stock effect of the slot's type word, as the slot's own switch
+// stands). Dry: the place rides a pack's effect that is not a layer (an extra never runs a pack's effect). A layer: 0,
+// the stock effect under it. A sound whose effect or layer names a pack that is not installed rides nothing: 0, what
+// the unit plays for it. Single words read, no mask.
+extern "C" unsigned op1f_effects_extra_dry(unsigned place) OP1F_NAMED("op1f_effects_extra_dry");
+extern "C" unsigned op1f_effects_extra_dry(unsigned place) {
+    if (place >= (u32)MASTER) return 0;
+    const Effect* e = riding(place);
+    return e != 0 && !is_layer(e) ? 1u : 0u;
+}
+
 // R20 (base 42): on the audio way (op1f_rack_run), so op1f_cards_lists is not called here before the count is read:
 // its first call takes a mask. A call that can succeed needs the effects registered (look_through, which has called
 // it) and a rack set by a pack's frame, both after the cards unit's check; before them the second list is zeroed data

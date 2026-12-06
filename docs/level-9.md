@@ -216,7 +216,9 @@ Starting in base 39, a synth patch running your engine can receive a lifted tape
 
 ## Two engines
 
-Multiple engine packs can be assigned to different synth slots simultaneously. Because only one synth patch plays at a time, only one engine renders at a time; switching patches hands the voices to the newly active engine with `OP1F_VOICE_FRESH`. Each engine has its own per-voice working memory.
+Multiple engine packs can be assigned to different synth slots simultaneously. The unit plays one synth patch at a time, so without extra sounds only one engine renders at a time; switching patches hands the voices to the newly active engine with `OP1F_VOICE_FRESH`. Each engine has its own per-voice working memory.
+
+**Your engine as an extra sound (base 59).** A pack may play a sound on your engine beside the one the unit is on ([extra sounds](base.md#base-59-extra-sounds)). Each extra that plays your engine gets a set of voice memory of its own, the size of the unit's, asked by the base: within a second of the first join for the engines the synth's sounds are on then, else at the first note that extra is given on your engine. That note is refused with `OP1F_EXTRA_WHY_NOT_READY`, and the notes from a moment later on play; when the unit cannot give the memory, the notes are refused with `OP1F_EXTRA_WHY_PACK_ENGINE`. As the only sound on your engine, an extra needs nothing from you. To sound on several sounds at once (the unit's sound and an extra, or both extras) your pack says so from its frame function with `op1f_extra_engine_twice(card, name)`, a weak name like the rest of the part, called every frame until it answers 1; without it such a note is refused, or the extra let go (`OP1F_EXTRA_WHY_TWICE`). Call it only when a note's whole state lives in the voice memory `render` is handed, nothing in statics kept by voice number, which the two sounds would share. `pluck` calls it; `fold` keeps phases in statics by voice number and does not.
 
 **Zero overhead when unused:** if no engine pack is installed and no patch references one, level 9 adds zero instructions to the audio path and logs a single startup line.
 

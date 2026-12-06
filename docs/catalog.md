@@ -271,7 +271,7 @@ Entries transition forward only and are never deleted.
 
 All pack authors follow the same listing process. First-party packs (`8 tracks`, `fx train`, `lfo`, `sidechain`) live in [open-field-packs](https://github.com/LaP0573/open-field-packs) and are listed like any third-party pack. (The folder names `fx` and `lfo` are reserved for `fx train` and `lfo` for backward compatibility with bases ≤20.)
 
-The ten card-based examples (`wink`, `yoyo`, `list`, `sketch`, `echo`, `dub`, `crush`, `ping`, `pluck`, `fold`) have `reserved` entries to protect their IDs and folders (`list`, `sketch`, `echo`, `dub`) without cluttering the install page. `trampolines` has no catalog entry.
+The eleven card-based examples (`wink`, `yoyo`, `list`, `sketch`, `echo`, `duet`, `dub`, `crush`, `ping`, `pluck`, `fold`) have `reserved` entries to protect their IDs and folders (`list`, `sketch`, `echo`, `dub`) without cluttering the install page. `trampolines` has no catalog entry.
 
 ## On the install page
 

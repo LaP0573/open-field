@@ -4,7 +4,7 @@ Every place where the loader and the base of open-field change OS 1.7.3+0 of the
 
 It holds addresses and our own words. It quotes no instruction of the firmware and gives none of its bytes. For each place the profile keeps a checksum of the firmware's own bytes there, so that the loader can tell the place before it changes it; a unit with another firmware is left as it is.
 
-There are 85 places. 2 of them are changed in the firmware file, by the builder, on the owner's own computer. The others are changed in the running firmware, in memory, at every start: 83 changes in 3 tables. A pack's places are not on this page: it names them in a profile of its own (for `8 tracks`, `fx train`, `lfo` and `sidechain`, `profile.json` in each one's folder in [open-field-packs](https://github.com/LaP0573/open-field-packs)).
+There are 87 places. 2 of them are changed in the firmware file, by the builder, on the owner's own computer. The others are changed in the running firmware, in memory, at every start: 85 changes in 3 tables. A pack's places are not on this page: it names them in a profile of its own (for `8 tracks`, `fx train`, `lfo` and `sidechain`, `profile.json` in each one's folder in [open-field-packs](https://github.com/LaP0573/open-field-packs)).
 
 ## In the firmware file, by the builder
 
@@ -27,7 +27,7 @@ The loader's own three changes: the loader is our small piece inside the firmwar
 | `0x8fcafc0a` | a call | `op1f_base_populate_stub` | In the function that builds the disk mode's folder tree: the call that makes the last of the firmware's own folders, with the step behind it. | A call to our stub, which makes the firmware's folder as before, then the folder `packs` with the pack files in it, then the folders a pack has of its own. |
 | `0x8c0b43e4` | a call | `op1f_base_text_stub` | In the start-up, where the version text is drawn on the start screen: the load of the frame buffer's address. | A call to our stub, which does the load and puts words behind the version text: open-field and the release base.pack offers, or that the unit starts as stock. |
 
-### The base, `base.pack` (80)
+### The base, `base.pack` (82)
 
 The pack `base`, the file base.pack: the shared pack every other pack relies on. Every unit with open-field needs it. Five of its changes, the four that hand a key or a knob's turn to the mode shown and the one that asks which screen is to show, hand keys, knobs and a screen to a pack's page (level 2).
 
@@ -57,6 +57,8 @@ The pack `base`, the file base.pack: the shared pack every other pack relies on.
 | `0x8f008388` | a jump, with a trampoline of 8 bytes | `op1f_notes_on_entry` | The entry of the function that begins a note. | A jump to ours, which lets the packs that listen hear the note, then the firmware's function runs as it was (through a trampoline). |
 | `0x8f008518` | a jump, with a trampoline of 8 bytes | `op1f_notes_off_entry` | The entry of the function that ends a note. | A jump to ours, which lets the packs that listen hear the note end, then the firmware's function runs as it was (through a trampoline). |
 | `0x11a052ee` | a call | `op1f_stages_synth_after` | In the synth's work of each audio block: the load of where the synth's sound lies, just after its effect. | A call to ours, which runs the sound stages packs put after the synth's effect, then makes the load as the firmware did. |
+| `0x11a05f84` | a call | `op1f_extra_stub` | In each audio block, while the synth is the instrument: the call of the synth's render, and the jump on behind it. | A call to ours, which renders a pack's extra sound beside the live synth sound when one is asked for, then the live sound's render, then goes on where the firmware's jump went. |
+| `0x11a05f7c` | a call | `op1f_extra_drum_stub` | In each audio block, while the drum is the instrument: the call of the drum's render, and the jump on behind it. | A call to ours, which renders a pack's extra sound beside the live drum sound when one is asked for, then the live sound's render, then goes on where the firmware's jump went. |
 | `0x11a03e70` | a call | `op1f_stages_drum_after` | In the drum's work of each audio block: the load of where the drum's sound lies, just after its effect. | A call to ours, which runs the sound stages packs put after the drum's effect, then makes the load as the firmware did. |
 | `0x11a02ec0` | a call | `op1f_stages_master_before` | In the work of each audio block: the load of the unit's whole sound just before the master effect. | A call to ours, which runs the sound stages packs put before the master effect, then makes the load as the firmware did. |
 | `0x11a02ee0` | a call | `op1f_stages_master_after` | In the work of each audio block: the load of where the unit's whole sound lies, just after the master effect. | A call to ours, which runs the sound stages packs put after the master effect, then makes the load as the firmware did. |

@@ -28,8 +28,8 @@ TOOLS = os.path.join(ROOT, "tools")
 STOCK = os.environ.get("OPEN_FIELD_STOCK", "")
 TOOLCHAIN = os.path.join(ROOT, "open-xy", "local", "toolchain", "bin")
 PACKS = ("base",)                                                            # the base, base.pack: a feature lives in a repository of its own
-EXAMPLES = ("crush", "dub", "echo", "fold", "list", "ping", "pluck", "sketch", "wink", "yoyo")      # the examples with a card and no place of the firmware
-LEVELS = {"wink": 1, "yoyo": 2, "list": 3, "sketch": 4, "echo": 5, "dub": 7, "crush": 10, "ping": 10, "pluck": 10, "fold": 10}      # the level each card asks for
+EXAMPLES = ("crush", "dub", "duet", "echo", "fold", "list", "ping", "pluck", "sketch", "wink", "yoyo")      # the examples with a card and no place of the firmware
+LEVELS = {"wink": 1, "yoyo": 2, "list": 3, "sketch": 4, "echo": 5, "duet": 5, "dub": 7, "crush": 10, "ping": 10, "pluck": 10, "fold": 10}      # the level each card asks for
 
 
 def tool(name):

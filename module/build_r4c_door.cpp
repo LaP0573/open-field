@@ -475,6 +475,13 @@ static u32 long_said;                                   // build 2: the visit th
 static volatile u32 t1_ms;                              // the clock when T1 was seen
 static volatile u32 seconds_left;                       // while asking, for the status answer
 
+// Base 59: not 0 while a transfer or a commit is under way (a file being received or checked, an apply asked, running,
+// unfinished, or its restart asked): set at a file's begin and at a change into a commit's state, set again from the
+// two states at each frame. Read by the extra sounds' unit (module/build_b59_extra.cpp), which rests meanwhile. A plain
+// word with a name, not among base.pack's exports.
+extern "C" volatile u32 op1f_door_installing OP1F_NAMED("op1f_door_installing");
+volatile u32 op1f_door_installing;
+
 // A change of state from `from` to `to`, made only when the state is still `from`: 1 when it was made.
 static int change(u32 from, u32 to) {
     u32 mask;
@@ -483,6 +490,7 @@ static int change(u32 from, u32 to) {
     if (state == from) {
         state = to;
         made = 1;
+        if (to != (u32)IDLE && to != (u32)HASHING) op1f_door_installing = 1;
     }
     MASK_ON(mask);
     return made;
@@ -2135,6 +2143,7 @@ static DOOR_APART u32 take_in(const u8* args, int count, u32 for_place, u32* byt
         refuse(R_NAME, REFUSED, command, "?", size);
         return REFUSED;
     }
+    op1f_door_installing = 1;                           // base 59: the extra sounds rest from the open on
     int handle = STOCK_FS_OPEN(path, WRITE_MODE);
     if (handle < 0) {
         refuse(R_OPEN, NO_ROOM, command, name, size);
@@ -4798,6 +4807,10 @@ extern "C" void op1f_door_frame(u32 ms) {
         if (pending) STOCK_RESTART(RESTART_CODE, RESTART_DELAY_MS);
     }
     if (!start_settled) start_window(ms);
+    if (!busy) {                                        // base 59: the word the extra sounds read, from the two states (a message sets it)
+        u32 s = state, t = tstate;
+        op1f_door_installing = (t != (u32)T_NONE || (s != (u32)IDLE && s != (u32)HASHING)) ? 1u : 0u;
+    }
     if (!busy) {                                        // build 4: no file work while a message runs (4.3)
         if (!note_looked) start_note(ms);
         u32 s0 = state;

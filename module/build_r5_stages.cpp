@@ -197,9 +197,17 @@ static inline void account(Stage* s, u32 began, u32 took) {
     }
 }
 
+#ifndef OP1F_HOST
+// Base 59: extra sounds: not 0 while an extra sound renders (module/build_b59_extra.cpp).
+extern "C" volatile u32 op1f_extra_now OP1F_NAMED("op1f_extra_now");
+#endif
+
 // From the stubs: the stages of one place, once a block.
 extern "C" void op1f_stages_run(u32 place) OP1F_NAMED("op1f_stages_run");
 extern "C" void op1f_stages_run(u32 place) {
+#ifndef OP1F_HOST
+    if (op1f_extra_now != 0) return;                                                // Base 59: the extra's render runs no stage, tail or wave tick
+#endif
     if (place >= (u32)PLACES) return;
     if (op1f_stages_at[place] == 0) return;                                         // R5: the stub's word, nothing written yet
     BARRIER();                                                                      // the table is read after the word

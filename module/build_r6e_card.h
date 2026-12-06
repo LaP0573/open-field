@@ -2443,6 +2443,137 @@ extern "C" int op1f_tape_gain_join(const Op1fCard* card, Op1fTapeGainFn fn) OP1F
 // For a pack that adds tape tracks: tracks 5 to 8's are its to apply; tracks 1 to 4's are applied by the base.
 extern "C" const volatile int* op1f_tape_gain(void) OP1F_NAMED("op1f_tape_gain");
 
+// Base 59: extra sounds (module/build_b59_extra.cpp). Up to here every word is the earlier parts' (the tape gain
+// last); this part only adds behind it. No new level or kind of ask.
+//
+// A pack plays notes on synth or drum sounds other than the one the unit is on: up to two such "extras" at once,
+// rendered beside the unit's own sound in the same audio block and added to it. What the unit itself plays is never
+// touched: when the sound block grows too costly, the extras lose first.
+//
+// A sound is one number: 0 to 7 the synth's sounds 1 to 8, 8 to 15 the drum's sounds 1 to 8, whichever instrument the
+// unit is on. A drum sound takes the notes 53 to 76 (its 24 keys) and plays each at its sound's own octave; a synth
+// sound plays note numbers as pitches (the octave keys do not move it). The extras' notes pass no dispatcher: no other
+// pack hears them, and no MIDI goes out.
+//
+// The rules.
+//   1. A pack joins from its frame function: op1f_extra_join(card). 1 when the card is on the list (joined now, or
+//      already); 0 when card is 0 or the list holds OP1F_EXTRA_PACKS packs. A pack may call it every frame until it
+//      answers 1. There is no leave. At the first join of any pack the base asks for the extras' memory (the delay's
+//      and cwo's lines, each extra's String lines); until it is there, a note that needs it is refused
+//      (OP1F_EXTRA_WHY_NOT_READY) and op1f_extra_state()->ready is 0. `ready` is 1 once every ask is answered, given
+//      or refused: a note that needs memory the unit refused is refused with OP1F_EXTRA_WHY_NO_MEMORY until the
+//      restart. A sound on a pack's engine needs a set of voices for each extra, asked once a start for each extra and
+//      engine: within a second of the first join for the engines the synth's sounds play then, else at the first note
+//      for that extra on that engine; that note is refused with OP1F_EXTRA_WHY_NOT_READY, and the notes from a moment
+//      later on play. A set of voices the unit refused is told with OP1F_EXTRA_WHY_PACK_ENGINE.
+//   2. op1f_extra_note_on(card, sound, note, velocity) and op1f_extra_note_off(card, sound, note), from any function
+//      of the pack on any thread: a frame function, an input function, a sequencer's tick, key, run and octave, a
+//      listener of the notes heard (the audio thread too). They only put the note on the base's list of waiting notes
+//      and return; the audio block takes the list at its next block. 1 when the note is on the list; 0 when refused
+//      at the call: the card has not joined, sound above 15, note above 127 or not a key of a drum sound, a velocity
+//      of 0 or above 127, or the list is full (32 notes). On the list is not heard: rule 4 tells a note on that could
+//      not sound. When a note off finds the list full, the base lets every extra go, so that no note is left on.
+//   3. A note belongs to the sound: two packs that play the same note on the same sound share one note, and either
+//      one's note off ends it. op1f_extra_stop(card) ends every note this pack has on any extra, the waiting ones too
+//      (for a sequencer's run(OP1F_RUN_STOP)): the notes whose latest note on was this pack's; a note another pack
+//      played later on the same sound stays that pack's. The same threads as rule 2; 1 when taken, 0 when the card
+//      has not joined. Notes ended so are not told by rule 4. A note on for a note that is already held is handed to
+//      the unit's note on again; the note is then the pack's whose note on came last, and the base keeps it as one
+//      note, which one note off ends.
+//   4. Every note on a pack put on the list that does not sound until its own note off is told once, by a record in
+//      the pack's ring of 16: OP1F_EXTRA_REFUSED when it never began, OP1F_EXTRA_LET_GO when it had begun and the base
+//      ended it (the load guard let it go or faded its extra out; the unit went onto its sound; the sound was loaded,
+//      changed or built again), with the reason (OP1F_EXTRA_WHY_*). A shared note's record goes to the pack whose note
+//      on came last. A ring that is ended is not a note, and a note off that finds no note is not told.
+//      op1f_extra_lost(card, out), from any thread: 1 and *out the oldest record not read yet; 0 when there is none,
+//      the card has not joined or out is 0. A ring that overflowed drops its oldest records, and the next read answers
+//      one record with how OP1F_EXTRA_MISSED (sound, note and why 0): take every note of yours as ended.
+//   5. Two extras at once. A note on for a third sound takes the extra idle longest, else ends one that only rings,
+//      else is refused (OP1F_EXTRA_WHY_TAKEN). A sound's long release or echo holds its extra meanwhile; an extra's
+//      echo tail is 11.9 s at most. The extra is let go when the unit goes onto its sound.
+//   6. The load guard: when the whole sound block takes too long, notes go missing, oldest first: an echo tail first,
+//      then a new note does not start and the note held longest is let go, then one extra is faded out.
+//   7. An extra plays its sound's own stock effect and stock LFO. A pack's effect on an extra's sound plays dry, and a
+//      pack's parts that run inside the render or the note functions step aside while op1f_extra_now is not 0. A sound
+//      that rides a pack's effect layer plays, as an extra, the stock effect under the layer. A sound whose effect or
+//      layer names a pack that is not installed plays as an extra what the unit plays for it: the stock effect as the
+//      sound's own switch stands.
+//   8. op1f_extra_state(): what is free, read as single words on any thread (Op1fExtraState below). The address is
+//      never 0 and always the same: ask once, keep the pointer.
+//   9. The log: one line a join, one when the list is full, the extras' counts and the guard's now and then (through
+//      the quiet gate), one when a pack's ring of lost notes overflowed, and one when the extras rest for an install
+//      and when they play again.
+//  10. While packs are being installed (from the first file the install page sends until the unit restarts, or until
+//      no transfer has run for two seconds without a restart), the extras rest: each extra that sounds is faded out
+//      in one block and its notes are told (OP1F_EXTRA_LET_GO), every note waiting or put on the list meanwhile is
+//      refused (OP1F_EXTRA_WHY_INSTALL), and op1f_extra_state()->room reads 0.
+//  11. A sound on a pack's synth engine plays as an extra beside another sound on the same engine (the unit's own, or
+//      the other extra) only once its pack has said, by op1f_extra_engine_twice(card, name), that the engine keeps a
+//      note's whole state in the voice memory `render` is handed: without it such a note is refused, or the extra let
+//      go (OP1F_EXTRA_WHY_TWICE). Alone on its engine, an extra plays on any pack's engine.
+//  12. op1f_extra_engine_twice(card, name), from the pack's frame function only: the engine `name` of this card keeps
+//      everything of a note in its voice memory (nothing in statics kept by voice number), so it may sound on several
+//      sounds at once: the unit's own and the extras. 1 when noted (now or already); 0 when card or name is 0 or the
+//      card has no engine of that name registered. A pack may call it every frame until it answers 1. There is no
+//      leave; one line in the log the first time.
+//
+// A pack that uses it takes these names as optional (weak) ones on its own declarations, so it still runs on an older
+// base, where op1f_extra_join is 0 and no extra plays. The mark's address is not 0 on base 59 on.
+extern "C" const char op1f_extra_1 OP1F_NAMED("op1f_extra_1");
+
+enum { OP1F_EXTRA_PACKS = 8 };                         // packs that may join
+// How a note of a pack was lost (Op1fExtraLost.how)
+enum { OP1F_EXTRA_REFUSED = 1,                         // the note never began
+       OP1F_EXTRA_LET_GO = 2,                          // it had begun, and the base ended it before its note off
+       OP1F_EXTRA_MISSED = 3 };                        // records were dropped (the pack did not read them): take every note of yours as ended
+// Why (Op1fExtraLost.why, and the words in the log).
+enum { OP1F_EXTRA_WHY_QUEUE = 1,        // the base's list of waiting notes, or an extra's, is full
+       OP1F_EXTRA_WHY_ENGINE = 2,       // the sound's engine plays no notes (AMP)
+       OP1F_EXTRA_WHY_TWICE = 3,        // the sound is on a pack's engine that already plays and has not said it may play twice (rule 11)
+       OP1F_EXTRA_WHY_LIVE = 4,         // the unit is on that sound
+       OP1F_EXTRA_WHY_NOTES = 5,        // the extra holds 32 notes
+       OP1F_EXTRA_WHY_NO_MEMORY = 6,    // the unit has no memory left for what this sound needs as an extra: it lasts until the restart
+       OP1F_EXTRA_WHY_PACK_ENGINE = 7,  // the sound's pack engine is gone, switched off or has no memory for that extra's set of voices
+       OP1F_EXTRA_WHY_NOT_READY = 8,    // the extras' memory is not there yet: try again in a moment
+       OP1F_EXTRA_WHY_LOAD = 9,         // the load guard: no room for one more note, or it let this note go, or it faded the extra out
+       OP1F_EXTRA_WHY_TAKEN = 10,       // every extra is taken by another sound
+       OP1F_EXTRA_WHY_INSTALL = 11,     // packs are being installed: the extras rest until the restart (rule 10)
+       OP1F_EXTRA_WHY_STOPPED = 12 };   // the sound was loaded, changed or built again while the note sounded
+// A lost note (rule 4): the sound and the note as the pack played them.
+struct Op1fExtraLost { unsigned char sound, note, how, why; };      // 4 bytes
+// What is free. Written by the base, read by anyone as single words on any thread.
+struct Op1fExtraState {
+    unsigned bytes;       // this record's size, 60 in base 59; a later base may add words behind
+    unsigned most;        // how many extras sound at once (2)
+    unsigned ready;       // 1 once every ask for the extras' memory is answered, given or refused (rule 1)
+    int live;             // the sound the unit is on, 0 to 15: never an extra
+    int sound[4];         // each extra's sound, 0 to 15; -1 while that extra is free (only the first `most` are used)
+    unsigned notes[4];    // the notes each extra holds
+    unsigned free;        // how many more sounds could get an extra now (empty, idle or only ringing ones)
+    unsigned room;        // not 0 while one more note has room under the load guard
+    unsigned load;        // the sound block's load as the guard sees it: 256 at the guard's budget
+};
+
+// A pack joins the list (rule 1). From a frame function (the display thread: it logs and asks for memory).
+extern "C" int op1f_extra_join(const Op1fCard* card) OP1F_NAMED("op1f_extra_join");
+// A note on and a note off for an extra sound (rule 2). Any thread; no firmware call, no log, no wait.
+extern "C" int op1f_extra_note_on(const Op1fCard* card, unsigned sound, unsigned note, unsigned velocity) OP1F_NAMED("op1f_extra_note_on");
+extern "C" int op1f_extra_note_off(const Op1fCard* card, unsigned sound, unsigned note) OP1F_NAMED("op1f_extra_note_off");
+// Every note of this pack on the extras ended, the waiting ones too (rule 3). Any thread.
+extern "C" int op1f_extra_stop(const Op1fCard* card) OP1F_NAMED("op1f_extra_stop");
+// The oldest lost note not read yet (rule 4). Any thread.
+extern "C" int op1f_extra_lost(const Op1fCard* card, Op1fExtraLost* out) OP1F_NAMED("op1f_extra_lost");
+// What is free (rule 8). Any thread.
+extern "C" const volatile Op1fExtraState* op1f_extra_state(void) OP1F_NAMED("op1f_extra_state");
+// This card's engine `name` may sound on several sounds at once (rule 12). From a frame function.
+extern "C" int op1f_extra_engine_twice(const Op1fCard* card, const char* name) OP1F_NAMED("op1f_extra_engine_twice");
+// On the audio thread: 0 while the unit's own sound renders; the extra's sound + 1 (1 to 8 a synth sound, 9 to 16 a
+// drum sound) from before an extra's notes and render until after them. A pack's part that runs inside the render or
+// the note functions reads it and steps aside while it is not 0. (It counts from 1, so that 0 is the unit's own
+// sound; the state record and the calls count sounds from 0.) Read only. A pack declares the name weak and takes an
+// address of 0 as "always 0", so that it still runs on an older base.
+extern "C" const volatile unsigned op1f_extra_now OP1F_NAMED("op1f_extra_now");
+
 // Base 57: a hosted page anywhere. Up to here every word is the earlier parts' (the tape gain last); this part only
 // adds behind it, and a pack that never calls the helper below sees base 56. No new level or kind of ask.
 //

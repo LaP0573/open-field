@@ -1,0 +1,31 @@
+// Base 59: extra sounds (module/build_b59_extra.cpp). Its numbers stand in this one file.
+//
+// The guard's budget, room and cut: one extra with three notes takes about 166,000 to 268,000 cycles a block on a
+// unit, a single block up to 80,000 more at a note's start; the numbers leave the unit's own sound its block with room
+// to spare. The guard's lines in the log give a whole block's time.
+#ifndef BUILD_B59_EXTRA_LIMITS_H
+#define BUILD_B59_EXTRA_LIMITS_H
+
+enum {
+    OP1F_EXTRAS = 2,                    // how many extra sounds at once
+    OP1F_EXTRA_LINES = OP1F_EXTRAS + 1, // the delay's and cwo's lines: one spare, so that a build finds a clean line while
+                                        // the frame side clears the one just left
+    OP1F_EXTRA_BLOCK = 580498,          // a sound block's period on the unit, cycles (64 frames at 44.1 kHz, 400 MHz): a block that takes longer is late
+    OP1F_EXTRA_BUDGET = 464000,         // the most a whole sound block may take while extras play (80 % of the period)
+    OP1F_EXTRA_ROOM = 60000,            // the room a new note of an extra must find under the budget
+    OP1F_EXTRA_CUT = 540000,            // a block that took more than this (93 %): an extra is faded out and dropped at once
+    OP1F_EXTRA_OVER = 8,                // blocks in a row over the budget before the first step (a note's start costs more for a block or two)
+    OP1F_EXTRA_PACE = 128,              // blocks between two steps while the load stays over the budget (a power of two)
+    OP1F_EXTRA_RING_FLOOR = 15,         // the plain ring's floor, a shift: 2^15, 96 dB under full scale
+    OP1F_EXTRA_RING_QUIET = 8,          // the quiet blocks that end a plain ring
+    OP1F_EXTRA_RING_BLOCKS = 512,       // a plain ring's longest
+    OP1F_EXTRA_FX_FLOOR = 20,           // the floor of a ring with an effect that rings: 2^20, 66 dB under full scale
+    OP1F_EXTRA_FX_BLOCKS = 8192,        // such a ring's longest: 11.9 s
+    OP1F_EXTRA_QUIET_DELAY = 704,       // the quiet blocks that end a ring, by effect: delay
+    OP1F_EXTRA_QUIET_CWO = 3600,        // cwo: 5.2 s, for cwo sends an echo back up to 4.7 s after a note
+    OP1F_EXTRA_QUIET_SPRING = 512,      // spring
+    OP1F_EXTRA_QUIET_MOTHER = 1100      // mother
+};
+static_assert((OP1F_EXTRA_PACE & (OP1F_EXTRA_PACE - 1)) == 0, "the pace is a power of two");
+
+#endif
