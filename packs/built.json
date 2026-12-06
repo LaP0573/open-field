@@ -2,9 +2,9 @@
  "about": "What a build of this tree gives: the size and the SHA-256 of base.pack (the shared pack every other relies on), of the loader (our piece inside the firmware file, as linked and as the file the installer's builder uses) and of the example packs. base.pack's are the released base's, the one the install page serves from builder/, and beside them `inputs` is the SHA-256 over the files its build read (tools/build_all.py, base_inputs()): a build whose base.pack differs from other files has sources ahead of the release, and from the same files is a fault. tools/build_all.py holds its results to these; its option --update writes them anew after a change that is meant to change them, and the release of the base (--update --base-version N --release X.Y) writes base.pack's.",
  "files": {
   "base.pack": {
-   "bytes": 447761,
-   "sha256": "4a24f800ca76eb285cd09555e3e397b2acced525eb92135a83a5acad2ff5b76e",
-   "inputs": "2d42263b809201ac9330bdc4d6b9be25344b51ce97766d50264b1dc40201bec4"
+   "bytes": 461721,
+   "sha256": "5369661a132388a54c40db2b0c148b87ea3c4d0e1c19b609397099100d414af1",
+   "inputs": "bf1ba099e8784e634fb354ef6efb7d2bd130651ca120980c974ab8a43cd3c72d"
   },
   "loader.bin": {
    "bytes": 25876,
