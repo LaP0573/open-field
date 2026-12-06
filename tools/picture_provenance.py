@@ -44,11 +44,16 @@ tools/publish_check.py lets one quoted message through and refuses many.
   names     no number, a name (`id="..."`): a node's name, as the text check lets one name through;
   words     no number and no name, or a declaration, a comment or a closing tag: the picture format's and the drawing
             program's own words (`<?xml version="1.0" encoding="utf-8"?>`, Adobe Illustrator's "Generator" line,
-            `<g display="inline">`, `</linearGradient>`).
+            `<g display="inline">`, a closing tag).
 
-Plain matches and names are a copy in bulk: when BULK elements of one made picture or more are let through as plain or
-names and one stock picture has them all, every one of them is counted. What HABIT stock pictures or more have (the
-background) is the screen's, and is not counted towards that bound. Reads only; standard library only.
+The sizes an `<svg>` tag gives its canvas are no geometry: every picture for the screen has them, and a drawing program
+writes them in its first tag. An attribute value of LONG_VALUE bytes or more that is no geometry (a picture embedded as
+data, a long style) is content and always counted, whatever its numbers.
+
+Plain matches and names are a copy in bulk: when BULK elements of the pictures of one file are let through as plain
+or names and one stock picture has them all, every one of them is counted, however the file spreads them over its
+pictures. What HABIT stock pictures or more have (the background) is the screen's, and is not counted towards that
+bound. Reads only; standard library only.
 """
 
 import argparse
@@ -79,6 +84,8 @@ PLAIN_NUMBERS = 8           # fewer numbers than this, each a whole or a half pi
 BULK = 8                    # elements of one stock picture let through as plain or names, from which on they are a copy of it
 HABIT = 10                  # a tag or an element that this many stock pictures have is the screen's (the background)
 ID_VALUE = re.compile(rb'\sid\s*=\s*"([^"]+)"')
+SVG_TAG = re.compile(rb"<svg\b")
+LONG_VALUE = 256            # an attribute value this long that is no geometry is content (a picture as data), never a word
 SPACE = b" \t\r\n"            # white space is nobody's: a made picture's own space inside a stock tag is not counted
 GEOMETRY_NAMES = (b"x1", b"y1", b"x2", b"y2", b"x", b"y", b"width", b"height", b"cx", b"cy", b"r", b"rx", b"ry", b"points", b"d", b"transform", b"viewBox")
 ANY_TAG = re.compile(rb"<[A-Za-z][^<>]*>")
@@ -162,9 +169,13 @@ def primitives_of(text):
 
 def geometry_numbers(text):
     """[(start, end)] of every number in a geometry attribute of any tag: a coordinate, a size, a radius, path data,
-    a row of points, a matrix. A colour, a line's width and its cap are not geometry."""
+    a row of points, a matrix. A colour, a line's width and its cap are not geometry, nor are the sizes an `<svg>` tag
+    gives its canvas (`width="480px" height="220px" viewBox="0 0 480 220"`: the screen's, which every picture for it
+    has, and which a drawing program writes in its first tag)."""
     out = []
     for tag in ANY_TAG.finditer(text):
+        if SVG_TAG.match(tag.group()):
+            continue
         for attribute in ATTRIBUTE.finditer(tag.group()):
             if attribute.group(1) in GEOMETRY_NAMES:
                 base = tag.start() + attribute.start(2)
@@ -198,49 +209,89 @@ def plain_numbers(values):
     return 0 < len(values) < PLAIN_NUMBERS and all(float(value * 2).is_integer() for value in values)
 
 
-def sort_matches(stock, made, mask, matches):
-    """What each match is: `matches` is [(kind, [(start, end)], the stock picture, the stock pictures that have it, the
-    numbers that decide or None to read the pack's own in the made picture)]; the answer is the same rows, each with
-    None (counted) or the note it is let through under: PLAIN, NAMES or WORDS (the module's text), then the bound on
-    plain matches and names in bulk."""
-    numbers = geometry_numbers(made)
-    starts = [first for first, _last in numbers]
+def long_values(made):
+    """[(start, end)] of every attribute value of LONG_VALUE bytes or more that is no geometry, in order: content (a
+    picture embedded as data, a style), never a word of the format nor chance."""
+    return [(found.start(2), found.end(2)) for tag in ANY_TAG.finditer(made) for found in ATTRIBUTE.finditer(made, tag.start(), tag.end())
+            if found.end(2) - found.start(2) >= LONG_VALUE and found.group(1) not in GEOMETRY_NAMES]
+
+
+def copied_values(made, mask, spans):
+    """The long values (long_values) of which LONG_VALUE of the pack's own bytes or more lie in `spans`, the spans of
+    the matches: content copied, whole or in pieces (a space put in it splits it into matches of fewer bytes each)."""
     out = []
-    for kind, spans, source, holders, values in matches:
-        start, end = spans[0][0], spans[-1][1]
-        if values is None:
-            values = own_numbers(made, mask, numbers, starts, start, end)
-        if kind == "tags" and made[start:start + 2] in (b"<?", b"<!", b"</"):
-            note = WORDS                                    # a declaration, a comment, a closing tag
-        elif values and not plain_numbers(values):
-            note = None
-        elif values:
-            note = PLAIN
-        elif any(all(mask[start + found.start(1):start + found.end(1)]) for found in ID_VALUE.finditer(made[start:end])):
-            note = NAMES
-        else:
-            note = WORDS
-        out.append([kind, spans, source, holders, note])
-    tag_starts = [found.start() for found in stock_search.TAG.finditer(made)]
-    elements = {}                                           # a stock picture: the made picture's elements let through that it has
-    for row in out:
-        kind, spans, source, holders, note = row
-        if note not in (PLAIN, NAMES):
-            continue
-        start, end = spans[0][0], spans[-1][1]
-        if kind == "stretches":                             # the stock pictures that have it whole, not the first one met
-            row[3] = holders = stock.holding(made[start:end]) or holders
-        if len(holders) >= HABIT:
-            continue
-        held = {bisect.bisect_right(tag_starts, numbers[at][0]) - 1 for at in range(bisect.bisect_left(starts, start), len(numbers))
-                if numbers[at][0] < end and numbers[at][1] <= end} if note == PLAIN else set()
-        held = held or {bisect.bisect_right(tag_starts, start) - 1}     # an element by its numbers, or the tag it begins in
-        for name in holders:
-            elements.setdefault(name, set()).update(held)
+    for first, last in long_values(made):
+        covered = bytearray(last - first)
+        for start, end in spans:
+            low, high = max(start, first), min(end, last)
+            if low < high:
+                covered[low - first:high - first] = b"\x01" * (high - low)
+        if sum(1 for at in range(first, last) if covered[at - first] and mask[at]) >= LONG_VALUE:
+            out.append((first, last))
+    return out
+
+
+def touches(values, mask, start, end):
+    """Whether a byte of the pack's own in [start, end) lies in one of `values`."""
+    return any(any(mask[max(start, first):min(end, last)]) for first, last in values if first < end and start < last)
+
+
+def element_of(tag):
+    """What names an element for the bound on plain matches and names in bulk: a line, a rectangle, a circle, an
+    ellipse or a row of points by its geometry (primitives_of), any other tag by its text with its white space as single
+    spaces. The same element on several pages is one element."""
+    found = primitives_of(tag)
+    return found[0][0] if found else b" ".join(tag.split())
+
+
+def sort_matches(stock, pictures):
+    """What each match is. `pictures` is [(made, mask, matches)], the pictures of one file, each with its matches as
+    [(kind, [(start, end)], the stock picture, the stock pictures that have it, the numbers that decide or None to read
+    the pack's own in the made picture)]. The answer is, for each picture, the same rows, each with None (counted) or
+    the note it is let through under: PLAIN, NAMES or WORDS (the module's text), after the bound on plain matches and
+    names in bulk, which holds for the whole file: a copy split over several pictures is still one copy."""
+    out, elements = [], {}                                  # a stock picture: the file's elements let through that it has
+    for made, mask, matches in pictures:
+        numbers = geometry_numbers(made)
+        starts = [first for first, _last in numbers]
+        tags = list(stock_search.TAG.finditer(made))
+        tag_starts = [found.start() for found in tags]
+        content = copied_values(made, mask, [span for match in matches for span in match[1]])
+        rows = []
+        for kind, spans, source, holders, values in matches:
+            start, end = spans[0][0], spans[-1][1]
+            if values is None:
+                values = own_numbers(made, mask, numbers, starts, start, end)
+            if touches(content, mask, start, end):
+                note = None
+            elif kind == "tags" and made[start:start + 2] in (b"<?", b"<!", b"</"):
+                note = WORDS                                # a declaration, a comment, a closing tag
+            elif values and not plain_numbers(values):
+                note = None
+            elif values:
+                note = PLAIN
+            elif any(all(mask[start + found.start(1):start + found.end(1)]) for found in ID_VALUE.finditer(made[start:end])):
+                note = NAMES
+            else:
+                note = WORDS
+            rows.append([kind, spans, source, holders, note])
+            if note not in (PLAIN, NAMES):
+                continue
+            if kind in ("stretches", "shapes"):             # the stock pictures that have it whole, not the first one met
+                rows[-1][3] = holders = stock.holding(made[start:end]) or holders
+            if len(holders) >= HABIT:
+                continue
+            held = {bisect.bisect_right(tag_starts, numbers[at][0]) - 1
+                    for at in range(bisect.bisect_left(starts, start), bisect.bisect_left(starts, end)) if numbers[at][1] <= end}
+            held = held if note == PLAIN and held else {bisect.bisect_right(tag_starts, start) - 1}     # by its numbers, or its tag
+            for name in holders:
+                elements.setdefault(name, set()).update(element_of(tags[index].group()) if index >= 0 else b"" for index in held)
+        out.append(rows)
     copied = {name for name, held in elements.items() if len(held) >= BULK}
-    for row in out:
-        if row[4] in (PLAIN, NAMES) and len(row[3]) < HABIT and copied & row[3]:
-            row[4] = None
+    for rows in out:
+        for row in rows:
+            if row[4] in (PLAIN, NAMES) and len(row[3]) < HABIT and copied & row[3]:
+                row[4] = None
     return out
 
 
@@ -452,15 +503,29 @@ def choose_sources(stock, pictures, most=SOURCES, largest=picture_make.LARGEST):
 
 
 def judge(stock, pictures):
-    """For [(name, made, mask)]: [(name, {kind: the pack's bytes it found, "all": ..., "bytes": ..., "own": ...,
-    "words": ..., "plain": ...}, [(kind, start, end, the stock picture, the text)])], the findings in the order of the
-    made picture. "words", "plain" and "names" are the pack's bytes let through under each (the module's text), none
-    of them in `all`."""
-    stretches = stock.stretches([(made, mask) for _name, made, mask in pictures])
-    out = []
-    for (name, made, mask), stretch in zip(pictures, stretches):
+    """For [(name, made, mask)], the pictures of one file: [(name, {kind: the pack's bytes it found, "all": ...,
+    "bytes": ..., "own": ..., "words": ..., "plain": ..., "names": ...}, [(kind, start, end, the stock picture, the
+    text)])], the findings in the order of the made picture. "words", "plain" and "names" are the pack's bytes let
+    through under each (the module's text), none of them in `all`."""
+    return judge_file(stock, pictures)[0]
+
+
+def judge_file(stock, pictures, loose=()):
+    """judge's answer, and the rows of `loose` as sort_matches sorts them: [(made, mask, matches)] found by other
+    means (stock tags loose in a text), held to the same bound as the file's pictures."""
+    split = []
+    every = stock.stretches([(made, mask) for _name, made, mask in pictures]) if pictures else []      # a pass over every stock picture
+    for (_name, made, mask), stretch in zip(pictures, every):
         holding, words = with_geometry(made, mask, stretch)
-        rows = sort_matches(stock, made, mask, stock.matches(made, holding))
+        content = copied_values(made, mask, [(start, end) for start, end, _source in stretch])
+        holding += [found for found in words if touches(content, mask, found[0], found[1])]       # content is never words
+        words = [found for found in words if not touches(content, mask, found[0], found[1])]
+        split.append((holding, words))
+    sorted_rows = sort_matches(stock, [(made, mask, stock.matches(made, holding)) for (_name, made, mask), (holding, _words) in zip(pictures, split)]
+                               + list(loose))
+    loose_rows, sorted_rows = sorted_rows[len(pictures):], sorted_rows[:len(pictures)]
+    out = []
+    for (name, made, mask), (_holding, words), rows in zip(pictures, split, sorted_rows):
         counts, flagged, findings = {"bytes": len(made), "own": sum(mask)}, bytearray(len(made)), []
         own = bytearray(1 if bit and made[at] not in SPACE else 0 for at, bit in enumerate(mask))      # the pack's bytes that are not white space
         for kind in KINDS:
@@ -487,7 +552,7 @@ def judge(stock, pictures):
                         let[at] = 1
             counts[note] = sum(let)
         out.append((name, counts, sorted(findings, key=lambda finding: (finding[1], finding[2]))))
-    return out
+    return out, loose_rows
 
 
 def pictures_of_pack(path, read_stock, most=SOURCES):
