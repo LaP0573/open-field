@@ -1,0 +1,32 @@
+{
+  "id": "loaf",
+  "author": "mdunlap",
+  "status": "listed",
+  "categories": [
+    "sequencing",
+    "drums"
+  ],
+  "description": "Based on LOAF BREAKER by FLEXOR: a break chopper sequencer with 27 breaks, rolls and pads, CHAOS, SHRED, a step editor, gabber kicks.",
+  "repository": "https://github.com/mdunlap/loaf",
+  "commit": "c3c837d6f647e594357827205592436ac533f7ce",
+  "path": "out/loaf.pack",
+  "sha256": "cbe41e585b7491134973b4089c339c090204c57c3923ddba2e3a84709e3a9a8b",
+  "bytes": 1856292,
+  "version": 11,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 6,
+  "folders": [
+    {
+      "name": "loaf",
+      "place": "loaf"
+    }
+  ],
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}

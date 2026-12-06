@@ -1,0 +1,19 @@
+{
+  "id": "loaf kicks",
+  "author": "mdunlap",
+  "status": "listed",
+  "categories": [
+    "library"
+  ],
+  "description": "LOAF BREAKER's 11 kicks (by FLEXOR) for loaf: 909, techno, Rotterdam, gabber, terror, doomcore and more, on EDIT KICK.",
+  "repository": "https://github.com/mdunlap/loaf",
+  "commit": "c3c837d6f647e594357827205592436ac533f7ce",
+  "path": "out/loaf kicks.pack",
+  "sha256": "81bcc5019bed6817929249d1928b8bd356a302714cf70f0a59f2655bdb03e0f8",
+  "bytes": 340204,
+  "version": 1,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "folders": []
+}
