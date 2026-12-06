@@ -22,7 +22,7 @@ Each finding reports the triggered rule, file path, line/byte offset, and matchi
 | `site` | Firmware bytes from any patched site listed in the profile, anywhere in the file. |
 | `bytes` | 16 or more consecutive bytes matching stock firmware. |
 | `text` | Bulk firmware strings: consecutive strings matching firmware memory layout, or a single file quoting ≥64 distinct firmware strings or ≥4,096 bytes of firmware strings. Individual quotes are allowed (see [Quoting what the device shows](#quoting-what-the-device-shows)). |
-| `picture` | Copied shapes, glyphs, or long byte runs from stock display artwork. |
+| `picture` | Copied shapes, glyphs, or long byte runs from stock display artwork. Simple shapes and a drawing program's boilerplate are allowed (see [What matches by chance](#what-matches-by-chance)). |
 | `hex` | Stock firmware bytes written out as hexadecimal text. |
 | `listing` | Disassembly listing lines of firmware code. |
 | `quote` | Two or more firmware instructions quoted beside a firmware address. |
@@ -96,6 +96,24 @@ Docs and comments may quote UI labels, menu items, boot screen text, and device 
 Bulk string dumps are rejected: any file quoting ≥64 distinct firmware strings or ≥4,096 bytes of firmware strings, or listing strings laid out as in firmware memory, fails the `text` rule. (The largest historical working note quoted 32 phrases, whereas raw string dumps contain hundreds.)
 
 `--allow <file>` accepts a newline-delimited allowlist of manually reviewed strings (the hook passes `publish-allow.txt` at the repo root if present, though none is currently needed). There is no allowlist mechanism for raw firmware bytes.
+
+## What matches by chance
+
+Some things in your files will match the firmware without being copied from it. The check lets these through and counts them in its report, so you can still see them:
+
+- **Plain shapes** (`plain`). Anyone drawing on the 480×220 screen ends up with some of the same numbers as a stock picture. The usual one is the background: many stock pictures put a 480 by 220 rectangle behind everything, so `<rect width="480" height="220"/>` used to fail. A match is plain when it has fewer than eight numbers and each one is a whole or half pixel: a rectangle, a line across the screen, a small dot.
+- **The format's and the drawing program's words** (`words`). `<?xml version="1.0" encoding="utf-8"?>`, Adobe Illustrator's "Generator" comment, `<g display="inline">`, closing tags, and any tag with no numbers and no name in it. The canvas size a drawing program writes in its first `<svg>` tag (`width="480px" height="220px" viewBox="0 0 480 220"`) is not counted as a shape either.
+- **A name on its own** (`names`). A tag with an `id` and no numbers.
+- **Tables a public formula makes** (`formula`). A CRC lookup table is the same in every program that uses that CRC, so carrying one is fine, whatever its width (CRC-8 to CRC-64). When a table sits next to other bytes, such as padding or a second table, what is around it is judged on its own.
+- **Common compiler output** (`habits`). Some of the places the loader patches begin with ordinary instructions that a compiler writes all over a program, like the start of a function. Your compiled code can begin the same way by chance. Inside a patch table they still fail.
+
+What still fails:
+
+- a number with a finer fraction (`x="0.444"` is what a drawing program's export looks like, and it does not come up by chance);
+- a shape with eight numbers or more, such as a path;
+- eight or more different plain shapes or names in one file that all come from the same stock picture, however they are spaced or split over several pictures: at that point it is a copy, not chance (the same shape repeated, such as one divider line on every page, counts once);
+- a long attribute value from a stock picture (256 bytes or more, such as an embedded image or a long style), whatever numbers it has;
+- 16 or more bytes in a row of the firmware's own code or data that are none of the above.
 
 ## Limitations
 

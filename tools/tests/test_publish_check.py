@@ -25,7 +25,9 @@ profile, so that nothing in this file is the stock firmware's:
   not counted; in an assembly source only the comments are read;
 - a log read from the unit, and log lines quoted in a note;
 - pictures: a picture file, a picture inside another file, a stock tag loose in a text, a set of instructions; a
-  picture of pixels is not judged, and `--strict` counts it;
+  picture of pixels is not judged, and `--strict` counts it; a plain shape the stock also has (a few numbers, each a
+  whole or a half pixel) is let through and counted, and one with a number a drawing program exported, or with eight
+  numbers, is a finding;
 - the command: its three answers, the list of files, the record it writes and does not overwrite, the part that
   needs no stock image, the same bytes met twice;
 - two firmwares in one run: each profile's places are read in its own firmware's records, so that a file with the
@@ -82,10 +84,48 @@ WORDS = struct.pack("<4I", CODE_AT + 0x10, CODE_AT + 0x24, CODE_AT + 0x38, TEXT_
 PLAIN = struct.pack("<4I", 1, 0x200, 0x30000, 0)
 COUNTING = bytes(range(0x20, 0x90, 7))              # sixteen bytes that count by seven: an index table has such a row
 OURS_AT = 0x8d2f4000                                # where code of ours stands: no image has code there
+CRC_AT = 0x8f004000
+
+
+def crc_table(polynomial):
+    """The table of a CRC of sixteen bits for `polynomial`, most significant bit first, as half words: a made-up
+    polynomial's, as any program that checks data carries one."""
+    out = []
+    for value in range(256):
+        word = value << 8
+        for _ in range(8):
+            word = ((word << 1) ^ polynomial if word & 0x8000 else word << 1) & 0xffff
+        out.append(word)
+    return struct.pack("<256H", *out)
+
+
+CRC_TABLE = crc_table(0x4d2b)
+
+
+def crc8_table(polynomial):
+    """The table of a CRC of eight bits for `polynomial`, a byte for each value of a byte."""
+    out = []
+    for value in range(256):
+        for _ in range(8):
+            value = ((value << 1) ^ polynomial if value & 0x80 else value << 1) & 0xff
+        out.append(value)
+    return bytes(out)
+
+
+CRC8_TABLE = crc8_table(0x4d)
+CRC_TAIL = bytes(RANDOM.randrange(1, 255) for _ in range(32))      # code of the firmware's that follows the tables
+CRC_RECORD = CRC_TABLE + bytes(4) + CRC8_TABLE + CRC_TAIL       # padding shorter than a fill (8 bytes) stays in a run
 
 STOCK_LINE = b'<line fill="none" stroke="#123456" stroke-width="7" stroke-linecap="round" x1="11.25" y1="207.5" x2="66.75" y2="207.5"/>'
 STOCK_PICTURE = b'<svg>\n<rect id="ground" fill="#010203" width="333" height="111"/>\n' + STOCK_LINE + b'\n<path d="M12,34l5,6l-7,8l-9,-10z"/>\n</svg>\n'
 OUR_PICTURE = b'<svg>\n<circle fill="#3C6087" cx="5" cy="6" r="7"/>\n<path d="M1,2l30,4l-5,60z"/>\n</svg>\n'
+PROLOG = b'<?xml version="1.0" encoding="utf-8"?>\n<!-- Generator: A Drawing Program 1.0, Export Plug-In -->\n'
+GRID_LINES = [b'<line fill="none" stroke="#FFFFFF" x1="0" y1="%d" x2="480" y2="%d"/>' % (20 + 15 * k, 20 + 15 * k) for k in range(9)]
+CANVAS = (b'<svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" x="0px" y="0px" width="480px" height="220px"'
+          b' viewBox="0 0 480 220" xml:space="preserve">')         # a drawing program's first tag for the screen
+CONTENT = b'<image width="4" height="4" href="data:image/png;base64,' + bytes(RANDOM.choice(b"ABCDEFGHabcdefgh0123+/") for _ in range(300)) + b'"/>'
+GRID_PICTURE = (PROLOG + CANVAS + b'\n<g display="inline">\n<g id="grid_x5F_lines">\n' + b"\n".join(GRID_LINES)
+                + b'\n</g>\n' + CONTENT + b'\n</g>\n</svg>\n')
 
 
 def write(path, data):
@@ -97,7 +137,8 @@ def write(path, data):
 
 def make_stock(folder):
     """(the folder of memory records, the profile, the folder of stock pictures) of the made-up device."""
-    records, stored = [], ((CODE_AT, CODE), (HABITS_AT, HABITS), (TEXT_AT, TEXT), (WORDS_AT, WORDS), (PLAIN_AT, PLAIN + b"\x99" + COUNTING + b"\xaa"))
+    records, stored = [], ((CODE_AT, CODE), (HABITS_AT, HABITS), (TEXT_AT, TEXT), (WORDS_AT, WORDS), (PLAIN_AT, PLAIN + b"\x99" + COUNTING + b"\xaa"),
+                                (CRC_AT, CRC_RECORD))
     for number, (address, data) in enumerate(stored):
         name = "%03d_%08x.bin" % (number, address)
         write(os.path.join(folder, "records", name), data)
@@ -109,6 +150,7 @@ def make_stock(folder):
         {"address": "0x%08x" % WORDS_AT, "length": 4, "group": "a word"},
         {"kind": "heap", "name": "an edit with no address"}]}))
     write(os.path.join(folder, "display", "dial.svg"), STOCK_PICTURE)
+    write(os.path.join(folder, "display", "grid.svg"), GRID_PICTURE)
     return os.path.join(folder, "records"), profile, os.path.join(folder, "display")
 
 
@@ -221,6 +263,33 @@ class ABinary(WithAStock):
         self.assertEqual(pc.sort_run(little, self.images, set())[:2], (None, None))
         self.assertEqual(pc.sort_run(struct.pack("<4I", 1, 2, 3, 0x105), self.images, set())[0], "bytes")    # five bytes of sixteen say something
         self.assertEqual(pc.SMALL, 4)
+
+    def test_a_table_a_public_formula_makes_is_let_through_and_counted(self):
+        """A file that carried only the standard CRC-32 table was refused (2026-12-06): any program that checks data
+        holds the same one. Here a made-up polynomial's table, whole and in part; sixteen bytes of code are still a
+        finding, and so are bytes of the image that are no such table."""
+        self.assertEqual(self.rules("crc.bin", b"OURS\0\x07" + CRC_TABLE + b"\x09"), ("passed", {}, {"formula": 1}))
+        self.assertEqual(self.rules("crc.bin", beside(CRC_TABLE, 40, 80)), ("passed", {}, {"formula": 1}))
+        self.assertEqual(self.rules("crc8.bin", b"OURS\0\x07" + CRC8_TABLE + b"\x09"), ("passed", {}, {"formula": 1}))
+        self.assertEqual(pc.formula_cover(SIXTEEN, self.images), [])
+        self.assertEqual(pc.formula_cover(HABITS[:32], self.images), [])
+        self.assertEqual((pc.TABLE_ENTRIES, pc.TABLE_WIDTHS), (256, (1, 2, 4, 8)))
+
+    def test_what_lies_around_a_formulas_table_is_judged_on_its_own(self):
+        """The first form of the rule let a run through only when it lay whole in one table: a table with the zeros
+        that follow it, or two tables in a row, were refused (the review of 2026-12-06). Now the tables are cut out of
+        the run and the rest judged by itself: zeros pass, the firmware's code behind a table does not."""
+        both = CRC_TABLE + bytes(4) + CRC8_TABLE
+        self.assertEqual(pc.formula_cover(both, self.images), [(0, len(CRC_TABLE)), (len(CRC_TABLE) + 4, len(both))])
+        self.assertEqual(self.rules("tables.bin", b"OURS\0\x07" + both + b"\x09"), ("passed", {}, {"formula": 1}))
+        record = self.judged("tail.bin", b"OURS\0\x07" + CRC8_TABLE + CRC_TAIL + b"\x09")
+        self.assertEqual((record["verdict"], record["counts"]), ("refused", {"bytes": 1}))
+        self.assertIn("32 bytes", record["findings"][0]["what"])
+        self.assertEqual(record["findings"][0]["offset"], 6 + len(CRC8_TABLE))
+        self.assertEqual(self.rules("short.bin", b"OURS\0\x07" + CRC8_TABLE + CRC_TAIL[:15] + b"\x09"), ("passed", {}, {"formula": 1}))
+        notes = b"a line of notes\n" * (pc.SNIFF // 16 + 1)              # a text past its first bytes, the table raw in it
+        self.assertEqual(self.rules("notes.txt", notes + CRC_TABLE + b"\n")[:2], ("passed", {}))
+        self.assertEqual(list(self.judged("notes.txt", notes + CRC8_TABLE + CRC_TAIL + b"\n")["counts"]), ["bytes"])
 
     def test_a_row_of_addresses_is_let_through_and_counted(self):
         self.assertEqual(self.rules("handlers.bin", b"OURS\0\x07" + WORDS + b"\x09"), ("passed", {}, {"addresses": 1}))
@@ -375,6 +444,27 @@ class APack(WithAStock):
         self.assertEqual((record["verdict"], record["counts"]), ("refused", {"site": 1}))
         self.assertEqual(record["findings"][0]["offset"], pack_build.HEADER3_BYTES + 10)
         self.assertIn("in the body", record["findings"][0]["what"])
+
+    def test_the_bytes_of_a_place_that_stand_at_many_places_are_a_habit(self):
+        """Many places of change hold bytes that stand at many other places of the image too: a function's first
+        instructions, which anyone's code built by the same kind of compiler holds by chance. Here a
+        place whose eight bytes stand at MANY + 4 places: let through in the body and counted; in a table entry still
+        `table`, whose bytes are kept there on purpose."""
+        profile = write(os.path.join(self.folder, "habit", "profile.json"), json.dumps({"patches": [
+            {"address": "0x%08x" % HABITS_AT, "length": 8, "group": "g2"}]}))
+        places = pc.read_places([profile], self.images)
+        self.assertEqual(places[1], [(HABITS_AT, HABIT, "g2")])
+        self.assertEqual((pc.idiom(HABIT, self.images), pc.idiom(SITE, self.images)), (True, False))
+        check = pc.Check(self.images, places, self.display)
+        new = struct.pack("<5I", 0x00080014, HABITS_AT, LINK, zlib.crc32(HABIT), LINK + 0x40)
+        path, _table = a_pack(os.path.join(self.folder, "habit", "body"), [new], code=b"\x11\x22" + HABIT + b"\x33\x44")
+        record = check.file(path, "small.pack")
+        self.assertEqual((record["verdict"], record["counts"], record["notes"]["habits"]["count"]), ("passed", {}, 1))
+        binary = write(os.path.join(self.folder, "habit", "code.bin"), b"OURS\0\x07" + HABIT + b"\x09")
+        self.assertEqual(check.file(binary, "code.bin")["notes"]["habits"]["count"], 1)
+        old = struct.pack("<5I", 4, HABITS_AT, LINK, *struct.unpack("<2I", HABIT))
+        path, _table = a_pack(os.path.join(self.folder, "habit", "table"), [old])
+        self.assertEqual(check.file(path, "small.pack")["counts"], {"table": 8})
 
     def test_a_pack_file_that_does_not_hold_together_is_searched_as_a_plain_binary(self):
         """A damaged pack is kept in the tree for a test of the base. It must not end the check of the other files."""
@@ -605,6 +695,81 @@ class Pictures(WithAStock):
         self.assertEqual(list(self.judged("tool.py", carried)["counts"]), ["picture"])
         self.assertEqual(pc.svg_regions(b"a <svg>1</svg> b <svg x='1'>2</svg > c <svg> never closed"), [(2, 14), (17, 36)])
 
+    def test_what_chance_or_a_drawing_program_brings_is_let_through(self):
+        """A contributor's own background the size of the screen was refused for its 23 bytes `width="480"
+        height="220"` (2026-12-06), and a picture for its first line `<?xml version="1.0" encoding="utf-8"?>`. Here the
+        made-up stock's ground written three ways, a grid line, the format's and the drawing program's words, and a
+        name, each let through and counted. A number a drawing program exported does not come twice by chance, nor do
+        eight numbers."""
+        for ground in (b'<rect width="333" height="111" fill="#000000"/>', b'<rect x="0" y="0" width="333" height="111"/>',
+                       b'<rect id="ground" fill="#010203" width="333" height="111"/>', GRID_LINES[3]):
+            record = self.judged("ours.svg", OUR_PICTURE.replace(b"</svg>", ground + b"\n</svg>"))
+            self.assertEqual((record["verdict"], record["counts"]), ("passed", {}), ground)
+            self.assertGreater(record["notes"]["plain"]["count"], 0, ground)
+        drawn = PROLOG + OUR_PICTURE.replace(b"<svg>\n", b'<svg>\n<g display="inline">\n').replace(b"</svg>", b"</g>\n</svg>")
+        self.assertEqual(self.rules("ours.svg", drawn)[:2], ("passed", {}))
+        self.assertEqual(self.rules("tool.py", b"HEAD = '%s'\n" % PROLOG.replace(b"\n", b"\\n"))[:2], ("passed", {}))     # loose in a text
+        record = self.judged("ours.svg", OUR_PICTURE.replace(b"</svg>", b'<g id="grid_x5F_lines">\n</g>\n</svg>'))
+        self.assertEqual((record["verdict"], record["counts"], record["notes"]["names"]["count"]), ("passed", {}, len(b'<g id="grid_x5F_lines">') - 1))   # its space is nobody's
+        for copied in (STOCK_LINE, b'<path d="M12,34l5,6l-7,8l-9,-10z"/>'):         # 11.25 and 66.75; eight whole numbers
+            self.assertEqual(list(self.judged("ours.svg", OUR_PICTURE.replace(b"</svg>", copied + b"\n</svg>"))["counts"]), ["picture"], copied)
+        self.assertEqual(list(self.judged("theirs.svg", STOCK_PICTURE)["counts"]), ["picture"])      # the ground inside the whole picture
+        plain = picture_provenance.plain_numbers
+        self.assertEqual([plain([0.0, 110.5, 480.0, 110.5]), plain([480.0, 220.0, 0.444]), plain([1.0] * 7), plain([1.0] * 8), plain([])],
+                         [True, False, True, False, False])
+
+    def test_plain_elements_of_one_stock_picture_in_bulk_are_a_copy(self):
+        """The first form of the rule judged each match alone: a stock picture's plain elements, its spacing changed,
+        passed whole (the review of 2026-12-06). BULK elements of one stock picture are a copy of it, as a
+        file that quotes many of the image's messages holds its texts in bulk."""
+        self.assertEqual(picture_provenance.BULK, 8)
+        some = b"<svg>\n   " + b"\n   ".join(GRID_LINES[:7]) + b"\n</svg>\n"
+        self.assertEqual(self.rules("ours.svg", some)[:2], ("passed", {}))
+        every = b"<svg>\n   " + b"\n   ".join(GRID_LINES) + b"\n</svg>\n"
+        record = self.judged("ours.svg", every)
+        self.assertEqual((record["verdict"], list(record["counts"])), ("refused", ["picture"]))
+        self.assertIn("grid.svg", record["findings"][0]["what"])
+        self.assertEqual(list(self.judged("theirs.svg", GRID_PICTURE)["counts"]), ["picture"])
+        five, four = (b"<svg>\n   " + b"\n   ".join(lines) + b"\n</svg>\n" for lines in (GRID_LINES[:5], GRID_LINES[5:]))
+        self.assertEqual(self.rules("page.md", b"A grid:\n\n" + five)[:2], ("passed", {}))
+        record = self.judged("page.md", b"A grid:\n\n" + five + b"\nand its other half:\n\n" + four)   # one copy, split in two pictures
+        self.assertEqual((record["verdict"], list(record["counts"])), ("refused", ["picture"]))
+        loose = b"\nand its other half, loose:\n\n    " + b"\n    ".join(GRID_LINES[5:]) + b"\n"   # or between a picture and the text around it
+        self.assertEqual(list(self.judged("page.md", b"A grid:\n\n" + five + loose)["counts"]), ["picture"])
+        pages = b"".join(b"Page %d:\n\n<svg>\n   %s\n</svg>\n\n" % (k, GRID_LINES[3]) for k in range(9))   # one element on nine pages is one
+        self.assertEqual(self.rules("pages.md", pages)[:2], ("passed", {}))
+
+    def test_a_drawing_programs_first_tag_is_no_geometry(self):
+        """A contributor's own drawing, exported by a drawing program at the screen's size, begins as the stock
+        pictures exported by the same program do: its first tag holds eight numbers, the canvas's, and was refused as
+        a shape of eight numbers (the review of 2026-12-06). The canvas's numbers are no drawing."""
+        self.assertEqual(picture_provenance.geometry_numbers(CANVAS), [])
+        ours = PROLOG + CANVAS + b'\n<circle fill="#3C6087" cx="5" cy="6" r="7"/>\n<path d="M1,2l30,4l-5,60z"/>\n</svg>\n'
+        verdict, counts, notes = self.rules("ours.svg", ours)
+        self.assertEqual((verdict, counts), ("passed", {}))
+        self.assertGreater(notes["words"], len(PROLOG) - 8)
+        self.assertNotIn("plain", notes)
+
+    def test_content_in_an_attribute_is_counted_whatever_its_numbers(self):
+        """A picture embedded as data has no numbers of geometry to judge, and is no word of the format: a stock
+        picture's long value is counted as a copy, alone or among words."""
+        self.assertEqual(picture_provenance.LONG_VALUE, 256)
+        self.assertEqual(list(self.judged("ours.svg", OUR_PICTURE.replace(b"</svg>", CONTENT + b"\n</svg>"))["counts"]), ["picture"])
+        part = CONTENT[CONTENT.index(b"base64,"):-10]
+        self.assertEqual(list(self.judged("ours.svg", OUR_PICTURE.replace(b"</svg>", b'<image href="data:image/png;' + part + b'"/>\n</svg>'))["counts"]),
+                         ["picture"])
+        value = CONTENT[CONTENT.index(b'href="') + 6:-3]
+        broken = b'<image href="' + value[:150] + b" " + value[150:] + b'"/>'      # one space splits it into matches of fewer bytes each
+        self.assertEqual(list(self.judged("ours.svg", OUR_PICTURE.replace(b"</svg>", broken + b"\n</svg>"))["counts"]), ["picture"])
+        ours = b'<image href="data:image/png;base64,' + bytes(random.Random(7).choices(b"ijklmnop456789", k=300)) + b'"/>'
+        self.assertEqual(self.rules("ours.svg", OUR_PICTURE.replace(b"</svg>", ours + b"\n</svg>"))[:2], ("passed", {}))     # one's own
+
+    def test_a_stock_tag_loose_in_a_text_is_counted_once(self):
+        """A grid line loose in a tool's text is found as a tag, as a primitive and as a stretch: its bytes are let
+        through once, not once for each."""
+        notes = self.rules("tool.py", b"LINE = '%s'\n" % GRID_LINES[3])[2]
+        self.assertEqual(notes, {"plain": len(GRID_LINES[3]) - GRID_LINES[3].count(b" ")})
+
     def test_without_the_stock_pictures_a_picture_is_not_judged(self):
         record = self.judged("theirs.svg", STOCK_PICTURE, display=None)
         self.assertEqual((record["verdict"], record["counts"]), ("not judged", {}))
@@ -802,7 +967,9 @@ class TheTreeAsItStands(unittest.TestCase):
         for name in sorted(os.listdir(TODAY)):
             self.assertNotIn("picture", self.record("candidates", "pack-p3b", name)["counts"], name)
         before = self.record("candidates", "pack-p3", "fx train.pack")
-        self.assertEqual(before["counts"]["picture"], 2443)
+        self.assertEqual(before["counts"]["picture"], 2157)      # 2443 until 2026-12-06: 260 of them plain (the screen's
+        self.assertEqual(before["notes"]["plain"]["count"], 260)  # background twice, one key hint's round line), 26 the
+                                                                  # pack's words and name in Illustrator's <svg ... id="Layer_1">
 
     def test_the_base_and_the_test_pack_of_the_clean_base_pass(self):
         for parts in (("open-field", "base-1.7.0-v1.bin"), ("candidates", "pack-l1", "trampolines.pack"), ("build", "build_l1_base.bin")):
