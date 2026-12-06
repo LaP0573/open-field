@@ -36,6 +36,19 @@
 // applied, so neither count is written by two threads. The key loop is woken with the firmware's own give of its
 // semaphore (0x8c0b2530), as the jobs wake it from the background worker.
 //
+// Base 58 (mark op1f_sounds_2; base 55's two calls unchanged): sets and moved recordings, with no new place.
+//   - A name may hold one sub folder, <sub>/<file>: sub one to sixteen of a-z 0-9 _ -, the file as before; a save
+//     makes the sub folder when it is missing.
+//   - op1f_sound_set_save: a kind's eight documents with the base's members, as one file shaped as the unit's own
+//     slots file (the keeps unit's op1f_keeps_sound_set: that file read once).
+//   - op1f_sound_give: the slot's own recording file renamed into the pack's folder.
+//   - op1f_sound_set_load: element [slot] of a set (taken at the list job's read, module/build_b55_folder.h, the slot
+//     being the job's), its recording the stock-named file beside the set (synth_N.raw, drum_N.raw); with
+//     OP1F_SOUND_TAKE_FILE the copy places rename that file onto the slot's own instead of copying it.
+//   A rename replaces a target that is there in one step (docs/firmware-interfaces.md, rename); where it answers that
+//   it was not made while both files are there, the target is removed and the rename made again: a cut between the
+//   two leaves the source whole and the target gone, so the recording is still in one file.
+//
 // Compiled for the PC as it is, with OP1F_HOST defined, by a harness that defines the stand-ins below before it takes
 // this file in (tools/tests/host/sound_files_test.cpp).
 
@@ -76,6 +89,11 @@ typedef void (*FileCopyFn)(const FwString* destination, const FwString* source);
 extern "C" u32 op1f_cards_calling() OP1F_NAMED("op1f_cards_calling");
 extern "C" int op1f_cards_slot(const Op1fCard* card) OP1F_NAMED("op1f_cards_slot");
 extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json, char* type, u32 room) OP1F_NAMED("op1f_keeps_sound_document");
+// Base 58: a kind's slots file read once: `json` (when not 0) the set to write, `types` (when not 0) the eight
+// elements' types, `room` bytes each (module/build_r6b_keeps.cpp).
+extern "C" int op1f_keeps_sound_set(u32 host, void* json, char* types, u32 room) OP1F_NAMED("op1f_keeps_sound_set");
+// Base 58: element [slot] of a set: its type into `type` (`room` bytes); 1 an object, -1 none (module/build_r6b_keeps.cpp).
+extern "C" int op1f_keeps_set_type(const char* path, u32 slot, char* type, u32 room) OP1F_NAMED("op1f_keeps_set_type");
 
 #ifdef OP1F_HOST
 // The harness's: STOCK_LOG, STOCK_POST_SYNTH, STOCK_POST_DRUM, STOCK_STRING_CTOR, STOCK_FREE, STOCK_FILE_SIZE,
@@ -180,15 +198,22 @@ static const u32 LIST_JOB_SYNTH = 0x8401e88cu, LIST_JOB_DRUM = 0x8401e760u;
 static const u32 LIST_CLEAR = 2u;                       // frames in a row that found no list job of a slot: then clear
 static const char SAVE_TEMPORARY_JSON[] = "tmp/op1f_sound.json";
 static const char SAVE_TEMPORARY_RAW[] = "tmp/op1f_sound.raw";
+// Base 58: the byte set when a list job is stopped: a take then leaves the pack's file.
+static const u32 JOB_STOPPED = 0x8f002f98u;
 
-enum { SYNTH = 0, DRUM = 1, SLOTS = 8, QUEUE = 16, PATH = 80, NAME_MOST = 34, LINES_SAID = 48, TYPES = 16 };
+// PATH: user/pf/, a place of fifteen, a sub folder of sixteen, a name of thirty-four, .json, the slashes and the end.
+enum { SYNTH = 0, DRUM = 1, SLOTS = 8, QUEUE = 16, PATH = 96, NAME_MOST = 34, SUB_MOST = 16, LINES_SAID = 48, TYPES = 16, TYPE_ROOM = 16 };
 
 // What the base knows of a slot's recording: the pack's file a job it posted copied it from, and that file's size.
 // Written by the background worker (the copy and flag places) and the display thread (the frame's look, the save),
 // each inside a mask.
 struct Known { u32 valid; const void* job; int size; char path[PATH]; };
 
-struct Request { u32 kind, slot; char path[PATH]; };
+struct Request { u32 kind, slot, flags; char path[PATH]; };
+
+// Base 58: what the base last posted on a slot (the key thread writes it before the post, inside a mask), so that a set's
+// job takes the flags it was posted with: the path and OP1F_SOUND_TAKE_FILE.
+struct Mark { u32 valid, flags; char path[PATH]; };
 
 static struct {
     Request queue[QUEUE];
@@ -225,9 +250,29 @@ static struct {
     u32 recording_said;
     // The display thread's: a save copied a recording in this frame (cleared by the frame's call, op1f_sounds_frame).
     u32 copied_this_frame;
+    // Base 58. The key thread's marks of its last post a slot; the background worker's binding of the set job it runs
+    // (set at the job's read, read at its recording's load and copy); the takes made and the ones that fell back to the
+    // job's copy (the worker's counts), said by the display thread; the types of a kind's eight slots read this frame
+    // (for the gives, cleared by the frame's call).
+    Mark mark[2][SLOTS];
+    const void* volatile set_job[2];
+    u32 set_slot[2], set_take[2];
+    volatile u32 taken, take_failed, take_missing, take_kept;
+    u32 taken_said, take_failed_said, take_missing_said, take_kept_said;
+    u32 types_known[2];
+    char types[2][SLOTS][TYPE_ROOM];
+    u32 sets_saved, given;
+    // The display thread's: a take moved a slot's own recording beside its set in this frame (cleared by the frame's call).
+    u32 moved_this_frame;
+    // For op1f_sound_busy: a count a slot raised at each post of ours (key thread), each flag of a job of ours and each
+    // pass of a job of ours at the copy place (background worker); the display thread's count, a slot, of the frames in
+    // a row since that count last moved with no list job of the slot seen (up to LIST_CLEAR), and the count it last saw.
+    volatile u32 touched[2][SLOTS];
+    u32 touched_seen[2][SLOTS], calm[2][SLOTS];
 } sounds;
 
 extern "C" const unsigned op1f_sounds_1 = 1;
+extern "C" const unsigned op1f_sounds_2 = 1;
 
 static int may_say() {
     if (sounds.lines >= (u32)LINES_SAID) return 0;
@@ -235,32 +280,105 @@ static int may_say() {
     return 1;
 }
 
-// A sound's name: one to thirty-four plain characters (with .json the folders' thirty-nine), no slash, not beginning
-// with a dot (module/build_r2_folders.cpp, file_name).
-static int sound_name(const char* name) {
+// A sound's file name: one to thirty-four plain characters (with .json the folders' thirty-nine), no slash, not
+// beginning with a dot (module/build_r2_folders.cpp, file_name); `end` the character that ends it.
+static int file_part(const char* name, char end) {
     if (name == 0 || name[0] == 0 || name[0] == '.') return 0;
     u32 n = 0;
-    for (; name[n]; ++n) {
+    for (; name[n] && name[n] != end; ++n) {
         if (n == (u32)NAME_MOST) return 0;
         if ((u8)name[n] < 0x20 || (u8)name[n] > 0x7e || name[n] == '/') return 0;
     }
     return 1;
 }
 
-extern "C" int op1f_sound_load(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot) {
+// A name, base 58: <file>, or <sub>/<file> with one sub folder of one to sixteen of a-z 0-9 _ - (so never . or ..).
+// Answers the length of the sub folder (0 for none), or -1 for a name refused.
+static int sound_name(const char* name) {
+    if (name == 0) return -1;
+    u32 slash = 0;
+    while (name[slash] && name[slash] != '/') ++slash;
+    if (!name[slash]) return file_part(name, 0) ? 0 : -1;
+    if (slash == 0 || slash > (u32)SUB_MOST) return -1;
+    for (u32 i = 0; i < slash; ++i) {
+        char c = name[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return -1;
+    }
+    return file_part(name + slash + 1, 0) ? (int)slash : -1;    // a second slash is refused by the file's part
+}
+
+// The path of a name of the card's folder with its ending (.json, .raw): user/pf/<place>/[<sub>/]<file><ending>. Answers
+// its length, or below 0: OP1F_BAD_NAME, OP1F_NO_FOLDER, OP1F_TOO_LARGE.
+static int sound_path(const Op1fCard* card, unsigned folder, const char* name, const char* ending, char* out) {
+    int sub = sound_name(name);
+    if (sub < 0) return OP1F_BAD_NAME;
+    char part[NAME_MOST + 6];
+    const char* file = sub ? name + sub + 1 : name;
+    u32 n = 0;
+    for (; file[n]; ++n) part[n] = file[n];
+    for (u32 i = 0; ending[i]; ++i) part[n++] = ending[i];
+    part[n] = 0;
+    if (!sub) return op1f_path(card, folder, part, out, (unsigned)PATH);
+    char sub_name[SUB_MOST + 1];
+    for (u32 i = 0; i < (u32)sub; ++i) sub_name[i] = name[i];
+    sub_name[sub] = 0;
+    int got = op1f_path(card, folder, sub_name, out, (unsigned)PATH);
+    if (got < 0) return got;
+    if ((u32)got + 1u + n + 1u > (u32)PATH) return OP1F_TOO_LARGE;
+    out[got++] = '/';
+    for (u32 i = 0; i <= n; ++i) out[got + (int)i] = part[i];
+    return got + (int)n;
+}
+
+// The sub folder of a path made when the name has one (a save's): the path up to its last slash, the slash kept.
+static void sub_folder_make(const char* name, const char* path) {
+    if (sound_name(name) <= 0) return;
+    char folder[PATH];
+    u32 last = 0, n = 0;
+    for (; path[n] && n < (u32)PATH - 1u; ++n) {
+        folder[n] = path[n];
+        if (path[n] == '/') last = n;
+    }
+    folder[last + 1] = 0;
+    STOCK_MAKE_FOLDERS(folder);
+}
+
+// The stock-named recording beside a set: <the set's folder>/synth_N.raw or drum_N.raw. Answers its length.
+static u32 set_raw_text(const char* set_path, u32 kind, u32 slot, char* out) {
+    u32 folder = 0, n = 0;
+    for (; set_path[n] && n < (u32)PATH; ++n)
+        if (set_path[n] == '/') folder = n + 1;
+    u32 at = 0;
+    for (; at < folder && at < (u32)PATH - 12u; ++at) out[at] = set_path[at];
+    const char* word = kind == (u32)DRUM ? "drum_" : "synth_";
+    for (u32 i = 0; word[i]; ++i) out[at++] = word[i];
+    out[at++] = (char)('0' + (slot & (u32)(SLOTS - 1)));
+    const char* tail = ".raw";
+    for (u32 i = 0; i < 5u; ++i) out[at + i] = tail[i];
+    return at + 4;
+}
+
+// The slot's own recording file, user/audio/synth/synth_N.raw or user/audio/drum/drum_N.raw. Answers its length.
+static u32 slot_raw_text(u32 kind, u32 slot, char* out) {
+    const char* head = kind == (u32)DRUM ? "user/audio/drum/drum_" : "user/audio/synth/synth_";
+    u32 at = 0;
+    for (; head[at]; ++at) out[at] = head[at];
+    out[at++] = (char)('0' + (slot & (u32)(SLOTS - 1)));
+    const char* tail = ".raw";
+    for (u32 i = 0; i < 5u; ++i) out[at + i] = tail[i];
+    return at + 4;
+}
+
+// A load queued (op1f_sound_load, op1f_sound_set_load): `flags` the request's (OP1F_SOUND_TAKE_FILE).
+static int queue_load(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot, u32 flags) {
     if (kind != (unsigned)OP1F_KEEP_SYNTH && kind != (unsigned)OP1F_KEEP_DRUM) return OP1F_BAD_VALUE;
     if (slot >= (unsigned)SLOTS) return OP1F_BAD_VALUE;
-    if (!sound_name(name)) return OP1F_BAD_NAME;
-    char file[NAME_MOST + 6];
-    u32 n = 0;
-    for (; name[n]; ++n) file[n] = name[n];
-    const char* json = ".json";
-    for (u32 i = 0; i < 6u; ++i) file[n + i] = json[i];
     char path[PATH];
-    int got = op1f_path(card, folder, file, path, (unsigned)PATH);
-    if (got < 0) return got;                                     // OP1F_NO_FOLDER, OP1F_BAD_NAME
+    int got = sound_path(card, folder, name, ".json", path);
+    if (got < 0) return got;                                     // OP1F_NO_FOLDER, OP1F_BAD_NAME, OP1F_TOO_LARGE
     if (RD32(DISK_OPEN)) return 0;
     if (STOCK_FILE_SIZE(path) < 0) return OP1F_NO_FILE;
+    u32 k = kind == (unsigned)OP1F_KEEP_DRUM ? (u32)DRUM : (u32)SYNTH;
     u32 mask;
     MASK_OFF(mask);
     u32 at = sounds.in;
@@ -268,15 +386,30 @@ extern "C" int op1f_sound_load(const Op1fCard* card, unsigned folder, const char
         MASK_ON(mask);
         return 0;
     }
+    // A take: not while a load of the slot waits in the queue, looked at in the same mask as the queue's own store, so
+    // that two takes of one slot from two threads cannot both be queued.
+    if (flags & (u32)OP1F_SOUND_TAKE_FILE)
+        for (u32 q = sounds.out; q != at; ++q) {
+            const Request* o = &sounds.queue[q & (u32)(QUEUE - 1)];
+            if (o->kind == k && o->slot == slot) {
+                MASK_ON(mask);
+                return 0;
+            }
+        }
     Request* r = &sounds.queue[at & (u32)(QUEUE - 1)];
-    r->kind = kind == (unsigned)OP1F_KEEP_DRUM ? (u32)DRUM : (u32)SYNTH;
+    r->kind = k;
     r->slot = slot;
+    r->flags = flags;
     for (u32 i = 0; i <= (u32)got; ++i) r->path[i] = path[i];
     BARRIER();
     sounds.in = at + 1;
     MASK_ON(mask);
     STOCK_WAKE();
     return 1;
+}
+
+extern "C" int op1f_sound_load(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot) {
+    return queue_load(card, folder, name, kind, slot, 0);
 }
 
 // The batch's slots in words: "synth 2 5, drum 1", or "none".
@@ -337,6 +470,18 @@ static void post_queued() {
         if (sounds.batch_open && sounds.batch_posted >= (u32)QUEUE) batch_say();
         batch_begin();
         Request* r = &sounds.queue[sounds.out & (u32)(QUEUE - 1)];
+        {                                                         // base 58: the mark before the post, so its job finds it
+            u32 mask;
+            MASK_OFF(mask);
+            Mark* m = &sounds.mark[r->kind == (u32)DRUM ? DRUM : SYNTH][r->slot & (u32)(SLOTS - 1)];
+            m->flags = r->flags;
+            for (u32 i = 0; i < (u32)PATH; ++i) {
+                m->path[i] = r->path[i];
+                if (!r->path[i]) break;
+            }
+            m->valid = 1;
+            MASK_ON(mask);
+        }
         u32 text[7];
         for (u32 i = 0; i < 7u; ++i) text[i] = 0;
         STOCK_STRING_CTOR(text, r->path);
@@ -350,6 +495,7 @@ static void post_queued() {
         sounds.posted_at[pk][ps] = sounds.post_last = SLOW_NOW();
         BARRIER();
         sounds.posted[pk][ps] = sounds.posted[pk][ps] + 1;           // the save reads it: a load between post and apply
+        sounds.touched[pk][ps] = sounds.touched[pk][ps] + 1;
         BARRIER();
         sounds.out = sounds.out + 1;
     }
@@ -392,6 +538,7 @@ static void flagged(u32 kind, u32 slot, const void* job) {
     if (slot < (u32)SLOTS && ours(job)) {
         sounds.flag_last = SLOW_NOW();
         sounds.flagged[kind][slot] = sounds.flagged[kind][slot] + 1;   // before the firmware's flag: see the key turn
+        sounds.touched[kind][slot] = sounds.touched[kind][slot] + 1;
         BARRIER();
     }
 }
@@ -413,6 +560,8 @@ extern "C" void op1f_sounds_flag_drum(u32 slot, const void* job) {
 // load or copy from. For a job of ours whose path ends with .json, the same path ending with .raw, so that each sound
 // file's recording sits beside it; else the job's own. The copy asks again after the load and gets the same text; it
 // reads the string and never frees it.
+// Base 58: a job the base bound as a set's at its read (op1f_sounds_set_read) loads the stock-named recording beside the
+// set, <the set's folder>/synth_N.raw or drum_N.raw, N its slot.
 static const FwString* raw_path(u32 kind, const void* job, const FwString* stock) {
     if (!ours(job)) return stock;
     const char* p = job_path(job);
@@ -421,15 +570,81 @@ static const FwString* raw_path(u32 kind, const void* job, const FwString* stock
     if (n >= (u32)PATH || n < 6u || p[n - 5] != '.' || p[n - 4] != 'j' || p[n - 3] != 's' || p[n - 2] != 'o' || p[n - 1] != 'n') return stock;
     char* out = sounds.raw[kind];
     u32 at = 0;
-    for (; at < n - 5; ++at) out[at] = p[at];
-    const char* tail = ".raw";
-    for (u32 i = 0; i < 5u; ++i) out[at + i] = tail[i];
+    if (job == sounds.set_job[kind]) {
+        at = set_raw_text(p, kind, sounds.set_slot[kind], out);
+        // A take's recording not beside the set when the job loads it (the slot's own was removed at the job's start):
+        // the read fails and the job goes on with no recording and no copy; at the copy place, copy_source's guard.
+        if (sounds.set_take[kind] && STOCK_FILE_SIZE(out) < 0) sounds.take_missing = sounds.take_missing + 1;
+    } else {
+        for (; at < n - 5; ++at) out[at] = p[at];
+        const char* tail = ".raw";
+        for (u32 i = 0; i < 5u; ++i) out[at + i] = tail[i];
+        at += 4;
+    }
     FwString* s = &sounds.raw_string[kind];
     s->head = 0;
     s->chars.pointer = out;                    // the pointer form, which a capacity of sixteen or more names
-    s->size = at + 4;
+    s->size = at;
     s->capacity = (u32)PATH - 1;               // the room of sounds.raw: a short path (user/pf/p/n.raw) read as a pointer too
     return s;
+}
+
+// Base 58: at a list job's read (the background worker, from the keeps unit through module/build_b55_folder.h), `set`
+// whether the file it read is a list, a set. For a set: the job is the background worker's job (JOB_RUNNING), a list job
+// of that kind whose path is `path`, of a pack's folder; it is bound as a set's (its recording's load and copy) with the
+// flags of the base's last post of its slot when that post was of the same path; answers its slot. Else -1, and no job
+// is bound: every read of a list job unbinds the one before.
+extern "C" int op1f_sounds_set_read(u32 host, const char* path, int set) OP1F_NAMED("op1f_sounds_set_read");
+extern "C" int op1f_sounds_set_read(u32 host, const char* path, int set) {
+    if (host >= 2u) return -1;
+    sounds.set_job[host] = 0;
+    sounds.set_take[host] = 0;
+    if (!set || path == 0) return -1;
+    u32 job = RD32(JOB_RUNNING);
+    if (job == 0u || (job & 3u)) return -1;
+    const void* j = (const void*)(usize)job;
+    if (*(const u32*)j != (host ? LIST_JOB_DRUM : LIST_JOB_SYNTH) || !ours(j)) return -1;
+    const char* p = job_path(j);
+    for (u32 i = 0; i < (u32)PATH; ++i) {
+        if (p[i] != path[i]) return -1;
+        if (!p[i]) break;
+    }
+    u32 slot = *(const u32*)((const u8*)j + JOB_SLOT);
+    if (slot >= (u32)SLOTS) return -1;
+    u32 take = 0, mask;
+    MASK_OFF(mask);
+    const Mark* m = &sounds.mark[host][slot];
+    int same = m->valid != 0;
+    for (u32 i = 0; same && i < (u32)PATH; ++i) {
+        if (m->path[i] != path[i]) same = 0;
+        if (!path[i]) break;
+    }
+    if (same) take = m->flags & (u32)OP1F_SOUND_TAKE_FILE;
+    MASK_ON(mask);
+    sounds.set_slot[host] = slot;
+    sounds.set_take[host] = take;
+    BARRIER();
+    sounds.set_job[host] = j;
+    return (int)slot;
+}
+
+// A firmware string's characters.
+static const char* fw_text(const FwString* s) {
+    return s->capacity >= 16u ? s->chars.pointer : s->chars.inline_chars;
+}
+
+// A file renamed onto another: in one step where the rename replaces the target. Where it answers that it was not made
+// while both files are there, the target is removed and the rename made again (a cut between the two leaves the source
+// whole). Answers 1 when the target is the source's file afterwards and the source is gone.
+static int move_file(const char* from, const char* to) {
+    int size = STOCK_FILE_SIZE(from);
+    if (size < 0) return 0;
+    if (!STOCK_RENAME(from, to)) {
+        if (STOCK_FILE_SIZE(from) != size || STOCK_FILE_SIZE(to) < 0) return 0;
+        STOCK_FILE_REMOVE(to);
+        if (!STOCK_RENAME(from, to)) return 0;
+    }
+    return STOCK_FILE_SIZE(to) == size && STOCK_FILE_SIZE(from) < 0 ? 1 : 0;
 }
 
 extern "C" const void* op1f_sounds_raw_synth(const void* job, const FwString* stock) OP1F_NAMED("op1f_sounds_raw_synth");
@@ -440,13 +655,32 @@ extern "C" const void* op1f_sounds_raw_drum(const void* job, const FwString* sto
 // The copy places (the background worker): the source as raw_path answers it; for a job the base posted, the pack's
 // file and its size are what the slot's recording now is (until the job's flag, another job, the recording's byte or
 // another size says otherwise); for any other job, nothing is known.
-static const FwString* copy_source(u32 kind, const void* job, const FwString* stock) {
+// Base 58: a set's job bound with OP1F_SOUND_TAKE_FILE renames the pack's file onto the slot's own (`destination`, the
+// copy's), unless the job was stopped (the pack's file then stays); answers 0 when it did, and the stub skips the job's
+// copy. A rename that was not made leaves the job's copy as before; a pack's file that is not there is counted apart.
+// The copy place is the last place where the two list jobs write to the disk for the slot: each pass of a job of ours
+// touches the slot for op1f_sound_busy, which then waits for the job to be gone from the background worker.
+static const FwString* copy_source(u32 kind, const void* job, const FwString* stock, const FwString* destination) {
     const FwString* s = raw_path(kind, job, stock);
     u32 slot = job ? *(const u32*)((const u8*)job + JOB_SLOT) : (u32)SLOTS;
     if (slot >= (u32)SLOTS) return s;
     if (s == stock) {
         forget(kind, slot);
         return s;
+    }
+    sounds.touched[kind][slot] = sounds.touched[kind][slot] + 1;
+    // A take whose recording is no longer beside the set by now: no copy from a file that is not there, and no rename.
+    if (job == sounds.set_job[kind] && sounds.set_take[kind] && STOCK_FILE_SIZE(sounds.raw[kind]) < 0) {
+        forget(kind, slot);
+        return 0;
+    }
+    if (job == sounds.set_job[kind] && sounds.set_take[kind] && destination != 0 && !RD8(JOB_STOPPED)) {
+        if (move_file(sounds.raw[kind], fw_text(destination))) {
+            forget(kind, slot);                                   // the pack's file is gone: nothing of it to keep
+            sounds.taken = sounds.taken + 1;
+            return 0;
+        }
+        sounds.take_failed = sounds.take_failed + 1;
     }
     int size = STOCK_FILE_SIZE(sounds.raw[kind]);
     u32 mask;
@@ -462,10 +696,14 @@ static const FwString* copy_source(u32 kind, const void* job, const FwString* st
     return s;
 }
 
-extern "C" const void* op1f_sounds_copy_synth(const void* job, const FwString* stock) OP1F_NAMED("op1f_sounds_copy_synth");
-extern "C" const void* op1f_sounds_copy_synth(const void* job, const FwString* stock) { return copy_source(SYNTH, job, stock); }
-extern "C" const void* op1f_sounds_copy_drum(const void* job, const FwString* stock) OP1F_NAMED("op1f_sounds_copy_drum");
-extern "C" const void* op1f_sounds_copy_drum(const void* job, const FwString* stock) { return copy_source(DRUM, job, stock); }
+extern "C" const void* op1f_sounds_copy_synth(const void* job, const FwString* stock, const FwString* destination) OP1F_NAMED("op1f_sounds_copy_synth");
+extern "C" const void* op1f_sounds_copy_synth(const void* job, const FwString* stock, const FwString* destination) {
+    return copy_source(SYNTH, job, stock, destination);
+}
+extern "C" const void* op1f_sounds_copy_drum(const void* job, const FwString* stock, const FwString* destination) OP1F_NAMED("op1f_sounds_copy_drum");
+extern "C" const void* op1f_sounds_copy_drum(const void* job, const FwString* stock, const FwString* destination) {
+    return copy_source(DRUM, job, stock, destination);
+}
 
 // A post of ours whose job never flagged, given up (the key thread; the display thread asks the same to wake it). Seen
 // in the jobs (their flag calls are skipped at 0x8d4ec314 drum, 0x8d4eccb4 synth) and on the unit: a job of ours may
@@ -508,9 +746,28 @@ static u32 jobs_holding(int writes);
 extern "C" void op1f_sounds_frame() OP1F_NAMED("op1f_sounds_frame");
 extern "C" void op1f_sounds_frame() {
     sounds.copied_this_frame = 0;
+    sounds.moved_this_frame = 0;
+    sounds.types_known[0] = sounds.types_known[1] = 0;
     u32 lists = jobs_holding(0);
+    // Base 58: the takes since the last line, said once no list job runs or waits.
+    u32 taken = sounds.taken, failed = sounds.take_failed, missing = sounds.take_missing, kept = sounds.take_kept;
+    if ((taken != sounds.taken_said || failed != sounds.take_failed_said || missing != sounds.take_missing_said || kept != sounds.take_kept_said) && lists == 0u) {
+        if (may_say())
+            STOCK_LOG(3, LOG_FILE, 9, "sounds: %u recording(s) taken into their slots' files by rename, %u of the slots' own moved beside the set first, "
+                      "%u copied as before (not renamed), %u in neither file", taken - sounds.taken_said, kept - sounds.take_kept_said,
+                      failed - sounds.take_failed_said, missing - sounds.take_missing_said);
+        sounds.taken_said = taken;
+        sounds.take_failed_said = failed;
+        sounds.take_missing_said = missing;
+        sounds.take_kept_said = kept;
+    }
     for (u32 kind = 0; kind < 2u; ++kind)
         for (u32 slot = 0; slot < (u32)SLOTS; ++slot) {
+            u32 touched = sounds.touched[kind][slot];                 // op1f_sound_busy's frames of calm
+            if (touched != sounds.touched_seen[kind][slot] || (lists & (1u << (slot + (u32)SLOTS * kind)))) {
+                sounds.touched_seen[kind][slot] = touched;
+                sounds.calm[kind][slot] = 0;
+            } else if (sounds.calm[kind][slot] < LIST_CLEAR) sounds.calm[kind][slot] = sounds.calm[kind][slot] + 1;
             if (sounds.known[kind][slot].valid && RD8(RECORDING + (kind == (u32)DRUM ? RECORDING_DRUM : RECORDING_SYNTH) + slot)) forget(kind, slot);
             if (lists & (1u << (slot + (u32)SLOTS * kind))) sounds.list_clear[kind][slot] = 0;
             else if (sounds.list_clear[kind][slot] < LIST_CLEAR) sounds.list_clear[kind][slot] = sounds.list_clear[kind][slot] + 1;
@@ -617,32 +874,41 @@ static int save_failed(const char* path, const char* step, int a, void* document
     return OP1F_FAILED;
 }
 
+// The holds of a save, of a set's save and of a give: the disk mode open, the list jobs' busy byte, a list job of any
+// slot (the unit's own or one the base posted) running or waiting, or seen at either of the last two frames (it may
+// still read a recording file, a pack's among them, that the save would rename over); and a job that writes one of the
+// `writes` slots' elements into the slots file (bit 8 kind + slot).
+static int save_held(u32 writes) {
+    if (RD32(DISK_OPEN) || jobs_busy()) return 1;
+    for (u32 kk = 0; kk < 2u; ++kk)
+        for (u32 ss = 0; ss < (u32)SLOTS; ++ss)
+            if (sounds.list_clear[kk][ss] < LIST_CLEAR) return 1;
+    return jobs_holding(0) != 0u || (jobs_holding(1) & writes) != 0u;
+}
+
+static int recording_open(u32 k, u32 slot) {
+    return RD8(RECORDING + (k == (u32)DRUM ? RECORDING_DRUM : RECORDING_SYNTH) + slot) != 0;
+}
+
+// The pack's frame function only (the display thread).
+static int from_frame(const Op1fCard* card) {
+    int at = op1f_cards_slot(card);
+    return at >= 0 && op1f_cards_calling() == (u32)at + 1u;
+}
+
 extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot, unsigned flags) {
     if (kind != (unsigned)OP1F_KEEP_SYNTH && kind != (unsigned)OP1F_KEEP_DRUM) return OP1F_BAD_VALUE;
     if (slot >= (unsigned)SLOTS) return OP1F_BAD_VALUE;
-    if (!sound_name(name)) return OP1F_BAD_NAME;
-    char file[NAME_MOST + 6], json_path[PATH], raw_path_text[PATH];
-    u32 n = text_put(file, 0, name);
-    text_put(file, n, ".json");
-    int got = op1f_path(card, folder, file, json_path, (unsigned)PATH);
+    char json_path[PATH], raw_path_text[PATH];
+    int got = sound_path(card, folder, name, ".json", json_path);
     if (got < 0) return got;
-    text_put(file, n, ".raw");
-    got = op1f_path(card, folder, file, raw_path_text, (unsigned)PATH);
+    got = sound_path(card, folder, name, ".raw", raw_path_text);
     if (got < 0) return got;
-    int at = op1f_cards_slot(card);
-    if (at < 0 || op1f_cards_calling() != (u32)at + 1u) return OP1F_NOT_NOW;     // the pack's frame function only
+    if (!from_frame(card)) return OP1F_NOT_NOW;
     u32 k = kind == (unsigned)OP1F_KEEP_DRUM ? (u32)DRUM : (u32)SYNTH;
-    // A list job of any slot (the unit's own or one the base posted) running or waiting, or seen at either of the last
-    // two frames: it may still read a recording file, a pack's <name>.raw among them, that the save would rename over;
-    // and a job that writes this slot's element into the slots file.
     u32 bit = 1u << (slot + (u32)SLOTS * k);
-    int lists_seen = 0;
-    for (u32 kk = 0; kk < 2u; ++kk)
-        for (u32 ss = 0; ss < (u32)SLOTS; ++ss)
-            if (sounds.list_clear[kk][ss] < LIST_CLEAR) lists_seen = 1;
-    if (RD32(DISK_OPEN) || jobs_busy() || RD8(RECORDING + (k == (u32)DRUM ? RECORDING_DRUM : RECORDING_SYNTH) + slot) || load_pending(k, slot)
-        || lists_seen || jobs_holding(0) != 0u || (jobs_holding(1) & bit))
-        return 0;
+    if (save_held(bit) || recording_open(k, slot) || load_pending(k, slot)) return 0;
+    sub_folder_make(name, json_path);
 
     // The document first, as the unit's own save takes it: the slot's element of the slots file, with the base's
     // members, and its type. Not read (or no object): not now, and nothing written.
@@ -756,6 +1022,193 @@ extern "C" int op1f_sound_save(const Op1fCard* card, unsigned folder, const char
         STOCK_LOG(3, LOG_FILE, 4, "sounds: saved %s %u as %s, %d bytes, %d member(s) of the base; its recording %s, %d bytes, %u cycles (400 a microsecond)", k == (u32)DRUM ? "drum" : "synth",
                   slot, json_path, written, members, copied ? "copied" : kept ? "kept" : "none", size > 0 ? size : 0, took);
     return 1;
+}
+
+// ---------------------------------------------------------------- base 58: sets and moved recordings
+
+// The eight types of a kind's slots, read once a frame (the display thread): 1 known, 0 the slots file gave none.
+static int types_of(u32 k) {
+    if (sounds.types_known[k]) return 1;
+    if (op1f_keeps_sound_set(k, 0, &sounds.types[k][0][0], (u32)TYPE_ROOM) < 0) return 0;
+    sounds.types_known[k] = 1;
+    return 1;
+}
+
+// Whether a type has a recording: 1 a sampler (synth) or kit (drum), 0 another type, -1 no type said.
+static int type_recorded(u32 k, const char* type) {
+    if (!type[0]) return -1;
+    const char* recorded = k == (u32)DRUM ? "drum" : "sampler";
+    u32 t = 0;
+    while (type[t] && type[t] == recorded[t]) ++t;
+    return type[t] == recorded[t] ? 1 : 0;
+}
+
+// The document written to the temporary file and renamed over the pack's file (`path`), as the save's.
+static int document_write(const char* path, void* document, int* bytes) {
+    if (!sounds.temporary_made) sounds.temporary_made = STOCK_MAKE_FOLDERS("tmp/") != 0 ? 1u : 0u;
+    u32 temporary[7];
+    with_string(SAVE_TEMPORARY_JSON, temporary);
+    STOCK_JSON_WRITE((const FwString*)temporary, document);
+    string_done(temporary);
+    STOCK_JSON_DESTROY(document);
+    int written = STOCK_FILE_SIZE(SAVE_TEMPORARY_JSON);
+    if (written <= 0) return save_failed(path, "the temporary file was not written", written, 0);
+    if (!STOCK_RENAME(SAVE_TEMPORARY_JSON, path)) return save_failed(path, "it could not be renamed over the pack's file", 0, 0);
+    if (STOCK_FILE_SIZE(path) != written) return save_failed(path, "the file's size afterwards is not what was written", STOCK_FILE_SIZE(path), 0);
+    *bytes = written;
+    return 1;
+}
+
+extern "C" int op1f_sound_set_save(const Op1fCard* card, unsigned folder, const char* name, unsigned kind) {
+    if (kind != (unsigned)OP1F_KEEP_SYNTH && kind != (unsigned)OP1F_KEEP_DRUM) return OP1F_BAD_VALUE;
+    char json_path[PATH];
+    int got = sound_path(card, folder, name, ".json", json_path);
+    if (got < 0) return got;
+    if (!from_frame(card)) return OP1F_NOT_NOW;
+    u32 k = kind == (unsigned)OP1F_KEEP_DRUM ? (u32)DRUM : (u32)SYNTH;
+    if (save_held(0xffu << ((u32)SLOTS * k))) return 0;
+    for (u32 s = 0; s < (u32)SLOTS; ++s)
+        if (load_pending(k, s)) return 0;
+    // The kind's slots file read once: the set, and the eight types (kept for this frame's gives).
+    u32 document[4] = { 0, 0, 0, 0 };
+    int members = op1f_keeps_sound_set(k, document, &sounds.types[k][0][0], (u32)TYPE_ROOM);
+    if (members < 0) {
+        STOCK_JSON_DESTROY(document);
+        if (!sounds.document_said) {
+            sounds.document_said = 1;
+            if (may_say()) STOCK_LOG(3, LOG_FILE, 7, "sounds: the %s slots file gave no set: not now", k == (u32)DRUM ? "drum" : "synth");
+        }
+        return 0;
+    }
+    sounds.types_known[k] = 1;
+    sub_folder_make(name, json_path);
+    int written = 0;
+    int done = document_write(json_path, document, &written);
+    if (done != 1) return done;
+    ++sounds.sets_saved;
+    if (may_say())
+        STOCK_LOG(3, LOG_FILE, 10, "sounds: saved the %s set as %s, %d bytes, %d member(s) of the base", k == (u32)DRUM ? "drum" : "synth", json_path,
+                  written, members);
+    return 1;
+}
+
+extern "C" int op1f_sound_give(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot) {
+    if (kind != (unsigned)OP1F_KEEP_SYNTH && kind != (unsigned)OP1F_KEEP_DRUM) return OP1F_BAD_VALUE;
+    if (slot >= (unsigned)SLOTS) return OP1F_BAD_VALUE;
+    char target[PATH];
+    int got = sound_path(card, folder, name, ".raw", target);
+    if (got < 0) return got;
+    if (!from_frame(card)) return OP1F_NOT_NOW;
+    u32 k = kind == (unsigned)OP1F_KEEP_DRUM ? (u32)DRUM : (u32)SYNTH;
+    u32 bit = 1u << (slot + (u32)SLOTS * k);
+    if (save_held(bit) || recording_open(k, slot) || load_pending(k, slot)) return 0;
+    if (!types_of(k)) return 0;
+    // The slot's own recording file: a sampler or kit's, or one of a slot whose type is not said; a type with none has
+    // no recording to give (a file left from an earlier sound stays where it is).
+    char source[PATH];
+    u32 s = text_put(source, 0, k == (u32)DRUM ? "user/audio/drum/drum_" : "user/audio/synth/synth_");
+    source[s++] = (char)('0' + slot);
+    text_put(source, s, ".raw");
+    int size = type_recorded(k, sounds.types[k][slot]) == 0 ? -1 : STOCK_FILE_SIZE(source);
+    if (size <= 0) return OP1F_NO_FILE;
+    sub_folder_make(name, target);
+    if (!move_file(source, target)) {
+        if (may_say()) STOCK_LOG(1, LOG_FILE, 11, "sounds: could NOT give %s to %s: the rename was not made", source, target);
+        return OP1F_FAILED;
+    }
+    // What is known: the slot's own recording file is gone, and no slot's recording is the pack's file now.
+    u32 mask;
+    MASK_OFF(mask);
+    for (u32 kk = 0; kk < 2u; ++kk)
+        for (u32 ss = 0; ss < (u32)SLOTS; ++ss) {
+            Known* o = &sounds.known[kk][ss];
+            u32 i = 0;
+            while (i < (u32)PATH && o->path[i] == target[i] && target[i]) ++i;
+            if (o->valid && i < (u32)PATH && o->path[i] == target[i]) o->valid = 0;
+        }
+    sounds.known[k][slot].valid = 0;
+    MASK_ON(mask);
+    ++sounds.given;
+    if (may_say()) STOCK_LOG(3, LOG_FILE, 12, "sounds: gave %s to %s, %d bytes", source, target, size);
+    return 1;
+}
+
+// Base 58: whether a take whose recording is not beside the set moves the slot's own file there first (the slot's own
+// file there, asked before): the slot's sound has a recording or its type is not said (as a give's), and so has the
+// set's element for the slot, which is an object. Reads the unit's slots file and the set, each with the plain reader,
+// into the caller's own room: from the display thread or the key thread, as the reads allow.
+static int move_wanted(u32 k, u32 slot, const char* set_path) {
+    char types[SLOTS][TYPE_ROOM];
+    if (op1f_keeps_sound_set(k, 0, &types[0][0], (u32)TYPE_ROOM) >= 0 && type_recorded(k, types[slot]) == 0) return 0;
+    char element[TYPE_ROOM];
+    if (op1f_keeps_set_type(set_path, slot, element, (u32)TYPE_ROOM) < 0) return 0;
+    return type_recorded(k, element) != 0 ? 1 : 0;
+}
+
+extern "C" int op1f_sound_set_load(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot, unsigned flags) {
+    if (flags & ~(unsigned)OP1F_SOUND_TAKE_FILE) return OP1F_BAD_VALUE;
+    if (kind != (unsigned)OP1F_KEEP_SYNTH && kind != (unsigned)OP1F_KEEP_DRUM) return OP1F_BAD_VALUE;
+    if (slot >= (unsigned)SLOTS) return OP1F_BAD_VALUE;
+    char path[PATH];
+    int got = sound_path(card, folder, name, ".json", path);
+    if (got < 0) return got;
+    if (flags & (unsigned)OP1F_SOUND_TAKE_FILE) {
+        // A take holds while a load of the slot waits or runs: a second job on the slot would find the file taken.
+        // The queued ones are looked at again by queue_load inside the queue's mask.
+        u32 k = kind == (unsigned)OP1F_KEEP_DRUM ? (u32)DRUM : (u32)SYNTH;
+        if (load_pending(k, slot) || (jobs_holding(0) & (1u << (slot + (u32)SLOTS * k))) || sounds.list_clear[k][slot] < LIST_CLEAR) return 0;
+        // Its recording not beside the set (renamed onto the slot before a cut, say): a list job removes the slot's own
+        // recording file when it starts, before anything of ours runs in it, so the slot's own recording is moved beside
+        // the set first and the job takes it back by rename. A cut between the two leaves it beside the set, as before a
+        // take. A call whose file is not beside the set while the slot's own is there is held to the frame function and
+        // to one a frame before anything is read: whether a move is wanted (move_wanted) reads two files.
+        // Neither file there: the take goes on, and the sound loads with no recording (counted at the job's load).
+        if (RD32(DISK_OPEN)) return 0;
+        char beside[PATH], own[PATH];
+        set_raw_text(path, k, slot, beside);
+        slot_raw_text(k, slot, own);
+        if (STOCK_FILE_SIZE(beside) < 0 && STOCK_FILE_SIZE(own) > 0) {
+            if (!from_frame(card)) return OP1F_NOT_NOW;
+            if (RD32(DISK_OPEN) || recording_open(k, slot) || sounds.moved_this_frame || sounds.in - sounds.out >= (u32)QUEUE) return 0;
+            sounds.moved_this_frame = 1;
+            if (!move_wanted(k, slot, path)) return queue_load(card, folder, name, kind, slot, flags);
+            sub_folder_make(name, beside);
+            if (!move_file(own, beside)) {
+                if (may_say()) STOCK_LOG(1, LOG_FILE, 13, "sounds: could NOT move %s beside the set as %s for a take: the rename was not made", own, beside);
+                return OP1F_FAILED;
+            }
+            forget(k, slot);
+            u32 mask;
+            MASK_OFF(mask);
+            sounds.take_kept = sounds.take_kept + 1;
+            MASK_ON(mask);
+        }
+    }
+    return queue_load(card, folder, name, kind, slot, flags);
+}
+
+// 1 while a load of the slot that a pack asked for has not ended: queued; posted and not yet flagged (until given up);
+// its job, or any list job of the slot, running or waiting; or fewer than LIST_CLEAR frames since the slot's last post,
+// flag or pass at the copy place with no list job of the slot seen. The copy place is the jobs' last write to the disk
+// for the slot, so 0 means the recording is in the slot's own file (renamed or copied) and the job has ended. Reads
+// only; from any of the pack's callbacks.
+extern "C" int op1f_sound_busy(int kind, int slot) {
+    if (kind != OP1F_KEEP_SYNTH && kind != OP1F_KEEP_DRUM) return OP1F_BAD_VALUE;
+    if (slot < 0 || slot >= SLOTS) return OP1F_BAD_VALUE;
+    u32 k = kind == OP1F_KEEP_DRUM ? (u32)DRUM : (u32)SYNTH, s = (u32)slot;
+    u32 mask;
+    MASK_OFF(mask);
+    int queued = 0;
+    for (u32 q = sounds.out; q != sounds.in; ++q) {
+        const Request* r = &sounds.queue[q & (u32)(QUEUE - 1)];
+        if (r->kind == k && r->slot == s) queued = 1;
+    }
+    MASK_ON(mask);
+    if (queued) return 1;
+    if ((int)(sounds.posted[k][s] - sounds.gone[k][s] - sounds.flagged[k][s]) > 0) return 1;
+    if (jobs_holding(0) & (1u << (s + (u32)SLOTS * k))) return 1;
+    if (sounds.touched[k][s] != sounds.touched_seen[k][s] || sounds.calm[k][s] < LIST_CLEAR) return 1;
+    return 0;
 }
 
 // One slot applied as the consumer applies the slot of a flag (its bracket, read in 0x8c0b1ef8).

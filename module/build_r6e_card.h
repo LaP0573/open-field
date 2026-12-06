@@ -2486,4 +2486,54 @@ extern "C" int op1f_rack_page_show(const Op1fCard* card, unsigned which, int* wo
 // a host that calls it names it, so that a base before 57 leaves it out.
 extern "C" const unsigned op1f_hosted_2 OP1F_NAMED("op1f_hosted_2");
 
+// Base 58: sound sets, level 7's sound files extended (module/build_b55_sounds.cpp). Up to here every word is the
+// earlier parts' (a hosted page anywhere last); this part only adds behind it. Sets of sounds and recordings moved,
+// not copied. From base 58 every `name` of the sound calls
+// (op1f_sound_load and op1f_sound_save too) may be <sub>/<file>: one sub folder of one to sixteen of a-z 0-9 _ -, the
+// file as before; a save (op1f_sound_save, op1f_sound_set_save, op1f_sound_give) makes the sub folder when it is
+// missing.
+//
+// A kind's eight sounds written as one file <name>.json, shaped as the unit's own slots file of that kind
+// (user/synth_slots.json, user/drum_slots.json): its eight documents, each with the base's members; the slots file read
+// once. Touches no recording. From the pack's own frame function only. Answers 1 written; 0 not now (the disk mode
+// open; a list job of any slot running or waiting, or seen at either of the last two frames; a load of a slot of that
+// kind queued, or posted and not yet applied; the unit writing an entry of that kind's slots file; the slots file giving
+// no set); or less than 0: OP1F_NOT_NOW (not from the pack's frame function), OP1F_BAD_NAME, OP1F_NO_FOLDER,
+// OP1F_TOO_LARGE, OP1F_BAD_VALUE, OP1F_FAILED.
+extern "C" int op1f_sound_set_save(const Op1fCard* card, unsigned folder, const char* name, unsigned kind) OP1F_NAMED("op1f_sound_set_save");
+//
+// The slot's own recording file (user/audio/synth/synth_N.raw, user/audio/drum/drum_N.raw) renamed to <name>.raw in the
+// pack's folder, replacing one there: nothing is copied. The slot keeps playing its sound; its own file is absent until
+// a load puts one there. From the pack's own frame function only. Answers 1 moved; 0 not now (as op1f_sound_save:
+// the slot's recording not yet written to its file among them); OP1F_NO_FILE: the slot has no recording file (a type
+// with none, or the file is gone or empty; nothing is touched); or less than 0 as op1f_sound_set_save.
+extern "C" int op1f_sound_give(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot) OP1F_NAMED("op1f_sound_give");
+//
+// As op1f_sound_load, but the sound is element [slot] of the set <name>.json (as op1f_sound_set_save writes it), and a
+// sampler's or kit's recording is the stock-named file beside the set, synth_N.raw or drum_N.raw, N the slot. `flags`
+// 0, or OP1F_SOUND_TAKE_FILE: where the load keeps the recording in the slot's own file, the base renames that file
+// there instead of copying it, so it is gone from the pack's folder afterwards (when the load is stopped by a newer one,
+// or the rename is not made, the recording is copied as without the flag and the pack's file stays; when the pack's file
+// for the slot is not beside the set at the call and the slot's own recording file is there: such a call from the frame
+// function only (OP1F_NOT_NOW otherwise), one a frame (0 for the others), and when the slot's sound and the set's sound
+// for it both have a recording, the slot's own recording file is renamed beside the set first and taken back by the
+// load, OP1F_FAILED with nothing queued when that rename is not made; with neither file the sound loads with no
+// recording). With
+// OP1F_SOUND_TAKE_FILE it answers 0 while a load of that slot is queued, posted and not applied, or a list job of that
+// slot runs or waits or was seen at either of the last two frames. Answers otherwise as op1f_sound_load; the end told
+// by changed(kind, slot, OP1F_KEPT_LOADED). A file that is not a set loads as with op1f_sound_load.
+enum { OP1F_SOUND_TAKE_FILE = 2 };
+extern "C" int op1f_sound_set_load(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot, unsigned flags) OP1F_NAMED("op1f_sound_set_load");
+//
+// Whether a load of a slot that a pack asked for (op1f_sound_load, op1f_sound_set_load) has not ended: 1 while it is
+// queued, posted, its job runs, or its recording is not yet renamed or copied into the slot's own file with the job's
+// last write for the slot done; 0 once it has ended (or none was asked); less than 0: OP1F_BAD_VALUE (a kind or slot out
+// of range). changed(kind, slot, OP1F_KEPT_LOADED) comes when the sound is on the slot, before that end: a pack that
+// moves recordings waits for 0 before it counts a slot done. Reads only; from any of the pack's callbacks.
+extern "C" int op1f_sound_busy(int kind, int slot) OP1F_NAMED("op1f_sound_busy");
+
+// The mark of a base that offers op1f_sound_set_save, op1f_sound_give, op1f_sound_set_load, op1f_sound_busy and names
+// with a sub folder (a constant 1).
+extern "C" const unsigned op1f_sounds_2 OP1F_NAMED("op1f_sounds_2");
+
 #endif

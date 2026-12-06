@@ -25,8 +25,11 @@
  *                   string in R0, the source's in R1), with the moves of its arguments before it: the destination
  *                   lies 0x1c below the source on the job's frame. Nothing branches into the eight bytes; after the
  *                   copy the job reads only R4, R5, R7 and P5 (the job). The stub redoes the moves, keeps the
- *                   destination and RETS, asks the C function for the source (job, the job's source), then jumps to
- *                   the copy with the job's stack and the RETS of the CALL.a.           -> op1f_sounds_copy_synth_at
+ *                   destination and RETS, asks the C function for the source (job, the job's source, the
+ *                   destination), then jumps to the copy with the job's stack and the RETS of the CALL.a; when the C
+ *                   function answers 0 (base 58: the recording renamed onto the slot's file), it returns to the job
+ *                   behind the eight bytes with no copy (the job reads nothing the copy gives back).
+ *                                                                                        -> op1f_sounds_copy_synth_at
  *   CD  0x8d4ec42c  the drum job's, the source in R0 before the moves this time.         -> op1f_sounds_copy_drum_at
  *                   The copy opens its source before its destination and leaves the slot's file alone when it
  *                   cannot read it; it reads the source's string and never frees it, so ours, static, serves.
@@ -136,12 +139,17 @@ op1f_sounds_copy_synth_at:
     [--SP] = RETS;
     [--SP] = R0;
     SP += -12;
-    R0 = P5;                                /* (job, the job's source): answers the source to copy from */
+    R2 = R0;                                /* base 58: the slot file's string, for a take */
+    R0 = P5;                                /* (job, the job's source, the slot file's): the source to copy from, or 0 */
     CALL op1f_sounds_copy_synth;
     SP += 12;
     R1 = R0;
     R0 = [SP++];
     RETS = [SP++];
+    CC = R1 == 0;                           /* 0: the recording was taken by rename, no copy */
+    IF !CC JUMP .Lcopy_synth;
+    RTS;
+.Lcopy_synth:
     P1.H = 0x8d4e;                          /* the job's own call, made as a jump: 0x8d4ea984 */
     P1.L = 0xa984;
     JUMP (P1);
@@ -155,12 +163,17 @@ op1f_sounds_copy_drum_at:
     [--SP] = RETS;
     [--SP] = R0;
     SP += -12;
+    R2 = R0;                                /* base 58: the slot file's string, for a take */
     R0 = P5;
-    CALL op1f_sounds_copy_drum;             /* (job, the job's source): answers the source to copy from */
+    CALL op1f_sounds_copy_drum;             /* (job, the job's source, the slot file's): the source, or 0 */
     SP += 12;
     R1 = R0;
     R0 = [SP++];
     RETS = [SP++];
+    CC = R1 == 0;                           /* 0: the recording was taken by rename, no copy */
+    IF !CC JUMP .Lcopy_drum;
+    RTS;
+.Lcopy_drum:
     P1.H = 0x8d4e;                          /* the job's own call, made as a jump: 0x8d4ea984 */
     P1.L = 0xa984;
     JUMP (P1);

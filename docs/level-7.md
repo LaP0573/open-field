@@ -241,6 +241,78 @@ extern "C" void mine_changed(unsigned where, unsigned which, unsigned how) {
 }
 ```
 
+## Sound sets and moved recordings (base 58)
+
+Four more calls keep all eight sounds of a kind as one file and move recordings instead of copying them, so a pack can swap whole sets of sounds (one set a tape, say) without copying megabytes each time.
+
+```cpp
+extern "C" int op1f_sound_set_save(const Op1fCard* card, unsigned folder, const char* name, unsigned kind);
+extern "C" int op1f_sound_give(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot);
+extern "C" int op1f_sound_set_load(const Op1fCard* card, unsigned folder, const char* name, unsigned kind, unsigned slot, unsigned flags);
+extern "C" int op1f_sound_busy(int kind, int slot);
+```
+
+The base exports the mark `op1f_sounds_2` with them. From the same base, every `name` of the five sound calls may be `<sub>/<file>`: one sub folder of 1 to 16 characters from `a-z`, `0-9`, `_` and `-`, then a file name as before. `t3/synth_slots` is `t3/synth_slots.json` in your folder. Two slashes, a slash at either end, `.` or `..`, or any other character is `OP1F_BAD_NAME`. A call that writes (the two saves and the give) makes the sub folder when it is missing.
+
+**`op1f_sound_set_save`** writes `<name>.json` shaped like the unit's own slots file of that kind (`user/synth_slots.json` or `user/drum_slots.json`): its eight sounds in slot order, each with the values packs keep on that slot as members. The base reads the unit's file once for the eight. It touches no recording. Frame function only. It answers `1` written, or `0` not now (disk mode is open; the unit's sound list is loading a sound, or was in the last two frames; a load of a slot of that kind is waiting or has not reached its slot; the unit is still writing a change of that kind into its own record; that record gave no set), and below `0` as `op1f_sound_save` does.
+
+**`op1f_sound_give`** renames the slot's own recording file (`user/audio/synth/synth_N.raw` or `user/audio/drum/drum_N.raw`) to `<name>.raw` in your folder, replacing a file of that name there. Nothing is copied. The slot keeps playing its sound from memory; its own file is gone until a load puts one there, so give a slot's recording only when you load another sound onto that slot next. Frame function only. It answers `1` moved, `0` not now (as `op1f_sound_save`), `OP1F_NO_FILE` when the slot has no recording file to give (a sound with no recording, or the file is missing or empty; nothing is touched), and below `0` otherwise as `op1f_sound_save`. A sound that is neither a sampler nor a kit has no recording to give, even when an older recording file of the slot is still there (the slot's engine changed away from the sampler, say): the give answers `OP1F_NO_FILE`, and the next load onto that slot removes that file, as any load of the sound list does.
+
+**`op1f_sound_set_load`** is `op1f_sound_load` for element `[slot]` of the set `<name>.json`. A sampler's or kit's recording is the file beside the set named as the unit names it: `synth_N.raw` or `drum_N.raw`, `N` the slot. A file that is not a set loads as with `op1f_sound_load`. `flags` is `0` or `OP1F_SOUND_TAKE_FILE`: where the load keeps the recording in the slot's own file, the base renames your file there instead of copying it, and it is gone from your folder afterwards. When the load is stopped by a newer load of that slot, or the rename cannot be made, the recording is copied as without the flag and your file stays. The unit's load removes the slot's own recording file when it starts. A call whose file for that slot is not beside the set while the slot's own recording file is there must come from your frame function (`OP1F_NOT_NOW` otherwise), and only one such call is made a frame: the others answer `0` until the next frame. So when your file for that slot is not beside the set at the call (a switch asked again after a power cut, its recording already renamed onto the slot), the slot's own file is there, and both the slot's sound and the set's sound for that slot are a sampler or kit (or of a type not known), the call first renames the slot's file beside the set as `synth_N.raw` or `drum_N.raw`, and the load takes it back onto the slot as with any take: the recording is never copied and is in one file at every moment. If that rename cannot be made it answers `OP1F_FAILED`, with the slot's file where it was and nothing queued. Every other take is queued as before, from any of the three functions. When neither file is there, the sound loads as a set's sound whose recording file is missing does: its engine and settings, with no recording (a sampler or kit with no sample, and the unit's `samplebuffer: No file` line). With the flag the call answers `0` while a load of that slot is waiting, running or ran in the last two frames, because a second load would find the file already taken. Otherwise it answers as `op1f_sound_load`, and `changed(kind, slot, OP1F_KEPT_LOADED)` comes the same way.
+
+**`op1f_sound_busy`** answers `1` while a load of that slot that a pack asked for (`op1f_sound_load` or `op1f_sound_set_load`) has not ended: it is waiting, posted, its job is running, or the recording is not yet renamed or copied into the slot's own file. It answers `0` once the job has ended (a frame or two after its last write) or when no load was asked, and `OP1F_BAD_VALUE` for a kind or slot out of range. It only reads, from any of your callbacks. **`OP1F_KEPT_LOADED` comes before that end**: the sound is on the slot when you are told, but its recording may still be in your folder. A pack that moves recordings counts a slot done only when it has been told and `op1f_sound_busy` answers `0`.
+
+**One file at every moment.** Each move is one rename, and the unit's file system replaces a target in one step. If a rename answers that it was not made while both files are there, the base removes the target and renames again. A power cut between the two leaves your recording in its source file and the old target gone. A give, or a take that renames, never leaves the same recording in two files, and never removes your file before the slot's file holds it. A take that falls back to the copy (the load was stopped, or the rename was not made) leaves the recording in both, as a load without the flag does. What a cut leaves at each step:
+
+| Move | Before the rename | After it |
+| --- | --- | --- |
+| give | the slot's file; your older `<name>.raw`, if any | your `<name>.raw` holds the recording; no slot file |
+| take | your `synth_N.raw` / `drum_N.raw` (the load removed the slot's old file when it started) | the slot's file holds the recording; your file is gone |
+| take, the slot's own moved beside the set first | the slot's file | your `synth_N.raw` / `drum_N.raw` holds the recording; no slot file, as before any take |
+
+A cut can also come between a give and the take that follows it. The slot then has no file at the next start and starts empty, while its recording sits in your folder. A pack that moves sets should note, before its first move, which move it is in, and finish that move at the next start.
+
+Swapping the synth sounds of tape A for tape B's, as steps of the frame function. Each step goes on to the next only when every call of its own has its final answer; a call that answers `0` is made again at the next frame. A take goes over a recording that was never moved out, so it must wait for every give before it:
+
+1. Save A's set: `op1f_sound_set_save(card, 0, "t1/synth_slots", OP1F_KEEP_SYNTH)` until it answers `1`.
+2. Give each slot's recording: `op1f_sound_give(card, 0, "t1/synth_N", OP1F_KEEP_SYNTH, N)` for `N` 0 to 7, each until it answers `1` or `OP1F_NO_FILE` (no recording to give). Any other answer below `0` stops the switch here, with nothing taken yet.
+3. Load B's set with the take: `op1f_sound_set_load(card, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, N, OP1F_SOUND_TAKE_FILE)` for each `N`, each until it answers `1`.
+4. The switch has ended when every slot has been told `OP1F_KEPT_LOADED` and `op1f_sound_busy(OP1F_KEEP_SYNTH, N)` answers `0` for all eight.
+
+```cpp
+static unsigned step, done;                       // done: a bit a slot finished in this step
+static volatile unsigned told;                    // a bit a slot, set by mine_changed on OP1F_KEPT_LOADED
+
+extern "C" void mine_frame(const Op1fFrame* now) {
+    if (step == 1) {
+        int a = op1f_sound_set_save(&op1f_card_mine, 0, "t1/synth_slots", OP1F_KEEP_SYNTH);
+        if (a == 1) { step = 2; done = 0; }
+        else if (a < 0) step = 0;                 // refused: nothing moved
+    } else if (step == 2) {
+        char name[] = "t1/synth_0";
+        for (unsigned s = 0; s < 8; ++s) {
+            if (done & (1u << s)) continue;
+            name[9] = (char)('0' + s);
+            int a = op1f_sound_give(&op1f_card_mine, 0, name, OP1F_KEEP_SYNTH, s);
+            if (a == 1 || a == OP1F_NO_FILE) done |= 1u << s;
+            else if (a < 0) { step = 0; return; } // stopped before any take
+        }
+        if (done == 0xffu) { step = 3; done = 0; told = 0; }
+    } else if (step == 3) {
+        for (unsigned s = 0; s < 8; ++s)
+            if (!(done & (1u << s)) && op1f_sound_set_load(&op1f_card_mine, 0, "t2/synth_slots", OP1F_KEEP_SYNTH, s, OP1F_SOUND_TAKE_FILE) == 1)
+                done |= 1u << s;
+        if (done == 0xffu) step = 4;
+    } else if (step == 4) {
+        unsigned busy = 0;
+        for (int s = 0; s < 8; ++s) busy |= op1f_sound_busy(OP1F_KEEP_SYNTH, s) != 0;
+        if (told == 0xffu && !busy) step = 0;     // ended: every recording is in its slot's own file
+    }
+}
+```
+
+A slot whose load the user replaced (a pick from the sound list on that slot) is never told; give step 4 a limit of your own.
+
 ## When your pack, or the base, is away
 
 - **Pack uninstalled.** The base preserves unknown pack keys across preset re-saves and tapes for all active asks plus up to 64 key names remembered from earlier boots.
@@ -290,6 +362,12 @@ op1f_page_show(&op1f_card_mine, document, OP1F_PAGE_STAYS);
 | `sounds: the slots file gave no sound for <synth or drum> <slot>: not now` | A save answered `0` because the unit's record of the slots held no sound for that slot; said once a start |
 | `sounds: the list jobs' busy byte stood set 3 s with no job running (a stopped job's): saves go on` | The unit's sound list looked busy for 3 seconds with nothing loading (a load was stopped); saves no longer wait for it. Said once a start |
 | `sounds: <n> draw(s) of an engine page kept its knob words: the slot's engine is not the page's` | While the slot on screen was changing engine, the old engine's page was drawn `<n>` times with its last knob values rather than the new engine's, until the new engine's page came up |
+| `sounds: saved the <synth or drum> set as <path>, <n> bytes, <n> member(s) of the base` | A set written by `op1f_sound_set_save`: its size and how many pack values it carries over the eight sounds |
+| `sounds: the <synth or drum> slots file gave no set: not now` | A set's save answered `0` because the unit's record of that kind could not be read as a set; said once a start |
+| `sounds: gave <slot's file> to <path>, <n> bytes` | `op1f_sound_give` moved a slot's recording into your folder |
+| `sounds: could NOT give <slot's file> to <path>: the rename was not made` | `OP1F_FAILED`: the slot's file is where it was; your older `<name>.raw` may be gone, if the base removed it before a second rename that failed |
+| `sounds: could NOT move <slot's file> beside the set as <path> for a take: the rename was not made` | `OP1F_FAILED` from `op1f_sound_set_load`: the slot's file is where it was, nothing queued |
+| `sounds: <n> recording(s) taken into their slots' files by rename, <n> of the slots' own moved beside the set first, <n> copied as before (not renamed), <n> in neither file` | Loads with `OP1F_SOUND_TAKE_FILE` since the last such line, said once no load runs: how many recordings were moved onto their slots; how many slots' own files were moved beside the set at the call because your folder had none for them (then taken back); how many were copied instead because the rename was not made (your file then stays); and how many loads found the recording in neither place |
 
 The base writes at most 48 `sounds:` lines a start; after that, loads and saves go on with nothing said.
 
