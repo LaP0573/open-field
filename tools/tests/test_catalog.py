@@ -1623,6 +1623,96 @@ class AChangeHeldToTheListingBefore(unittest.TestCase):
         self.assertNotIn("tester", check.before_faults(listing(dict(moved, firmware="1.7.3")), listing(dict(old, firmware="1.7.0")), FIRMWARES))
 
 
+def retired_entry(name="old name", **change):
+    """A retired entry, made up: a pack no longer offered, held with no file."""
+    entry = {"id": name, "author": "someone", "status": "retired", "categories": ["tools"], "description": "Made up: no longer offered."}
+    entry.update(change)
+    return entry
+
+
+class AFormerId(unittest.TestCase):
+    """A pack that takes a new name: a new entry that names the retired entry of its old name (`formerly`), so that its
+    likes carry over and the install page takes the old file off. The entries are made up."""
+
+    def renamed(self, **change):
+        return entry_for(pack(name="new name"), **dict({"formerly": "old name"}, **change))
+
+    def test_a_listed_entry_names_a_retired_one(self):
+        said, in_order = run(listing(retired_entry(), self.renamed()))
+        self.assertTrue(in_order, said)
+        said, in_order = run(listing(retired_entry(), self.renamed(status="retired")))      # retired in its turn, it keeps it
+        self.assertTrue(in_order, said)
+
+    def test_its_form(self):
+        for change, words in (({"status": "reserved"}, "only a listed or a retired entry names a former id"),
+                              ({"formerly": "a/b"}, "its formerly is not an id"),
+                              ({"formerly": 3}, "its formerly is not an id"),
+                              ({"formerly": ""}, "its formerly is not an id"),
+                              ({"formerly": "New Name"}, "its formerly is its own id")):
+            with self.subTest(change=change):
+                entry = self.renamed(**change)
+                if change.get("status") == "reserved":
+                    entry = {key: entry[key] for key in check.ALWAYS + ("formerly",)}
+                said, in_order = run(listing(retired_entry(), entry))
+                self.assertFalse(in_order)
+                self.assertIn(words, said)
+
+    def test_it_names_a_retired_entry_spelled_alike(self):
+        for others, words in (((), "its formerly 'old name' names no entry of the listing"),
+                              ((retired_entry("Old Name"),), "its formerly 'old name' names no entry of the listing"),
+                              ((entry_for(pack(name="old name")),), "its formerly 'old name' names an entry that is not retired"),
+                              ((retired_entry(formerly="older"), retired_entry("older")), "its formerly 'old name' names an entry that has a former id of its own")):
+            with self.subTest(others=others):
+                said, in_order = run(listing(*others, self.renamed()))
+                self.assertFalse(in_order)
+                self.assertIn("REFUSED: new name: " + words, said)
+
+    def test_no_two_entries_name_the_same_former_id(self):
+        other = entry_for(pack(name="other name"), formerly="old name")
+        said, in_order = run(listing(retired_entry(), self.renamed(), other))
+        self.assertFalse(in_order)
+        self.assertIn("REFUSED: other name: its formerly 'old name' is named by 'new name' too", said)
+        self.assertNotIn("REFUSED: new name", said)
+
+    def test_once_named_it_never_changes_nor_goes_away(self):
+        before = listing(retired_entry(), retired_entry("another"), self.renamed())
+        for new, words in ((self.renamed(formerly="another"), "its formerly was 'old name'"),
+                           ({key: value for key, value in self.renamed().items() if key != "formerly"}, "its formerly was 'old name'")):
+            with self.subTest(new=new):
+                said, in_order = run(listing(retired_entry(), retired_entry("another"), new), before=before)
+                self.assertFalse(in_order)
+                self.assertIn("REFUSED: new name: " + words, said)
+        said, in_order = run(listing(retired_entry(), retired_entry("another"), self.renamed(status="retired")), before=before)
+        self.assertTrue(in_order, said)
+
+    def test_it_comes_with_the_entry_s_first_listing(self):
+        plain = {key: value for key, value in self.renamed().items() if key != "formerly"}
+        held = {key: plain[key] for key in check.ALWAYS}
+        for before, in_order_then in ((listing(retired_entry()), True),                      # a new entry
+                                      (listing(retired_entry(), dict(held, status="reserved")), True),
+                                      (listing(entry_for(pack(name="old name")), plain), False)):
+            with self.subTest(before=before):
+                said, in_order = run(listing(retired_entry(), self.renamed()), before=before)
+                self.assertEqual(in_order, in_order_then, said)
+                if not in_order_then:
+                    self.assertIn("REFUSED: new name: it names a former id after it was listed", said)
+        said, in_order = run(listing(retired_entry(), self.renamed()), before=listing(entry_for(pack(name="old name"))))
+        self.assertTrue(in_order, said)                                 # the old entry retired and the new one listed at once
+
+    def test_it_names_a_pack_owners_had_before_the_change(self):
+        for before in (listing(), listing(reserved("old name"))):      # new in the same change, or only held before
+            with self.subTest(before=before):
+                said, in_order = run(listing(retired_entry(), self.renamed()), before=before)
+                self.assertFalse(in_order)
+                self.assertIn("REFUSED: new name: its formerly 'old name' names no entry that was listed or retired before this change", said)
+        for old in (retired_entry(), entry_for(pack(name="old name"))):
+            with self.subTest(old=old):
+                said, in_order = run(listing(retired_entry(), self.renamed()), before=listing(old))
+                self.assertTrue(in_order, said)
+        said, in_order = run(listing(retired_entry(), self.renamed()), before=listing(retired_entry(), self.renamed()))
+        self.assertTrue(in_order, said)                                 # named before: held then
+
+
 class TheFolder(unittest.TestCase):
     """The listing is a folder: listing.json, what the packs share, and one file a pack, packs/<id>.json, so that a
     pull request that lists a pack adds a file of its own. The check joins them into one listing (check.join), as the

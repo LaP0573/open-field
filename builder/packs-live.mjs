@@ -30,6 +30,11 @@
 //    at once. When the page has no newer base, or none whose door places files, it is a problem, said on the pack's row
 //    too: a pack with files never goes on without them, and is never offered as if they would follow.
 // 12. Taking a pack off never takes its files off: they stay in its folder.
+// 13. A pack with a new name (its entry's `formerly`, docs/catalog.md): the file of its old name on the unit (the one
+//    whose header names the old pack; with no header read, whose fingerprint is known as it; with neither, named
+//    `<formerly>.pack`) is shown as that old name, and while the new pack is on the unit after the change it comes off,
+//    before the new file goes on, in the same change: the two never run together, and it is not offered to keep then.
+//    A file of the old pack picked on the computer while the new one is on the unit after the change is a problem.
 
 import { checkName, N1_LOADER, pathWords } from "./door.mjs";
 import { fileName, withNeeds, neededBy, entryForFile, filesOf, changesSince } from "./catalog.mjs";
@@ -82,7 +87,8 @@ function filesState(entry, placed) {
 }
 
 // The rows: { base, listed: [...], others: [...], canPlace }. Each row: { key, kind, name, entry, unit, state, unitVersion, offerVersion }; a
-// listed row also its `files` (filesState's).
+// listed row also its `files` (filesState's); an other row its knownId and knownStatus, and with rule 13 the listed pack
+// whose old name it is (`formerOf`, its id) and that old name (`formerId`), else null.
 // listing: catalog.mjs's readListing() for the page's firmware. base: the page's own base.pack { sha256, size, version, release }.
 // unit: { hello: { baseVersion, release, canPlace }, files: unitFiles(...), placed: hashPlaced's answers }. known: catalog.mjs's knownVersions() (with the page's own records added).
 export function readRows({ listing, base, unit, known = new Map() }) {
@@ -123,14 +129,28 @@ export function readRows({ listing, base, unit, known = new Map() }) {
         nameProblem: checkName(fileName(entry)), otherFirmware: otherFirmware(f), files: filesState(entry, unit.placed) });
     }
   }
-  // what is on the unit and not in the listing: the examples, a friend's pack, a test build
+  // rule 13: the listed packs with a new name, by their former id in small letters (formerFor). A file is the old pack
+  // by the pack its own header names, as rule 8 reads it; with no header read, by the pack its SHA-256 is known as;
+  // and with neither, by its file's name alone.
+  const formerOf = (f, knownAs) => {
+    if (!f.isPack) return null;
+    if (f.headerName) return formerFor(listing, f.headerName);
+    if (knownAs) return formerFor(listing, knownAs.id);
+    return key(f.name).endsWith(".pack") ? formerFor(listing, f.name.slice(0, -5)) : null;
+  };
+  // what is on the unit and not in the listing: the examples, a retired pack, the old name of a listed one, a friend's
+  // pack, a test build. knownStatus: the status of the entry its fingerprint names (knownVersions'), null when the
+  // page knows it by its own records alone.
   const others = [];
   for (const f of unit.files || []) {
     const k = key(f.name);
     if (used.has(k)) continue;
     const knownAs = f.sha256 ? known.get(f.sha256) : null;
+    const knownStatus = knownAs ? (knownAs.status ?? null) : null;
+    const renamed = formerOf(f, knownAs);
     others.push({ key: k, kind: "other", name: f.name, entry: null, unit: f, state: f.isPack ? STATE.notListed : STATE.leftOut,
-      unitVersion: knownAs ? knownAs.version : (f.headerVersion ?? null), knownId: knownAs ? knownAs.id : null, otherFirmware: otherFirmware(f) });
+      unitVersion: knownAs ? knownAs.version : (f.headerVersion ?? null), knownId: knownAs ? knownAs.id : null, knownStatus, otherFirmware: otherFirmware(f),
+      formerOf: renamed ? renamed.id : null, formerId: renamed ? renamed.formerly : null });
   }
   // rule 6's count: the most pack files the unit's door says its loader takes
   const most = unit.hello && Number.isInteger(unit.hello.packsMost) && unit.hello.packsMost > 0 ? unit.hello.packsMost : MOST_PACKS;
@@ -180,6 +200,14 @@ export function loaderOffered(hello, manifest) {
 export function loaderLine(hello, manifest) {
   const f = roomFacts(hello, manifest);
   return f && "Install again to get it: room for " + f.offerFiles + " pack files and " + f.offerMb + " MB, and the new base with it. Your pack files stay where they are.";
+}
+
+// Rule 13: the listed entry that has the pack `name` as its old name (its `formerly`, any capitals), or null.
+export function formerFor(listing, name) {
+  for (const entry of listing ? listing.offered.values() : []) {
+    if (typeof entry.formerly === "string" && entry.formerly && key(entry.formerly) === key(name)) return entry;
+  }
+  return null;
 }
 
 // The ticks as the page starts: every file on the unit ticked, no update asked.
@@ -287,11 +315,19 @@ function resolveWith(rows, choices, listing, base, picked, forceBase) {
     else action = ticked ? ACTION.add : ACTION.none;
     view.set(r.key, { ticked, locked, why, action });
   }
+  // rule 13: whether the listed pack `id` is on the unit after the change (kept, added, updated, or a picked file of it)
+  const comesOn = (id) => pickedNames.has(key(id)) || rows.listed.some((r) => r.entry.id === id && (view.get(r.key).picked || [ACTION.keep, ACTION.add, ACTION.update].includes(view.get(r.key).action)));
   for (const r of rows.others) {
     if (r.state === STATE.leftOut) { view.set(r.key, { ticked: true, locked: true, why: "the loader doesn't take its name, so your OP-1 leaves it out", action: ACTION.keep }); continue; }
     if (taken.has(r.key)) { view.set(r.key, pickedTaken(r)); continue; }
+    if (r.formerOf && comesOn(r.formerOf)) { view.set(r.key, { ticked: false, locked: true, why: r.formerOf + " takes its place: it's the pack's new name", action: ACTION.remove }); continue; }
     const ticked = choices.ticked.has(r.key);
     view.set(r.key, { ticked, locked: false, why: "", action: ticked ? ACTION.keep : ACTION.remove });
+  }
+  // rule 13: a file picked on the computer that is a pack's old name never goes on beside the new one: a problem
+  for (const p of picked) {
+    const renamed = formerFor(listing, p.name);
+    if (renamed && comesOn(renamed.id)) problems.push("The file " + p.file + " you picked is " + p.name + ", the old name of " + renamed.id + ", and the two can't run together. Leave it out, or untick " + renamed.id + ".");
   }
   // rules 9 to 12: the files of each listed pack on the unit after the change (a row a picked file takes brings none, a
   // pack coming off leaves its files where they are)
@@ -449,6 +485,26 @@ export function stateWords(row, v) {
     case STATE.leftOut: return "left out at the start";
     default: return "";
   }
+}
+
+// What an other row's file is, for its line among the files also on the unit: a name the loader leaves out; the old
+// name of a listed pack (rule 13); a pack whose entry is retired, no longer in the listing; a file it does not know.
+// Any other file it knows keeps the words it had before rule 13 (an example's).
+export function otherWords(row) {
+  if (row.state === STATE.leftOut) return "left out at the start";
+  if (row.formerOf) return row.formerId + ", the old name of " + row.formerOf;
+  if (!row.knownId) return "not in the listing";
+  if (row.knownStatus === "retired") return row.knownId + ", no longer in the listing";
+  return row.knownId + ", an example for pack authors";
+}
+
+// Where an other row's file comes from, beside otherWords: for the old name of a listed pack, that the new one takes
+// its place (it comes off with it), or that it will while it stays; one the owner takes off himself, as any other.
+export function otherSource(row, v) {
+  if (row.state === STATE.leftOut) return "take it off in disk mode";
+  if (row.formerOf && v && v.action === ACTION.remove && v.locked) return row.formerOf + " takes its place";
+  if (row.formerOf && !(v && v.action === ACTION.remove)) return "comes off when " + row.formerOf + " goes on";
+  return "source unknown to this page";
 }
 
 // The colour of a row's dot, by the four knobs: blue on the unit, ochre an update, grey not on it, red coming off.

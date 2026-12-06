@@ -32,6 +32,14 @@ of that branch, as it stands when the install page opens, so its author puts out
 pull request. A followed entry names no commit, SHA-256, size, places or level: the page reads them from the file.
 Its `version` is the lowest the page takes, its `needs` and its `folders` the most the file may ask for.
 
+A pack that takes a new name is a new entry that names the old one (`formerly`, the old id): a listed or retired
+entry, its former id the id of a retired entry of the same listing, spelled alike, that names no former id of its own.
+No two entries name the same former id, and once named it never changes nor goes away; with `--before`, the entry it
+names was listed or retired in the listing before, never new in the same change. The install page and the like
+counter count the new entry's likes under its former id, so they carry over, and the page takes the old file
+(`<former id>.pack`) off a unit before it puts the new one on. A former id comes with the entry's first listing: an
+entry listed before under its own id keeps its likes there.
+
 What is held, with nothing but this repository:
 
 - the form of every entry, and that it holds the fields its status asks for and no other;
@@ -99,7 +107,9 @@ whoever its author. The author `open-field` is the base's and the examples', whi
 that names a repository is listed under its maker's own name, never under this project's.
 
 With `--before`, the listing before the change, its folder or one file (a listing of before 2026-11-25 included): no
-entry is taken out, no status moves back, an id is never changed, a new file comes with a higher version, and no
+entry is taken out, no status moves back, an id is never changed, a former id never changes nor goes away, is not
+named first by an entry listed before and names an entry listed or retired before the change, a new file comes with
+a higher version, and no
 version goes down (a followed entry's lowest included). Only the packs of the listing before are read: a key at its
 top that a listing no longer holds is passed over. One new file
 may keep its version: the same pack built for another firmware, when the entry's `firmware` changed too and this
@@ -162,7 +172,9 @@ PICTURE = "picture"                                             # a listed entry
 FILES = "files"                                                 # a listed entry's extra files, put into the pack's own folders on install
 CHANGES = "changes"                                             # a listed or bundled entry's notes of each version, newest first
 MANUAL = "manual"                                               # a listed entry's manual, a Markdown file in its own repository
-KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE, FILES, CHANGES, MANUAL))
+FORMERLY = "formerly"                                           # a renamed pack's entry: the id of the retired entry it replaces
+FORMERLY_HOLDERS = ("listed", "retired")                        # the statuses whose entries may name one
+KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE, FILES, CHANGES, MANUAL, FORMERLY))
 MANUAL_LARGEST = 64 * 1024                                      # a manual file at most this many bytes
 MANUAL_PICTURES_MOST = 12                                       # pictures a manual names at most
 FENCE = re.compile(r"[ \t]*```")                                # a fenced block's first or last line: no picture inside one
@@ -654,6 +666,13 @@ def entry_faults(entry, categories, known_firmwares):
         faults.append("a bundled entry's file lies beside the install page: its path begins with %s" % BUNDLED_IN)
     if "id" in entry and not id_in_form(entry["id"]):
         faults.append("its id is not one to fifteen plain characters that can name a file: none of / \\ : * ? \" < > |, no space or dot at either end")
+    if FORMERLY in entry:
+        if status not in FORMERLY_HOLDERS:
+            faults.append("only a listed or a retired entry names a former id")
+        if not id_in_form(entry[FORMERLY]):
+            faults.append("its formerly is not an id: one to fifteen plain characters that can name a file")
+        elif isinstance(entry.get("id"), str) and entry[FORMERLY].casefold() == entry["id"].casefold():
+            faults.append("its formerly is its own id")
     if "author" in entry and not (isinstance(entry["author"], str) and AUTHOR_FORM.fullmatch(entry["author"])):
         faults.append("its author is not a GitHub user's or organisation's name")
     if "categories" in entry:
@@ -788,6 +807,7 @@ def listing_faults(listing, known_firmwares):
                 elif (part, word) in held_folders and held_folders[(part, word)] != entry["id"]:
                     each.setdefault(number, []).append("its folder's %s %r is held by %r" % (part, folder[part], held_folders[(part, word)]))
                 held_folders.setdefault((part, word), entry["id"])
+    each = formerly_faults(packs, each)
     present = {entry["id"]: entry for number, entry in enumerate(packs) if number not in each}
     offered = base_offers(packs, each)
     for number, entry in enumerate(packs):
@@ -799,6 +819,31 @@ def listing_faults(listing, known_firmwares):
         if entry.get("level", 0) > offered:
             each.setdefault(number, []).append("it needs level %d of the base, and the listing's base offers %d" % (entry["level"], offered))
     return whole, each
+
+
+def formerly_faults(packs, each):
+    """The faults of the entries' former ids (`formerly`) against the listing, added to `each` ({index: faults}, the
+    entries out of form left aside), which is given back: each names, spelled alike, a retired entry of the same
+    listing that names no former id of its own (the likes and the file follow one rename), and no two name the same."""
+    by_id = {entry["id"]: entry for entry in packs if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
+    named = {}
+    for number, entry in enumerate(packs):
+        if number in each or FORMERLY not in entry:
+            continue
+        former = entry[FORMERLY]
+        old = by_id.get(former)
+        if old is None:
+            each.setdefault(number, []).append("its formerly %r names no entry of the listing (spelled alike)" % former)
+        elif old.get("status") != "retired":
+            each.setdefault(number, []).append("its formerly %r names an entry that is not retired" % former)
+        elif FORMERLY in old:
+            each.setdefault(number, []).append("its formerly %r names an entry that has a former id of its own: a pack's "
+                                               "likes and its file follow one rename" % former)
+        if former.casefold() in named:
+            each.setdefault(number, []).append("its formerly %r is named by %r too, in small letters or capitals"
+                                               % (former, named[former.casefold()]))
+        named.setdefault(former.casefold(), entry["id"])
+    return each
 
 
 def level_of(names, needed_only):
@@ -943,7 +988,9 @@ def before_faults(listing, before, known_firmwares=None):
     """What a change to the listing may not do, held against the listing before it: {id: faults}. A file may change
     at the same version only with its firmware (`moved_firmware`); `known_firmwares` are those this repository has a
     profile for, and without them no such move is let through. No version goes down, a followed entry's lowest
-    included; a pinned entry may come to follow a branch, and back, on that rule alone."""
+    included; a pinned entry may come to follow a branch, and back, on that rule alone. A former id (`formerly`), as
+    an id, never changes nor goes away; an entry listed or retired before names none it did not name then; and one
+    named in this change names an entry listed or retired before it."""
     out = {}
     now = {entry.get("id", "").casefold(): entry for entry in listing["packs"] if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
     for old in before.get("packs", []):
@@ -956,6 +1003,11 @@ def before_faults(listing, before, known_firmwares=None):
         faults = []
         if new["id"] != old["id"]:
             faults.append("its id was %r: an id never changes" % old["id"])
+        if FORMERLY in old and new.get(FORMERLY) != old[FORMERLY]:
+            faults.append("its formerly was %r: a former id never changes nor goes away" % (old[FORMERLY],))
+        elif FORMERLY in new and FORMERLY not in old and old.get("status") in FORMERLY_HOLDERS:
+            faults.append("it names a former id after it was listed: its likes are counted under its own id, so a former "
+                          "id comes with an entry's first listing")
         if new.get("status") in STATUSES and old.get("status") in STATUSES and STATUSES.index(new["status"]) < STATUSES.index(old["status"]):
             faults.append("its status moved back, from %s to %s" % (old["status"], new["status"]))
         if (old.get("sha256") and new.get("sha256") and new["sha256"] != old["sha256"]
@@ -968,6 +1020,19 @@ def before_faults(listing, before, known_firmwares=None):
                           "lowest the install page takes from its branch" % (old["version"], new["version"]))
         if faults:
             out[new["id"]] = faults
+    # a former id named in this change names a pack owners had: one listed or retired in the listing before (listed then
+    # and retired now, as a rename does, included), never one that is new in the same change
+    was = {old["id"]: old for old in before.get("packs", []) if isinstance(old, dict) and isinstance(old.get("id"), str)}
+    for entry in listing["packs"]:
+        if not (isinstance(entry, dict) and isinstance(entry.get("id"), str) and isinstance(entry.get(FORMERLY), str)):
+            continue
+        old = was.get(entry["id"])
+        if old is not None and old.get(FORMERLY) == entry[FORMERLY]:     # named before: held then
+            continue
+        former = was.get(entry[FORMERLY])
+        if former is None or former.get("status") not in FORMERLY_HOLDERS:
+            out.setdefault(entry["id"], []).append("its formerly %r names no entry that was listed or retired before this "
+                                                   "change: a new name replaces a pack owners had" % entry[FORMERLY])
     return out
 
 

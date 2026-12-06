@@ -9,7 +9,8 @@
 // hourly limits count, for an hour, the SHA-256 of the salt and the network alone. The address itself is never stored
 // nor logged, and a like's time is kept to the day. One like per voter per pack (the table's primary key); at most
 // LIMIT_PER_HOUR likes or unlikes per voter per hour, and at most LIMIT_PER_HOUR_WIDE per IPv6 /48 (the block a tunnel
-// gives, 256 voters); only packs the published listing (LISTING_URL, the page's packs.json) has as "listed".
+// gives, 256 voters); only packs the published listing (LISTING_URL, the page's packs.json) has as "listed", a renamed
+// one under the id it had before (listedIds).
 //
 // Plain web-standard JavaScript (Request, Response, URL, crypto.subtle): it runs on Cloudflare, and in Node for test.mjs
 // and dev.mjs, which give it the in-memory store below.
@@ -207,12 +208,15 @@ export async function limitKeys(salt, networks, limit, wide) {
 
 // ---- the listing -------------------------------------------------------------------------------------------------------
 
-// The ids a listing has as "listed": a set, or an error when the file is not a listing.
+// The ids a like is counted under: for each entry a listing has as "listed", its id, or the id it had before a new name
+// when it names one (`formerly`, a retired entry's id: docs/catalog.md), so that a renamed pack keeps its likes and
+// its voters, as the page counts them (builder/catalog.mjs, likeKey). A set, or an error when the file is not a listing.
 export function listedIds(listing) {
   if (!listing || typeof listing !== "object" || typeof listing.categories !== "object" || !Array.isArray(listing.packs)) {
     throw new Error("not a listing: no categories or no packs");
   }
-  return new Set(listing.packs.filter((entry) => entry && entry.status === "listed" && typeof entry.id === "string").map((entry) => entry.id));
+  const key = (entry) => (typeof entry.formerly === "string" && entry.formerly ? entry.formerly : entry.id);
+  return new Set(listing.packs.filter((entry) => entry && entry.status === "listed" && typeof entry.id === "string").map(key));
 }
 
 async function fetchListing(url) {
