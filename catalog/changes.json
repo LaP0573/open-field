@@ -1,6 +1,15 @@
 {
   "changes": [
     {
+      "version": 58,
+      "release": "0.39",
+      "date": "2026-12-06",
+      "items": [
+        "For pack makers: a pack can open an effect's own page over its own, in any mode. The knobs go to the effect, every other key stays with the pack.",
+        "For pack makers: a pack can keep eight sounds in one file and move their recordings onto the slots instead of copying them, so a set swaps much faster."
+      ]
+    },
+    {
       "version": 56,
       "release": "0.38",
       "date": "2026-12-05",
