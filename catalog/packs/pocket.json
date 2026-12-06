@@ -1,0 +1,28 @@
+{
+  "id": "pocket",
+  "author": "graynewetzky",
+  "status": "listed",
+  "categories": [
+    "sequencing"
+  ],
+  "description": "An eight-lane drum step sequencer with velocity, microtiming, groove presets, tape sync and per-tape pattern storage.",
+  "repository": "https://github.com/graynewetzky/pocket-op1-field",
+  "commit": "9c1e3f39d0eea0c7963d3a5b4124de168bf3636f",
+  "path": "dist/pocket.pack",
+  "sha256": "e8a93572e03fb917fa2f73813b7c36512c3ea42ded2537d59029e03948039262",
+  "bytes": 65420,
+  "version": 17,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 7,
+  "folders": [
+    {
+      "name": "pocket",
+      "place": "pocket"
+    }
+  ],
+  "manual": {
+    "path": "docs/CONTROL_REFERENCE.md"
+  }
+}
