@@ -13,10 +13,13 @@ enum {
     OP1F_EXTRA_BLOCK = 580498,          // a sound block's period on the unit, cycles (64 frames at 44.1 kHz, 400 MHz): a block that takes longer is late
     OP1F_EXTRA_BUDGET = 464000,         // the most a whole sound block may take while extras play (80 % of the period)
     OP1F_EXTRA_ROOM = 60000,            // the room a new note of an extra must find under the budget: all of it for a note that
-                                        // starts an extra (idle, built or ringing), the most for one on an extra that sounds
+                                        // starts an extra already built (idle or ringing), and for each note after a build's
+                                        // first in its block; the most for one on an extra that sounds
     OP1F_EXTRA_ROOM_LEAST = 8000,       // the least such room: a note on an extra that sounds asks its last render's cost a
                                         // voice sounding, held between this and OP1F_EXTRA_ROOM
     OP1F_EXTRA_ROOM_COST = 1000000,     // the most of a render's cost the room's multiply takes (the product stays in 32 bits)
+    OP1F_EXTRA_BUILD_ROOM = 200000,     // the room of a build's first note while its sound has never been built: a build
+                                        // block took 80,000 to 200,000 on an emulated unit (swap, factory, layers, render)
     OP1F_EXTRA_CUT = 540000,            // a block that took more than this (93 %): an extra is faded out and dropped at once
     OP1F_EXTRA_OVER = 8,                // blocks in a row over the budget before the first step (a note's start costs more for a block or two)
     OP1F_EXTRA_PACE = 128,              // blocks between two steps while the load stays over the budget (a power of two)
@@ -32,5 +35,7 @@ enum {
 };
 static_assert((OP1F_EXTRA_PACE & (OP1F_EXTRA_PACE - 1)) == 0, "the pace is a power of two");
 static_assert(OP1F_EXTRA_ROOM_LEAST <= OP1F_EXTRA_ROOM && OP1F_EXTRA_ROOM < OP1F_EXTRA_BUDGET, "the room's floor under its most");
+static_assert(OP1F_EXTRA_ROOM <= OP1F_EXTRA_BUILD_ROOM && OP1F_EXTRA_BUILD_ROOM <= (OP1F_EXTRA_BUDGET >> 1),
+              "a build's room over a note's, under half the budget");
 
 #endif

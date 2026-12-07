@@ -7,7 +7,8 @@
 // arrays): the parts by engine type and layers, each word in or out as it should be, the live words all back after. And
 // the swap's hot record (struct Hot, in L2 on the unit; a static record here): its layout, its emptying over garbage, the
 // pool exchanged through its stores. And the room the guard gives a note on (room_of, room_for): by the extra's cost a
-// voice, its floor and its most.
+// voice, its floor and its most. And a build's gate and room (may_build, build_takes, build_room) with the note loop
+// itself (take_notes), its note functions and firmware words stood in for.
 // Built for a 32-bit target (the card header holds four-byte addresses), once for every case:
 //   em++ -std=c++17 -DOP1F_HOST -I module tools/tests/host/extra_sounds_test.cpp -o <out>.js && node <out>.js
 // or Visual Studio's compiler for x86. tools/tests/test_extra_sounds.py runs it. VERBOSE=1 prints the base's lines.
@@ -46,6 +47,16 @@ extern "C" volatile u32 op1f_door_installing;
 volatile u32 op1f_door_installing;
 extern "C" u32 mock_cycles;
 u32 mock_cycles;
+// The note loop's stand-ins (take_notes): the note functions counted, the list's count, the drum's octaves, the velocity.
+static u32 mock_ons, mock_offs;
+extern "C" void mock_note_on(u32, u32, u32, u32) { ++mock_ons; }
+extern "C" void mock_note_off(u32, u32, u32, u32) { ++mock_offs; }
+extern "C" void mock_drum_on(u32, u32, u32, u32, int) { ++mock_ons; }
+extern "C" void mock_drum_off(u32, u32, u32, u32) { ++mock_offs; }
+extern "C" u32 mock_list_count, mock_drum_octave[8];
+u32 mock_list_count, mock_drum_octave[8];
+extern "C" unsigned char mock_last_velocity;
+unsigned char mock_last_velocity;
 
 #include "../../../module/build_b59_extra.cpp"
 
@@ -384,7 +395,7 @@ int main() {
         x->voices = 6;
         u32 least = room_of(x, 30000u, 0u);                 // 5,000 a voice: held at the floor
         CHECK(least == (u32)OP1F_EXTRA_ROOM_LEAST);
-        CHECK(room_of(x, 132000u, 1u) == guard_room);       // built in this block
+        CHECK(room_of(x, 132000u, 1u) == (u32)OP1F_EXTRA_BUILD_ROOM);   // built in this block: a build's room (case 10)
         CHECK(room_of(x, 0u, 0u) == guard_room);            // did not render in the last block
         x->fade = FADE_RING;
         CHECK(room_of(x, 132000u, 0u) == guard_room);       // fading
@@ -422,6 +433,118 @@ int main() {
         printf("room of a note on: dsynth six voices 132000 -> %u, phase one voice 60000 -> %u, two 87500 -> %u, "
                "one at 200000 -> %u, six at 30000 -> %u, idle -> %u; over the quotient at most %u\n",
                six, one, two, ceiling, least, idle, over_most);
+    }
+
+    // 10. A build, through its gate (may_build: one build a block, build_takes: its first note on must find the build's
+    // room) and the note loop itself (take_notes, with the stand-ins). build_now cleared stands for a new block (the
+    // guard's guard_block reads the firmware's time and does not run here). A build refused builds nothing; a known
+    // build cost is asked, 200,000 when unknown, at most half the budget; the notes after a build's first ask the
+    // guard's room each; a second build in a block waits a block, its notes kept (an on and its off still pair up),
+    // then plays; a note on an extra that sounds keeps its voice's share.
+    {
+        CHECK(guard_budget == (u32)OP1F_EXTRA_BUDGET && guard_room == (u32)OP1F_EXTRA_ROOM && OP1F_EXTRA_BUILD_ROOM == 200000);
+        for (u32 s = 0; s < 16u; ++s) CHECK(build_cost[s] == 0);   // no sound built yet
+        Extra* a = &extras[0];
+        Extra* b = &extras[1];
+        empty_extra(0);
+        empty_extra(1);
+        a->sound = 2;                                       // synth slot 3
+        b->sound = 9;                                       // drum slot 2
+        ring_cost = 0;
+        mock_list_count = 0;
+        mock_ons = mock_offs = 0;
+
+        // Refused: a load of 350,000 has no room for 200,000. Nothing built, the on refused and told, its off dropped.
+        build_now = 0;
+        room_taken = 0;
+        load = 350000u;
+        u32 refused_before = guard_refused, refused_all = refused;
+        wait_on(0, 0, 60u);
+        a->wait[a->wait_head & (WAIT - 1)] = (0u << PACK_SHIFT_W) | (60u << 8);   // its note off
+        a->wait_head = a->wait_head + 1u;
+        u32 refused_build = may_build(a, 2u);
+        CHECK(refused_build == 0 && build_now == 0 && waiting(a) == 0 && room_taken == 0 && mock_ons == 0);
+        CHECK(guard_refused == refused_before + 1u && refused == refused_all + 1u && a->room_last == 200000u);
+        // Only note offs waiting: no build, nothing refused.
+        a->wait[a->wait_head & (WAIT - 1)] = (0u << PACK_SHIFT_W) | (61u << 8);
+        a->wait_head = a->wait_head + 1u;
+        CHECK(may_build(a, 2u) == 0 && build_now == 0 && waiting(a) == 0 && guard_refused == refused_before + 1u);
+
+        // Unknown cost: 200,000 for the first note, 60,000 for the next. The second extra's build in the same block
+        // waits, its on and off kept.
+        build_now = 0;
+        room_taken = 0;
+        load = 100000u;
+        wait_on(0, 0, 60u);
+        wait_on(0, 0, 64u);
+        u32 first = may_build(a, 2u);
+        CHECK(first == 1u && build_now == 1u && waiting(a) == 2u);   // decided, nothing taken yet
+        take_notes(a, 2u, SYNTH, 2u, room_of(a, 0u, 1u), 1u);
+        u32 unknown = room_taken;
+        CHECK(unknown == 200000u + 60000u && mock_ons == 2u && a->held_count == 2u);
+        wait_on(1, 0, 60u);
+        b->wait[b->wait_head & (WAIT - 1)] = (0u << PACK_SHIFT_W) | (60u << 8);   // its note off, behind it
+        b->wait_head = b->wait_head + 1u;
+        refused_before = guard_refused;
+        refused_all = refused;
+        u32 second = may_build(b, 9u);
+        CHECK(second == 0 && waiting(b) == 2u && guard_refused == refused_before && refused == refused_all);
+        CHECK(room_taken == unknown);
+        // The next block: it is built and plays, its on then its off.
+        build_now = 0;
+        room_taken = 0;
+        mock_ons = mock_offs = 0;
+        u32 next = may_build(b, 9u);
+        CHECK(next == 1u);
+        take_notes(b, 9u, DRUM, 1u, room_of(b, 0u, 1u), 1u);
+        CHECK(room_taken == 200000u && mock_ons == 1u && mock_offs == 1u && b->held_count == 0 && waiting(b) == 0);
+
+        // A known cost: what the last build of that sound took, asked by the first note; at most half the budget.
+        build_cost[2] = 150000u;
+        CHECK(build_room(2u) == 150000u);
+        build_now = 0;
+        room_taken = 0;
+        mock_ons = 0;
+        empty_extra(0);
+        for (u32 k = 0; k < 3u; ++k) wait_on(0, 0, 60u + k);
+        CHECK(may_build(a, 2u) == 1u);
+        take_notes(a, 2u, SYNTH, 2u, room_of(a, 0u, 1u), 1u);
+        u32 known = room_taken;
+        CHECK(known == 150000u + 60000u + 60000u && mock_ons == 3u);
+        build_cost[2] = 400000u;
+        u32 capped = build_room(2u);
+        CHECK(capped == 232000u);
+        build_cost[2] = 30000u;                             // never under the guard's room
+        CHECK(build_room(2u) == guard_room);
+        guard_room = 300000u;                               // a test build's room over half the budget: never under it
+        build_cost[2] = 400000u;
+        CHECK(build_room(2u) == 300000u);
+        guard_room = OP1F_EXTRA_ROOM;
+        empty_extra(0);                                     // the kept cost stays when the extra is emptied
+        CHECK(build_cost[2] == 400000u);
+
+        // A note on an extra that sounds, not built in this block: its voice's share, each note.
+        a->sounding = 1;
+        a->voices = 6;
+        room_taken = 0;
+        load = 100000u;
+        u32 share = room_of(a, 132000u, 0u);
+        wait_on(0, 0, 70u);
+        wait_on(0, 0, 72u);
+        take_notes(a, 2u, SYNTH, 2u, share, 0u);
+        CHECK(share >= 22000u && share <= 22000u + 132000u / 4096u + 1u && room_taken == share + share);
+
+        for (u32 i = 0; i < 2u; ++i) {
+            empty_extra(i);
+            extras[i].sound = NO_SOUND;
+        }
+        for (u32 s = 0; s < 16u; ++s) build_cost[s] = 0;
+        build_now = 0;
+        room_taken = 0;
+        load = 0;
+        printf("a build: refused under a load of 350000 -> %u built; unknown cost -> %u for two notes, a second build "
+               "in the block -> %u (waits), the next block -> built; known 150000 -> %u for three notes; 400000 -> %u; "
+               "a sounding extra's note -> %u\n", refused_build, unknown, second, known, capped, share);
     }
 
     CHECK(masks_open == 0);
