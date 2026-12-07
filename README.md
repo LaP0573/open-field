@@ -122,8 +122,10 @@ Sending a change: [CONTRIBUTING.md](CONTRIBUTING.md). Coding assistants: [AGENTS
   <a href="https://github.com/agileadam"><img src="https://github.com/agileadam.png?size=96" width="48" height="48" alt="agileadam" title="agileadam"></a>
   <a href="https://github.com/atticusmas"><img src="https://github.com/atticusmas.png?size=96" width="48" height="48" alt="atticusmas" title="atticusmas"></a>
   <a href="https://github.com/bengorilla"><img src="https://github.com/bengorilla.png?size=96" width="48" height="48" alt="bengorilla" title="bengorilla"></a>
+  <a href="https://github.com/booboono1"><img src="https://github.com/booboono1.png?size=96" width="48" height="48" alt="booboono1" title="booboono1"></a>
   <a href="https://github.com/dzwerg"><img src="https://github.com/dzwerg.png?size=96" width="48" height="48" alt="dzwerg" title="dzwerg"></a>
   <a href="https://github.com/galfaroth"><img src="https://github.com/galfaroth.png?size=96" width="48" height="48" alt="galfaroth" title="galfaroth"></a>
+  <a href="https://github.com/graynewetzky"><img src="https://github.com/graynewetzky.png?size=96" width="48" height="48" alt="graynewetzky" title="graynewetzky"></a>
   <a href="https://github.com/ha1dcre"><img src="https://github.com/ha1dcre.png?size=96" width="48" height="48" alt="ha1dcre" title="ha1dcre"></a>
   <a href="https://github.com/hasis"><img src="https://github.com/hasis.png?size=96" width="48" height="48" alt="hasis" title="hasis"></a>
   <a href="https://github.com/hooligan333"><img src="https://github.com/hooligan333.png?size=96" width="48" height="48" alt="hooligan333" title="hooligan333"></a>
@@ -134,6 +136,7 @@ Sending a change: [CONTRIBUTING.md](CONTRIBUTING.md). Coding assistants: [AGENTS
   <a href="https://github.com/seajaysec"><img src="https://github.com/seajaysec.png?size=96" width="48" height="48" alt="seajaysec" title="seajaysec"></a>
   <a href="https://github.com/shiibe"><img src="https://github.com/shiibe.png?size=96" width="48" height="48" alt="shiibe" title="shiibe"></a>
   <a href="https://github.com/slowmagic222"><img src="https://github.com/slowmagic222.png?size=96" width="48" height="48" alt="slowmagic222" title="slowmagic222"></a>
+  <a href="https://github.com/THRPYTHRPY"><img src="https://github.com/THRPYTHRPY.png?size=96" width="48" height="48" alt="THRPYTHRPY" title="THRPYTHRPY"></a>
 </p>
 <!-- thanks:end -->
 

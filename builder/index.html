@@ -1533,7 +1533,7 @@
   import { readListing, listingNote, knownVersions, fileName, download, downloadFile, filesOf, pictureOf, pictureLink, downloadPicture, checkPickedFile,
     listedWords, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince, changesOf, changesPath, downloadChanges, changesSince, changeDate,
     manualPath, downloadManual, downloadManualPicture,
-    LIKES_NOTE, likesAddress, likeCounts, sendLike, readLiked, likeAfter, likeWords, topLiked } from "./catalog.mjs";
+    LIKES_NOTE, likesAddress, likeCounts, sendLike, readLiked, likeAfter, likeWords, topLiked, likeKey } from "./catalog.mjs";
 
   const $ = (id) => document.getElementById(id);
   const FW = window.openFieldFirmware;               // the firmware this page is for, from the install's own script
@@ -1551,7 +1551,8 @@
   let query = "", visitMarks = new Map(), visitBefore;
   // likes: the like counter the page asks (catalog.mjs's likesAddress, "" for none); its counts once they came (null:
   // none, so no like buttons and no "top" tab); the packs this browser liked, kept with the firmware as the page's other
-  // keys; the likes on their way, and the words of a counter's last answer for a button's title, by id
+  // keys; the likes on their way, and the words of a counter's last answer for a button's title, by like key (a pack's
+  // likeKey: its id, or the id it had before a new name, so that the likes and the hearts given here carry over)
   const LIKES_AT = likesAddress(location.hostname, location.search);
   const LIKED_KEY = "open-field-liked-" + FW;
   const TOP_TAB = Symbol("top");
@@ -2679,7 +2680,7 @@
       const num = el("span", "", String(n).padStart(2, "0"));
       const since = visitMarks.get(entry.id);       // "new" or "updated" since the last visit, in the page's colour for news
       if (since) { const m = el("b", "fresh", since); m.title = since === "new" ? "new since your last visit" : "a new version since your last visit"; num.append(m); }
-      hd.append(num, onTop ? likesLabel(entry.id) : el("span", "", onNew ? listedWords(entry.listed) : category.label));
+      hd.append(num, onTop ? likesLabel(likeKey(entry)) : el("span", "", onNew ? listedWords(entry.listed) : category.label));
       const h3 = el("h3", "", entry.id), p = el("p", "", entry.description);
       const meta = el("div", "meta");
       const ver = "v" + entry.version;   // the listing's file; the version on the unit is in the state line above
@@ -2705,7 +2706,7 @@
       const ft = el("div", "ft");
       const who = el("span", "who", "by " + entry.author);
       const acts = el("span", "acts");
-      if (likesNow) acts.append(likeButton(entry.id));
+      if (likesNow) acts.append(likeButton(entry));
       if (live && r && v) {
         const lockWhy = v.locked ? v.why : "";
         if (v.picked) acts.append(pickedAct(v));
@@ -2764,10 +2765,13 @@
 
   // ---------- likes: a listed pack's heart, and its count on the "top" tab ----------
 
-  function likeButton(id) {
+  // a pack's heart, counted under its likeKey and named by its id
+  function likeButton(entry) {
+    const id = likeKey(entry);
     const b = el("button", "like");
     b.type = "button";
     b.dataset.like = id;
+    b.dataset.name = entry.id;
     paintLike(b, id);
     b.addEventListener("click", () => like(id));
     return b;
@@ -2783,7 +2787,7 @@
     b.replaceChildren(el("span", "h", heart), ...(count ? [el("span", "n", count)] : []));
     b.classList.toggle("on", liked);
     b.setAttribute("aria-pressed", String(liked));
-    b.setAttribute("aria-label", (liked ? "liked " : "like ") + id + ", " + n + (n === 1 ? " like" : " likes"));
+    b.setAttribute("aria-label", (liked ? "liked " : "like ") + (b.dataset.name || id) + ", " + n + (n === 1 ? " like" : " likes"));
     b.setAttribute("aria-busy", String(likeBusy.has(id)));
     b.title = [liked ? "You liked this pack: click again to take your like back." : "Like this pack.", likeNotes.get(id), LIKES_NOTE].filter(Boolean).join("\n");
   }
@@ -2873,11 +2877,12 @@
       const line = el("div", "r");
       const name = el("b", "", r.name);
       const size = el("span", "", r.unit.size !== null ? kb(r.unit.size) : "size unknown");
-      const what = el("span", "", r.state === P.STATE.leftOut ? "left out at the start" : r.knownId ? r.knownId + ", an example for pack authors" : "not in the listing");
-      const from = el("span", "", r.state === P.STATE.leftOut ? "take it off in disk mode" : "source unknown to this page");
+      const what = el("span", "", P.otherWords(r));
+      const from = el("span", "", P.otherSource(r, v));
+      // the old name of a listed pack coming on: it comes off with it, and is not offered to keep (packs-live.mjs rule 13)
       const a = r.state === P.STATE.leftOut ? act("left out", "", null, true, v.why) :
         v.picked ? pickedAct(v) :
-        v.action === P.ACTION.remove ? act("coming off −", "rm", () => choose(() => choices.ticked.add(r.key))) : act("remove −", "", () => choose(() => choices.ticked.delete(r.key)));
+        v.action === P.ACTION.remove ? act("coming off −", "rm", () => choose(() => choices.ticked.add(r.key)), v.locked, v.why) : act("remove −", "", () => choose(() => choices.ticked.delete(r.key)));
       line.append(name, size, what, from, a);
       rowsEl.append(line);
     }

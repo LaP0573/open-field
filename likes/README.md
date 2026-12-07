@@ -28,7 +28,9 @@ alone, and the time to the second. An IPv6 action keeps a second such row, for i
   IPv6 /48 (120 by default): a free tunnel gives a whole /48, which holds 256 voters. Past either, the worker answers
   429. An IPv4 address has only its own limit (the lower of the two, if the wide one is set lower).
 - Only packs the published listing (`LISTING_URL`, the page's `packs.json`) has as `listed`. The worker reads it at most
-  every 10 minutes and keeps it in memory; when a read fails, the last good copy is used.
+  every 10 minutes and keeps it in memory; when a read fails, the last good copy is used. A pack with a new name (its
+  entry's `formerly`, [docs/catalog.md](../docs/catalog.md#a-new-name)) is counted under the id it had before, as the
+  page counts it: its likes and its voters carry over, and its new id takes none.
 - Ids as the listing's check takes them (`id_in_form` in `tools/catalog_check.py`): 1 to 15 printable ASCII
   characters, none of `/ \ : * ? " < > |`, no space or dot at either end. Bodies of 1 KB at most, JSON only.
 - `POST` only from the origins in `ALLOWED_ORIGINS`: from any other origin, or with none, it is refused.

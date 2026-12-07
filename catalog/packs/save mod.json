@@ -1,12 +1,12 @@
 {
   "id": "save mod",
   "author": "Reverdy-Carrasco",
-  "status": "listed",
+  "status": "retired",
   "categories": [
     "tape",
     "mixer"
   ],
-  "description": "Keeps per tape the master EQ, effect (with its switch and a pack's effect on it), compressor, tape speed and M1/M2.",
+  "description": "Kept per tape the master EQ, effect, compressor, tape speed and M1/M2. Now tape recall 5, which keeps each tape's sounds too.",
   "repository": "https://github.com/Reverdy-Carrasco/save-mod",
   "commit": "554fd8d9ce8421bb520d65316ffa8a1883546ca2",
   "path": "out/save mod.pack",

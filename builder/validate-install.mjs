@@ -30,7 +30,7 @@ import { RAW, NOTICE, readListing, listingNote, LISTING_READING, LISTING_MISSING
   readManual, MANUAL_LARGEST, MANUAL_CARDS_MOST, MANUAL_BLOCKS_MOST, MANUAL_PICTURES_MOST, MANUAL_PICTURE_LARGEST, MANUAL_PICTURE_SIDE_MOST,
   MANUAL_TABLE_COLUMNS_MOST, MANUAL_TABLE_ROWS_MOST, manualPath, manualLink, downloadManual, manualPictureLink, downloadManualPicture,
   listedDate, listedWords, NEWEST, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince,
-  LIKES, LIKES_NOTE, TOP, likesAddress, readCounts, topLiked, likeWords, readLiked, readLikeAnswer, likeAfter, likeCounts, sendLike } from "./catalog.mjs";
+  LIKES, LIKES_NOTE, TOP, likesAddress, readCounts, topLiked, likeWords, readLiked, readLikeAnswer, likeAfter, likeCounts, sendLike, likeKey } from "./catalog.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const IMAGE_BYTES = 2104908;      // the size of image N1's firmware file for OS 1.7.3, the page's own until 2026-11-26 (v1's output; v2's, image N2, is 2103304; image M4's for 1.7.0 was 2096140, image L5's 2217628 until 2026-11-18)
@@ -377,6 +377,17 @@ async function selfChecks() {
     ["TRAIN", "row", "faust", "Tools", "shaping"].every((q) => matchesSearch(fx, searchWords(q), fxLabels)));
   check("a search of several words wants each of them", matchesSearch(fx, searchWords("faust train"), fxLabels) && !matchesSearch(fx, searchWords("faust drum"), fxLabels));
   check("a search does not look at a category's key, and no words is every pack", !matchesSearch(fx, searchWords("k1"), fxLabels) && matchesSearch(fx, [], fxLabels));
+  // a pack with a new name (made up): found by the name it had too, read with its former id when that is an id
+  const renamed = { ...fx, id: "new name", formerly: "Old Name" };
+  check("a search finds a renamed pack by the id it had before", matchesSearch(renamed, searchWords("old name"), fxLabels) && matchesSearch(renamed, searchWords("new"), fxLabels) &&
+    !matchesSearch(fx, searchWords("old name"), fxLabels));
+  const withFormer = readListing({ ...data, packs: [entry("new name", { formerly: "old name" }), entry("odd", { formerly: "a/b" }), entry("odder", { formerly: 3 }), { ...entry("old name"), status: "retired" }] }, "1.7.3");
+  check("a listed entry's former id is kept; one that is no id leaves the entry out, named", withFormer.offered.get("new name")?.formerly === "old name" &&
+    !withFormer.offered.has("odd") && !withFormer.offered.has("odder") && !withFormer.offered.has("old name") &&
+    withFormer.problems.join("; ") === "odd: not in form, left out; odder: not in form, left out", withFormer.problems.join("; "));
+  const statuses = knownVersions({ packs: [entry("one", { sha256: "1".repeat(64) }), { ...entry("gone", { sha256: "2".repeat(64), earlier: [{ version: 0, sha256: "3".repeat(64) }] }), status: "retired" },
+    { ...entry("wink", { sha256: "4".repeat(64) }), status: "reserved" }] }, "1.7.3");
+  check("a known file carries its entry's status, an earlier one too", ["1", "2", "3", "4"].map((d) => statuses.get(d.repeat(64))?.status).join() === "listed,retired,retired,reserved");
   check("what the last visit kept: an object, or nothing", readSeen(null) === null && readSeen("") === null && readSeen("x{") === null && readSeen("[1]") === null &&
     readSeen("3") === null && JSON.stringify(readSeen('{"one":1}')) === '{"one":1}');
   const later = readListing({ ...data, packs: [entry("one", { version: 2 }), entry("two"), entry("three", { version: 4 }), entry("four", { version: 3 })] }, "1.7.3");
@@ -854,6 +865,12 @@ async function likesChecks() {
     TOP === 10 && topLiked(packs, counts).map((e) => e.id).join() === "a,B,c,e,d,l,k,j,i,h", topLiked(packs, counts).map((e) => e.id).join());
   check("the top tab: no pack without a like, none from the counts alone, none without counts",
     topLiked(packs, counts, 20).map((e) => e.id).join() === "a,B,c,e,d,l,k,j,i,h,f,g" && topLiked(packs, new Map()).length === 0 && topLiked(packs, null).length === 0);
+  // a pack with a new name (made up): its likes are counted under the id it had before, its own id's none
+  const renamedPack = { id: "new name", formerly: "old name", listed: "2026-12-01" };
+  check("a pack's like key: the id it had before a new name, else its own", likeKey(renamedPack) === "old name" && likeKey({ id: "a" }) === "a" && likeKey({ id: "a", formerly: "" }) === "a");
+  check("the top tab counts a renamed pack's likes under its former id",
+    topLiked([...packs, renamedPack], new Map([...counts, ["old name", 4], ["new name", 9]])).map((e) => e.id).slice(0, 2).join() === "a,new name" &&
+    topLiked([renamedPack], new Map([["new name", 9]])).length === 0);
 
   check("a like button: the heart and the count, a full heart when liked here, the heart alone for none",
     likeWords(12, false) === "♡ 12" && likeWords(13, true) === "♥︎ 13" && likeWords(0, false) === "♡" && likeWords(0, true) === "♥︎");

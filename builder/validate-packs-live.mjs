@@ -521,6 +521,94 @@ const row = (rows, key) => [rows.base, ...rows.listed, ...rows.others].find((r) 
   check("a followed entry's files name a path and a place only", !LF.offered.has("fol") && LF.problems.some((p) => p.startsWith("fol")), JSON.stringify(LF.problems));
 }
 
+// ---------- 8. rule 13: a pack with a new name (made-up entries and fingerprints) ----------
+
+{
+  const OLD = "e1".repeat(32), NEW = "e2".repeat(32), GONE = "e3".repeat(32);
+  const old = { id: "old name", author: "someone", status: "retired", categories: ["tools"], description: "made up: the old name", path: "old name.pack", sha256: OLD, bytes: 3000, version: 1, firmware: OS, places: 0, needs: [], folders: [] };
+  const renamed = { id: "new name", formerly: "old name", author: "someone", status: "listed", categories: ["tools"], description: "made up: the new name", repository: "https://github.com/someone/renamed", commit: LATER,
+    path: "new name.pack", sha256: NEW, bytes: 3100, version: 2, firmware: OS, places: 0, needs: [], folders: [] };
+  const gone = { ...old, id: "gone", path: "gone.pack", sha256: GONE, description: "made up: retired, no new name" };
+  const data = listingOf(R2, LATER, [old, renamed, gone]);
+  const hello = { baseVersion: R2.base.version, release: R2.base.release };
+  const made = (name, sha, more = {}) => Object.assign({ name, size: 3000, sha256: sha, isPack: true, sizeUnknown: false, nameCut: false }, more);
+  const files = [unitFile("base.pack", R2, "base"), made("old name.pack", OLD), made("gone.pack", GONE), unitFile("wink.pack", N1, "wink"), made("mine.pack", "e4".repeat(32))];
+  const { listing, rows } = rowsFor(data, files, hello, pageBase(R2));
+  const oldRow = row(rows, "old name.pack");
+  check("the old name's file is shown as the old name of the new pack", oldRow.kind === "other" && oldRow.formerOf === "new name" && oldRow.formerId === "old name" &&
+    P.otherWords(oldRow) === "old name, the old name of new name", P.otherWords(oldRow));
+  check("a retired pack's file is no example: no longer in the listing; an example, a file it does not know and a left-out name keep their words",
+    P.otherWords(row(rows, "gone.pack")) === "gone, no longer in the listing" && P.otherWords(row(rows, "wink.pack")) === "wink, an example for pack authors" &&
+    P.otherWords(row(rows, "mine.pack")) === "not in the listing" && P.otherWords({ state: P.STATE.leftOut }) === "left out at the start",
+    [P.otherWords(row(rows, "gone.pack")), P.otherWords(row(rows, "wink.pack")), P.otherWords(row(rows, "mine.pack"))].join(" | "));
+  const choices = P.initialChoices(rows);
+  const r0 = P.resolve(rows, choices, listing, pageBase(R2));
+  check("with the new pack not ticked the old file stays, and may be taken off alone", choices.ticked.has("old name.pack") && r0.view.get("old name.pack").action === P.ACTION.keep &&
+    !r0.view.get("old name.pack").locked && !P.planWaits(r0) && P.otherSource(oldRow, r0.view.get("old name.pack")) === "comes off when new name goes on");
+  choices.ticked.add("new name.pack");
+  const r1 = P.resolve(rows, choices, listing, pageBase(R2));
+  const v1 = r1.view.get("old name.pack");
+  check("ticking the new pack takes the old file off in the same change, before the new one goes on", r1.plan.remove.join() === "old name.pack" &&
+    r1.plan.send.map((s) => s.name).join() === "new name.pack" && v1.action === P.ACTION.remove && v1.locked && !v1.ticked && v1.why === "new name takes its place: it's the pack's new name",
+    JSON.stringify(r1.plan.remove) + JSON.stringify(r1.plan.send.map((s) => s.name)));
+  check("the old file is not offered to keep then, whatever its tick", choices.ticked.has("old name.pack") && P.otherSource(oldRow, v1) === "new name takes its place" &&
+    r1.counts.packsAfter === 5 && JSON.stringify(P.changeLines(rows, r1)) === JSON.stringify([{ sign: "+", text: "new name" }, { sign: "−", text: "old name" }]), JSON.stringify(P.changeLines(rows, r1)));
+  choices.ticked.delete("new name.pack");
+  check("unticking the new pack again leaves the old file as it was", P.resolve(rows, choices, listing, pageBase(R2)).view.get("old name.pack").action === P.ACTION.keep);
+  choices.ticked.delete("old name.pack");
+  const own = P.resolve(rows, choices, listing, pageBase(R2)).view.get("old name.pack");
+  check("the old file taken off by the owner alone: its own removal, with no word of the new pack", own.action === P.ACTION.remove && !own.locked &&
+    P.otherSource(oldRow, own) === "source unknown to this page", P.otherSource(oldRow, own));
+  choices.ticked.add("old name.pack");
+  // the old pack found by another file name: its name in other capitals, its header's name, or its fingerprint
+  for (const [what, f] of [["its name in other capitals", made("Old Name.pack", "e5".repeat(32))], ["its header's name", made("saved.pack", "e6".repeat(32), { headerVersion: 1, headerName: "old name", headerOsId: null })],
+    ["its fingerprint", made("renamed by hand.pack", OLD)]]) {
+    const seen = rowsFor(data, [unitFile("base.pack", R2, "base"), f], hello, pageBase(R2));
+    const c = P.initialChoices(seen.rows);
+    c.ticked.add("new name.pack");
+    const r = P.resolve(seen.rows, c, seen.listing, pageBase(R2));
+    check("the old pack found by " + what + " comes off with the new one", r.plan.remove.join() === f.name && r.plan.send.map((s) => s.name).join() === "new name.pack", JSON.stringify(r.plan.remove));
+  }
+  // both on the unit: the old one comes off at once, the new one stays
+  const both = rowsFor(data, [unitFile("base.pack", R2, "base"), made("old name.pack", OLD), made("new name.pack", NEW, { size: 3100 })], hello, pageBase(R2));
+  const rb = P.resolve(both.rows, P.initialChoices(both.rows), both.listing, pageBase(R2));
+  check("both on the unit: the old file comes off, nothing is sent", row(both.rows, "new name.pack").state === P.STATE.on && rb.plan.remove.join() === "old name.pack" && rb.plan.send.length === 0 &&
+    rb.view.get("old name.pack").locked, JSON.stringify(rb.plan));
+  // a file picked on the computer that is the new pack
+  const picked = { name: "new name", file: "new name.pack", version: 3, needs: [], level: null, size: 3200, sha256: "e7".repeat(32), data: new Uint8Array(3200), from: "build.pack" };
+  const rp = P.resolve(rows, P.initialChoices(rows), listing, pageBase(R2), [picked]);
+  check("a picked file of the new pack takes the old file off too", rp.plan.remove.join() === "old name.pack" && rp.plan.send.map((s) => s.name).join() === "new name.pack", JSON.stringify(rp.plan));
+  // the file's own header decides, then its known fingerprint; its name only when neither says which pack it is
+  for (const [what, f] of [["its header names another pack", made("old name.pack", "e8".repeat(32), { headerVersion: 1, headerName: "mine", headerOsId: null })],
+    ["its header names another pack, its fingerprint the old one", made("old name.pack", OLD, { headerVersion: 1, headerName: "mine", headerOsId: null })],
+    ["no header, its fingerprint another pack's", made("old name.pack", GONE)]]) {
+    const seen = rowsFor(data, [unitFile("base.pack", R2, "base"), f], hello, pageBase(R2));
+    const c = P.initialChoices(seen.rows);
+    c.ticked.add("new name.pack");
+    const r = P.resolve(seen.rows, c, seen.listing, pageBase(R2));
+    check("a file named as the old pack is not taken for it when " + what, row(seen.rows, "old name.pack").formerOf === null && r.plan.remove.length === 0 &&
+      !r.view.get("old name.pack").locked && r.plan.send.map((s) => s.name).join() === "new name.pack", JSON.stringify(r.plan.remove));
+  }
+  // a file picked on the computer that is the old pack: never beside the new one
+  const oldPicked = { name: "old name", file: "old name.pack", version: 1, needs: [], level: null, size: 3000, sha256: "e9".repeat(32), data: new Uint8Array(3000), from: "old build.pack" };
+  const pc = P.initialChoices(rows);
+  const alone = P.resolve(rows, pc, listing, pageBase(R2), [oldPicked]);
+  check("the old pack picked with the new one not ticked: it takes the old file's place, as any picked file", alone.problems.length === 0 &&
+    alone.plan.send.map((s) => s.name + ":" + s.kind).join() === "old name.pack:picked", JSON.stringify(alone.problems) + JSON.stringify(alone.plan.send.map((s) => s.name)));
+  pc.ticked.add("new name.pack");
+  const withNew = P.resolve(rows, pc, listing, pageBase(R2), [oldPicked]);
+  check("the old pack picked with the new one ticked: a problem, so nothing is sent", withNew.problems.includes("The file old name.pack you picked is old name, the old name of new name, and the two can't run together. Leave it out, or untick new name."),
+    JSON.stringify(withNew.problems));
+  const bothPicked = P.resolve(both.rows, P.initialChoices(both.rows), both.listing, pageBase(R2), [oldPicked]);
+  check("the old pack picked with the new one on the unit: a problem too", bothPicked.problems.some((p) => /the old name of new name/.test(p)), JSON.stringify(bothPicked.problems));
+  // packs without a new name keep their words: a listed pack's or the base's file under another name is not "no longer in the listing"
+  const elsewhere = rowsFor(listingOf(R2, LATER), [unitFile("base.pack", R2, "base"), { ...unitFile("lfo.pack", R2, "lfo"), name: "my lfo.pack" }, { ...unitFile("base.pack", R2, "base"), name: "my base.pack" }],
+    hello, pageBase(R2));
+  check("a listed pack's or the base's file under another name keeps its words", P.otherWords(row(elsewhere.rows, "my lfo.pack")) === "lfo, an example for pack authors" &&
+    P.otherWords(row(elsewhere.rows, "my base.pack")) === "base, an example for pack authors" && row(elsewhere.rows, "my lfo.pack").formerOf === null,
+    [P.otherWords(row(elsewhere.rows, "my lfo.pack")), P.otherWords(row(elsewhere.rows, "my base.pack"))].join(" | "));
+}
+
 // ---------- what's new: the rows with an update out, their notes, and the head line's words ----------
 
 {
