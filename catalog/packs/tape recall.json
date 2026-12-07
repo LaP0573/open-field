@@ -20,6 +20,9 @@
       "place": "tape sounds"
     }
   ],
+  "picture": {
+    "path": "tape recall/picture.png"
+  },
   "changes": {
     "path": "tape recall/changes.json"
   },
