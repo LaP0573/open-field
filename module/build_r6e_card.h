@@ -2568,7 +2568,7 @@ enum { OP1F_EXTRA_WHY_QUEUE = 1,        // the base's list of waiting notes, or 
        OP1F_EXTRA_WHY_LIVE = 4,         // the unit is on that sound
        OP1F_EXTRA_WHY_NOTES = 5,        // the extra holds 32 notes
        OP1F_EXTRA_WHY_NO_MEMORY = 6,    // the unit has no memory left for what this sound needs as an extra: it lasts until the restart
-       OP1F_EXTRA_WHY_PACK_ENGINE = 7,  // the sound's pack engine is gone, switched off or has no memory for that extra's set of voices
+       OP1F_EXTRA_WHY_PACK_ENGINE = 7,  // the sound's pack engine is gone, switched off or has no memory for that extra's set of voices; or a drum sound that rides a drum engine that sounds (base 63)
        OP1F_EXTRA_WHY_NOT_READY = 8,    // the extras' memory is not there yet: try again in a moment
        OP1F_EXTRA_WHY_LOAD = 9,         // the load guard: no room for one more note, or it let this note go, or it faded the extra out
        OP1F_EXTRA_WHY_TAKEN = 10,       // every extra is taken by another sound
@@ -2790,5 +2790,110 @@ typedef void (*Op1fLateFn)(const Op1fFrame* frame);
 
 // A pack's function joins the list (rule 1). From the pack's frame function (the display thread).
 extern "C" int op1f_late_join(const Op1fCard* card, Op1fLateFn fn) OP1F_NAMED("op1f_late_join");
+// Base 63: a drum engine that sounds. Up to here every word is the earlier bases' (base 61's late paint call last); this part
+// only adds behind it, and a drum engine that does not ask for it (its head's flags 0, its table the head alone) runs as
+// on bases 43 to 62: a page and a name, the drum sampler's own sound under it.
+//
+// A drum engine may play the drum sound's notes itself, as a synth engine (level 9) plays a synth sound's. Its table is
+// then an Op1fDrumVoices (48 bytes: the head, then the cost, the memory and the two functions), and its head's flags
+// hold OP1F_DRUM_ENGINE_VOICES. While a drum sound rides it, the unit's drum sampler keeps everything around the voices:
+// the 24 keys and their records, the eight voices and which note takes which, the play mode group's cut, the velocity,
+// the sequencers and MIDI, the drum's level, the sound's effect (T3) and LFO (T4), the file. The voices themselves are
+// the pack's: the base hands each sounding voice's block to `render` in place of the drum sampler's own render, which is
+// then not called at all (it costs nothing). Everything the engine sounds goes through the drum's level, the sound's
+// effect and the mixer as the kit's sound does.
+//   - The sound's file keeps the engine's name (op1f_engine) and the drum sampler's kit as on base 43. Loaded without the
+//     pack, or on a stock unit, it plays its kit: the drum sampler's own sound, from its own sample and points. A pack
+//     whose engine plays something else may leave a kit there that sounds near enough (its own sounds dropped into the
+//     sample), or a silent one.
+//   - Picked on a drum sound, the engine's voices stand in at once; a note already sounding on the drum sampler ends.
+//     Another pick (a kit, dbox, an engine of a page only) gives the drum sampler its voices back at the next frame;
+//     a note the engine was playing then ends.
+//   - The engine plays the unit's own drum sound only. A pack's extra (base 59) on a drum sound that rides it is
+//     refused, OP1F_EXTRA_WHY_PACK_ENGINE, as long as the sound rides it.
+//
+// The engine's flags, in its head's `flags`:
+//   OP1F_ENGINE_STEREO       (level 9's, 1) `render` fills two channels: `out` holds 2 x `frames` words, left and right
+//                            in turn. Without it, `frames` words, one channel, which the base puts on both sides
+//   OP1F_DRUM_ENGINE_VOICES  the engine renders the drum sound's voices: its table is an Op1fDrumVoices
+enum { OP1F_DRUM_ENGINE_VOICES = 2 };
+
+// A voice's events beside level 9's (OP1F_VOICE_BEGINS, OP1F_VOICE_ENDS, OP1F_VOICE_FRESH):
+//   OP1F_VOICE_CUT  the unit cut the voice short: a key of the play mode group struck while it sounds (the drum
+//                   sampler's choke), or the voice taken for another note. The drum sampler fades such a voice out within
+//                   a few milliseconds; a drum engine ends it as soon as it can without a click
+// OP1F_VOICE_ENDS is the key let go (the drum sampler's gate and loop play modes end there; one shot plays on). Which
+// of them the unit says for a play mode is the unit's: the engine reads the key's play mode in `values` if it cares.
+enum { OP1F_VOICE_CUT = 8 };
+
+// The limits:
+//   OP1F_DRUM_VOICES          the drum's voices, 8: `voice` 0 to 7, eight blocks of working memory
+//   OP1F_DRUM_KEYS            the keys of a drum sound, 24: `key` 0 to 23 (F2 to E4 on the keyboard's middle octave)
+// The cost, the memory and the switch-off are level 9's: OP1F_ENGINE_CYCLES_MOST a voice's render, OP1F_ENGINE_VOICE_MOST
+// a voice's memory, OP1F_ENGINE_OFF.
+enum { OP1F_DRUM_VOICES = 8, OP1F_DRUM_KEYS = 24 };
+
+// What `render` is handed, once a block, for one voice that sounds. Level 9's Op1fVoiceBlock word for word, and `key`
+// behind it.
+//   bytes     56 at base 63. A later base may hand more; read what you know
+//   slot      the drum sound the voice plays, 0 to 7
+//   voice     the voice, 0 to 7
+//   frames    128, the frames of one render
+//   rate      88,200
+//   out       the voice's sound, written whole by `render`: `frames` words, signed Q1.31, or with OP1F_ENGINE_STEREO
+//             2 x `frames`, left and right in turn. Unlike a synth engine's, nothing of the key is applied afterwards:
+//             the drum sampler applies the key's gain, pan, fade and the velocity inside its own render, which this one
+//             replaces, so an engine that wants them applies them itself. The drum's level, the sound's effect and the
+//             mixer come after
+//   values    the struck key's eight words as the unit plays them this block (its LFO applied): 0 pitch (semitones in the
+//             top seven bits, `>> 25`, a fine part below), 1 start, 2 end (Q31 fractions of the sample's room), 3 play
+//             mode (`>> 29`: 0 gate, 1 one shot, 2 group, 3 loop), 4 direction (reverse from 0x40000000; the fade's mode
+//             in its two low bits), 5 pan, 6 fade (attack or release), 7 gain; 5 to 7 as the drum sampler page's knobs
+//             leave them (0 to 0x7fffffff, the middle the knob's middle)
+//   step      the drum sampler's playing rate for the key's pitch and the note, one value for the block: 2^27 with the
+//             key's pitch 0 and the sound's octave 0 (a sample at its own speed), twice that an octave up
+//   velocity  the note's velocity, 0 (softest) to about 0x7f000000 (hardest): MIDI's 0 to 127 in the top byte
+//   events    OP1F_VOICE_... since the voice's last block
+//   period    the length of a 96th of a beat, as a stage's block has it (level 6)
+//   playing   not 0 while the tape plays
+//   state     this voice's working memory (`voice_bytes`, cleared when given), or 0 when the engine asks none
+//   key       the struck key, 0 to 23
+// It lives for the call only: never keep it, nor `out`'s address. `render` answers not 0 while the voice still sounds,
+// and 0 once it has ended (silence from this block on): the unit then takes the voice for the next note. A voice whose
+// note has not begun (OP1F_VOICE_FRESH without OP1F_VOICE_BEGINS: handed over while the drum sampler sounded) renders
+// silence and answers 0.
+struct Op1fDrumVoiceBlock { unsigned bytes, slot, voice, frames, rate; int* out; const int* values;
+                            unsigned step; int velocity; unsigned events, period, playing; void* state; unsigned key; };   // 56 bytes at base 63
+
+// A drum engine that sounds: what its ask points at.
+//   head         base 43's head, its `flags` OP1F_DRUM_ENGINE_VOICES, with OP1F_ENGINE_STEREO when `render` fills two
+//                channels; `bytes` 48
+//   cycles       what one call of `render` takes at most, for one voice, 1 to OP1F_ENGINE_CYCLES_MOST; timed and held
+//                to it as a synth engine's (level 9): over it as level 9 says, the engine is switched off until the next
+//                start and the drum sounds that ride it are silent. Eight voices may sound at once
+//   voice_bytes  the working memory one voice needs, 0 to OP1F_ENGINE_VOICE_MOST; the base gives eight at its first frame,
+//                from level 6's memory and inside its limits (one ask), cleared, never given back. Refused, the
+//                engine's drum sounds are silent, with a line
+//   voice_align  where each voice's memory begins: on a multiple of it, a power of two from 4 to OP1F_MEMORY_ALIGN_MOST
+//   render       the engine, once a block for each voice that sounds, on the audio thread, one voice after another.
+//                The rules of level 9's `render`: no waiting, allocating, logging, files, calls of the base or the
+//                firmware; at most OP1F_STAGE_STACK_MOST bytes of stack; every word of `out` written. Not 0
+//   reset        called on the display thread at the frame after a voice was handed to the engine, before that voice's
+//                next `render`: the drum slot, the voice and its working memory. Until it has returned, the voice is
+//                silent. 0 for none: OP1F_VOICE_FRESH says it in the voice's next block
+// The ask names no address of the unit's and changes no place of the firmware. A card with such an ask names the mark
+// op1f_drum_voices_1 beside op1f_drum_engine_1, so that a base before 63 leaves the pack out (it would take the ask
+// for a page and let the drum sampler sound under it).
+struct Op1fDrumVoices {
+    Op1fKindHead head;                                              // +0
+    unsigned cycles;                                                // +28
+    unsigned voice_bytes, voice_align;                              // +32, +36
+    unsigned (*render)(const Op1fDrumVoiceBlock* now);              // +40
+    void (*reset)(unsigned slot, unsigned voice, void* state);      // +44
+};
+static_assert(sizeof(Op1fDrumVoices) == 48 && sizeof(Op1fDrumVoiceBlock) == 56, "base 63's drum engine that sounds");
+
+// The mark of a base that lets a drum engine sound (a constant 1).
+extern "C" const unsigned op1f_drum_voices_1 OP1F_NAMED("op1f_drum_voices_1");
 
 #endif

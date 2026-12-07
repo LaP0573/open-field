@@ -36,6 +36,8 @@ extern "C" void op1f_engines_extra_building(unsigned) {}
 extern "C" unsigned op1f_engines_twice(unsigned) { return 0; }
 extern "C" unsigned op1f_engines_twice_set(const Op1fCard*, const char*) { return 0; }
 extern "C" unsigned op1f_effects_extra_dry(unsigned) { return 0; }
+static unsigned mock_drum_rides[8];
+extern "C" unsigned op1f_drum_voices_rides(unsigned slot) { return slot < 8 ? mock_drum_rides[slot] : 0; }
 extern "C" volatile u32 op1f_door_installing;
 volatile u32 op1f_door_installing;
 extern "C" u32 mock_cycles;
@@ -178,6 +180,13 @@ int main() {
     CHECK(op1f_extra_lost(&c, &r) == 0);
     CHECK(op1f_extra_lost(&a, 0) == 0);
     CHECK(stops == all);
+
+    // 6. A drum sound that rides a drum engine that sounds (base 63) is no extra: refused as a sound whose pack engine
+    // has no set of voices for an extra, before anything of the firmware's is read; dbox as before.
+    mock_drum_rides[3] = 1;
+    CHECK(drum_refusal(9u, 3u) == (u32)WHY_PACK_ENGINE);
+    CHECK(drum_refusal(10u, 3u) == 0u);
+    mock_drum_rides[3] = 0;
 
     CHECK(masks_open == 0);
     if (failures) {

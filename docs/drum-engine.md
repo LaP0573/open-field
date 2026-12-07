@@ -1,6 +1,6 @@
 # Drum engines (base 43)
 
-At [level 9](level-9.md), a pack adds a synth engine that rides the stock `dsynth`. From base 43 onward, a pack can also add an entry to the **drum** engine list (Shift+T1 in drum mode, alongside the stock drum sampler and `dbox`). A drum engine rides the stock **drum sampler** and produces no audio of its own: underneath, the drum sampler runs normally with its kit, sample buffer, and slice points, and the firmware saves and loads the kit as usual. Your pack provides the engine name in the list and in saved sound files, plus a custom T1 page that receives key and knob events first. This fits packs that edit or manipulate drum kits — for example, slicing a kit's sample across keys.
+At [level 9](level-9.md), a pack adds a synth engine that rides the stock `dsynth`. From base 43 onward, a pack can also add an entry to the **drum** engine list (Shift+T1 in drum mode, alongside the stock drum sampler and `dbox`). A drum engine rides the stock **drum sampler** and, unless it asks to sound ([base 63](#a-drum-engine-that-sounds-base-63)), produces no audio of its own: underneath, the drum sampler runs normally with its kit, sample buffer, and slice points, and the firmware saves and loads the kit as usual. Your pack provides the engine name in the list and in saved sound files, plus a custom T1 page that receives key and knob events first. This fits packs that edit or manipulate drum kits — for example, slicing a kit's sample across keys.
 
 This does not increment the card level, which remains 10. Base 43 adds one ask kind, `OP1F_ASK_DRUM_ENGINE` (12), valid on cards of level 8 or later, and the marker symbol `op1f_drum_engine_1` ([below](#the-mark)). From base 47 the base accepts up to 128 drum engines across all packs ([below](#the-ask)); before, one.
 
@@ -73,6 +73,61 @@ Your engine can drop lifted tape audio into the drum sound it rides using the ba
 ## A sample your pack wrote itself
 
 If your pack writes directly into a drum sound's sample buffer (for example, `veffchop` pasting a copied slice's audio after the kit's sample data), call `op1f_sample_changed(card, ask, OP1F_PLACE_DRUM + slot)` to tell the firmware to persist the modified buffer. Like a drop, this may only be called from your input callback on an `OP1F_KEY_THREAD` event — a pack that writes the buffer in its frame callback calls it on the next eligible input event on its page; calling from anywhere else returns `OP1F_NOT_NOW` without queuing anything. When the job executes asynchronously, the base marks the drum sound modified (just as the stock drum drop does after importing), so the firmware saves the sample buffer as it does for a dropped clip. Returns a positive ticket (poll `done` with `op1f_sample_get`; `answer` is `0` once marked) or an error code (`OP1F_NOT_NOW`, `OP1F_BAD_NAME`, `OP1F_NOT_HERE`, `OP1F_BUSY`, or `OP1F_FAILED`), matching `op1f_sample_drop`. Logs `sample: mark <t> into drum <n> for '<name>': queued` and `sample: mark <t>: drum <n> marked changed after <k> frame(s): the unit keeps its sample`.
+
+## A drum engine that sounds (base 63)
+
+From base 63 a drum engine may play the drum sound's notes itself, the way a [level 9](level-9.md) engine plays a synth sound's. The drum sampler keeps everything around the voices: the 24 keys and their settings, which voice takes which note, the play mode's choke group, velocity, the sequencers and MIDI, the drum's level, the sound's effect (T3) and LFO (T4), and the saved file. The pack renders the voices. The drum sampler's own render is then not called at all, so the kit underneath costs nothing and is not heard. What the engine renders goes through the drum's level, the sound's effect and the mixer exactly as the kit's sound does.
+
+An engine without the new flag works exactly as on bases 43 to 62: a page and a name, with the drum sampler sounding underneath.
+
+In a recipe, add the cost, the memory and the render function to the ask:
+
+```json
+{"kind": "drum engine", "name": "thump", "shown": null, "render": "thump_render", "reset": null,
+ "cycles": 16000, "voice_bytes": 64, "voice_align": 4, "stereo": false}
+```
+
+`tools/pack_build.py card` then writes an `Op1fDrumVoices` table (48 bytes: base 43's head with `OP1F_DRUM_ENGINE_VOICES` in its flags, then `cycles`, `voice_bytes`, `voice_align`, `render` and `reset`) and makes the card need `op1f_drum_voices_1` beside `op1f_drum_engine_1`, so a base before 63 skips the pack instead of treating the ask as a page-only engine. The declarations are in `module/build_r6e_card.h`, "Base 63: a drum engine that sounds"; [`examples/thump`](../examples/thump/README.md) is a complete engine.
+
+**`render(const Op1fDrumVoiceBlock* now)`** is called once per audio block for each voice that sounds, on the audio thread. The block is level 9's `Op1fVoiceBlock` field for field, with `key` added:
+
+| Field | Meaning |
+| --- | --- |
+| `bytes` | 56 at base 63; a later base may hand more |
+| `slot`, `voice` | The drum sound (0–7) and the voice (0–7) |
+| `frames`, `rate` | 128 frames at 88,200 per second |
+| `out` | The voice's sound, written whole: `frames` words (signed Q1.31) for a mono engine, which the base copies to both sides, or `2 × frames` words, left and right in turn, with `"stereo": true` |
+| `values` | The struck key's eight settings as the unit plays them this block (with its LFO applied): pitch, start, end, play mode, direction, pan, fade, gain ([the header](../module/build_r6e_card.h) gives their formats) |
+| `step` | The drum sampler's playback rate for the key's pitch and the note: `2^27` with the key's pitch and the sound's octave at 0 (a sample at its own speed), twice that an octave up |
+| `velocity` | The note's velocity, 0 to about `0x7f000000` (MIDI's 0–127 in the top byte) |
+| `events` | Since the voice's last block: `OP1F_VOICE_BEGINS` (a note began), `OP1F_VOICE_ENDS` (the key was released), `OP1F_VOICE_CUT` (the voice was cut short by the choke group or taken for another note: end it quickly without a click), `OP1F_VOICE_FRESH` (handed to this engine anew) |
+| `period`, `playing` | A 96th of a beat as level 6 gives it; whether the tape plays |
+| `state` | This voice's working memory (`voice_bytes`, cleared when given), or 0 |
+| `key` | The struck key, 0–23 |
+
+Unlike a synth engine's output, nothing is applied after `render`: the drum sampler applies the key's gain, pan, fade and the velocity inside its own render, which this one replaces, so an engine that wants them applies them itself. `render` returns nonzero while the voice still sounds and 0 once it has ended; the unit then gives the voice to the next note. The rules of level 9's `render` apply: no waiting, allocating, logging, file access or calls into the base or firmware, at most `OP1F_STAGE_STACK_MOST` bytes of stack.
+
+**`reset(slot, voice, state)`**, if not null, is called on the display thread in the frame after a voice is handed to the engine, before that voice renders again. Until it has returned, the voice is silent.
+
+**Cost and memory** follow level 9: `cycles` is 1 to 40,000 per call for one voice, and up to eight voices sound at once. An engine over its budget (8 renders in one second over twice its declared cost and 20,000 cycles more, or one render over 120,000) is switched off until the next start, and its drum sounds are silent. `voice_bytes` (0 to 1 MiB) is given eight times at the first frame, from level 6's memory; refused, the engine's drum sounds are silent and the log says why.
+
+**Saved files.** As on base 43, a sound records the engine's name in `op1f_engine` and keeps the drum sampler's kit. Without the pack, or on a stock unit, the sound plays its kit. An engine whose sound differs from its kit may leave a kit that sounds close to it, or a silent one.
+
+**What the owner meets.** Picking the engine on a drum sound playing the drum sampler makes it sound at once; a note still sounding on the drum sampler ends. Picking a kit, `dbox` or a page-only engine gives the drum sampler its voices back at the next frame, and a note the engine was playing ends. The engine plays the drum sound the unit is on: a pack's [extra sound](base.md#base-59-extra-sounds) on a drum sound that rides it is refused with `OP1F_EXTRA_WHY_PACK_ENGINE` for as long as the sound rides it.
+
+**What the base changes of the firmware.** One more site: the entry of the drum's voice factory (`0x8f01150c`, [the change list](changes.md)), the function that makes a drum sound's eight voice objects when a sound is put on the drum. After the firmware's factory returns, the base puts its own eight voice objects in place of the drum sampler's while the drum sound built rides an engine that sounds; it does the same from its frame when a pick starts or ends a ride without a rebuild. Its objects answer the firmware's calls for a note's start, release and cut by counting them, and its render calls the pack. Every other drum sound and engine is left to the firmware. The base also reads the drum's eight voice object pointers, each voice's busy flag (cleared when it gives the drum sampler's voices back), the key each voice plays, the drum slot whose voices are built, and the velocity and pitch words the drum's audio stage writes before each voice's render, all at fixed addresses named in `module/build_b63_drum_voices.cpp`. It calls no function of the firmware's.
+
+| Line | Meaning |
+| --- | --- |
+| `drum voices: '<name>' plays the drum's voices itself, <n> cycles a voice declared, <b> bytes a voice[, stereo]` | Engine that sounds registered (first frame; one line each for the first 16) |
+| `drum voices: drum <n>'s voices play '<name>'` | The base's voices stand in for the drum sampler's on that drum sound |
+| `drum voices: the drum sampler plays its own voices again` | The drum sampler's voices are back |
+| `drum voices: '<name>' this period: <r> renders, <c> cycles in all, most <m>, <o> over <d>` | Cost figures, about every 17 s while it sounds |
+| `drum voices: '<name>' is switched off until the next start: ...` | Over its budget |
+| `drum voices: '<name>' has no room for its eight voices: <why>` | Memory refused |
+| `drum: the drum engine of '<pack>' (its ask <n>) is left aside: its table of a drum engine that sounds is not in order (base 63)` | Table invalid (cost, memory, alignment or functions outside the pack) |
+
+The `drum voices:` lines come from `../src/main/op1f_drum_voices.cpp` in the log; the two swap lines are limited to 32 per boot.
 
 ## What the base reads and changes of the firmware
 

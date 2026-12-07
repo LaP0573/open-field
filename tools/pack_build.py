@@ -470,8 +470,15 @@ DRUM_PAGE_MARK = "op1f_drum_engine_1"                           # the mark of a 
 STOCK_DRUM_ENGINES = ("dbox", "drum", "drums", "sampler", "drum sampler", "drum_sampler", "synth")   # names the base refuses a drum engine
 KIND_WORDS_6[DRUM_PAGE] = "drum engine"
 TABLE_BYTES_6[DRUM_PAGE] = 28
-ASK_KEYS_6[DRUM_PAGE] = ("kind", "name", "shown")
-ASK_ADDRESSES_6[DRUM_PAGE] = (("shown", 24),)
+ASK_KEYS_6[DRUM_PAGE] = ("kind", "name", "shown", "stereo", "cycles", "voice_bytes", "voice_align", "render", "reset")
+ASK_ADDRESSES_6[DRUM_PAGE] = (("shown", 24), ("render", 40), ("reset", 44))     # base 63: render and reset only in a table of 48 bytes
+# since base 63 (module/build_r6e_card.h, "Base 63: a drum engine that sounds"): a drum engine with "render" plays the
+# drum sound's voices ({"kind": "drum engine", "name", "shown", "render", "reset" or null, "cycles": 1 to 40,000,
+# "voice_bytes": 0 to 1 MiB, "voice_align", "stereo": false}): its table is an Op1fDrumVoices, 48 bytes, its head's
+# flags OP1F_DRUM_ENGINE_VOICES (with OP1F_ENGINE_STEREO), and the card names the mark op1f_drum_voices_1 beside
+# op1f_drum_engine_1, so that a base before 63 leaves the pack out.
+DRUM_ENGINE_VOICES, DRUM_VOICES_BYTES = 2, 48
+DRUM_VOICES_MARK = "op1f_drum_voices_1"
 # since base 47 (module/build_r6e_card.h, "Base 47: an LFO layer's wave"): an LFO layer may carry a wave
 # ({"kind": "lfo", ..., "wave": a function's symbol, "cycles": its cost a call}; both or neither), a function the base
 # calls once a block before the place's effect. Its table is then 36 bytes: the head, the wave, its cost. A card with
@@ -1828,12 +1835,36 @@ def drum_page_of_card(number, ask, earlier):
         raise ValueError("%s: the base takes %d drum engines of packs already; it sets this one aside" % (said, DRUM_ENGINES_MOST))
     if not a_symbol(ask.get("shown")):
         raise ValueError("%s: its shown is the symbol of a function of the pack, or null: %r" % (said, ask["shown"]))
-    return DRUM_PAGE, name, 0, {"shown": ask.get("shown")}, {}
+    voiced = sorted(set(ask) & {"stereo", "cycles", "voice_bytes", "voice_align", "render", "reset"})
+    if not voiced:
+        return DRUM_PAGE, name, 0, {"shown": ask.get("shown")}, {}
+    # since base 63: a drum engine that sounds
+    if not ask.get("render") or not a_symbol(ask.get("render")):
+        raise ValueError("%s: it has %s, which only a drum engine that sounds has, and its render is not the symbol of a function of the pack"
+                         % (said, ", ".join("'%s'" % k for k in voiced)))
+    if not a_symbol(ask.get("reset")):
+        raise ValueError("%s: its reset is the symbol of a function of the pack, or null: %r" % (said, ask.get("reset")))
+    if not whole(ask.get("cycles"), 1, ENGINE_CYCLES_MOST):
+        raise ValueError("%s: its cost is not between 1 and %d cycles a voice's render, %r" % (said, ENGINE_CYCLES_MOST, ask.get("cycles")))
+    voice, align = ask.get("voice_bytes", 0), ask.get("voice_align", ENGINE_ALIGN_LEAST)
+    if not whole(voice, 0, ENGINE_VOICE_MOST):
+        raise ValueError("%s: its memory a voice is not 0 to %d bytes, %r" % (said, ENGINE_VOICE_MOST, voice))
+    if not whole(align, ENGINE_ALIGN_LEAST, 4096) or align & (align - 1):
+        raise ValueError("%s: its voice_align is not a power of two from %d to 4096, %r" % (said, ENGINE_ALIGN_LEAST, align))
+    if not isinstance(ask.get("stereo", False), bool):
+        raise ValueError("%s: its stereo is true or false, %r" % (said, ask.get("stereo")))
+    flags = DRUM_ENGINE_VOICES | (ENGINE_STEREO if ask.get("stereo", False) else 0)
+    return DRUM_PAGE, name, flags, {"shown": ask.get("shown"), "render": ask["render"], "reset": ask.get("reset")}, {"cycles": ask["cycles"], "voice_bytes": voice, "voice_align": align}
 
 
 def has_drum_page(asks):
     """Since base 43: whether a card's asks hold a drum engine, for which the card names the mark op1f_drum_engine_1."""
     return any(ask is not None and ask[0] == DRUM_PAGE for ask in asks)
+
+
+def has_drum_voices(asks):
+    """Since base 63: whether a card's asks hold a drum engine that sounds, for which the card names op1f_drum_voices_1."""
+    return any(ask is not None and ask[0] == DRUM_PAGE and ask[2] & DRUM_ENGINE_VOICES for ask in asks)
 
 
 def has_layer(asks):
@@ -2018,7 +2049,12 @@ def ask_words(what, name, flags, functions, extra=None):
         said += ", %d sound(s)" % len(extra["sounds"]) + (": " + " ".join(n for n, _t in extra["sounds"]) if extra["sounds"] else "")
         return said + "".join(", " + key for key in ("reset", "shown") if functions.get(key))
     if what == DRUM_PAGE:                                   # since base 43: "drum engine 'chop', rides the drum sampler, shown"
-        return "drum engine '%s', rides the drum sampler" % name + (", shown" if functions.get("shown") else "")
+        said = "drum engine '%s', rides the drum sampler" % name
+        if extra:                                           # since base 63: "..., sounds, 9000 cycles a voice, stereo, reset"
+            said += ", sounds, %d cycles a voice" % extra["cycles"] + (", stereo" if flags & ENGINE_STEREO else "")
+            said += ", %d bytes a voice on %d" % (extra["voice_bytes"], extra["voice_align"]) if extra["voice_bytes"] else ""
+            said += ", reset" if functions.get("reset") else ""
+        return said + (", shown" if functions.get("shown") else "")
     if what == LFO:                                         # since R11 (base 35): "lfo layer 'ufo', the synth's and the drum's, shown"
         return ("lfo layer '%s', the synth's%s" % (name, " and the drum's" if flags & LFO_DRUM else "") + (", shown" if functions.get("shown") else "")
                 + (", a wave of %d cycles" % extra["cycles"] if extra and "cycles" in extra else ""))     # since base 47
@@ -2119,7 +2155,9 @@ def ask_table_words(ask, address_of=None):
             return "0" if address_of is None else 0
         return symbol if address_of is None else address_of(symbol)
     if what == DRUM_PAGE:                                   # since base 43: a table that is its head alone
-        return []
+        if not extra:
+            return []
+        return [extra["cycles"], extra["voice_bytes"], extra["voice_align"], address(functions["render"]), address(functions.get("reset"))]     # base 63
     if what == LFO:                                         # since R11 (base 35): an LFO layer's table is its head alone
         return [address(functions["wave"]), extra["cycles"]] if "cycles" in extra else []     # since Base 47: or its wave and cost behind
     if what == 3:
@@ -2217,6 +2255,8 @@ def table_bytes_of(ask):
         return EFFECT_WAGON_BYTES
     if has_wave([ask]):                                     # since Base 47: an LFO layer with a wave, 36
         return LFO_WAVE_BYTES
+    if ask[0] == DRUM_PAGE and ask[4]:                      # since base 63: a drum engine that sounds, 48
+        return DRUM_VOICES_BYTES
     return TABLE_BYTES_6[ask[0]] if ask[0] > 2 else ASK_TABLE_BYTES[ask[0]]
 
 
@@ -2361,6 +2401,12 @@ def render_card(recipe, recipe_name):
                                 % DRUM_PAGE_MARK, 1)
             level_end = ".size %s_level, .-%s_level\n" % (label, label)
             text = text.replace(level_end, level_end + DATA_OBJECT.format(label + "_drum_engine", "    .long %s\n" % DRUM_PAGE_MARK, "OBJECT"), 1)
+        if has_drum_voices(asks):                           # since base 63: a word behind op1f_drum_engine_1's names op1f_drum_voices_1
+            text = text.replace(" */\n.section", " * Base 63 (module/build_r6e_card.h, \"Base 63: a drum engine that sounds\"): a drum engine sounds, so a\n"
+                                " * word behind op1f_drum_engine_1's names the mark %s, and a base before 63 leaves the pack out. Nothing reads it.\n */\n.section"
+                                % DRUM_VOICES_MARK, 1)
+            engine_end = ".size %s_drum_engine, .-%s_drum_engine\n" % (label, label)
+            text = text.replace(engine_end, engine_end + DATA_OBJECT.format(label + "_drum_voices", "    .long %s\n" % DRUM_VOICES_MARK, "OBJECT"), 1)
         if has_wave(asks):                                  # since Base 47: a word behind op1f_layer_1's names op1f_wave_1
             text = text.replace(" */\n.section", " * Base 47 (module/build_r6e_card.h, \"Base 47: an LFO layer's wave\"): an LFO layer carries a wave, so a\n"
                                 " * word behind op1f_layer_1's names the mark %s, and a base before 47 leaves the pack out. Nothing reads it.\n */\n.section"
@@ -2641,7 +2687,26 @@ def drum_page_table(fields, body, size, what, earlier):
     name = effect_name(name_raw)
     ask = (DRUM_PAGE, name if name is not None else name_raw.split(b"\0")[0].decode("latin-1"), flags, {"shown": shown}, {})
     wrong = None
-    if head_bytes != size:
+    if flags & DRUM_ENGINE_VOICES and size >= DRUM_VOICES_BYTES and what + DRUM_VOICES_BYTES <= first + span:     # since base 63: it sounds
+        raw = bytes(body[what - first:what - first + DRUM_VOICES_BYTES]).ljust(DRUM_VOICES_BYTES, b"\0")
+        cycles, voice, align, render, reset = struct.unpack_from("<5I", raw, table)
+        ask = (DRUM_PAGE, ask[1], flags, {"shown": shown, "render": render, "reset": reset}, {"cycles": cycles, "voice_bytes": voice, "voice_align": align})
+        if head_bytes != size:
+            wrong = "its table is not a drum engine's that sounds"
+        elif flags & ~(DRUM_ENGINE_VOICES | ENGINE_STEREO):
+            wrong = "it has a flag this base does not know"
+        elif not render or not first <= render < first + span or render & 1:
+            wrong = "its render does not lie in its pack on an even address"
+        elif reset and (not first <= reset < first + span or reset & 1):
+            wrong = "its reset does not lie in its pack on an even address"
+        elif not 1 <= cycles <= ENGINE_CYCLES_MOST:
+            wrong = "its cost is not 1 to %d cycles a voice" % ENGINE_CYCLES_MOST
+        elif voice > ENGINE_VOICE_MOST or (voice and (align < ENGINE_ALIGN_LEAST or align > 4096 or align & (align - 1))):
+            wrong = "its working memory a voice is not in order"
+        flags = 0                                            # what follows holds it as a head
+    if wrong:
+        pass
+    elif head_bytes != size:
         wrong = "its table is not a head"
     elif name is None:
         wrong = "its name is not in order"
@@ -2926,6 +2991,9 @@ def card_faults(data):
                 faults.append("it asks for a layer and the pack does not need %s, so a base before 35 would not leave it out" % LAYER_MARK)
             if (DRUM_PAGE_MARK, True) not in lists["imports"] and any(kind == DRUM_PAGE for kind, _s, _w in asks_in(data)):     # since base 43
                 faults.append("it asks for a drum engine and the pack does not need %s, so a base before 43 would not leave it out" % DRUM_PAGE_MARK)
+            if (DRUM_VOICES_MARK, True) not in lists["imports"] and any(
+                    t[0] == DRUM_PAGE and t[3] and t[3][2] & DRUM_ENGINE_VOICES for t in ask_tables_6(data, card["level"], True)):     # since base 63
+                faults.append("it asks for a drum engine that sounds and the pack does not need %s, so a base before 63 would not leave it out" % DRUM_VOICES_MARK)
             # since Base 47: a table base 47 would take with a wave, in a pack that does not need op1f_wave_1; and
             # an LFO table base 47 would leave aside (one of 36 bytes or more whose wave word is not 0, read with its wave)
             if (WAVE_MARK, True) not in lists["imports"] and card["level"] >= LFO_LEVEL_LEAST:
@@ -3228,6 +3296,10 @@ def build3(recipe, target_os, out_dir=None, objects=None, log=print, serve=None)
                 raise ValueError("The card's word for the mark %s in the sources is not the recipe's: write it again with `card`" % DRUM_PAGE_MARK)
             if has_drum_page(asks) and (DRUM_PAGE_MARK not in needed or (values[label + "_drum_engine"] - origin, KIND_WORD, needed.index(DRUM_PAGE_MARK), 0) not in places):
                 raise ValueError("The card asks for a drum engine and the pack does not need %s: a base before 43 would not leave it out" % DRUM_PAGE_MARK)
+            if has_drum_voices(asks) != has(label + "_drum_voices"):   # since base 63: the word that names op1f_drum_voices_1
+                raise ValueError("The card's word for the mark %s in the sources is not the recipe's: write it again with `card`" % DRUM_VOICES_MARK)
+            if has_drum_voices(asks) and (DRUM_VOICES_MARK not in needed or (values[label + "_drum_voices"] - origin, KIND_WORD, needed.index(DRUM_VOICES_MARK), 0) not in places):
+                raise ValueError("The card asks for a drum engine that sounds and the pack does not need %s: a base before 63 would not leave it out" % DRUM_VOICES_MARK)
             if has_wave(asks) != has(label + "_wave"):      # since Base 47: the word that names op1f_wave_1
                 raise ValueError("The card's word for the mark %s in the sources is not the recipe's: write it again with `card`" % WAVE_MARK)
             if has_wave(asks) and (WAVE_MARK not in needed or (values[label + "_wave"] - origin, KIND_WORD, needed.index(WAVE_MARK), 0) not in places):

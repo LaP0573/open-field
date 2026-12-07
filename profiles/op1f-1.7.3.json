@@ -636,6 +636,13 @@
    "sum": "0x5a09246b",
    "group": "base",
    "name": "In the firmware's walk of a catalog list (0x8d4f11b4), once a row before the row is appended: the load of the byte that says fazer is unlocked and of the address of the text \"fazer\" from the walk's frame, which the walk then uses to pass a locked fazer's row by. The walk makes the unit's effect list (the vector 0x0802339c) and six other lists."
+  },
+  {
+   "address": "0x8f01150c",
+   "length": 8,
+   "sum": "0x3e968a93",
+   "group": "base",
+   "name": "The entry of the function that makes the eight voice objects of a drum sound, by the drum's engine type, for the drum slot whose sample they play."
   }
  ],
  "image": [
@@ -1249,6 +1256,14 @@
      "form": "call",
      "target": "op1f_effect_hide_stub",
      "does": "A call to our stub, which in the unit's effect list hands the walk's comparison the name of an effect a pack's joined function hides, so that the walk passes that row by as it does a locked fazer (the effects hidden, base 60); every other row, and every row while no function has joined, goes on with the two loads as the firmware made them."
+    },
+    {
+     "address": "0x8f01150c",
+     "form": "jump",
+     "target": "op1f_drum_factory_entry",
+     "room": "op1f_drum_factory_room",
+     "copies": 8,
+     "does": "A jump to ours, which lets the firmware's function make the objects (through a trampoline) and then, while the slot built plays the drum sampler and rides a pack's drum engine that sounds, puts the base's voice objects in their places, so that the engine renders the drum sound's voices (base 63)."
     }
    ]
   }

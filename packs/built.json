@@ -69,6 +69,10 @@
   "examples/duet.pack": {
    "bytes": 4184,
    "sha256": "51dd50b6abedf50fda0f20cea91059c30572dea6c7cacd25cd692cd63107c6bb"
+  },
+  "examples/thump.pack": {
+   "bytes": 1000,
+   "sha256": "bb239748d43214369855171a427a4d0080128eaab7072fc7887bb5c23bbca920"
   }
  }
 }
