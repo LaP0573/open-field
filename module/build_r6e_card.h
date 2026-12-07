@@ -2717,4 +2717,43 @@ extern "C" void op1f_effect_hide_changed(void) OP1F_NAMED("op1f_effect_hide_chan
 // Whether the unit's effect list shows the unit's effect `type` (rule 6).
 extern "C" int op1f_effect_shown(unsigned type) OP1F_NAMED("op1f_effect_shown");
 
+// Base 61: the late paint call (module/build_b61_late.cpp). Up to here every word is the earlier parts' (the effects
+// hidden last); this part only adds behind it. No new level or kind of ask.
+//
+// The base calls the cards' frame functions in the list's order (the packs' file names). A pack that paints marks on a
+// stock screen (the tape's, say) from its frame function is covered by a pack later in that order that paints the
+// whole screen. A late function is called after every card's frame function, so what it paints lies over theirs.
+//
+// The rules.
+//   1. A pack joins once, from its frame function: op1f_late_join(card, fn). 1 when fn is on the list for that card
+//      (joined now, or already: a second call with the same card and function changes nothing); 0 when card or fn is
+//      0, the card is not one of the cards the base serves, or the list holds OP1F_LATE_JOINS functions. There is no
+//      leave: a function with nothing to paint in a frame returns at once.
+//   2. Each frame, after every card's frame function and before the unit's own popups are drawn over a pack's page,
+//      the base calls each joined function, in the order joined, with the same Op1fFrame the frame functions got; but
+//      only for a card whose frame function was called in this frame: a card switched off or left out is passed by,
+//      and so is every card in a frame in which the base calls no frame function. A function joined during these calls
+//      is called from the next frame on.
+//   3. Inside it everything a frame function may do holds the same way: the paint helpers on the frame's canvas, the
+//      text, the files, the log, the page's calls. The base counts the call as one of the card's own, as for its frame
+//      function, and adds its time to the card's frame call in the base's measure (the log's "frame call" line: a
+//      frame's call is the frame function's time and its late functions' together), so every rule the base keeps per
+//      card holds. Two late functions paint in the order they joined: the later one's marks lie over the earlier one's.
+//   4. Display thread only: op1f_late_join from the pack's frame function; fn is called on the display thread, and
+//      must return promptly as a frame function must.
+//   5. The log: one line when a card's function joins, one the first time the list is found full.
+//
+// A pack that uses it takes these names as optional (weak) ones on its own declarations, so it still runs on an older
+// base, where op1f_late_join is 0 and the pack paints from its frame function instead. The mark's address is not 0 on
+// base 61 on.
+extern "C" const char op1f_late_1 OP1F_NAMED("op1f_late_1");
+
+enum { OP1F_LATE_JOINS = 16 };
+
+// A pack's late function: this frame's paint over every card's frame function's, with the frame's record (rule 2).
+typedef void (*Op1fLateFn)(const Op1fFrame* frame);
+
+// A pack's function joins the list (rule 1). From the pack's frame function (the display thread).
+extern "C" int op1f_late_join(const Op1fCard* card, Op1fLateFn fn) OP1F_NAMED("op1f_late_join");
+
 #endif

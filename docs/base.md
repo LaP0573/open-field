@@ -93,6 +93,7 @@ Starting with base 33, new capabilities are added without incrementing the level
 | 58 | [Sound sets and moved recordings](level-7.md#sound-sets-and-moved-recordings-base-58): `op1f_sound_set_save` writes a kind's eight sounds as one file shaped like the unit's slots file, `op1f_sound_give` moves a slot's recording into the pack's folder, `op1f_sound_set_load` loads a sound of such a set and, with `OP1F_SOUND_TAKE_FILE`, moves its recording onto the slot instead of copying it; names of the sound calls may hold one sub folder | `op1f_sounds_2` |
 | 59 | [Extra sounds](#base-59-extra-sounds): a pack plays notes on up to two more synth or drum sounds beside the one the unit is on, rendered in the same audio block; what the unit itself plays is never touched | `op1f_extra_1` (imported weak) |
 | 60 | [The effects hidden](#base-60-the-effects-hidden): any number of packs leave the unit's own effects out of the unit's effect lists, each with a function that says which, and `op1f_effect_shown` tells a pack that makes its own list of the unit's effects which ones the lists show | `op1f_effect_hide_1` (imported weak) |
+| 61 | [The late paint call](#base-61-the-late-paint-call): a pack joins a function of its own that the base calls once a frame after every card's frame function, so that its marks on a stock screen lie over a pack that paints the whole screen | `op1f_late_1` (imported weak) |
 
 A pack with a card does not need to list `base` in its recipe's `works_with`—the level mark handles that dependency. The four packs in [open-field-packs](https://github.com/LaP0573/open-field-packs) (`8 tracks`, `fx train`, `lfo`, and `sidechain`) only list each other in `works_with` for symbols they exchange directly (`8 tracks` with `sidechain`, and `fx train` with `lfo`).
 
@@ -255,6 +256,30 @@ int shown = &op1f_effect_shown != 0 ? op1f_effect_shown(type) : 1;
 ```
 
 The base's place is in the firmware's walk of a catalog list at `0x8d4f135a`, once a row, where the walk leaves out a locked fazer ([the change list](changes.md)). A pack that patches that place directly would take it from the base (see [two packs at one place](level-6.md#two-packs-at-one-place-of-the-firmware)): join the list instead.
+
+### Base 61: the late paint call
+
+The base calls the cards' frame functions once a frame in the order of the pack files' names. A pack that paints marks on a stock screen from its frame function, such as a mark on each tape track, is covered when a pack later in that order paints the whole screen. From base 61 a pack may join a late function: the base calls it once a frame after every card's frame function, so what it paints lies over what they painted.
+
+- **Joining.** From its frame function, a pack calls `op1f_late_join(card, fn)` once, with `fn` an `Op1fLateFn`, `void fn(const Op1fFrame* frame)`. It answers 1 when `fn` is on the list for that card (joined now, or already: a second call with the same card and function changes nothing), and 0 when `card` or `fn` is 0, the card is not one of the cards the base serves, or the list is full (`OP1F_LATE_JOINS`, 16 functions). There is no leave: a function with nothing to paint in a frame returns at once.
+- **The call.** Each frame, after every card's frame function and before the unit's own popups are drawn over a pack's page, the base calls each joined function in the order they joined, with the same `Op1fFrame` the frame functions got. It calls only a function whose card's frame function was called in this frame: a card switched off or left out is passed by, and so is every card in a frame in which the base calls no frame function. A function joined during these calls is called from the next frame on. Two late functions paint in the order they joined, so the later one's marks lie over the earlier one's.
+- **Inside it.** Everything a frame function may do works the same way: the paint helpers on the frame's `canvas`, text, files, the log and the page calls. The base counts the call as one of the card's own, as it does its frame function, and adds its time to the card's frame call in its measure: the log's `frame call` line counts a frame function and its late functions together, so every limit the base keeps per card applies to both together.
+- **Threads.** The display thread only: join from the frame function. Like a frame function, the late function must return promptly, because the display waits on it.
+- **The log.** One line when a card's function joins (`late paint: '<pack>' joined (1 of 16)`), and one warning the first time the list is found full.
+
+A pack using the late paint call still runs on an older base if it declares the names as weak imports and checks them first; on an older base it paints from its frame function instead:
+
+```cpp
+extern "C" const char op1f_late_1 OP1F_NAMED("op1f_late_1") __attribute__((weak));
+extern "C" int op1f_late_join(const Op1fCard* card, Op1fLateFn fn) OP1F_NAMED("op1f_late_join") __attribute__((weak));
+
+static void my_marks(const Op1fFrame* now) { /* paint the marks on now->canvas */ }
+static int late;                     // 1 once the join answered 1: never on an older base
+
+// in the frame function:
+if (!late && &op1f_late_1 != 0 && &op1f_late_join != 0) late = op1f_late_join(&my_card, my_marks);
+if (!late) my_marks(now);            // an older base, or a full list: paint here as before
+```
 
 ### Base 40 and the next loader
 
