@@ -1,0 +1,31 @@
+{
+  "id": "genloss",
+  "author": "rphljng",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "Worn tape as an effect: wow, flutter, saturation, hiss, failure, eight machines. After the Generation Loss MKII pedal; not affiliated.",
+  "repository": "https://github.com/Rphljng/op1-field-packs",
+  "commit": "51b4a03f1c56335ffa4af8bafba8bb63e0d378ef",
+  "path": "genloss.pack",
+  "sha256": "b0be9d001dde23a151d745a57116abf6f8e588f9f0d1a77417a8d9c81d7c9367",
+  "bytes": 62640,
+  "version": 9,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": [],
+  "picture": {
+    "path": "genloss/genloss_icon.png",
+    "sha256": "807dd7bcf0f4fde07321b0fe7740b727f99cd1446f040d58dfe5f697dc2bed52",
+    "bytes": 5280
+  },
+  "changes": {
+    "path": "genloss/changes.json"
+  },
+  "manual": {
+    "path": "genloss/manual.md"
+  }
+}
