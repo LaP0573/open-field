@@ -68,6 +68,7 @@ class TapeView(unittest.TestCase):
         self.assertIn("const Op1fTapeView* op1f_tape_view(void)", header)
         self.assertIn("int op1f_tape_view_say(const Op1fCard* card, unsigned parts, const Op1fTapeView* view)", header)
         self.assertIn("enum { OP1F_TAPE_VIEW_ROWS = 1, OP1F_TAPE_VIEW_TIME = 2 };", header)
+        self.assertIn("enum { OP1F_TAPE_VIEW_RULER = 4 };", header)                       # base 61: a part of its own
         with open(os.path.join(ROOT, "module", "build_r6d_cards.cpp"), encoding="utf-8") as f:
             self.assertIn("if (&op1f_tape_view_tick != 0) op1f_tape_view_tick();", f.read())
         self.assertIn('extern "C" const char op1f_tape_view_1 OP1F_NAMED("op1f_tape_view_1");', header)   # strong: a pack adds the weak

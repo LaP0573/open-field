@@ -4,15 +4,17 @@
 // them reads op1f_tape_view, and places by op1f_tape_view_column and op1f_tape_view_at.
 //
 // Base 61, the tape view's second form (the mark op1f_tape_view_2): the stock rows are the tape screen's own four
-// bands, the record ends in a fifth band, the time ruler's (64 bytes), op1f_tape_view_column sets the column also when
-// it answers 0, and the stock time is the tape screen's own. For it the unit reads three words of the firmware each
-// frame nobody says the time part, and writes none: the tape screen's view, the time at its centre in seconds and the
-// scale drawn in pixels a second (two floats; read after the frame is drawn they hold what this frame shows: a time t
-// at x = 239.5 + (t - centre) x scale), and the tape's place in 1/64 of a frame. From them: head = the column nearest
-// 239.5 + (place - centre) x scale, a half going up and so does up to 1/32 of a column under it (a view settled on
-// the place reads 240 however the centre's float rounds), frames256 = 44,100 x 256 / scale, to the nearest. A word that is not a number in range (NaN, infinite, negative, a scale outside 1 to 1000
-// px/s, a centre outside 0 to 400 s), or an answer rule 8 would refuse from a say, gives base 55's answer for that
-// frame (head 240, frames256 282240: 40 columns a second).
+// bands, the record ends in a fifth band, the time ruler's (64 bytes), a part of its own (OP1F_TAPE_VIEW_RULER, read
+// only from a say that names it, with bytes 64 or more), op1f_tape_view_column sets the column also when it answers
+// 0, and the stock time is the tape screen's own. For it the unit reads three words of the firmware each frame nobody
+// says the time part, and writes none: the tape screen's view, the time at its centre in seconds and the scale drawn
+// in pixels a second (two floats; read after the frame is drawn they hold what this frame shows: a time t at x =
+// 239.5 + (t - centre) x scale), and the tape's place in 1/64 of a frame. From them: head = the column nearest 239.5 +
+// (place - centre) x scale, a half going up and so does up to 1/32 of a column under it (a view settled on the place
+// reads 240 however the centre's float rounds), frames256 = 44,100 x 256 / scale, to the nearest. A word that is not
+// a number in range (NaN, infinite, negative, a scale outside 1 to 1000 px/s, a centre outside 0 to 400 s), or an
+// answer rule 8 would refuse from a say, gives base 55's answer for that frame (head 240, frames256 282240: 40 columns
+// a second).
 //
 // Time. The frame number is the measuring unit's op1f_frame_counter, the one the cards unit hands every frame function
 // as Op1fFrame.frame. A part said in frame N holds while the counter is N or N + 1: (now - N) <= 1 in unsigned
@@ -57,10 +59,10 @@ extern "C" u32 op1f_frame_counter OP1F_NAMED("op1f_frame_counter");      // the 
 
 static const char LOG_FILE[] = "../src/main/op1f_tape_view.cpp";
 enum {
-    PARTS = 2, SAYERS_MOST = 16, RUN_LOGGED = 60,
+    PARTS = 3, SAYERS_MOST = 16, RUN_LOGGED = 60,     // the rows, the time, the ruler
     SCREEN_W = 480, SCREEN_H = 224,                 // the picture a pack paints on (op1f_paint_box's words)
     VIEW_BYTES = 60,                                // base 55's record: a pack built for it hands 60 bytes or more
-    VIEW_BYTES_RULER = 64,                          // base 61's: the ruler read from a say of 64 bytes or more
+    VIEW_BYTES_RULER = 64,                          // base 61's: a say of the ruler hands 64 bytes or more
     HEAD_FAR = 4096,                                // the head within this many columns of column 0
     COLUMNS_MOST = 8192,                            // a column further than this from the head is held there
     HEAD_STOCK = 240                                // base 55's head, and the tape screen's centre column
@@ -86,7 +88,7 @@ extern "C" void op1f_tape_view_tick() OP1F_NAMED("op1f_tape_view_tick");
 const char op1f_tape_view_1 = 1;                    // the mark: its address is not 0 on base 55 on
 const char op1f_tape_view_2 = 1;                    // the second form's: not 0 on base 61 on
 
-// The record handed to readers; its stock values are written by stock_rows and stock_time too.
+// The record handed to readers; its stock values are written by stock_rows, stock_time and stock_ruler too.
 static Op1fTapeView view = {
     (u32)sizeof(Op1fTapeView), 0u, 0u, HEAD_STOCK, 0, SCREEN_W, FRAMES256_STOCK,
     { { STOCK_TOP_1, STOCK_ROWS }, { STOCK_TOP_2, STOCK_ROWS }, { STOCK_TOP_3, STOCK_ROWS }, { STOCK_TOP_4, STOCK_ROWS },
@@ -104,7 +106,7 @@ struct Said {
 };
 static Said said[PARTS];
 
-static const char* const PART_WORDS[PARTS] = { "rows", "time scale" };
+static const char* const PART_WORDS[PARTS] = { "rows", "time scale", "ruler" };
 
 static void stock_ruler() {
     view.ruler.top = STOCK_RULER_TOP;
@@ -117,7 +119,6 @@ static void stock_rows() {
         view.track[t].top = t < 4u ? TOPS[t] : (short)0;
         view.track[t].rows = t < 4u ? (short)STOCK_ROWS : (short)0;
     }
-    stock_ruler();
     view.rows_said = 0;
 }
 
@@ -239,7 +240,8 @@ static void expire(u32 now) {
         if (!s.on || now - s.frame <= 1u) continue;
         s.on = 0;
         if (p == 0) stock_rows();
-        else stock_time();
+        else if (p == 1) stock_time();
+        else stock_ruler();
         if (s.run >= (u32)RUN_LOGGED) {
             s.armed = 1;
             op1f_log(3, LOG_FILE, 2, "tape view: the stock tape screen's %s again (said last by '%.16s' in frame %u, %u frames in a row)",
@@ -290,8 +292,10 @@ extern "C" int op1f_tape_view_say(const Op1fCard* card, unsigned parts, const Op
     u32 now = op1f_frame_counter;
     expire(now);
     if (card == 0 || in == 0 || in->bytes < (u32)VIEW_BYTES) return -1;
-    if (parts == 0 || (parts & ~(u32)(OP1F_TAPE_VIEW_ROWS | OP1F_TAPE_VIEW_TIME)) != 0) return -1;
-    u32 ruler = in->bytes >= (u32)VIEW_BYTES_RULER;     // a record of base 55's 60 bytes has none: it is not read
+    if (parts == 0 || (parts & ~(u32)(OP1F_TAPE_VIEW_ROWS | OP1F_TAPE_VIEW_TIME | OP1F_TAPE_VIEW_RULER)) != 0) return -1;
+    // The ruler only when the say names it, and then from a record that holds it: whatever lies behind a record of
+    // base 55's 60 bytes, and whatever bytes says, is never read otherwise.
+    if ((parts & OP1F_TAPE_VIEW_RULER) && (in->bytes < (u32)VIEW_BYTES_RULER || !band_taken(in->ruler))) return -1;
     if (parts & OP1F_TAPE_VIEW_TIME) {
         if (in->left < 0 || in->right > SCREEN_W || in->right <= in->left) return -1;
         if (in->frames256 < FRAMES256_LEAST || in->frames256 > FRAMES256_MOST) return -1;
@@ -300,15 +304,16 @@ extern "C" int op1f_tape_view_say(const Op1fCard* card, unsigned parts, const Op
     if (parts & OP1F_TAPE_VIEW_ROWS) {
         for (u32 t = 0; t < 8u; ++t)
             if (!band_taken(in->track[t])) return -1;
-        if (ruler && !band_taken(in->ruler)) return -1;
     }
     u32 shown = now != 0 ? now : 0xffffffffu;       // 0 says "stock" in the record
     if (parts & OP1F_TAPE_VIEW_ROWS) {
         for (u32 t = 0; t < 8u; ++t) view.track[t] = in->track[t];
-        if (ruler) view.ruler = in->ruler;
-        else stock_ruler();
         view.rows_said = shown;
         said_by(0, card, now);
+    }
+    if (parts & OP1F_TAPE_VIEW_RULER) {
+        view.ruler = in->ruler;
+        said_by(2, card, now);
     }
     if (parts & OP1F_TAPE_VIEW_TIME) {
         view.head = in->head;

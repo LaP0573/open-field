@@ -1,8 +1,9 @@
 // Host test of the base's tape view (module/build_r48_tape_view.cpp, base 55 and its second form of base 61): the
-// stock answer, a say of one part leaving the other stock, the latest say winning, a say holding in its frame and the
+// stock answer, a say of one part leaving the others stock, the latest say winning, a say holding in its frame and the
 // next and stock in the one after, each refusal at its edge changing nothing, the record's size and places, the ruler
-// (said with bytes 64, left stock with bytes 60), the log's lines (a flickering sayer, two cards taking turns, more
-// than 16 cards), the two helpers against exact sums, and the stock time read from the tape screen's three words
+// part (read only when named and with bytes 64; a base 55 pack's 60-byte copy said back leaving it alone; its own
+// hold, fall back and lines), the log's lines (a flickering sayer, two cards taking turns, more than 16 cards), the
+// two helpers against exact sums, and the stock time read from the tape screen's three words
 // against a sum in doubles, base 55's answer for every word out of range. Built for a 32-bit target (the card header
 // holds four-byte addresses), once for every case:
 //   em++ -std=c++17 -DOP1F_HOST -I module tools/tests/host/tape_view_test.cpp -o <out>.js && node <out>.js
@@ -39,7 +40,7 @@ static bool rows_stock(const Op1fTapeView* v) {          // the unit's own const
     static const short TOPS[4] = { STOCK_TOP_1, STOCK_TOP_2, STOCK_TOP_3, STOCK_TOP_4 };
     for (u32 t = 0; t < 8; ++t)
         if (v->track[t].top != (t < 4 ? TOPS[t] : 0) || v->track[t].rows != (t < 4 ? STOCK_ROWS : 0)) return false;
-    return v->rows_said == 0 && ruler_stock(v);
+    return v->rows_said == 0;
 }
 static u32 bits(float f) { u32 b; memcpy(&b, &f, 4); return b; }
 static float value(u32 b) { float f; memcpy(&f, &b, 4); return f; }
@@ -145,7 +146,7 @@ int main() {
 
     // a reader called before any frame has run: the stock answer (the three words 0: a scale out of range)
     const Op1fTapeView* v = op1f_tape_view();
-    CHECK(v != 0 && v->bytes == 64 && rows_stock(v) && time_stock(v));
+    CHECK(v != 0 && v->bytes == 64 && rows_stock(v) && time_stock(v) && ruler_stock(v));
     int col = 0;
     CHECK(op1f_tape_view_column(0, 0, &col) == 1 && col == 240);
     CHECK(op1f_tape_view_at(240, 0) == 0 && op1f_tape_view_at(0, 0) == 0);
@@ -153,7 +154,7 @@ int main() {
     // the stock answer
     frame(1);
     v = op1f_tape_view();
-    CHECK(v != 0 && v->bytes == 64 && rows_stock(v) && time_stock(v));
+    CHECK(v != 0 && v->bytes == 64 && rows_stock(v) && time_stock(v) && ruler_stock(v));
     CHECK(v->track[2].top == STOCK_TOP_3 && v->track[2].rows == STOCK_ROWS && v->track[4].rows == 0);
     CHECK(lines == 0);
 
@@ -229,45 +230,79 @@ int main() {
     CHECK(lines - before == 14);                                   // 16 a part: eight and zoom took two places
     frame(702);
 
-    // the ruler: a say of the rows with bytes 64 says it, with bytes 60 leaves it stock without reading it (rule 9);
-    // read, it is held to rule 8 as a track is; it falls back with the rows
+    // the ruler, a part of its own (rule 9): read only when the say names it, and then from a record of 64 bytes or
+    // more; a say of the rows or the time never reads or changes it; held to rule 8 as a track is
+    const u32 RL = OP1F_TAPE_VIEW_RULER;
     frame(710);
     Op1fTapeView big[2]; memset(big, 0, sizeof big); big[0] = tall(); big[0].bytes = 64;
     big[0].ruler.top = 150; big[0].ruler.rows = 12;
-    CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_ROWS, &big[0]) == 0);
+    before = lines;
+    CHECK(op1f_tape_view_say(&eight, RL, &big[0]) == 0);                       // the ruler alone
     v = op1f_tape_view();
-    CHECK(v->ruler.top == 150 && v->ruler.rows == 12 && v->rows_said == 710 && v->track[0].top == 20);
-    Op1fTapeView old = tall();                                     // a pack of base 55: 60 bytes, the ruler not its
-    old.ruler.top = -7; old.ruler.rows = -3;
-    CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_ROWS, &old) == 0);
-    CHECK(ruler_stock(op1f_tape_view()) && op1f_tape_view()->rows_said == 710);
-    CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_TIME, &old) == 0);
-    CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_ROWS, &big[0]) == 0);
-    CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_TIME, &big[0]) == 0);  // the time part leaves the ruler as said
-    CHECK(op1f_tape_view()->ruler.top == 150);
+    CHECK(v->ruler.top == 150 && v->ruler.rows == 12 && rows_stock(v) && time_stock(v) && lines == before + 1);
     {
+        Op1fTapeView r2 = big[0]; r2.ruler.top = 100; r2.ruler.rows = 3;         // the rows alone, another ruler in it
+        CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_ROWS, &r2) == 0);
+        CHECK(op1f_tape_view()->ruler.top == 150 && op1f_tape_view()->rows_said == 710 && op1f_tape_view()->track[0].top == 20);
+        CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_TIME, &r2) == 0 && op1f_tape_view()->ruler.top == 150);
+        // a pack of base 55 copies the record into its own 60 bytes (bytes 64 in them) and says it back, something else
+        // behind its object: taken, the ruler as it was; with the ruler named, what lies behind is read and refused
+        struct V55 { unsigned w[15]; };
+        struct { V55 mine; short behind[2]; } held;
+        static_assert(sizeof(V55) == 60, "base 55's record");
+        memcpy(&held.mine, op1f_tape_view(), 60);
+        held.behind[0] = -7; held.behind[1] = -3;
+        const Op1fTapeView* copy = (const Op1fTapeView*)&held.mine;
+        CHECK(copy->bytes == 64);
+        CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_ROWS, copy) == 0);
+        CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_TIME, copy) == 0);
+        CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_ROWS | OP1F_TAPE_VIEW_TIME, copy) == 0);
+        CHECK(op1f_tape_view()->ruler.top == 150 && op1f_tape_view()->ruler.rows == 12);
         Op1fTapeView keep; memcpy(&keep, op1f_tape_view(), sizeof keep);
-        Op1fTapeView r = big[0];
-        r.ruler.rows = -1;
-        CHECK(op1f_tape_view_say(&zoom, OP1F_TAPE_VIEW_ROWS, &r) != 0);
+        int was = lines;
+        CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_ROWS | RL, copy) != 0);
+        // the ruler named with bytes under 64: refused, the other parts with it
+        Op1fTapeView r = big[0]; r.bytes = 60;
+        CHECK(op1f_tape_view_say(&zoom, RL, &r) != 0);
+        r.bytes = 63;
+        CHECK(op1f_tape_view_say(&zoom, OP1F_TAPE_VIEW_ROWS | OP1F_TAPE_VIEW_TIME | RL, &r) != 0);
+        // rule 8 on the ruler
+        r = big[0]; r.ruler.rows = -1;
+        CHECK(op1f_tape_view_say(&zoom, RL, &r) != 0);
         r.ruler.top = -1; r.ruler.rows = 1;
-        CHECK(op1f_tape_view_say(&zoom, OP1F_TAPE_VIEW_ROWS, &r) != 0);
+        CHECK(op1f_tape_view_say(&zoom, RL, &r) != 0);
         r.ruler.top = 215; r.ruler.rows = 10;
-        CHECK(op1f_tape_view_say(&zoom, OP1F_TAPE_VIEW_ROWS | OP1F_TAPE_VIEW_TIME, &r) != 0);
-        CHECK(memcmp(&keep, op1f_tape_view(), sizeof keep) == 0);
-        r.ruler.top = -50; r.ruler.rows = 0;                       // not shown: any top
-        CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_ROWS, &r) == 0 && op1f_tape_view()->ruler.rows == 0);
-        r.ruler.top = 214; r.ruler.rows = 10;
-        CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_TIME, &r) == 0 && op1f_tape_view()->ruler.rows == 0);   // time only: not read
-        r.ruler.top = 215;
-        CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_TIME, &r) == 0);
+        CHECK(op1f_tape_view_say(&zoom, OP1F_TAPE_VIEW_ROWS | OP1F_TAPE_VIEW_TIME | RL, &r) != 0);
+        CHECK(memcmp(&keep, op1f_tape_view(), sizeof keep) == 0 && lines == was);
+        CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_ROWS, &r) == 0 && op1f_tape_view()->ruler.top == 150);   // not named: not read
         r.ruler.top = 214;
-        CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_ROWS, &r) == 0 && op1f_tape_view()->ruler.top == 214);
+        CHECK(op1f_tape_view_say(&eight, RL, &r) == 0 && op1f_tape_view()->ruler.top == 214 && op1f_tape_view()->ruler.rows == 10);
+        r.ruler.top = -50; r.ruler.rows = 0;                                     // not shown: any top
+        CHECK(op1f_tape_view_say(&eight, RL, &r) == 0 && op1f_tape_view()->ruler.rows == 0);
+        CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_ROWS | OP1F_TAPE_VIEW_TIME | RL, &big[0]) == 0);   // all three at once
+        CHECK(op1f_tape_view()->ruler.top == 150 && op1f_tape_view()->rows_said == 710 && op1f_tape_view()->time_said == 710);
     }
+    // its own hold: the rows said on in frame 711, the ruler not; the ruler holds in 711, is stock in 712, the rows
+    // still said
     frame(711);
-    CHECK(op1f_tape_view()->ruler.top == 214);
+    CHECK(op1f_tape_view()->ruler.top == 150);
+    CHECK(op1f_tape_view_say(&eight, OP1F_TAPE_VIEW_ROWS, &big[0]) == 0);
     frame(712);
-    CHECK(rows_stock(op1f_tape_view()) && time_stock(op1f_tape_view()));
+    CHECK(ruler_stock(op1f_tape_view()) && op1f_tape_view()->rows_said == 711 && op1f_tape_view()->track[0].top == 20);
+    frame(713);
+    CHECK(rows_stock(op1f_tape_view()) && time_stock(op1f_tape_view()) && ruler_stock(op1f_tape_view()));
+    // its own log lines: 60 frames in a row, a line at the fall back, the next say has its line again; a new card's
+    // first say of the ruler has its line
+    before = lines;
+    for (u32 n = 800; n < 870; ++n) { frame(n); CHECK(op1f_tape_view_say(&eight, RL, &big[0]) == 0); }
+    CHECK(lines == before);                                        // eight said the ruler before
+    frame(871);
+    CHECK(ruler_stock(op1f_tape_view()) && lines == before + 1);
+    frame(880);
+    CHECK(op1f_tape_view_say(&eight, RL, &big[0]) == 0 && lines == before + 2);
+    CHECK(op1f_tape_view_say(&zoom, RL, &big[0]) == 0 && lines == before + 3);
+    frame(890);
+    CHECK(ruler_stock(op1f_tape_view()) && lines == before + 3);   // a run of one frame: no line
 
     // each refused input answers not 0 and changes nothing; just inside is taken
     frame(720);
@@ -284,7 +319,8 @@ int main() {
     CHECK(memcmp(&kept, op1f_tape_view(), sizeof kept) == 0);
     REFUSED(R, bad.bytes = 59);
     REFUSED(0, (void)0);
-    REFUSED(4, (void)0);
+    REFUSED(4, (void)0);                                           // the ruler named with bytes 60
+    REFUSED(8, (void)0);
     REFUSED(R | 8, (void)0);
     // rows: rows < 0; rows > 0 with top < 0 or top + rows > 224 (rows 0 with any top is taken)
     REFUSED(R, bad.track[5].rows = -1);
