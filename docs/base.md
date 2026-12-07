@@ -95,6 +95,7 @@ Starting with base 33, new capabilities are added without incrementing the level
 | 60 | [The effects hidden](#base-60-the-effects-hidden): any number of packs leave the unit's own effects out of the unit's effect lists, each with a function that says which, and `op1f_effect_shown` tells a pack that makes its own list of the unit's effects which ones the lists show | `op1f_effect_hide_1` (imported weak) |
 | 61 | [The late paint call](#base-61-the-late-paint-call): a pack joins a function of its own that the base calls once a frame after every card's frame function, so that its marks on a stock screen lie over a pack that paints the whole screen | `op1f_late_1` (imported weak) |
 | 61 | [The tape view's second form](#base-55-the-tape-view): the stock rows are the tape screen's own four bands, the stock time follows the tape screen's own view and zoom each frame, the record holds the band of the time ruler (64 bytes; its own part, `OP1F_TAPE_VIEW_RULER`), and `op1f_tape_view_column` sets the column also when it answers 0 | `op1f_tape_view_2` (imported weak) |
+| 63 | [A part of a file](#files): `op1f_read_part` reads a file of the pack's folder from an offset, at most 256 KiB a pack a frame, so a large file loads over many frames without stopping the display | `op1f_read_part_1` |
 
 A pack with a card does not need to list `base` in its recipe's `works_with`—the level mark handles that dependency. The four packs in [open-field-packs](https://github.com/LaP0573/open-field-packs) (`8 tracks`, `fx train`, `lfo`, and `sidechain`) only list each other in `works_with` for symbols they exchange directly (`8 tracks` with `sidechain`, and `fx train` with `lfo`).
 
@@ -594,6 +595,7 @@ Pack files are untyped byte arrays. Packs address them by `(folder_index, filena
 | --- | --- |
 | `op1f_list(card, folder, names, room)` | Writes null-terminated filenames from `folder` sequentially into `names` (up to `room` bytes) in filesystem order, applying the same filters as disk mode (skipping subdirectories, leading dots, and names over 39 characters). Returns the number of filenames written |
 | `op1f_read(card, folder, name, buffer, room)` | Reads the entire file into `buffer`. Returns the byte count (`0` for an empty file) |
+| `op1f_read_part(card, folder, name, offset, buffer, bytes)` | Base 63: reads up to `bytes` bytes from byte `offset` into `buffer`. Returns the bytes read (fewer at the file's end, `0` at or past it). A pack reads at most `OP1F_READ_PART_FRAME` (256 KiB) per frame across all its calls ([below](#files)) |
 | `op1f_write(card, folder, name, data, bytes)` | Writes `bytes` bytes to `name` (creating or replacing it). Returns `bytes` on success. Maximum size: 1 MiB |
 | `op1f_path(card, folder, name, out, room)` | Writes the null-terminated internal disk path (e.g. `user/pf/list/list.txt`, or the folder path if `name` is `0`) into `out` for logging or UI display |
 
@@ -602,13 +604,22 @@ Pack files are untyped byte arrays. Packs address them by `(folder_index, filena
 | Code | Cause |
 | --- | --- |
 | `OP1F_NO_FILE` (-1) | `op1f_read`: file does not exist (not logged) |
-| `OP1F_TOO_LARGE` (-2) | `op1f_read`: file exceeds `room` bytes (nothing read). `op1f_path`: `room` is too small for the path |
-| `OP1F_NOT_NOW` (-3) | Called outside this pack's own frame callback, or `op1f_write` called while disk mode is active |
+| `OP1F_TOO_LARGE` (-2) | `op1f_read`: file exceeds `room` bytes (nothing read). `op1f_read_part`: `bytes` over `OP1F_READ_PART_FRAME`, or no buffer. `op1f_path`: `room` is too small for the path |
+| `OP1F_NOT_NOW` (-3) | Called outside this pack's own frame callback, `op1f_write` or `op1f_read_part` called while disk mode is active, or `op1f_read_part` asked for more than is left of this frame's allowance (nothing read; ask again next frame) |
 | `OP1F_NO_FOLDER` (-4) | Card is inactive, or `folder` index is invalid / was rejected |
 | `OP1F_BAD_NAME` (-5) | Filename is empty, over 39 characters, starts with `.`, contains `/`, or contains non-ASCII/control characters |
 | `OP1F_FAILED` (-6) | Underlying filesystem error (the failing step is logged) |
 
 **Frame-callback restriction.** `op1f_list`, `op1f_read`, and `op1f_write` return `OP1F_NOT_NOW` unless called synchronously from the requesting pack's own frame callback on the display thread. This guarantees the key and audio threads never touch storage. If an input callback needs to trigger a read or write, set a flag word and perform the I/O in the frame callback. `op1f_path` may be called from any thread once the base's first frame has initialized folders.
+
+**Large files, a part a frame (base 63).** `op1f_read` holds the frame callback, and so the display, until the whole file is read: a file of tens of megabytes stops the screen for seconds. `op1f_read_part` reads a part from any offset, so a pack loads a large file over many frames and shows its progress meanwhile. Each pack may read `OP1F_READ_PART_FRAME` bytes (256 KiB) per frame across all its calls; a call that asks for more than is left reads nothing and returns `OP1F_NOT_NOW`. Each call opens, seeks, reads and closes the file, so nothing is held open between frames and the file may change between two calls. A pack that uses it references `op1f_read_part_1` (calling `op1f_read_part` does so), so bases before 63 skip it.
+
+```cpp
+static unsigned at;                                    // where the next part starts
+int got = op1f_read_part(&op1f_card_mine, 0, "samples.raw", at, memory + at, OP1F_READ_PART_FRAME);
+if (got > 0) at += got;                                // progress: at / size
+else if (got == 0) { /* the whole file is in memory */ }
+```
 
 **Atomic writes.** `op1f_write` writes to a temporary file under `tmp/`, verifies the written size, and renames it over the target—matching how the stock firmware writes files—so a file is never left half-written. All failed writes and the first few successful writes are logged:
 
