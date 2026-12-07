@@ -16,7 +16,7 @@
   "places": 0,
   "needs": [],
   "level": 10,
-  "folders": [],
+  "folders": [{"name": "veffop4", "place": "veffop4"}],
   "picture": {
     "path": "thumbs/veffop4.png",
     "sha256": "824d53757afff81460a7a4a76b9114b9f4270a4827c8b19f2ba78eb2df2f7833",
