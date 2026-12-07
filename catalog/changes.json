@@ -1,6 +1,17 @@
 {
   "changes": [
     {
+      "version": 61,
+      "release": "0.40",
+      "date": "2026-12-07",
+      "items": [
+        "For pack makers: a pack can play notes on up to two more synth or drum sounds at once, beside the one you're playing.",
+        "For pack makers: packs can leave some of the unit's own effects out of its effect lists.",
+        "For pack makers: a pack can paint after every pack has drawn its frame, so its marks stay on top of a pack that repaints the whole screen.",
+        "For pack makers: the tape view now gives the tape screen's own track rows, its ruler and its zoom, so marks drawn on the tape follow it."
+      ]
+    },
+    {
       "version": 58,
       "release": "0.39",
       "date": "2026-12-06",
