@@ -1,16 +1,24 @@
 """The base's extra sounds (module/build_b59_extra.cpp, base 59) held to their own statements: the names the base
 exports, the header's block "Base 59: extra sounds" in module/build_r6e_card.h, the numbers in
 module/build_b59_extra_limits.h, the places in both profiles, the pages and the examples. The part's audio runs the
-firmware's own render and cannot run on a computer, so this test reads files only: no compiler, no other program.
+firmware's own render and cannot run on a computer; its packs' side (the queue, the stops, the rings of lost records)
+runs on the PC in tools/tests/host/extra_sounds_test.cpp, built once for a 32-bit target and run, every case in that
+one program: with emscripten and node where both are at hand, else with Visual Studio's compiler for x86 (found by
+vswhere, or OP1F_VCVARSALL); skipped where neither is.
 
   python -I -m unittest discover -s tools/tests -p "test_extra_sounds.py"
 """
 import json
 import os
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HARNESS = os.path.join(ROOT, "tools", "tests", "host", "extra_sounds_test.cpp")
+VSWHERE = os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), "Microsoft Visual Studio", "Installer", "vswhere.exe")
 NAMES = ("op1f_extra_1", "op1f_extra_join", "op1f_extra_note_on", "op1f_extra_note_off", "op1f_extra_stop",
          "op1f_extra_lost", "op1f_extra_state", "op1f_extra_engine_twice", "op1f_extra_now")
 INNER = ("op1f_extra_guard", "op1f_extra_load", "op1f_door_installing", "op1f_effects_extra_dry")
@@ -54,7 +62,50 @@ def why_numbers(text):
     return {name: int(n) for name, n in re.findall(r"\b(OP1F_EXTRA_WHY_\w+)\s*=\s*(\d+)", text)}
 
 
+def vcvarsall():
+    given = os.environ.get("OP1F_VCVARSALL", "")
+    if given and os.path.exists(given):
+        return given
+    if os.name != "nt" or not os.path.exists(VSWHERE):
+        return None
+    found = subprocess.run([VSWHERE, "-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                            "-property", "installationPath"], capture_output=True, text=True)
+    path = os.path.join(found.stdout.strip(), "VC", "Auxiliary", "Build", "vcvarsall.bat") if found.stdout.strip() else ""
+    return path if path and os.path.exists(path) else None
+
+
+def build_and_run(out):
+    """The harness built and run once: its output, or None when no compiler is at hand."""
+    module = os.path.join(ROOT, "module")
+    if shutil.which("em++") and shutil.which("node"):
+        js = os.path.join(out, "extra_sounds_test.js")
+        subprocess.run(["em++", "-std=c++17", "-DOP1F_HOST", "-I", module, HARNESS, "-o", js], check=True, capture_output=True)
+        return subprocess.run(["node", js], capture_output=True, text=True)
+    found = vcvarsall()
+    if found is None:
+        return None
+    script = os.path.join(out, "build.bat")
+    with open(script, "w", encoding="ascii", newline="\r\n") as f:
+        f.write('@echo off\ncall "%s" x64_x86 >nul 2>&1\ncl /nologo /std:c++17 /EHsc /W3 /Od /DOP1F_HOST /I "%s" /Fe:extra_sounds_test.exe "%s" || exit /b 1\n'
+                % (found, module, HARNESS))
+    built = subprocess.run(["cmd", "/d", "/c", script], cwd=out, capture_output=True, text=True, errors="replace")
+    if built.returncode:
+        raise AssertionError("the harness does not build: " + built.stdout[-4000:])
+    return subprocess.run([os.path.join(out, "extra_sounds_test.exe")], capture_output=True, text=True, errors="replace")
+
+
 class ExtraSounds(unittest.TestCase):
+    def test_a_ring_that_overflowed_ends_the_packs_notes_on_the_pc(self):
+        """More than 16 lost records unread and a note still held: the read answers OP1F_EXTRA_MISSED, and the pack's
+        held, waiting and queued notes are let go as op1f_extra_stop lets them go (the same marks, the same counts);
+        16 unread is no MISSED and no stop; another pack's notes stay."""
+        with tempfile.TemporaryDirectory() as out:
+            done = build_and_run(out)
+        if done is None:
+            self.skipTest("needs em++ and node, or Visual Studio's compiler")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("extra sounds host test: ok", done.stdout)
+
     def test_the_base_exports_the_part_and_nothing_inner(self):
         """base.json exports the part's nine names and no other op1f_extra name, lists the unit's two sources, and keeps
         the base's inner words to itself."""

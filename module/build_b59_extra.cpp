@@ -139,12 +139,21 @@ typedef unsigned char u8;
 
 #define RD32(a) (*(volatile u32*)(a))
 #define RD8(a) (*(volatile u8*)(a))
+#ifdef OP1F_HOST
+// Compiled for the PC with OP1F_HOST defined, by a harness (tools/tests/host/extra_sounds_test.cpp) that defines the
+// stand-ins the unit names (mock_cycles among them) before it takes this file in; it runs the packs' calls and the
+// queue's, the stops' and the rings' code, never the render (its words are the firmware's).
+extern "C" u32 mock_cycles;
+#define BARRIER() ((void)0)
+static inline u32 cycles_now() { return mock_cycles; }
+#else
 #define BARRIER() asm volatile("" : : : "memory")
 static inline u32 cycles_now() {
     u32 c;
     asm volatile("%0 = CYCLES;" : "=d"(c));
     return c;
 }
+#endif
 
 static const char LOG_FILE[] = "../src/main/op1f_extra.cpp";
 
@@ -453,7 +462,8 @@ static u32 stop_done[PACKS];
 // The lost records: a ring of LOST a pack. The audio thread alone writes (the record, then the head) and never waits;
 // op1f_extra_lost reads inside a section of op1f_mask, so the audio thread does not come between. A record is a word:
 // sound | note << 8 | how << 16 | why << 24 (Op1fExtraLost's four bytes). When head - tail is over LOST, the oldest
-// were written over: the next read answers OP1F_EXTRA_MISSED and moves the tail up.
+// were written over: the next read answers OP1F_EXTRA_MISSED, moves the tail up and stops the pack (stop_mark), so
+// that every note it has on the extras is let go as op1f_extra_stop lets them go.
 static volatile u32 lost_ring[PACKS][LOST];
 static volatile u32 lost_head[PACKS], lost_tail[PACKS];
 static volatile u32 lost_dropped[PACKS];               // records dropped so, counted by the reader (for the log)
@@ -471,7 +481,7 @@ static volatile u32 notes_on, notes_off, refused, let_go, last_reason, refused_q
 
 // The extra's sound + 1 while it is swapped in, else 0: op1f_stages_run returns at once. Exported as op1f_extra_now,
 // which the header declares read only for packs; this unit writes it under its own name.
-volatile u32 extra_now asm("op1f_extra_now") = 0;
+volatile u32 extra_now OP1F_NAMED("op1f_extra_now") = 0;
 
 const char op1f_extra_1 = 1;                           // the mark: its address is not 0 on base 59 on
 
@@ -1732,21 +1742,28 @@ extern "C" int op1f_extra_note_off(const Op1fCard* card, unsigned sound, unsigne
     return queue_put(pack, sound, note, 0u);
 }
 
-// The stop: the queue's head and the stop's count, inside the writer's section; the audio side takes it at its next
-// block (take_stops). Never refused for room.
+// A stop of `pack`, inside the caller's section of op1f_mask: the queue's head and the stop's count; the audio side
+// takes it at its next block (take_stops). op1f_extra_stop's, and op1f_extra_lost's when it answers OP1F_EXTRA_MISSED.
+static void stop_mark(u32 pack) {
+    stop_head[pack] = queue_head;
+    stop_seq[pack] = stop_seq[pack] + 1u;
+    stops = stops + 1u;
+}
+
+// The stop, inside the writer's section. Never refused for room.
 extern "C" int op1f_extra_stop(const Op1fCard* card) {
     u32 pack = pack_of(card);
     if (pack >= (u32)PACKS) return 0;
     unsigned was = op1f_mask();
-    stop_head[pack] = queue_head;
-    stop_seq[pack] = stop_seq[pack] + 1u;
-    stops = stops + 1u;
+    stop_mark(pack);
     op1f_unmask(was);
     return 1;
 }
 
 // The oldest record not read yet, inside a section of op1f_mask (the audio thread writes the ring). A ring written
-// over: one record OP1F_EXTRA_MISSED, and the tail moved up to the oldest record still there.
+// over: one record OP1F_EXTRA_MISSED, the tail moved up to the oldest record still there, and the pack stopped in the
+// same section as op1f_extra_stop stops it (its notes waiting and held let go, none told), so that "take every note of
+// yours as ended" holds for every note it put on the list before this read.
 extern "C" int op1f_extra_lost(const Op1fCard* card, Op1fExtraLost* out) {
     u32 pack = pack_of(card);
     if (pack >= (u32)PACKS || out == 0) return 0;
@@ -1760,6 +1777,7 @@ extern "C" int op1f_extra_lost(const Op1fCard* card, Op1fExtraLost* out) {
         lost_dropped[pack] = lost_dropped[pack] + (head - tail - (u32)LOST);
         lost_tail[pack] = head - (u32)LOST;
         word = (u32)OP1F_EXTRA_MISSED << 16;
+        stop_mark(pack);
     } else {
         word = lost_ring[pack][tail & (LOST - 1)];
         lost_tail[pack] = tail + 1u;
