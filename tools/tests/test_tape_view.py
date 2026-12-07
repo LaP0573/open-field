@@ -59,7 +59,8 @@ class TapeView(unittest.TestCase):
     def test_the_base_offers_it(self):
         with open(os.path.join(ROOT, "packs", "base.json"), encoding="utf-8") as f:
             recipe = json.load(f)
-        for name in ("op1f_tape_view", "op1f_tape_view_say", "op1f_tape_view_column", "op1f_tape_view_at", "op1f_tape_view_1"):
+        for name in ("op1f_tape_view", "op1f_tape_view_say", "op1f_tape_view_column", "op1f_tape_view_at", "op1f_tape_view_1",
+                     "op1f_tape_view_2"):
             self.assertIn(name, recipe["exports"])
         self.assertIn("module/build_r48_tape_view.cpp", recipe["sources"])
         with open(os.path.join(ROOT, "module", "build_r6e_card.h"), encoding="utf-8") as f:
@@ -70,6 +71,9 @@ class TapeView(unittest.TestCase):
         with open(os.path.join(ROOT, "module", "build_r6d_cards.cpp"), encoding="utf-8") as f:
             self.assertIn("if (&op1f_tape_view_tick != 0) op1f_tape_view_tick();", f.read())
         self.assertIn('extern "C" const char op1f_tape_view_1 OP1F_NAMED("op1f_tape_view_1");', header)   # strong: a pack adds the weak
+        self.assertIn('extern "C" const char op1f_tape_view_2 OP1F_NAMED("op1f_tape_view_2");', header)   # base 61's second form
+        self.assertIn("Op1fTapeTrack ruler;", header)
+        self.assertIn("sizeof(Op1fTapeView) == 64", header)
         self.assertIn("int op1f_tape_view_column(unsigned frame, unsigned place, int* column)", header)
         self.assertIn("unsigned op1f_tape_view_at(int column, unsigned place)", header)
 
