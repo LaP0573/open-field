@@ -2521,7 +2521,8 @@ extern "C" const volatile int* op1f_tape_gain(void) OP1F_NAMED("op1f_tape_gain")
 //      on came last. A ring that is ended is not a note, and a note off that finds no note is not told.
 //      op1f_extra_lost(card, out), from any thread: 1 and *out the oldest record not read yet; 0 when there is none,
 //      the card has not joined or out is 0. A ring that overflowed drops its oldest records, and the next read answers
-//      one record with how OP1F_EXTRA_MISSED (sound, note and why 0): take every note of yours as ended.
+//      one record with how OP1F_EXTRA_MISSED (sound, note and why 0) and ends every note you put on the list before
+//      it, as op1f_extra_stop does: take every note of yours as ended.
 //   5. Two extras at once. A note on for a third sound takes the extra idle longest, else ends one that only rings,
 //      else is refused (OP1F_EXTRA_WHY_TAKEN). A sound's long release or echo holds its extra meanwhile; an extra's
 //      echo tail is 11.9 s at most. The extra is let go when the unit goes onto its sound.
@@ -2559,7 +2560,7 @@ enum { OP1F_EXTRA_PACKS = 8 };                         // packs that may join
 // How a note of a pack was lost (Op1fExtraLost.how)
 enum { OP1F_EXTRA_REFUSED = 1,                         // the note never began
        OP1F_EXTRA_LET_GO = 2,                          // it had begun, and the base ended it before its note off
-       OP1F_EXTRA_MISSED = 3 };                        // records were dropped (the pack did not read them): take every note of yours as ended
+       OP1F_EXTRA_MISSED = 3 };                        // records were dropped (the pack did not read them): the read that answers it ends every note you put on the list before it, as op1f_extra_stop does
 // Why (Op1fExtraLost.why, and the words in the log).
 enum { OP1F_EXTRA_WHY_QUEUE = 1,        // the base's list of waiting notes, or an extra's, is full
        OP1F_EXTRA_WHY_ENGINE = 2,       // the sound's engine plays no notes (AMP)

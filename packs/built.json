@@ -67,8 +67,8 @@
    "sha256": "e0b949f11b525a880582617c00c6491e3703dd3d9ce1444fafb47fa4aee7ef54"
   },
   "examples/duet.pack": {
-   "bytes": 3736,
-   "sha256": "39c2d0ccb3eb11806094a6a6f98f0fe60d355e05a9f2e22f499c5040b0c8f414"
+   "bytes": 4184,
+   "sha256": "51dd50b6abedf50fda0f20cea91059c30572dea6c7cacd25cd692cd63107c6bb"
   }
  }
 }

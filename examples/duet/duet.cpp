@@ -4,7 +4,8 @@
 // What the owner meets:
 //   while the unit is on the synth, every note played sounds three times: on the sound the unit is on, as always;
 //     an octave lower on the next synth sound (sound 3 when the unit is on sound 2; sound 1 after sound 8); and as
-//     a hit of the drum's first sound, its first key (note 53). When the key comes up, both extras end too;
+//     a hit of the drum's first sound, its first key (note 53). When the key comes up, both extras end too, and
+//     when the unit changes sound while the key is held (its own note ends then), they end with it;
 //   on the drum, nothing changes: duet leaves the drum's notes alone;
 //   no page, no keys, no folder: it is on while it is installed.
 //
@@ -14,13 +15,15 @@
 //   - joining from the frame function, every frame until the base answers 1;
 //   - op1f_extra_note_on and op1f_extra_note_off called from the notes heard, which may come on the audio thread;
 //   - a note off sent where its note on went, even when the unit changed sound in between;
+//   - the doubles of a note begun on a sound the unit has left ended by the frame function, for the notes heard tell
+//     no end of it, or one with another number;
 //   - the lost notes read back (op1f_extra_lost) and told on the log in plain words;
 //   - what is free (op1f_extra_state) read as single words.
 //
 // The threads. duet_note comes on whatever thread asks for the note, the audio thread among them: it calls only
 // op1f_extra_note_on and op1f_extra_note_off, reads single words of the state record and writes single bytes of its
-// own table. It writes no line and waits for nothing. duet_frame comes on the display thread: it joins, reads the lost
-// notes and writes every line.
+// own table. It writes no line and waits for nothing. duet_frame comes on the display thread: it joins, ends the
+// doubles of the notes begun on a sound the unit has left, reads the lost notes and writes every line.
 //
 // A sound is one number for the base: 0 to 7 the synth's sounds 1 to 8, 8 to 15 the drum's sounds 1 to 8.
 
@@ -43,7 +46,8 @@ extern "C" const Op1fCard op1f_card_duet OP1F_NAMED("op1f_card_duet");
 
 enum { SYNTH = 0, SYNTH_SOUNDS = 8, DRUM_FIRST = 8, DRUM_KEY = 53, OCTAVE = 12, NOTES = 128 };
 enum { FRAME_LEVEL_4 = 40, NOTE_LEVEL_5 = 24, LOST_READS = 16, SAY_MS = 1000 };
-enum { DOUBLED = 0x0f, DRUM = 0x10 };                    // a byte of the table: the doubled note's sound + 1, and the drum's hit
+enum { DOUBLED = 0x0f, DRUM = 0x10, BEGUN = 5 };         // a byte of the table: the doubled note's sound + 1, the drum's hit, and
+                                                         // from bit BEGUN the synth sound the unit was on when the note began
 
 static const char LOG_FILE[] = "op1f/duet.cpp";          // the log shows "duet"
 
@@ -69,8 +73,8 @@ static const char WHY[13][48] = {
 static volatile u32 joined;                              // op1f_extra_join answered 1: the extras may be played
 static const volatile Op1fExtraState* volatile extras;   // the base's record of what is free
 
-// By note number: where its doubles went, so that the note off goes where the note on went. Written by duet_note only,
-// a byte at a time.
+// By note number: where its doubles went, so that the note off goes where the note on went, and the sound the unit was
+// on. Written by duet_note a byte at a time, and cleared by the frame function inside a section of op1f_mask.
 static volatile u8 sent[NOTES];
 static volatile u8 drum_velocity = 100;                  // the last hit's velocity, for a hit begun again
 
@@ -118,7 +122,8 @@ static void end_doubles(u32 note) {
 // Every note the instrument is asked for, before it plays. A note that ends ends the doubles it began, whatever the
 // unit is on now. A note that begins while the unit is on the synth begins its two doubles (a note begun again before
 // it ended, a MIDI note twice, ends its old doubles first); one that begins while the unit is on the drum, or on
-// neither, is left alone: it starts nothing and ends nothing.
+// neither, is left alone: it starts nothing and ends nothing. A note begun on a sound the unit has left is ended by
+// the frame function (end_elsewhere).
 extern "C" void duet_note(const Op1fNote* e) OP1F_NAMED("duet_note");
 extern "C" void duet_note(const Op1fNote* e) {
     if (e->bytes < (u32)NOTE_LEVEL_5 || e->note >= (u32)NOTES || !joined) return;
@@ -135,15 +140,27 @@ extern "C" void duet_note(const Op1fNote* e) {
     u32 next = ((u32)live + 1u) & (SYNTH_SOUNDS - 1);     // the next synth sound, sound 8 wrapping to sound 1
     u32 octave = note >= (u32)OCTAVE ? next + 1u : 0u;
     drum_velocity = (u8)e->velocity;
-    sent[note] = (u8)(octave | DRUM);                     // marked first: the orders above
-    if (octave && !op1f_extra_note_on(&op1f_card_duet, next, note - OCTAVE, e->velocity))
+    u32 mark = octave | DRUM | ((u32)live << BEGUN);
+    sent[note] = (u8)mark;                                // marked first: the orders above
+    if (octave && !op1f_extra_note_on(&op1f_card_duet, next, note - OCTAVE, e->velocity)) {
+        mark &= ~(u32)DOUBLED;
         sent[note] = (u8)(sent[note] & ~(u32)DOUBLED);    // refused: no octave to end
+    }
     if (!op1f_extra_note_on(&op1f_card_duet, DRUM_FIRST, DRUM_KEY, e->velocity)) {
+        mark &= ~(u32)DRUM;
         sent[note] = (u8)(sent[note] & ~(u32)DRUM);       // refused: this note holds no hit, and the hit is let go if
         // another note's end passed it by meanwhile. With no note of duet's holding it, the note off may end a hit another
         // pack shares on that key: the example accepts it, for a refused hit is rare and a hit cut short is all it costs.
         drum_let_go();
     }
+    // The second look: the frame function (end_elsewhere, the unit gone to another sound) or this note's end on another
+    // thread may have taken the mark and sent the note offs before these note ons. Then they are sent again, after them.
+    unsigned masked = op1f_mask();
+    u32 still = sent[note];
+    op1f_unmask(masked);
+    if (still == mark) return;
+    if (mark & DOUBLED) (void)op1f_extra_note_off(&op1f_card_duet, next, note - OCTAVE);
+    if (mark & DRUM) drum_let_go();
 }
 
 // ---------------------------------------------------------------- the frame function (the display thread)
@@ -151,6 +168,25 @@ extern "C" void duet_note(const Op1fNote* e) {
 // A sound's words: "synth sound 2", "drum sound 1".
 static const char* instrument(u32 sound) { return sound < (u32)SYNTH_SOUNDS ? "synth" : "drum"; }
 static u32 number(u32 sound) { return (sound & (SYNTH_SOUNDS - 1)) + 1u; }
+
+// The doubles of every note begun while the unit was on another sound than `live`, ended. The unit's own note ends
+// when the unit changes sound, and the notes heard do not say so: a key held meanwhile comes up with no note at all on
+// the drum, and on another synth sound with that sound's own octave in its number, which finds nothing in the table.
+// Each byte is read and cleared inside a section of op1f_mask, so that no note of duet's comes between; the note offs
+// follow, outside it.
+static void end_elsewhere(int live) {
+    for (u32 i = 0; i < (u32)NOTES; ++i) {
+        u32 was = sent[i];
+        if (!was || (was >> BEGUN) == (u32)live) continue;
+        unsigned masked = op1f_mask();
+        was = sent[i];
+        if (was && (was >> BEGUN) != (u32)live) sent[i] = 0;
+        else was = 0;
+        op1f_unmask(masked);
+        if (was & DOUBLED) (void)op1f_extra_note_off(&op1f_card_duet, (was & DOUBLED) - 1u, i - OCTAVE);
+        if (was & DRUM) drum_let_go();
+    }
+}
 
 // Every lost note the base told, a line each.
 static void say_lost() {
@@ -185,8 +221,9 @@ extern "C" void duet_frame(const Op1fFrame* now) {
         joined = 1;
         op1f_log(3, LOG_FILE, 2, "duet: on: each synth note doubled an octave lower on the next synth sound, with drum sound 1");
     }
+    end_elsewhere(extras->live);
     say_lost();
-    u32 free = extras->free;                              // how many extras are free: a line when it changed, one a second at most
+    u32 free = extras->free;                             // how many extras are free: a line when it changed, one a second at most
     if ((!state.free_known || free != state.free_said) && now->ms - state.said_ms >= (u32)SAY_MS) {
         state.free_known = 1;
         state.free_said = free;
