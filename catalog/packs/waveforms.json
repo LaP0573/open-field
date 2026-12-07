@@ -1,0 +1,28 @@
+{
+  "id": "waveforms",
+  "author": "ha1dcre",
+  "status": "listed",
+  "categories": [
+    "tape"
+  ],
+  "description": "Shows clip waveforms on the selected Tape track, with cut markers, a red active clip, and a live recording waveform.",
+  "repository": "https://github.com/ha1dcre/waveforms",
+  "commit": "184c9ff882d1956cd321d6fea9878945004a9f82",
+  "path": "waveforms.pack",
+  "sha256": "ab6af30f187f27abc2a39de2465b4f1dfc3169f25cd33d02426ae58a2615474e",
+  "bytes": 11272,
+  "version": 1,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 4,
+  "folders": [],
+  "picture": {
+    "path": "picture.png",
+    "sha256": "4aab0784177d25fe9c6b3ac447265ad7b56a7e654723839eeab4201fa0fb5416",
+    "bytes": 16803
+  },
+  "manual": {
+    "path": "README.md"
+  }
+}
