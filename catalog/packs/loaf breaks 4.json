@@ -7,7 +7,7 @@
   ],
   "description": "23 more breaks for loaf from LOAF BREAKER's library by FLEXOR (part 3 of 3): records and Amens, by tempo.",
   "repository": "https://github.com/mdunlap/loaf",
-  "commit": "c3c837d6f647e594357827205592436ac533f7ce",
+  "commit": "c3e06f165a0c489ad4d15c7e3eb5cb61d97f2778",
   "path": "out/loaf breaks 4.pack",
   "sha256": "1fc0f2270b28e60ac4dc747532b11dadcc0fbb6472dc428cb619d958a88f5751",
   "bytes": 1484676,
@@ -15,5 +15,10 @@
   "firmware": "1.7.3",
   "places": 0,
   "needs": [],
-  "folders": []
+  "folders": [],
+  "picture": {
+    "path": "thumbs/loaf breaks 4.png",
+    "sha256": "a0afe01e116c9f3b75e95501ec25b1f11eedac11e22781e744ad48998790b656",
+    "bytes": 12459
+  }
 }
