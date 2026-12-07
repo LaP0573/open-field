@@ -462,11 +462,11 @@ int main() {
     // factory and the layers leave the extra holding what they set up), and build_now set for run_extra's taking of
     // the block's one build once the line pool has let it go on. A build refused builds nothing and tells the pack
     // (WHY_BUDGET); a note taken back or a note off ahead of the first note on starts no build; a known build cost is
-    // asked (a synth's or a drum's), 200,000 when unknown or when the engine changed since, at most half the budget;
+    // asked (a synth's or a drum's), 150,000 when unknown or when the engine changed since, at most half the budget;
     // the notes after a build's first ask the guard's room each; a second build in a block waits a block, its notes
     // kept (an on and its off still pair up), then plays; a note on an extra that sounds keeps its voice's share.
     {
-        CHECK(guard_budget == (u32)OP1F_EXTRA_BUDGET && guard_room == (u32)OP1F_EXTRA_ROOM && OP1F_EXTRA_BUILD_ROOM == 200000);
+        CHECK(guard_budget == (u32)OP1F_EXTRA_BUDGET && guard_room == (u32)OP1F_EXTRA_ROOM && OP1F_EXTRA_BUILD_ROOM == 150000);
         for (u32 s = 0; s < 16u; ++s) CHECK(build_cost[s].cost == 0);   // no sound built yet
         Extra* a = &extras[0];
         Extra* b = &extras[1];
@@ -482,7 +482,7 @@ int main() {
         mock_ons = mock_offs = 0;
         const u32 PACK = 3u;                                // its lost records, read from its ring
 
-        // Refused: a load of 350,000 has no room for 200,000. Nothing built, the on refused and told, its off dropped.
+        // Refused: a load of 350,000 has no room for 150,000. Nothing built, the on refused and told, its off dropped.
         build_now = 0;
         room_taken = 0;
         load = 350000u;
@@ -491,7 +491,7 @@ int main() {
         wait_raw(0, PACK, 60u, 0u);                         // its note off
         u32 refused_build = may_build(a, 2u, dsynth);
         CHECK(refused_build == 0 && build_now == 0 && waiting(a) == 0 && room_taken == 0 && mock_ons == 0);
-        CHECK(guard_refused == refused_before + 1u && refused == refused_all + 1u && a->room_last == 200000u);
+        CHECK(guard_refused == refused_before + 1u && refused == refused_all + 1u && a->room_last == 150000u);
         CHECK(lost_head[PACK] == lost_before + 1u);
         u32 record = lost_ring[PACK][lost_before & (LOST - 1)];
         u32 told_why = record >> 24;
@@ -527,7 +527,7 @@ int main() {
         a->wait_tail = a->wait_head;                        // not built here: its notes put away
         load = 350000u;
 
-        // Unknown cost: 200,000 for the first note, 60,000 for the next. The second extra's build in the same block
+        // Unknown cost: 150,000 for the first note, 60,000 for the next. The second extra's build in the same block
         // waits, its on and off kept.
         build_now = 0;
         room_taken = 0;
@@ -540,7 +540,7 @@ int main() {
         build_now = 1;                                      // it goes on (run_extra, after the line pool)
         take_notes(a, 2u, SYNTH, 2u, room_of(a, 0u, 1u), 1u);
         u32 unknown = room_taken;
-        CHECK(unknown == 200000u + 60000u && mock_ons == 2u && a->held_count == 2u);
+        CHECK(unknown == 150000u + 60000u && mock_ons == 2u && a->held_count == 2u);
         wait_on(1, PACK, 60u);
         wait_raw(1, PACK, 60u, 0u);                         // its note off, behind it
         refused_before = guard_refused;
@@ -557,7 +557,7 @@ int main() {
         set_up(b, kit);
         build_now = 1;
         take_notes(b, 9u, DRUM, 1u, room_of(b, 0u, 1u), 1u);
-        CHECK(room_taken == 200000u && mock_ons == 1u && mock_offs == 1u && b->held_count == 0 && waiting(b) == 0);
+        CHECK(room_taken == 150000u && mock_ons == 1u && mock_offs == 1u && b->held_count == 0 && waiting(b) == 0);
 
         // A known cost: what the last build of that sound took, with what it set up, asked by the first note.
         keep_build(2u, 150000u, dsynth);
@@ -584,29 +584,29 @@ int main() {
         take_notes(b, 9u, DRUM, 1u, room_of(b, 0u, 1u), 1u);
         u32 drum = room_taken;
         CHECK(drum == 90000u && mock_ons == 1u);
-        // Another engine on the slot since: the kept cost is not its, 200,000; the same for another effect, LFO or dry.
+        // Another engine on the slot since: the kept cost is not its, 150,000; the same for another effect, LFO or dry.
         keep_build(2u, 70000u, dsynth);
         u32 changed = build_room(2u, cluster);
-        CHECK(changed == 200000u && build_room(2u, dsynth) == 70000u);
+        CHECK(changed == 150000u && build_room(2u, dsynth) == 70000u);
         BuildKey other = dsynth;
         other.fx_word = 0u;
-        CHECK(build_room(2u, other) == 200000u);
+        CHECK(build_room(2u, other) == 150000u);
         other = dsynth;
         other.lfo_word = 2u;
-        CHECK(build_room(2u, other) == 200000u);
+        CHECK(build_room(2u, other) == 150000u);
         other = dsynth;
         other.dry = 1u;
-        CHECK(build_room(2u, other) == 200000u);
+        CHECK(build_room(2u, other) == 150000u);
         other = dsynth;
         other.ride = 1u;
-        CHECK(build_room(2u, other) == 200000u);
-        build_now = 0;                                      // through the gate: a load of 300,000 takes 70,000, not 200,000
+        CHECK(build_room(2u, other) == 150000u);
+        build_now = 0;                                      // through the gate: a load of 330,000 takes 70,000, not 150,000
         room_taken = 0;
-        load = 300000u;
+        load = 330000u;
         empty_extra(0);
         refused_before = guard_refused;
         wait_on(0, PACK, 60u);
-        CHECK(may_build(a, 2u, cluster) == 0 && guard_refused == refused_before + 1u && a->room_last == 200000u);
+        CHECK(may_build(a, 2u, cluster) == 0 && guard_refused == refused_before + 1u && a->room_last == 150000u);
         wait_on(0, PACK, 60u);
         CHECK(may_build(a, 2u, dsynth) == 1u);
         a->wait_tail = a->wait_head;

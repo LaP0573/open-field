@@ -195,13 +195,13 @@ class ExtraSounds(unittest.TestCase):
     def test_a_build_asks_what_setting_its_sound_up_cost(self):
         """A build (an extra set up for its sound: factory, layers, swap and render in one block) runs only for a note on
         the guard takes, one a block, in the same run through the gate and the note loop itself (may_build,
-        build_takes, take_notes with stand-ins): under a load of 350,000 a build's 200,000 does not fit, nothing is
+        build_takes, take_notes with stand-ins): under a load of 350,000 a build's 150,000 does not fit, nothing is
         built, its note on is refused and told to its pack (WHY_BUDGET) and its note off dropped; a note taken back and
         a note off waiting build nothing and tell nothing, and ahead of a note on they leave the note on to decide; a
-        sound never built asks 200,000 for its first note and 60,000 for the next; a second build in the block waits,
+        sound never built asks 150,000 for its first note and 60,000 for the next; a second build in the block waits,
         its note on and off kept and not refused, and plays in the next block, on then off; a synth sound whose last
         build took 150,000 asks 150,000, a drum sound's 90,000 is asked too; after an engine change on the slot (or
-        another effect, LFO, ride or dry word) the kept cost is not asked: 200,000; 400,000 is held at half the budget
+        another effect, LFO, ride or dry word) the kept cost is not asked: 150,000; 400,000 is held at half the budget
         (232,000); a note on an extra that sounds keeps its voice's share. In the unit: build_cost by sound with what
         the build set up, written word by word from the block that built it and left alone by the emptying; build_now
         cleared at each busy block and taken only once the line pool lets the build go on; the build decided before
@@ -210,15 +210,15 @@ class ExtraSounds(unittest.TestCase):
         if done is None:
             self.skipTest("needs em++ and node, or Visual Studio's compiler")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        found = re.search(r"a build: refused under a load of 350000 -> 0 built, told why 9; unknown cost -> 260000 for two "
+        found = re.search(r"a build: refused under a load of 350000 -> 0 built, told why 9; unknown cost -> 210000 for two "
                           r"notes, a second build in the block -> 0 \(waits\), the next block -> built; known 150000 -> "
-                          r"270000 for three notes, a drum's 90000 -> 90000, another engine -> 200000; 400000 -> 232000; a "
+                          r"270000 for three notes, a drum's 90000 -> 90000, another engine -> 150000; 400000 -> 232000; a "
                           r"sounding extra's note -> (\d+)", done.stdout)
         self.assertIsNotNone(found, done.stdout)
         self.assertTrue(22000 <= int(found.group(1)) <= 22033, found.group(1))
         self.assertEqual(why_numbers(load("module", "build_r6e_card.h"))["OP1F_EXTRA_WHY_LOAD"], 9)
         n = limits()
-        self.assertEqual(n["OP1F_EXTRA_BUILD_ROOM"], 200000)
+        self.assertEqual(n["OP1F_EXTRA_BUILD_ROOM"], 150000)
         self.assertTrue(n["OP1F_EXTRA_ROOM"] <= n["OP1F_EXTRA_BUILD_ROOM"] <= n["OP1F_EXTRA_BUDGET"] >> 1)
         self.assertIn("80,000, 180,000 and 199,000", load("module", "build_b59_extra_limits.h"))
         unit = load("module", "build_b59_extra.cpp")
@@ -264,7 +264,7 @@ class ExtraSounds(unittest.TestCase):
                       "OP1F_EXTRA_BUILD_ROOM the first time, and\n// one build runs a block at most (build_now).", unit)
         page = section()
         self.assertIn("A note that has to set up its sound on an extra asks for what setting that sound up cost the last "
-                      "time (200,000 cycles the first time), and one sound is set up a block at most: another waits for "
+                      "time (150,000 cycles the first time), and one sound is set up a block at most: another waits for "
                       "the next block, its notes kept.", page)
         self.assertIn("`room` is not 0 while one more note on an extra already set up has room under the load guard; a "
                       "note that needs its sound set up asks more (what setting it up cost) and may be refused while "
