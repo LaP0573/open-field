@@ -92,7 +92,7 @@ Starting with base 33, new capabilities are added without incrementing the level
 | 57 | [A hosted page anywhere](level-8.md): `op1f_rack_page_show` lets a host show a wagon's effect page over its own page in any mode (a tape pack's slots, a mixer's lanes), the knobs going to the effect and every other key to the host; for effects that declare wagons | `op1f_hosted_2` |
 | 58 | [Sound sets and moved recordings](level-7.md#sound-sets-and-moved-recordings-base-58): `op1f_sound_set_save` writes a kind's eight sounds as one file shaped like the unit's slots file, `op1f_sound_give` moves a slot's recording into the pack's folder, `op1f_sound_set_load` loads a sound of such a set and, with `OP1F_SOUND_TAKE_FILE`, moves its recording onto the slot instead of copying it; names of the sound calls may hold one sub folder | `op1f_sounds_2` |
 | 59 | [Extra sounds](#base-59-extra-sounds): a pack plays notes on up to two more synth or drum sounds beside the one the unit is on, rendered in the same audio block; what the unit itself plays is never touched | `op1f_extra_1` (imported weak) |
-| 59 | [The effects hidden](#base-59-the-effects-hidden): any number of packs leave the unit's own effects out of the unit's effect lists, each with a function that says which, and `op1f_effect_shown` tells a pack that makes its own list of the unit's effects which ones the lists show | `op1f_effect_hide_1` (imported weak) |
+| 60 | [The effects hidden](#base-60-the-effects-hidden): any number of packs leave the unit's own effects out of the unit's effect lists, each with a function that says which, and `op1f_effect_shown` tells a pack that makes its own list of the unit's effects which ones the lists show | `op1f_effect_hide_1` (imported weak) |
 
 A pack with a card does not need to list `base` in its recipe's `works_with`—the level mark handles that dependency. The four packs in [open-field-packs](https://github.com/LaP0573/open-field-packs) (`8 tracks`, `fx train`, `lfo`, and `sidechain`) only list each other in `works_with` for symbols they exchange directly (`8 tracks` with `sidechain`, and `fx train` with `lfo`).
 
@@ -225,7 +225,7 @@ The log's lines start `extra sounds:`. One line when a pack joins (`extra sounds
 
 The example [`duet`](../examples/duet/README.md) shows it: each synth note doubled an octave lower on the next synth sound, with a hit on the first drum sound.
 
-### Base 59: the effects hidden
+### Base 60: the effects hidden
 
 Some packs leave the unit's own effects out of the unit's effect lists: an owner who never uses DELAY or PHONE wants them gone from shift + T3. A pack could patch how the list is made on its own, but two packs cannot patch the same place of the firmware, and a pack that makes a list of the unit's effects of its own (a train's wagon picker, say) could only follow one such pack by its name. The base holds the place once instead and hands it to any number of packs: each pack gives the base a function that says which of the unit's effects to hide, the base leaves out of the lists what any of them hides, and any pack can ask the base which effects the lists show.
 

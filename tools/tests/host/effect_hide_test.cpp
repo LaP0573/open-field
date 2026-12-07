@@ -1,4 +1,4 @@
-// Host test of the base's effects hidden (module/build_b59_effect_hide.cpp, base 59): the join's answers and lines, the
+// Host test of the base's effects hidden (module/build_b60_effect_hide.cpp, base 60): the join's answers and lines, the
 // list marked to be made again at a join and at op1f_effect_hide_changed (and not before any join), the place's answer
 // for rows of the effect list and of other lists, the unit's effects by name in both string forms (the text in place
 // and behind a pointer), a pack's effect and the vocoder never hidden, several functions together, the guard that
@@ -33,7 +33,7 @@ extern "C" volatile unsigned mock_effects_registered;
 volatile unsigned mock_effects_registered;
 static u32 other_list;
 
-#include "../../../module/build_b59_effect_hide.cpp"
+#include "../../../module/build_b60_effect_hide.cpp"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { ++failures; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)

@@ -1,4 +1,4 @@
-"""The base's effects hidden (module/build_b59_effect_hide.cpp, base 59) on the PC: tools/tests/host/effect_hide_test.cpp built
+"""The base's effects hidden (module/build_b60_effect_hide.cpp, base 60) on the PC: tools/tests/host/effect_hide_test.cpp built
 once for a 32-bit target and run, every case in that one program. Built with emscripten and node where both are at
 hand, else with Visual Studio's compiler for x86 (found by vswhere, or OP1F_VCVARSALL); skipped where neither is. Also
 the tree's side: the names exported, the sources listed, the header's declarations, the place in both profiles."""
@@ -66,7 +66,7 @@ class EffectHide(unittest.TestCase):
         recipe = load("packs", "base.json")
         for name in ("op1f_effect_hide_join", "op1f_effect_hide_changed", "op1f_effect_shown", "op1f_effect_hide_1"):
             self.assertIn(name, recipe["exports"])
-        for source in ("module/build_b59_effect_hide.cpp", "module/build_b59_effect_hide.s"):
+        for source in ("module/build_b60_effect_hide.cpp", "module/build_b60_effect_hide.s"):
             self.assertIn(source, recipe["sources"])
         header = load("module", "build_r6e_card.h")
         self.assertIn('extern "C" const char op1f_effect_hide_1 OP1F_NAMED("op1f_effect_hide_1");', header)   # strong: a pack adds the weak
@@ -90,7 +90,7 @@ class EffectHide(unittest.TestCase):
         self.assertIn("    .long 0x00000012, 0x8d4f135a, op1f_effect_hide_stub, ", table)   # a call in DDR code, no trampoline
 
     def test_the_stub_reads_the_walk_before_it_moves_the_stack(self):
-        stub = load("module", "build_b59_effect_hide.s")
+        stub = load("module", "build_b60_effect_hide.s")
         code = [l.split("/*")[0].strip() for l in stub.split("op1f_effect_hide_stub:", 1)[1].splitlines()]
         code = [l for l in code if l]
         push = code.index("[--SP] = RETS;")

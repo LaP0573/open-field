@@ -1258,7 +1258,7 @@
      "address": "0x8d4f135a",
      "form": "call",
      "target": "op1f_effect_hide_stub",
-     "does": "A call to our stub, which in the unit's effect list hands the walk's comparison the name of an effect a pack's joined function hides, so that the walk passes that row by as it does a locked fazer (the effects hidden, base 59); every other row, and every row while no function has joined, goes on with the two loads as the firmware made them."
+     "does": "A call to our stub, which in the unit's effect list hands the walk's comparison the name of an effect a pack's joined function hides, so that the walk passes that row by as it does a locked fazer (the effects hidden, base 60); every other row, and every row while no function has joined, goes on with the two loads as the firmware made them."
     }
    ]
   }

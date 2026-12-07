@@ -1,7 +1,7 @@
-// Base 59: the effects hidden. Any number of packs leave the unit's own effects out of the unit's effect lists, each
+// Base 60: the effects hidden. Any number of packs leave the unit's own effects out of the unit's effect lists, each
 // with a function of its own that says which; the base leaves out of the lists what any of them hides, and answers
 // op1f_effect_shown(type) for a pack that makes a list of the unit's effects of its own (module/build_r6e_card.h,
-// "Base 59: the effects hidden", says the interface and its rules).
+// "Base 60: the effects hidden", says the interface and its rules).
 //
 // Where it meets the firmware (the base's table, profiles/op1f-1.7.3.json): the unit's effect list, the one list of
 // effects it shows for a synth sound (shift + T3), a drum sound and the master on the mixer, is a vector of rows at
@@ -11,7 +11,7 @@
 // load the byte that says fazer is unlocked (0x8401f0f4, through P5) into R0 and the address of the text "fazer" from
 // the walk's frame (SP + 0x30) into R1; when R0 is 0 the walk compares the row's type with R1's text and, when they are
 // the same, passes the row by as it does a locked fazer (the string freed, no append). The base's place takes those
-// eight bytes: its stub (module/build_b59_effect_hide.s) makes the two loads as they were, then asks
+// eight bytes: its stub (module/build_b60_effect_hide.s) makes the two loads as they were, then asks
 // op1f_effect_hide_row with the list's vector (the walk's first argument, kept at SP + 0x38) and the row's string
 // object. For a row of a hidden effect in the effect list it answers that effect's name, and the stub hands the walk
 // 0 in R0 and that name in R1, so that the walk's own comparison passes the row by; for every other row it answers 0
@@ -62,7 +62,7 @@ enum { TYPES = OP1F_EFFECT_TYPES, JOINS = OP1F_EFFECT_HIDE_JOINS, VOCODER = 8, F
 static const char NAMES[TYPES][NAME] = {"delay", "grid", "punch", "phone", "spring", "mother", "nitro", "cwo", "vocoder", "terminal", "fazer"};
 static const u32 LISTED = ((1u << TYPES) - 1u) & ~(1u << VOCODER);   // the effects the list can show: all but the vocoder
 
-const char op1f_effect_hide_1 = 1;                       // the mark: its address is not 0 on base 59 on
+const char op1f_effect_hide_1 = 1;                       // the mark: its address is not 0 on base 60 on
 
 static Op1fEffectHideFn volatile joined[JOINS];          // the joined functions, in the order they joined
 extern "C" volatile u32 op1f_effect_hide_joins OP1F_NAMED("op1f_effect_hide_joins");     // how many: written after the function

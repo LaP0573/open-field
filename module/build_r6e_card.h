@@ -2667,7 +2667,7 @@ extern "C" int op1f_sound_busy(int kind, int slot) OP1F_NAMED("op1f_sound_busy")
 // with a sub folder (a constant 1).
 extern "C" const unsigned op1f_sounds_2 OP1F_NAMED("op1f_sounds_2");
 
-// Base 59: the effects hidden (module/build_b59_effect_hide.cpp). Up to here every word is the earlier parts' (sound
+// Base 60: the effects hidden (module/build_b60_effect_hide.cpp). Up to here every word is the earlier parts' (sound
 // sets last); this part only adds behind it. No new level or kind of ask.
 //
 // Any number of packs leave the unit's own effects out of the unit's effect lists, each with a function of its own that
@@ -2698,7 +2698,7 @@ extern "C" const unsigned op1f_sounds_2 OP1F_NAMED("op1f_sounds_2");
 //
 // A pack that uses it takes these names as optional (weak) ones on its own declarations, so it still runs on an older
 // base, where op1f_effect_hide_join and op1f_effect_shown are 0 and nothing is hidden by the base. The mark's address is
-// not 0 on base 59 on.
+// not 0 on base 60 on.
 extern "C" const char op1f_effect_hide_1 OP1F_NAMED("op1f_effect_hide_1");
 
 enum { OP1F_EFFECT_TYPES = 11, OP1F_EFFECT_HIDE_JOINS = 8 };

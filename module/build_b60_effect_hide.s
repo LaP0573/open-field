@@ -1,5 +1,5 @@
-/* Base 59: the effects hidden. The stub for the place 0x8d4f135a (profiles/op1f-1.7.3.json, group base, form "call");
- * the logic is in module/build_b59_effect_hide.cpp.
+/* Base 60: the effects hidden. The stub for the place 0x8d4f135a (profiles/op1f-1.7.3.json, group base, form "call");
+ * the logic is in module/build_b60_effect_hide.cpp.
  *
  * The place is in the firmware's walk of a catalog list (0x8d4f11b4), once a row, before the row is appended: the
  * eight bytes load the byte that says fazer is unlocked into R0 (through P5, which the walk holds across the place)
