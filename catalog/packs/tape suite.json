@@ -1,0 +1,26 @@
+{
+  "id": "tape suite",
+  "author": "erhenius",
+  "status": "listed",
+  "categories": [
+    "tape",
+    "sequencing"
+  ],
+  "description": "Record on eight tracks, arrange tape clips into a song, or launch them live. Shift and click blue in Tape to open.",
+  "repository": "https://github.com/erhenius/OP-1F-Tape-Suite",
+  "commit": "c1b72df57bb841e1c04d37760daf16232b882f23",
+  "path": "out/tape suite.pack",
+  "sha256": "49685b72cca4b03246e8f93486c25acd84de42bf4a408c5112239ff7dd5893db",
+  "bytes": 420276,
+  "version": 9,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [
+    "8 tracks"
+  ],
+  "level": 7,
+  "folders": [],
+  "manual": {
+    "path": "manual.md"
+  }
+}
