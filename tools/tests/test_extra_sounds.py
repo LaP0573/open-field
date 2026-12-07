@@ -134,6 +134,29 @@ class ExtraSounds(unittest.TestCase):
         for size in sizes:
             self.assertTrue(size % 4 == 0 and size <= 1600, size)   # whole words, inside the engines' part
 
+    def test_the_swap_lives_in_fast_memory(self):
+        """The swap's hot words, each extra's store and list of sounding notes and the live sound's, are one record at
+        0x08030000, the start of the part of L2 the firmware leaves alone: its parts end to end, 17,352 bytes for two
+        extras and 27,640 for four, under its 32 KiB limit. In the same run: the first busy block's emptying writes
+        every word of an extra's store over a start's garbage and no other extra's, and the pool exchanged through the
+        record moves the same words as through the PC's own arrays. The unit and docs/base.md tell packs to keep out."""
+        done = harness_run()
+        if done is None:
+            self.skipTest("needs em++ and node, or Visual Studio's compiler")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("hot record at 0x08030000: store_live 0 (4504), list_live 4504 (2560), extra i at 7064 + i x 5144 "
+                      "(store 4504, list 640); 17352 bytes for 2 extras, 27640 for 4, limit 32768", done.stdout)
+        unit = load("module", "build_b59_extra.cpp")
+        self.assertIn("static const u32 HOT_AT = 0x08030000u;", unit)
+        self.assertIn("static const u32 HOT_PART_END = 0x0803f000u;", unit)
+        self.assertIn("HOT_LIMIT = 32768,", unit)
+        self.assertIn("#define HOT ((Hot*)HOT_AT)", unit)
+        self.assertIn("Packs must not touch it", unit)
+        self.assertNotRegex(unit, r"static u32 (store_live|list_live)\[")   # no second copy outside the record
+        page = section()
+        self.assertIn("from `0x08030000`, 32 KiB at most (17,352 bytes with two extras)", page)
+        self.assertIn("a pack must not read or write it", page)
+
     def test_the_base_exports_the_part_and_nothing_inner(self):
         """base.json exports the part's nine names and no other op1f_extra name, lists the unit's two sources, and keeps
         the base's inner words to itself."""

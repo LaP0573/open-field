@@ -4,7 +4,9 @@
 // ended at their extra's next swap, its queued and waiting note ons taken back, nothing it queued after the read. The
 // render runs the firmware's own code and is never called here; the audio side's own functions (lose, held_on,
 // take_stops) stand for it. Also the engines' pool swapped by parts (pool_set, pool_in, pool_out on the PC's own
-// arrays): the parts by engine type and layers, each word in or out as it should be, the live words all back after.
+// arrays): the parts by engine type and layers, each word in or out as it should be, the live words all back after. And
+// the swap's hot record (struct Hot, in L2 on the unit; a static record here): its layout, its emptying over garbage, the
+// pool exchanged through its stores.
 // Built for a 32-bit target (the card header holds four-byte addresses), once for every case:
 //   em++ -std=c++17 -DOP1F_HOST -I module tools/tests/host/extra_sounds_test.cpp -o <out>.js && node <out>.js
 // or Visual Studio's compiler for x86. tools/tests/test_extra_sounds.py runs it. VERBOSE=1 prints the base's lines.
@@ -13,6 +15,7 @@
 #define __attribute__(x)                                // Visual Studio's compiler has no weak names: the harness defines them
 #endif
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -261,6 +264,96 @@ int main() {
         x->lfo = 0u;
         CHECK(fx_this_block(x, 0u, 2u, 0u) == 7u && lfo_this_block(x, 0u, 4u) == 0u);
         empty_extra(0);
+    }
+
+    // 8. The swap's hot words: one record at 0x08030000 in L2 (here a static record stands in), its parts end to end and
+    // each extra's apart, 32 KiB at most for four extras. Its words are garbage at a start: the first busy block's
+    // emptying (empty_extra for each extra, as at begun) writes every word of each extra's store and sets its list's
+    // count to 0, and touches no other extra's words. The engines' pool exchanged through the record's stores: the same
+    // words in and out as through the PC's own arrays (6), and no word of the record outside the pool's place.
+    {
+        CHECK(HOT_AT == 0x08030000u && (HOT_AT & 31u) == 0 && HOT_AT + (u32)HOT_LIMIT <= HOT_PART_END);
+        CHECK(HOT_LIMIT == 32768 && HOT_PART_END == 0x0803f000u);
+        CHECK(offsetof(Hot, store_live) == 0 && offsetof(Hot, list_live) == 4u * STORE_WORDS);
+        CHECK(offsetof(Hot, extra) == (u32)HOT_LIVE_BYTES && offsetof(HotExtra, list) == 4u * STORE_WORDS);
+        CHECK(sizeof(HotExtra) == (u32)HOT_EXTRA_BYTES && sizeof(Hot) == (u32)HOT_LIVE_BYTES + OP1F_EXTRAS * (u32)HOT_EXTRA_BYTES);
+        const u32 four = (u32)HOT_LIVE_BYTES + 4u * (u32)HOT_EXTRA_BYTES;
+        CHECK(sizeof(Hot) <= (u32)HOT_LIMIT && four <= (u32)HOT_LIMIT);
+        for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i)
+            CHECK((const char*)&HOT->extra[i] - (const char*)HOT == (long)(HOT_LIVE_BYTES + i * HOT_EXTRA_BYTES));
+        printf("hot record at 0x%08x: store_live 0 (%u), list_live %u (%u), extra i at %u + i x %u (store %u, list %u); "
+               "%u bytes for %d extras, %u for 4, limit %u\n", HOT_AT, (u32)(4u * STORE_WORDS), (u32)offsetof(Hot, list_live),
+               (u32)sizeof(HOT->list_live), (u32)offsetof(Hot, extra), (u32)sizeof(HotExtra), (u32)sizeof(HOT->extra[0].store),
+               (u32)sizeof(HOT->extra[0].list), (u32)sizeof(Hot), (int)OP1F_EXTRAS, four, (u32)HOT_LIMIT);
+
+        u32 ranges = 0;
+        for (u32 r = 0; r < (u32)RANGE_COUNT; ++r) ranges += RANGES[r].words;
+        CHECK(ranges == (u32)STORE_WORDS);                  // a store holds every range, end to end
+
+        u32* words = (u32*)HOT;                             // the record's words as a start leaves them
+        const u32 all = (u32)(sizeof(Hot) / 4u);
+        for (u32 k = 0; k < all; ++k) words[k] = 0xa5a5a5a5u ^ k;
+        for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) extras[i].list_count = 0xa5u;
+        empty_extra(0);                                     // extra 0 alone: nobody else's words
+        u32 other = 0;
+        for (u32 k = 0; k < all; ++k) {
+            const char* at = (const char*)&words[k];
+            if (at >= (const char*)HOT->extra[0].store && at < (const char*)HOT->extra[0].list) continue;
+            if (words[k] != (0xa5a5a5a5u ^ k)) ++other;
+        }
+        CHECK(other == 0);
+        for (u32 i = 1; i < (u32)OP1F_EXTRAS; ++i) empty_extra(i);
+        u32 wrong = 0;
+        for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) {
+            const u32* s = HOT->extra[i].store;
+            for (u32 k = 0; k < (u32)STORE_WORDS; ++k) {
+                u32 record = k >= (u32)RECORDS_AT && k < (u32)RECORDS_AT + 30u && (k - (u32)RECORDS_AT) % 5u == 4u;
+                if (s[k] != (record ? 0x7fffu : 0u)) ++wrong;
+            }
+            if (extras[i].list_count != 0) ++wrong;         // the list: no entry read before swap_out writes it
+        }
+        CHECK(wrong == 0);
+
+        u32 at = 0;                                         // the pool's place in a store
+        for (u32 r = 0; r < (u32)POOL_RANGE; ++r) at += RANGES[r].words;
+        u32 fw[POOL_WORDS];
+        const u32 types[4] = { 0u, 7u, 12u, 18u };          // 18: no table entry, the whole pool
+        u32 cases = 0;
+        for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i)
+            for (u32 t = 0; t < 4u; ++t)
+                for (u32 layers = 0; layers < 4u; ++layers) {
+                    u32 fx = (layers & 1u) ? 3u : (u32)NO_LAYER, lfo = (layers & 2u) ? 2u : (u32)NO_LAYER;
+                    pool_set(types[t], 0u, fx, lfo);
+                    u32 in[POOL_WORDS] = {};
+                    for (u32 p = 0; p < pool_parts; ++p)
+                        for (u32 k = pool_at[p]; k < pool_at[p] + pool_count[p]; ++k) in[k] = 1u;
+                    for (u32 k = 0; k < all; ++k) words[k] = 0x50000000u + k;
+                    for (u32 k = 0; k < (u32)POOL_WORDS; ++k) fw[k] = 0x10000u + k;
+                    u32* live = HOT->store_live + at;
+                    u32* extra = HOT->extra[i].store + at;
+                    const u32 live_at = (u32)(live - words), extra_at = (u32)(extra - words);
+                    pool_in(fw, live, extra);
+                    u32 bad = 0;
+                    for (u32 k = 0; k < (u32)POOL_WORDS; ++k) {
+                        if (in[k] ? (fw[k] != 0x50000000u + extra_at + k || live[k] != 0x10000u + k)
+                                  : (fw[k] != 0x10000u + k || live[k] != 0x50000000u + live_at + k)) ++bad;
+                        if (in[k]) fw[k] ^= 0x40000u;       // the extra's render writes its words
+                    }
+                    pool_out(fw, live, extra);
+                    for (u32 k = 0; k < all; ++k) {         // the record: only the extra's swapped words changed
+                        u32 want = 0x50000000u + k;
+                        if (k >= extra_at && k < extra_at + (u32)POOL_WORDS && in[k - extra_at]) want ^= 0x40000u;
+                        else if (k >= live_at && k < live_at + (u32)POOL_WORDS && in[k - live_at]) want = 0x10000u + (k - live_at);
+                        if (words[k] != want) ++bad;
+                    }
+                    for (u32 k = 0; k < (u32)POOL_WORDS; ++k)
+                        if (fw[k] != 0x10000u + k) ++bad;   // the live words back, every one
+                    CHECK(bad == 0);
+                    if (bad) printf("  hot record, extra %u, type %u, layers %u: %u words wrong\n", i, types[t], layers, bad);
+                    ++cases;
+                }
+        CHECK(cases == 16u * OP1F_EXTRAS);
+        for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) empty_extra(i);
     }
 
     CHECK(masks_open == 0);

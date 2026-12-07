@@ -55,6 +55,15 @@
 // Held for the whole swap and put back: the LFO's mailbox byte at 1 (the extra posts nothing to the live sound's page)
 // and the dispatcher's last velocity at the extra's last note on's (the velocity LFO's lane reads it).
 //
+// Where the swap's own words lie. Each extra's store and list of sounding notes, and the live sound's (store_live,
+// list_live), are copied in part every block an extra renders: they lie in the processor's fast on-chip memory (L2), where
+// a cache line costs far less than in the main memory, as one record (struct Hot) at the fixed address 0x08030000. That
+// is the start of a part of L2, 0x08030000 to 0x0803efff, that the firmware loads nothing into and does not write while it
+// runs, between its data below and its code above. The record keeps to the part's start, its size fixed here and held
+// under HOT_LIMIT (32 KiB) for up to four extras, so that a later base may hand the rest of the part to packs. Its words
+// are not zero at a start: the first busy block empties every extra (begun), which writes each word that is read before
+// it is written. Packs must not touch it (docs/base.md).
+//
 // The extra's effect and LFO. Built inside the swap, right after the engine factory: the effect, for a slot's effect
 // type 0 to 10, by the stock factory 0x8f011068 called directly and the object's init; the LFO, for a type 0 to 5, by
 // the instrument's stock LFO build. A change of the slot's effect or LFO type builds the extra again, as a change of its
@@ -390,10 +399,9 @@ static_assert(OP1F_EXTRA_PACKS == 8, "a pack number is three bits");
 static const u32 SKIP = 0x80000000u;
 
 // One extra. Zero at the start; the audio side's first busy block empties each (begun) and sets its sound to NO_SOUND.
-// The line's and the String's words are asked and given by the frame side.
+// The line's and the String's words are asked and given by the frame side. Its store and list are in the record Hot below.
 struct Extra {
-    u32 store[STORE_WORDS];                             // the swapped ranges
-    u32 list[EXTRA_ENTRIES * ENTRY_WORDS], list_count;  // its sounding notes
+    u32 list_count;                                     // its sounding notes: their count (the notes in Hot)
     u32 pair[PAIR_WORDS];                               // its PAIRS words
     u32 waves[WAVES_WORDS];                             // its DrWave waves, by voice number (each its own last one)
     u32 vocoder[VOCODER_WORDS];                         // its vocoder's exchange
@@ -467,9 +475,40 @@ static volatile u32 late_blocks, guard_cuts, guard_rings, guard_let_go, guard_re
 static u32 cost_blocks, cost_took_sum, cost_took_most, cost_live_sum, cost_live_most, cost_extras_sum, cost_extras_most;
 static volatile u32 shown_took, shown_took_most, shown_live, shown_live_most, shown_extras, shown_extras_most, cost_periods;
 
+// The swap's hot words, in L2 (this file's head, "Where the swap's own words lie"): one record at HOT_AT, whose words hold
+// whatever was there at the start. Before any is read: each extra's store emptied whole and its list_count set to 0
+// (empty_extra, at the first busy block: begun); the live sound's store and list written by swap_in, swap_out reading
+// back the same words. Under OP1F_HOST (the PC harness) a static record stands in.
+struct HotExtra {
+    u32 store[STORE_WORDS];                             // the extra's swapped ranges
+    u32 list[EXTRA_ENTRIES * ENTRY_WORDS];              // its sounding notes (their count: Extra's list_count)
+};
+struct Hot {
+    u32 store_live[STORE_WORDS];                        // shared, used only inside one swap: the live sound's swapped ranges
+    u32 list_live[LIVE_ENTRIES * ENTRY_WORDS];          // its sounding notes (their count: list_live_count)
+    HotExtra extra[OP1F_EXTRAS];
+};
+static const u32 HOT_AT = 0x08030000u;                  // the start of the part of L2 the firmware leaves alone
+static const u32 HOT_PART_END = 0x0803f000u;            // that part's end: the firmware's code from there
+enum {
+    HOT_LIMIT = 32768,                                  // the most the record may take of that part, bytes
+    HOT_LIVE_BYTES = 4 * (STORE_WORDS + LIVE_ENTRIES * ENTRY_WORDS),       // 7,064
+    HOT_EXTRA_BYTES = 4 * (STORE_WORDS + EXTRA_ENTRIES * ENTRY_WORDS)      // 5,144 an extra
+};
+static_assert(sizeof(HotExtra) == (u32)HOT_EXTRA_BYTES &&
+              sizeof(Hot) == (u32)HOT_LIVE_BYTES + (u32)OP1F_EXTRAS * (u32)HOT_EXTRA_BYTES, "the record is its words, nothing between");
+static_assert((u32)HOT_LIVE_BYTES + 4u * (u32)HOT_EXTRA_BYTES <= (u32)HOT_LIMIT, "four extras' record fits under HOT_LIMIT");
+static_assert(sizeof(Hot) <= (u32)HOT_LIMIT && (HOT_AT & 31u) == 0 && HOT_AT + (u32)HOT_LIMIT <= HOT_PART_END,
+              "the record on a cache line, inside the part");
+#ifdef OP1F_HOST
+static Hot hot_stand_in;
+#define HOT (&hot_stand_in)
+#else
+#define HOT ((Hot*)HOT_AT)
+#endif
+
 // Shared, used only inside one swap.
-static u32 store_live[STORE_WORDS];                    // the live sound's swapped ranges
-static u32 list_live[LIVE_ENTRIES * ENTRY_WORDS], list_live_count;
+static u32 list_live_count;                            // the live sound's sounding notes (in Hot)
 static u32 stage_live[STAGE_WORDS];
 static int sum_left[OUT_WORDS], sum_right[OUT_WORDS];  // every extra's output of this block, added
 static u32 drum_shown[DRUM_SHOWN_WORDS];               // DRUM_SHOWN's words while a drum extra is in
@@ -548,8 +587,9 @@ static void copy_words(volatile u32* to, const volatile u32* from, u32 words) {
 // sound and its waiting notes stay.
 static void empty_extra(u32 i) {
     Extra* x = &extras[i];
-    clear_words(x->store, STORE_WORDS);
-    for (u32 v = 0; v < 6u; ++v) x->store[RECORDS_AT + v * 5u + 4u] = 0x7fffu;
+    u32* store = HOT->extra[i].store;
+    clear_words(store, STORE_WORDS);
+    for (u32 v = 0; v < 6u; ++v) store[RECORDS_AT + v * 5u + 4u] = 0x7fffu;
     x->list_count = 0;
     if (x->type == 3u) {
         clear_words(x->pair, PAIR_WORDS);
@@ -793,7 +833,9 @@ static void pool_out(volatile u32* fw, const volatile u32* live, volatile u32* e
     }
 }
 
-static void swap_in(Extra* x, u32 kind, u32 slot) {
+static void swap_in(u32 xi, u32 kind, u32 slot) {
+    Extra* x = &extras[xi];
+    HotExtra* h = &HOT->extra[xi];
     saved_instrument = RD32(INSTRUMENT);
     saved_built = RD32(BUILT_SLOT[kind]);
     saved_fx = RD8(FX_ON[kind] + slot);
@@ -819,8 +861,8 @@ static void swap_in(Extra* x, u32 kind, u32 slot) {
     for (u32 i = 0; i < 6u; ++i) stage_live[i] = RD32(STAGE_A + 4u * i);
     stage_live[6] = RD32(STAGE_B);
     stage_live[7] = RD32(STAGE_B + 4u);
-    volatile u32* l = store_live;
-    volatile u32* e = x->store;
+    volatile u32* l = HOT->store_live;
+    volatile u32* e = h->store;
     for (u32 r = 0; r < (u32)RANGE_COUNT; ++r) {
         volatile u32* fw = (volatile u32*)RANGES[r].at;
         u32 n = RANGES[r].words;
@@ -873,21 +915,23 @@ static void swap_in(Extra* x, u32 kind, u32 slot) {
     u32 count = RD32(LIST_COUNT);
     if (count > (u32)LIVE_ENTRIES) count = LIVE_ENTRIES;
     list_live_count = count;
-    copy_words(list_live, (volatile u32*)LIST, count * ENTRY_WORDS);
-    copy_words((volatile u32*)LIST, x->list, x->list_count * ENTRY_WORDS);
+    copy_words(HOT->list_live, (volatile u32*)LIST, count * ENTRY_WORDS);
+    copy_words((volatile u32*)LIST, h->list, x->list_count * ENTRY_WORDS);
     RD32(LIST_COUNT) = x->list_count;
 }
 
 // The extra kept and the live state put back, the bus stage's small state too; whether the extra sounds.
-static void swap_out(Extra* x, u32 kind, u32 slot) {
+static void swap_out(u32 xi, u32 kind, u32 slot) {
+    Extra* x = &extras[xi];
+    HotExtra* h = &HOT->extra[xi];
     u32 count = RD32(LIST_COUNT);
     if (count > (u32)EXTRA_ENTRIES) count = EXTRA_ENTRIES;     // never: a note on past 32 is refused
     x->list_count = count;
-    copy_words(x->list, (volatile u32*)LIST, count * ENTRY_WORDS);
-    copy_words((volatile u32*)LIST, list_live, list_live_count * ENTRY_WORDS);
+    copy_words(h->list, (volatile u32*)LIST, count * ENTRY_WORDS);
+    copy_words((volatile u32*)LIST, HOT->list_live, list_live_count * ENTRY_WORDS);
     RD32(LIST_COUNT) = list_live_count;
-    volatile u32* l = store_live;
-    volatile u32* e = x->store;
+    volatile u32* l = HOT->store_live;
+    volatile u32* e = h->store;
     for (u32 r = 0; r < (u32)RANGE_COUNT; ++r) {
         volatile u32* fw = (volatile u32*)RANGES[r].at;
         u32 n = RANGES[r].words;
@@ -958,8 +1002,8 @@ static void swap_out(Extra* x, u32 kind, u32 slot) {
     RD8(LAST_VELOCITY) = saved_velocity;
     RD8(MAILBOX) = saved_mailbox;
     // The store's first range: the synth's six active bytes are its first six bytes, the drum's eight its words 5 and 6.
-    u32 active = kind == (u32)SYNTH ? (x->store[0] | (x->store[1] & 0xffffu))
-                                    : (x->store[DRUM_ACTIVE_AT] | x->store[DRUM_ACTIVE_AT + 1]);
+    u32 active = kind == (u32)SYNTH ? (h->store[0] | (h->store[1] & 0xffffu))
+                                    : (h->store[DRUM_ACTIVE_AT] | h->store[DRUM_ACTIVE_AT + 1]);
     x->sounding = (active != 0 || x->list_count != 0) ? 1u : 0u;
 }
 
@@ -1302,7 +1346,7 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
     pool_set(engine, build ? ride : x->ride, fx, lfo_this_block(x, build, lfo_word));  // the pool's parts, for swap_in and swap_out
     extra_now = sound + 1u;
     BARRIER();
-    swap_in(x, kind, slot);
+    swap_in(i, kind, slot);
     u32 swapped = cycles_now() - t0;
     if (build && kind == (u32)SYNTH) {
         op1f_engines_extra_building(i + 1u);                                            // a pack's engine: this extra's own objects
@@ -1321,7 +1365,7 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
         // Its level ramp set on its target, and its dynamics stage a copy of the live one's as it stands now.
         RD32(DRUM_RAMP) = RD32(RAMP_TARGET);
         RD32(DRUM_RAMP + 4u) = RD32(RAMP_TARGET + 4u);
-        copy_words((volatile u32*)DYNAMICS, store_live + DYNAMICS_AT, DYNAMICS_WORDS);
+        copy_words((volatile u32*)DYNAMICS, HOT->store_live + DYNAMICS_AT, DYNAMICS_WORDS);
         x->type = type;
     }
     if (build) {
@@ -1429,7 +1473,7 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
     }
     u32 t_out = cycles_now();
     if (waves) waves_out(x);
-    swap_out(x, kind, slot);
+    swap_out(i, kind, slot);
     BARRIER();
     extra_now = 0;
     u32 t1 = cycles_now();
