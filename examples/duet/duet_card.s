@@ -20,7 +20,7 @@ op1f_card_duet_level:
 .global op1f_card_duet
 .type op1f_card_duet, STT_OBJECT
 op1f_card_duet:
-    .long 0x44524143, 64, 5, 1
+    .long 0x44524143, 64, 5, 2
     .ascii "duet"
     .fill 12, 1, 0
     .long duet_frame
