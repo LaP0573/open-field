@@ -196,43 +196,64 @@ class ExtraSounds(unittest.TestCase):
         """A build (an extra set up for its sound: factory, layers, swap and render in one block) runs only for a note on
         the guard takes, one a block, in the same run through the gate and the note loop itself (may_build,
         build_takes, take_notes with stand-ins): under a load of 350,000 a build's 200,000 does not fit, nothing is
-        built, its note on is refused and its note off dropped; only note offs waiting build nothing; a sound never
-        built asks 200,000 for its first note and 60,000 for the next; a second build in the block waits, its note on
-        and off kept and not refused, and plays in the next block, on then off; a sound whose last build took 150,000
-        asks 150,000; 400,000 is held at half the budget (232,000); a note on an extra that sounds keeps its voice's
-        share. In the unit: build_cost by sound, written from the block that built it and left alone by the emptying;
-        build_now cleared at each busy block; the build decided before anything is built."""
+        built, its note on is refused and told to its pack (WHY_BUDGET) and its note off dropped; a note taken back and
+        a note off waiting build nothing and tell nothing, and ahead of a note on they leave the note on to decide; a
+        sound never built asks 200,000 for its first note and 60,000 for the next; a second build in the block waits,
+        its note on and off kept and not refused, and plays in the next block, on then off; a synth sound whose last
+        build took 150,000 asks 150,000, a drum sound's 90,000 is asked too; after an engine change on the slot (or
+        another effect, LFO, ride or dry word) the kept cost is not asked: 200,000; 400,000 is held at half the budget
+        (232,000); a note on an extra that sounds keeps its voice's share. In the unit: build_cost by sound with what
+        the build set up, written word by word from the block that built it and left alone by the emptying; build_now
+        cleared at each busy block and taken only once the line pool lets the build go on; the build decided before
+        anything is built."""
         done = harness_run()
         if done is None:
             self.skipTest("needs em++ and node, or Visual Studio's compiler")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        found = re.search(r"a build: refused under a load of 350000 -> 0 built; unknown cost -> 260000 for two notes, a "
-                          r"second build in the block -> 0 \(waits\), the next block -> built; known 150000 -> 270000 for "
-                          r"three notes; 400000 -> 232000; a sounding extra's note -> (\d+)", done.stdout)
+        found = re.search(r"a build: refused under a load of 350000 -> 0 built, told why 9; unknown cost -> 260000 for two "
+                          r"notes, a second build in the block -> 0 \(waits\), the next block -> built; known 150000 -> "
+                          r"270000 for three notes, a drum's 90000 -> 90000, another engine -> 200000; 400000 -> 232000; a "
+                          r"sounding extra's note -> (\d+)", done.stdout)
         self.assertIsNotNone(found, done.stdout)
         self.assertTrue(22000 <= int(found.group(1)) <= 22033, found.group(1))
+        self.assertEqual(why_numbers(load("module", "build_r6e_card.h"))["OP1F_EXTRA_WHY_LOAD"], 9)
         n = limits()
         self.assertEqual(n["OP1F_EXTRA_BUILD_ROOM"], 200000)
         self.assertTrue(n["OP1F_EXTRA_ROOM"] <= n["OP1F_EXTRA_BUILD_ROOM"] <= n["OP1F_EXTRA_BUDGET"] >> 1)
+        self.assertIn("80,000, 180,000 and 199,000", load("module", "build_b59_extra_limits.h"))
         unit = load("module", "build_b59_extra.cpp")
-        self.assertIn("static u32 build_cost[16];", unit)
+        self.assertIn("struct BuildKey { u32 type, ride, fx_word, lfo_word, dry; };", unit)
+        self.assertIn("static struct BuildCost { u32 cost; BuildKey key; } build_cost[16];", unit)
         run = between(unit, "static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {", "\n}\n")
-        gate = run.index("if (!may_build(x, sound)) return 0;")
+        self.assertIn("BuildKey key = { type, ride, fx_word, lfo_word, dry };", run)
+        self.assertIn("(x->type != type || x->ride != ride || x->fx_word != fx_word || x->lfo_word != lfo_word || "
+                      "x->dry != dry)", run)                # the five words a build sets up, the key's five
+        gate = run.index("if (!may_build(x, sound, key)) return 0;")
         self.assertLess(run.index("if (waiting(x) == 0) return 0;"), gate)
         self.assertLess(gate, run.index("build = 1;"))
-        self.assertLess(gate, run.index("swap_in(i, kind, slot);"))
+        taken = run.index("if (build) build_now = 1;")
+        self.assertLess(run.index("lines[clean].state = LINE_USED;"), taken)   # after the line pool lets it go on
+        self.assertLess(run.index("if (stale) return 0;"), taken)
+        self.assertLess(taken, run.index("swap_in(i, kind, slot);"))
         self.assertLess(gate, run.index("FACTORY(type, SIX_WORDS, slot);"))
         self.assertEqual(run.count("build = 1;"), 1)
+        self.assertEqual(unit.count("build_now = 1;"), 1)
         self.assertIn("u32 room = room_of(x, render_before, build);\n        take_notes(x, sound, kind, slot, room, build);", run)
         self.assertNotIn("NOTE_ON(", run)                   # the note ons are take_notes' alone
-        self.assertIn("    x->cost_last = cost;\n    if (build) build_cost[sound] = cost;", run)
+        kept = between(run, "    x->cost_last = cost;\n    if (build) {", "    }\n")
+        for word in ("cost", "key.type", "key.ride", "key.fx_word", "key.lfo_word", "key.dry"):
+            self.assertIn("c->%s = %s;" % (word, word), kept)
         self.assertIn("room_taken = 0;\n    build_now = 0;", between(unit, "static void guard_block() {", "\n}\n"))
         may = between(unit, "static u32 may_build(", "\n}\n")
-        self.assertLess(may.index("if (build_now != 0) return 0;"), may.index("build_takes(x, sound, build_room(sound))"))
-        self.assertIn("build_now = 1;", may)
+        self.assertLess(may.index("if (build_now != 0) return 0;"), may.index("build_takes(x, sound, build_room(sound, key))"))
+        self.assertNotIn("build_now = 1;", may)
+        room = between(unit, "static u32 build_room(", "\n}\n")
+        self.assertIn("c->key.type == key.type && c->key.ride == key.ride && c->key.fx_word == key.fx_word &&", room)
+        self.assertIn("c->key.lfo_word == key.lfo_word && c->key.dry == key.dry", room)
         loop = between(unit, "static void take_notes(", "\n}\n")
         self.assertRegex(loop, r"room_taken = need;\n\s*room = room_next\(room, first\);[^\n]*\n\s*first = 0;")
-        self.assertIn("if (build) return build_room(x->sound);", between(unit, "static u32 room_of(", "\n}\n"))
+        self.assertIn("BuildKey key = { x->type, x->ride, x->fx_word, x->lfo_word, x->dry };\n        return build_room(x->sound, key);",
+                      between(unit, "static u32 room_of(", "\n}\n"))
         for name in ("static void empty_extra(", "static void guard_rest("):
             self.assertNotIn("build_cost", between(unit, name, "\n}\n"), name)
         for name in ("static u32 build_room(", "static u32 build_takes(", "static u32 may_build(", "static u32 room_next(",
@@ -241,9 +262,13 @@ class ExtraSounds(unittest.TestCase):
         self.assertIn("A note that has to set up its sound (a build: the factory, the layers, the swap and the render in "
                       "one\n// block) asks what setting that sound up cost the last time (build_cost), "
                       "OP1F_EXTRA_BUILD_ROOM the first time, and\n// one build runs a block at most (build_now).", unit)
+        page = section()
         self.assertIn("A note that has to set up its sound on an extra asks for what setting that sound up cost the last "
                       "time (200,000 cycles the first time), and one sound is set up a block at most: another waits for "
-                      "the next block, its notes kept.", section())
+                      "the next block, its notes kept.", page)
+        self.assertIn("`room` is not 0 while one more note on an extra already set up has room under the load guard; a "
+                      "note that needs its sound set up asks more (what setting it up cost) and may be refused while "
+                      "`room` reads 1.", page)
 
     def test_the_base_exports_the_part_and_nothing_inner(self):
         """base.json exports the part's nine names and no other op1f_extra name, lists the unit's two sources, and keeps

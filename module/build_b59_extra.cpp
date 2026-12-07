@@ -499,16 +499,27 @@ static u32 ring_cost;                                   // this block: the last 
 static u32 over_blocks;                                 // blocks in a row with the load over the budget
 static u32 room_taken;                                  // this block: the room of every note on taken by all extras
 static u32 build_now;                                   // this block: an extra was built (one build a block)
+// What a build sets up for a sound: its engine type, a pack engine's ride (type 12), its effect's and its LFO's type
+// words and whether it plays dry, the five words whose change builds an extra again (run_extra).
+struct BuildKey { u32 type, ride, fx_word, lfo_word, dry; };
 // What setting each sound up cost the last time, by sound number (0 to 7 the synth's slots, 8 to 15 the drum's): the
-// whole block in which its extra was last built (cost_last: the swap, the factory, the layers, the notes, the render).
-// It stays when the extra is emptied or given to another sound; 0 for a sound never built (OP1F_EXTRA_BUILD_ROOM).
-static u32 build_cost[16];
+// whole block in which its extra was last built (cost_last: the swap, the factory, the layers, the notes, the render),
+// with what that build set up (`key`). It stays when the extra is emptied or given to another sound. A sound never
+// built, or one whose engine, effect, LFO or dry word has changed since, asks OP1F_EXTRA_BUILD_ROOM: another engine
+// costs another build.
+static struct BuildCost { u32 cost; BuildKey key; } build_cost[16];
 
-// The room of a build's first note for `sound`: what setting it up cost the last time, else OP1F_EXTRA_BUILD_ROOM; at
-// least the guard's room, at most half the guard's budget or the guard's room when that is more (a test build's), so
-// that a lone build can always run while the load is under half the budget.
-static u32 build_room(u32 sound) {
-    u32 room = (sound < 16u && build_cost[sound] != 0) ? build_cost[sound] : (u32)OP1F_EXTRA_BUILD_ROOM;
+// The room of a build's first note for `sound`, building what `key` names: what setting that up cost the last time,
+// else OP1F_EXTRA_BUILD_ROOM; at least the guard's room, at most half the guard's budget or the guard's room when that is
+// more (a test build's), so that a lone build can always run while the load is under half the budget.
+static u32 build_room(u32 sound, const BuildKey& key) {
+    u32 room = OP1F_EXTRA_BUILD_ROOM;
+    if (sound < 16u) {
+        const BuildCost* c = &build_cost[sound];
+        if (c->cost != 0 && c->key.type == key.type && c->key.ride == key.ride && c->key.fx_word == key.fx_word &&
+            c->key.lfo_word == key.lfo_word && c->key.dry == key.dry)
+            room = c->cost;
+    }
     u32 most = guard_budget >> 1;
     if (most < guard_room) most = guard_room;
     if (room < guard_room) room = guard_room;
@@ -536,7 +547,10 @@ static u32 room_for(u32 cost, u32 voices, u32 most) {
 // else the guard's room whole (an idle extra, a ring).
 static u32 room_of(const Extra* x, u32 before, u32 build) {
     u32 most = guard_room;
-    if (build) return build_room(x->sound);
+    if (build) {                                                                        // built: x holds what it set up
+        BuildKey key = { x->type, x->ride, x->fx_word, x->lfo_word, x->dry };
+        return build_room(x->sound, key);
+    }
     if (before == 0 || x->sounding == 0 || x->fade != (u32)FADE_NONE) return most;
     return room_for(before, x->voices, most);
 }
@@ -1436,15 +1450,14 @@ static u32 build_takes(Extra* x, u32 sound, u32 room) {
     return 0;
 }
 
-// Whether extra `x`, emptied for a build for `sound` with notes waiting, is built in this block. One build a block
-// (build_now, cleared by guard_block): after another extra's, 0 and its notes wait for the next block, nothing refused
-// or told. Else build_takes with build_room; on 1 this block's build is spoken for (also when the line pool then has
-// no clean line for it: its notes and any other build wait a block).
-static u32 may_build(Extra* x, u32 sound) {
+// Whether extra `x`, emptied for a build for `sound` of what `key` names with notes waiting, may be built in this
+// block. One build a block (build_now, cleared by guard_block): after another extra's, 0 and its notes wait for the
+// next block, nothing refused or told. Else build_takes with build_room. On 1 the build goes on unless the line pool
+// has no clean line for it (its notes wait); run_extra takes the block's build (build_now) only when it goes on, so an
+// extra that cannot build holds no other back.
+static u32 may_build(Extra* x, u32 sound, const BuildKey& key) {
     if (build_now != 0) return 0;
-    if (!build_takes(x, sound, build_room(sound))) return 0;
-    build_now = 1;
-    return 1u;
+    return build_takes(x, sound, build_room(sound, key));
 }
 
 static u32 live_timed(Render live_render, u32 r0, u32 r1, u32 r2) {
@@ -1485,6 +1498,7 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
     u32 ride = (kind == (u32)SYNTH && type == 12u) ? op1f_engines_rides(slot) : 0u;
     u32 fx_word = RD32(FX_TYPES[kind] + 4u * slot), lfo_word = RD32(LFO_TYPES[kind] + 4u * slot);
     u32 dry = op1f_effects_extra_dry(sound);                                            // a pack's effect there: the extra plays dry
+    BuildKey key = { type, ride, fx_word, lfo_word, dry };                              // what a build sets up
     if (!locked && (x->type != type || x->ride != ride || x->fx_word != fx_word || x->lfo_word != lfo_word || x->dry != dry)) {
         if (x->fade == (u32)FADE_CUT) {                                                 // to be dropped anyway: its state is no more its sound's
             drop_extra(i, x->fade_why);
@@ -1495,7 +1509,7 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
         empty_extra(i);                                                                 // built again: the sound, its engine, effect or LFO changed
         if (fading != (u32)FADE_NONE) return 0;                                         // its ring is over; its notes wait for the next block
         if (waiting(x) == 0) return 0;                                                  // it only rang: nothing to build for
-        if (!may_build(x, sound)) return 0;                                             // another's build this block (its notes wait), or its first note on refused: nothing built
+        if (!may_build(x, sound, key)) return 0;                                        // another's build this block (its notes wait), or its first note on refused: nothing built
         build = 1;
     }
     u32 fx = fx_this_block(x, build, fx_word, dry);                                     // the extra's effect this block
@@ -1518,7 +1532,8 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
         lines[clean].state = LINE_USED;
         x->line = clean;
     }
-    u32 live_fx = built < 8u ? RD32(FX_TYPES[live] + 4u * built) : 0xffffffffu;        // the live sound's effect type
+    if (build) build_now = 1;                                                           // it goes on: the block's one build
+    u32 live_fx =built < 8u ? RD32(FX_TYPES[live] + 4u * built) : 0xffffffffu;        // the live sound's effect type
     fx_off_now = fx == (u32)NO_LAYER ? 1u : 0u;
     if (fx == 4u || fx == 5u) {                                                         // spring, mother: memory at a fixed address, one holder
         u32 h = fx - 4u;
@@ -1665,7 +1680,15 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
 
     u32 cost = t1 - t0;
     x->cost_last = cost;
-    if (build) build_cost[sound] = cost;                                                // what setting its sound up cost: the next build's room
+    if (build) {                                                                        // what setting its sound up cost: the next build's room
+        BuildCost* c = &build_cost[sound];                                              // word by word: no library copy
+        c->cost = cost;
+        c->key.type = key.type;
+        c->key.ride = key.ride;
+        c->key.fx_word = key.fx_word;
+        c->key.lfo_word = key.lfo_word;
+        c->key.dry = key.dry;
+    }
     x->period_sum += cost;
     if (cost > x->period_most) x->period_most = cost;
     x->period_swap += swapped;
