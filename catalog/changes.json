@@ -1,6 +1,15 @@
 {
   "changes": [
     {
+      "version": 62,
+      "release": "0.41",
+      "date": "2026-12-07",
+      "items": [
+        "duet's octave and drum hit now stop together with your note when you change sound while holding a key.",
+        "For pack makers: when a pack falls behind reading its lost-note reports, the unit now ends that pack's extra notes for it, as the docs always said."
+      ]
+    },
+    {
       "version": 61,
       "release": "0.40",
       "date": "2026-12-07",
