@@ -225,6 +225,20 @@
    "name": "In the synth's work of each audio block: the load of where the synth's sound lies, just after its effect."
   },
   {
+   "address": "0x11a05f84",
+   "length": 8,
+   "sum": "0x994c118a",
+   "group": "base",
+   "name": "In each audio block, while the synth is the instrument: the call of the synth's render, and the jump on behind it."
+  },
+  {
+   "address": "0x11a05f7c",
+   "length": 8,
+   "sum": "0x7dfeedf4",
+   "group": "base",
+   "name": "In each audio block, while the drum is the instrument: the call of the drum's render, and the jump on behind it."
+  },
+  {
    "address": "0x11a03e70",
    "length": 8,
    "sum": "0x088299d9",
@@ -846,6 +860,18 @@
      "form": "call",
      "target": "op1f_stages_synth_after",
      "does": "A call to ours, which runs the sound stages packs put after the synth's effect, then makes the load as the firmware did."
+    },
+    {
+     "address": "0x11a05f84",
+     "form": "call",
+     "target": "op1f_extra_stub",
+     "does": "A call to ours, which renders a pack's extra sound beside the live synth sound when one is asked for, then the live sound's render, then goes on where the firmware's jump went."
+    },
+    {
+     "address": "0x11a05f7c",
+     "form": "call",
+     "target": "op1f_extra_drum_stub",
+     "does": "A call to ours, which renders a pack's extra sound beside the live drum sound when one is asked for, then the live sound's render, then goes on where the firmware's jump went."
     },
     {
      "address": "0x11a03e70",

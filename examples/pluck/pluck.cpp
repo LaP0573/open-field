@@ -47,6 +47,8 @@ typedef unsigned short u16;
 typedef unsigned char u8;
 
 extern "C" const Op1fCard op1f_card_pluck OP1F_NAMED("op1f_card_pluck");
+// Base 59's call, weak: on an older base its address is 0 and pluck runs as before.
+extern "C" int op1f_extra_engine_twice(const Op1fCard* card, const char* name) OP1F_NAMED("op1f_extra_engine_twice") __attribute__((weak));
 
 enum { VALUES = 8, FRAMES = 128, LINE = 8160, HEADER = 64, VOICE_BYTES = 16384, ASK = 0, FRAME_LEVEL_4 = 40, BLOCK_LEVEL_9 = 52 };
 enum { TONE = 0, DECAY = 1, DAMPING = 2, PICK = 3, BODY = 4, DRIFT = 5, NOISE = 6, LEVEL = 7 };
@@ -193,7 +195,7 @@ static const char NAMES[VALUES][8] = {"tone", "decay", "damping", "pick", "body"
 enum { TOP_Y = 24, TOP_SCALE = 3, TOP_NAME_Y = 52, RULE_Y = 74, LOW_Y = 96, LOW_SCALE = 2, LOW_NAME_Y = 118, RULE_X = 16, RULE_WIDE = 448 };
 
 static volatile u32 shown_where, shown_how;
-static struct { u32 stood, refusal_said; } page;
+static struct { u32 stood, refusal_said, twice; } page;
 
 extern "C" void pluck_shown(unsigned where, unsigned how) OP1F_NAMED("pluck_shown");
 extern "C" void pluck_shown(unsigned where, unsigned how) {
@@ -250,6 +252,9 @@ extern "C" void pluck_frame(const Op1fFrame* now) {
             op1f_log(2, "../src/main/pluck.cpp", 1, "pluck: the base did not take its page; T1 shows the base's blank page with its name");
         }
     }
+    // Everything of a note lives in the voice memory `render` is handed, nothing in statics: so pluck may sound on
+    // several sounds at once, the unit's own and a pack's extra sounds, and says so to the base.
+    if (!page.twice && &op1f_extra_engine_twice != 0) page.twice = op1f_extra_engine_twice(&op1f_card_pluck, "pluck") ? 1u : 0u;
     u32 how = shown_how, where = shown_where;
     if (now->page == &op1f_card_pluck && now->canvas != 0 && (how & (u32)OP1F_SHOWN_UP)) paint(now->canvas, where, how);
 }
