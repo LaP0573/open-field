@@ -48,7 +48,8 @@
 // past the dispatcher: no pack hears them and no MIDI goes out.
 //
 // What is swapped. Every word the render and the note functions of an instrument read or write for its sound, as
-// tables of ranges (RANGES and the smaller tables below): the voices, the engine objects and their pool, the filters
+// tables of ranges (RANGES and the smaller tables below): the voices, the engine objects and their pool (only the parts
+// the extra's engine, effect and LFO use: pool_set), the filters
 // and level ramps, the drum's dynamics stage, the effect object's pointer of index 0 (the master's, index 1, is never
 // touched), the voice and lane LFO pointers and what each LFO kind keeps outside its object, the effect's meter.
 // Held for the whole swap and put back: the LFO's mailbox byte at 1 (the extra posts nothing to the live sound's page)
@@ -233,7 +234,7 @@ static const Range RANGES[] = {
     {0x84a0152cu, 4u, 0u},
     {0x84a01660u, 4u, 0u},      // the level ramps: the synth's two words, the drum's two (16)
     {0x08027768u, 46u, 1u},     // the drum's dynamics stage, whole (184)
-    {0x119062d8u, 791u, 0u},    // the engines' pool, whole (3,164): also the effect object of index 0 (0x11906918) and the LFO objects (0x11906d18)
+    {0x119062d8u, 791u, 0u},    // the engines' pool (3,164), by parts (POOL_RANGE below): also the effect object of index 0 (0x11906918) and the LFO objects (0x11906d18)
     // The effect and the LFO.
     {0x84a03c84u, 1u, 0u},      // the effect object's pointer, index 0
     {0x84a03c90u, 14u, 0u},     // the voice LFO pointers: the synth's six, the drum's eight
@@ -259,6 +260,49 @@ enum {
     NO_LAYER = 0xff                                     // no effect or no LFO built
 };
 static_assert(STORE_WORDS == 1126, "the swapped ranges are 1,126 words");
+
+// The engines' pool, RANGES' entry POOL_RANGE, is swapped by parts, chosen once a block before swap_in (pool_set; swap_out
+// swaps the same parts back): the part the extra's engine uses; the effect object of index 0 while the extra has an
+// effect built or being built; the LFO objects while it has an LFO built or being built; the master's effect object
+// (index 1) never. The store keeps every word of the pool at its place: a word outside the parts stays as it is, in the
+// store and in the firmware.
+//   The engine's part, bytes from the pool's start, by type (ENGINE_BYTES): its six objects (eight for a drum type) at
+// the stride its factory sets them, and what it keeps past them. A type with 0 there, or a slot that rides a pack's
+// engine: the whole pool, as before.
+//   Without an effect built, the effect object's pointer is 0 (build_layers clears it first) and the slot's effect on
+// byte is held at 0 for the swap (fx_off_now); without an LFO built, the voice and lane LFO pointers stay 0 from the
+// emptied store. The synth's and the drum's render run an effect or an LFO only through a pointer that is not 0, so they
+// touch nothing of a part not swapped in.
+enum {
+    POOL_RANGE = 9,                                     // RANGES' entry of the pool
+    POOL_WORDS = 791,
+    POOL_ENGINE_WORDS = 400,                            // 0x119062d8 to 0x11906917: the engines' part (1,600)
+    POOL_FX_AT = 400, POOL_FX_WORDS = 120,              // 0x11906918: the effect object of index 0 (480)
+    POOL_MASTER_AT = 520, POOL_MASTER_WORDS = 136,      // 0x11906af8: the master's effect object (544)
+    POOL_LFO_AT = 656, POOL_LFO_WORDS = 135,            // 0x11906d18: the voice LFOs, then the lane LFO at 0x11906ef8 (540)
+    POOL_PARTS = 3
+};
+static_assert(POOL_FX_AT == POOL_ENGINE_WORDS && POOL_MASTER_AT == POOL_FX_AT + POOL_FX_WORDS &&
+              POOL_LFO_AT == POOL_MASTER_AT + POOL_MASTER_WORDS && POOL_LFO_AT + POOL_LFO_WORDS == POOL_WORDS,
+              "the pool's four parts, end to end");
+static const unsigned short ENGINE_BYTES[16] = {
+    1220,   // 0 fm: six objects of 108 (648), then its constants (60) and its two work buffers (512), to 0x1190679b
+    192,    // 1 digital: six of 32
+    600,    // 2 dimension: six of 100
+    248,    // 3 DrWave: six of 36 (216), then the eight words its chosen voice writes at 0x119063b0
+    192,    // 4 String: six of 32 (its lines are the base's own)
+    744,    // 5 cluster: six of 124
+    1552,   // 6 pulse: six of 168 (1,008), then its constants (32) and its scratch (512), to 0x119068e7
+    144,    // 7 sampler: six of 24
+    192,    // 8 phase: six of 32
+    448,    // 9 the drum sampler: eight of 56
+    576,    // 10 dbox: eight of 72
+    1600,   // 11 DNA: six of 32, but its render reads the engines' whole part as the source of its sound: all of it
+    432,    // 12 dsynth: six of 72
+    312,    // 13 voltage: six of 52
+    0,      // 14 amp: never an extra
+    648,    // 15 vocoder: six of 108
+};
 
 // The vocoder's stage state, exchanged while the extra's engine is 15 or its effect 8.
 static const Range VOCODER[] = {
@@ -698,6 +742,57 @@ static void swap_vocoder(volatile u32* keep, const volatile u32* put) {
     }
 }
 
+// The pool's parts of this block (word offsets in the pool's range, and counts), chosen by pool_set before swap_in.
+static u32 pool_at[POOL_PARTS], pool_count[POOL_PARTS], pool_parts;
+
+// The parts for an extra of engine type `engine` (riding the pack's engine `ride`, 0 for none) with the effect `fx` and the
+// LFO `lfo` this block (NO_LAYER for none).
+static void pool_set(u32 engine, u32 ride, u32 fx, u32 lfo) {
+    u32 bytes = (engine < 16u && ride == 0) ? (u32)ENGINE_BYTES[engine] : 0u;
+    if (bytes == 0) {                                                                   // not in the table: the whole pool
+        pool_at[0] = 0;
+        pool_count[0] = POOL_WORDS;
+        pool_parts = 1;
+        return;
+    }
+    u32 n = 0;
+    pool_at[n] = 0;
+    pool_count[n] = bytes >> 2;
+    ++n;
+    if (fx != (u32)NO_LAYER) {
+        pool_at[n] = POOL_FX_AT;
+        pool_count[n] = POOL_FX_WORDS;
+        ++n;
+    }
+    if (lfo != (u32)NO_LAYER) {
+        pool_at[n] = POOL_LFO_AT;
+        pool_count[n] = POOL_LFO_WORDS;
+        ++n;
+    }
+    pool_parts = n;
+}
+
+// The pool's parts exchanged: `fw` the firmware's pool, `live` and `extra` the pool's place in the two stores.
+static void pool_in(volatile u32* fw, volatile u32* live, const volatile u32* extra) {
+    for (u32 p = 0; p < pool_parts; ++p) {
+        u32 at = pool_at[p], end = at + pool_count[p];
+        for (u32 i = at; i < end; ++i) {
+            live[i] = fw[i];
+            fw[i] = extra[i];
+        }
+    }
+}
+
+static void pool_out(volatile u32* fw, const volatile u32* live, volatile u32* extra) {
+    for (u32 p = 0; p < pool_parts; ++p) {
+        u32 at = pool_at[p], end = at + pool_count[p];
+        for (u32 i = at; i < end; ++i) {
+            extra[i] = fw[i];
+            fw[i] = live[i];
+        }
+    }
+}
+
 static void swap_in(Extra* x, u32 kind, u32 slot) {
     saved_instrument = RD32(INSTRUMENT);
     saved_built = RD32(BUILT_SLOT[kind]);
@@ -729,7 +824,9 @@ static void swap_in(Extra* x, u32 kind, u32 slot) {
     for (u32 r = 0; r < (u32)RANGE_COUNT; ++r) {
         volatile u32* fw = (volatile u32*)RANGES[r].at;
         u32 n = RANGES[r].words;
-        if (RANGES[r].drum == 0 || kind == (u32)DRUM) {
+        if (r == (u32)POOL_RANGE) {
+            pool_in(fw, l, e);                                                          // its parts of this block
+        } else if (RANGES[r].drum == 0 || kind == (u32)DRUM) {
             for (u32 i = 0; i < n; ++i) {
                 l[i] = fw[i];
                 fw[i] = e[i];
@@ -794,7 +891,9 @@ static void swap_out(Extra* x, u32 kind, u32 slot) {
     for (u32 r = 0; r < (u32)RANGE_COUNT; ++r) {
         volatile u32* fw = (volatile u32*)RANGES[r].at;
         u32 n = RANGES[r].words;
-        if (RANGES[r].drum == 0 || kind == (u32)DRUM) {
+        if (r == (u32)POOL_RANGE) {
+            pool_out(fw, l, e);                                                         // the same parts as swap_in's
+        } else if (RANGES[r].drum == 0 || kind == (u32)DRUM) {
             for (u32 i = 0; i < n; ++i) {
                 e[i] = fw[i];
                 fw[i] = l[i];
@@ -950,6 +1049,16 @@ static void build_layers(Extra* x, u32 kind, u32 fx_word, u32 lfo_word, u32 dry)
     x->fx_word = fx_word;
     x->lfo_word = lfo_word;
     x->dry = dry;
+}
+
+// The extra's effect and LFO this block: at a build, those build_layers builds (an effect of type 0 to 10 unless the
+// extra plays dry, an LFO of type 0 to 5); else those it was built with. NO_LAYER for none.
+static u32 fx_this_block(const Extra* x, u32 build, u32 fx_word, u32 dry) {
+    return build ? ((fx_word <= 10u && !dry) ? fx_word : (u32)NO_LAYER) : x->fx;
+}
+
+static u32 lfo_this_block(const Extra* x, u32 build, u32 lfo_word) {
+    return build ? (lfo_word <= 5u ? lfo_word : (u32)NO_LAYER) : x->lfo;
 }
 
 // The vocoder's exchange seeded at the build (inside the swap, the live values in vocoder_live): the first range stays
@@ -1148,7 +1257,7 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
         if (waiting(x) == 0) return 0;                                                  // it only rang: nothing to build for
         build = 1;
     }
-    u32 fx = build ? ((fx_word <= 10u && !dry) ? fx_word : (u32)NO_LAYER) : x->fx;     // the extra's effect this block
+    u32 fx = fx_this_block(x, build, fx_word, dry);                                     // the extra's effect this block
     if (build && (fx == 0u || fx == 7u)) {                                              // a delay or a cwo: a line of the pool, clean
         u32 clean = NO_LINE, stale = 0, given = 0;
         for (u32 l = 0; l < (u32)OP1F_EXTRA_LINES; ++l) {
@@ -1190,6 +1299,7 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
             if (j != i && extras[j].type == type && extras[j].sound < 8u) beside = 1u;
         pair_now = beside;
     }
+    pool_set(engine, build ? ride : x->ride, fx, lfo_this_block(x, build, lfo_word));  // the pool's parts, for swap_in and swap_out
     extra_now = sound + 1u;
     BARRIER();
     swap_in(x, kind, slot);

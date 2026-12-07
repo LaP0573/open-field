@@ -94,17 +94,45 @@ def build_and_run(out):
     return subprocess.run([os.path.join(out, "extra_sounds_test.exe")], capture_output=True, text=True, errors="replace")
 
 
+_RUN = []
+
+
+def harness_run():
+    """The harness built and run once for the whole file (None when no compiler is at hand)."""
+    if not _RUN:
+        with tempfile.TemporaryDirectory() as out:
+            _RUN.append(build_and_run(out))
+    return _RUN[0]
+
+
 class ExtraSounds(unittest.TestCase):
     def test_a_ring_that_overflowed_ends_the_packs_notes_on_the_pc(self):
         """More than 16 lost records unread and a note still held: the read answers OP1F_EXTRA_MISSED, and the pack's
         held, waiting and queued notes are let go as op1f_extra_stop lets them go (the same marks, the same counts);
         16 unread is no MISSED and no stop; another pack's notes stay."""
-        with tempfile.TemporaryDirectory() as out:
-            done = build_and_run(out)
+        done = harness_run()
         if done is None:
             self.skipTest("needs em++ and node, or Visual Studio's compiler")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("extra sounds host test: ok", done.stdout)
+
+    def test_the_pool_is_swapped_by_parts(self):
+        """The engines' pool by parts, in the same run: for every engine type and the four ways of effect and LFO, the
+        words swapped are the engine's part (its objects at its factory's stride and what it keeps past them), the
+        effect's part only with an effect, the LFO's only with an LFO, the master's never; the whole pool for a type
+        not in the table or a pack's engine. With no effect and no LFO: 36, 48 and 108 words of 791 for types 7, 8, 12
+        (the whole pool's 791 fails it)."""
+        done = harness_run()
+        if done is None:
+            self.skipTest("needs em++ and node, or Visual Studio's compiler")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("pool words a block, no effect, no LFO: type 7 36, type 8 48, type 12 108 of 791", done.stdout)
+        unit = load("module", "build_b59_extra.cpp")
+        table = re.search(r"ENGINE_BYTES\[16\] = \{(.*?)\};", unit, re.S).group(1)
+        sizes = [int(n) for n in re.findall(r"^\s*(\d+),", table, re.M)]
+        self.assertEqual(len(sizes), 16)
+        for size in sizes:
+            self.assertTrue(size % 4 == 0 and size <= 1600, size)   # whole words, inside the engines' part
 
     def test_the_base_exports_the_part_and_nothing_inner(self):
         """base.json exports the part's nine names and no other op1f_extra name, lists the unit's two sources, and keeps

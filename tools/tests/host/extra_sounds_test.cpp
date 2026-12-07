@@ -3,7 +3,9 @@
 // op1f_extra_stop stops it, so that the header's "take every note of yours as ended" holds: its held notes marked to be
 // ended at their extra's next swap, its queued and waiting note ons taken back, nothing it queued after the read. The
 // render runs the firmware's own code and is never called here; the audio side's own functions (lose, held_on,
-// take_stops) stand for it. Built for a 32-bit target (the card header holds four-byte addresses), once for every case:
+// take_stops) stand for it. Also the engines' pool swapped by parts (pool_set, pool_in, pool_out on the PC's own
+// arrays): the parts by engine type and layers, each word in or out as it should be, the live words all back after.
+// Built for a 32-bit target (the card header holds four-byte addresses), once for every case:
 //   em++ -std=c++17 -DOP1F_HOST -I module tools/tests/host/extra_sounds_test.cpp -o <out>.js && node <out>.js
 // or Visual Studio's compiler for x86. tools/tests/test_extra_sounds.py runs it. VERBOSE=1 prints the base's lines.
 #ifdef _MSC_VER
@@ -178,6 +180,88 @@ int main() {
     CHECK(op1f_extra_lost(&c, &r) == 0);
     CHECK(op1f_extra_lost(&a, 0) == 0);
     CHECK(stops == all);
+
+    // 6. The pool by parts. The engine's part by type, worked out here from the strides the factories set (six objects a
+    // synth type, eight a drum type) and what a type keeps past them; 0: the whole pool.
+    CHECK(RANGES[POOL_RANGE].at == 0x119062d8u && RANGES[POOL_RANGE].words == (u32)POOL_WORDS);
+    {
+        u32 at = 0;
+        for (u32 r = 0; r < (u32)POOL_RANGE; ++r) at += RANGES[r].words;
+        CHECK(at == 297u);                                  // the pool's place in a store, as before
+        const u32 stride[16] = { 108, 32, 100, 36, 32, 124, 168, 24, 32, 56, 72, 32, 72, 52, 0, 108 };
+        const u32 past[16] = { 60 + 512, 0, 0, 32, 0, 0, 32 + 512, 0, 0, 0, 0, 1600 - 192, 0, 0, 0, 0 };
+        u32 fw[POOL_WORDS], live[POOL_WORDS], extra[POOL_WORDS];
+        for (u32 type = 0; type < 18u; ++type) {
+            u32 objects = type == 9u || type == 10u ? 8u : 6u;
+            u32 want = type < 16u && stride[type] != 0 ? (objects * stride[type] + past[type]) / 4u : 0u;
+            if (type < 16u) CHECK(ENGINE_BYTES[type] / 4u == want && ENGINE_BYTES[type] % 4u == 0);
+            for (u32 layers = 0; layers < 4u; ++layers) {
+                u32 fx = (layers & 1u) ? 3u : (u32)NO_LAYER, lfo = (layers & 2u) ? 2u : (u32)NO_LAYER;
+                pool_set(type, 0u, fx, lfo);
+                u32 in[POOL_WORDS];                         // the words that must be swapped
+                for (u32 i = 0; i < (u32)POOL_WORDS; ++i) {
+                    u32 part = i < (u32)POOL_FX_AT ? 0u : i < (u32)POOL_MASTER_AT ? 1u : i < (u32)POOL_LFO_AT ? 2u : 3u;
+                    in[i] = want == 0 ? 1u
+                          : part == 0 ? (i < want ? 1u : 0u)
+                          : part == 1 ? (fx != (u32)NO_LAYER ? 1u : 0u)
+                          : part == 3 ? (lfo != (u32)NO_LAYER ? 1u : 0u) : 0u;
+                    fw[i] = 0x10000u + i;
+                    live[i] = 0xdead0000u + i;
+                    extra[i] = 0x20000u + i;
+                }
+                u32 words = 0;
+                for (u32 p = 0; p < pool_parts; ++p) {
+                    words += pool_count[p];
+                    CHECK(pool_at[p] + pool_count[p] <= (u32)POOL_WORDS);
+                }
+                pool_in(fw, live, extra);
+                u32 wrong = 0, counted = 0;
+                for (u32 i = 0; i < (u32)POOL_WORDS; ++i) {
+                    counted += in[i];
+                    if (in[i] ? (fw[i] != 0x20000u + i || live[i] != 0x10000u + i)
+                              : (fw[i] != 0x10000u + i || live[i] != 0xdead0000u + i)) ++wrong;
+                    if (in[i]) fw[i] ^= 0x40000u;           // the extra's render writes its words
+                }
+                pool_out(fw, live, extra);
+                for (u32 i = 0; i < (u32)POOL_WORDS; ++i) {
+                    if (fw[i] != 0x10000u + i) ++wrong;     // the live words back, every one
+                    if (extra[i] != (in[i] ? (0x20000u + i) ^ 0x40000u : 0x20000u + i)) ++wrong;
+                }
+                CHECK(wrong == 0 && words == counted);
+                if (wrong != 0 || words != counted) printf("  type %u, layers %u: %u words wrong\n", type, layers, wrong);
+                if (want != 0) CHECK(words < (u32)POOL_WORDS); // never the master's part
+            }
+        }
+        pool_set(12u, 3u, (u32)NO_LAYER, (u32)NO_LAYER);    // a slot that rides a pack's engine: the whole pool
+        CHECK(pool_parts == 1 && pool_at[0] == 0 && pool_count[0] == (u32)POOL_WORDS);
+        pool_set((u32)NOT_BUILT, 0u, (u32)NO_LAYER, (u32)NO_LAYER);
+        CHECK(pool_parts == 1 && pool_count[0] == (u32)POOL_WORDS);
+        const u32 three[3] = { 7u, 8u, 12u };
+        u32 shown[3];                                       // the words a block for three types with no effect and no LFO
+        for (u32 k = 0; k < 3u; ++k) {
+            pool_set(three[k], 0u, (u32)NO_LAYER, (u32)NO_LAYER);
+            shown[k] = pool_parts == 1 ? pool_count[0] : 0u;
+        }
+        CHECK(shown[0] == 36u && shown[1] == 48u && shown[2] == 108u);
+        printf("pool words a block, no effect, no LFO: type 7 %u, type 8 %u, type 12 %u of %u\n", shown[0], shown[1],
+               shown[2], (u32)POOL_WORDS);
+    }
+
+    // 7. The layers of a block: at a build those build_layers builds, else those the extra was built with.
+    {
+        Extra* x = &extras[0];
+        empty_extra(0);
+        CHECK(fx_this_block(x, 1u, 11u, 0u) == (u32)NO_LAYER);     // no effect type: none built, its part not swapped
+        CHECK(fx_this_block(x, 1u, 4u, 1u) == (u32)NO_LAYER);      // dry under a pack's effect
+        CHECK(fx_this_block(x, 1u, 10u, 0u) == 10u);
+        CHECK(lfo_this_block(x, 1u, 6u) == (u32)NO_LAYER);
+        CHECK(lfo_this_block(x, 1u, 5u) == 5u);
+        CHECK(fx_this_block(x, 0u, 4u, 0u) == (u32)NO_LAYER && lfo_this_block(x, 0u, 2u) == (u32)NO_LAYER);   // built with none
+        x->fx = 7u;
+        x->lfo = 0u;
+        CHECK(fx_this_block(x, 0u, 2u, 0u) == 7u && lfo_this_block(x, 0u, 4u) == 0u);
+        empty_extra(0);
+    }
 
     CHECK(masks_open == 0);
     if (failures) {
