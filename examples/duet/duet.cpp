@@ -140,15 +140,27 @@ extern "C" void duet_note(const Op1fNote* e) {
     u32 next = ((u32)live + 1u) & (SYNTH_SOUNDS - 1);     // the next synth sound, sound 8 wrapping to sound 1
     u32 octave = note >= (u32)OCTAVE ? next + 1u : 0u;
     drum_velocity = (u8)e->velocity;
-    sent[note] = (u8)(octave | DRUM | ((u32)live << BEGUN));   // marked first: the orders above
-    if (octave && !op1f_extra_note_on(&op1f_card_duet, next, note - OCTAVE, e->velocity))
+    u32 mark = octave | DRUM | ((u32)live << BEGUN);
+    sent[note] = (u8)mark;                                // marked first: the orders above
+    if (octave && !op1f_extra_note_on(&op1f_card_duet, next, note - OCTAVE, e->velocity)) {
+        mark &= ~(u32)DOUBLED;
         sent[note] = (u8)(sent[note] & ~(u32)DOUBLED);    // refused: no octave to end
+    }
     if (!op1f_extra_note_on(&op1f_card_duet, DRUM_FIRST, DRUM_KEY, e->velocity)) {
+        mark &= ~(u32)DRUM;
         sent[note] = (u8)(sent[note] & ~(u32)DRUM);       // refused: this note holds no hit, and the hit is let go if
         // another note's end passed it by meanwhile. With no note of duet's holding it, the note off may end a hit another
         // pack shares on that key: the example accepts it, for a refused hit is rare and a hit cut short is all it costs.
         drum_let_go();
     }
+    // The second look: the frame function (end_elsewhere, the unit gone to another sound) or this note's end on another
+    // thread may have taken the mark and sent the note offs before these note ons. Then they are sent again, after them.
+    unsigned masked = op1f_mask();
+    u32 still = sent[note];
+    op1f_unmask(masked);
+    if (still == mark) return;
+    if (mark & DOUBLED) (void)op1f_extra_note_off(&op1f_card_duet, next, note - OCTAVE);
+    if (mark & DRUM) drum_let_go();
 }
 
 // ---------------------------------------------------------------- the frame function (the display thread)

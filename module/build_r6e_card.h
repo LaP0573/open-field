@@ -2560,7 +2560,7 @@ enum { OP1F_EXTRA_PACKS = 8 };                         // packs that may join
 // How a note of a pack was lost (Op1fExtraLost.how)
 enum { OP1F_EXTRA_REFUSED = 1,                         // the note never began
        OP1F_EXTRA_LET_GO = 2,                          // it had begun, and the base ended it before its note off
-       OP1F_EXTRA_MISSED = 3 };                        // records were dropped (the pack did not read them): the base ended every note of yours, as op1f_extra_stop does
+       OP1F_EXTRA_MISSED = 3 };                        // records were dropped (the pack did not read them): the read that answers it ends every note you put on the list before it, as op1f_extra_stop does
 // Why (Op1fExtraLost.why, and the words in the log).
 enum { OP1F_EXTRA_WHY_QUEUE = 1,        // the base's list of waiting notes, or an extra's, is full
        OP1F_EXTRA_WHY_ENGINE = 2,       // the sound's engine plays no notes (AMP)
