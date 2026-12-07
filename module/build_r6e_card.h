@@ -2328,64 +2328,98 @@ extern "C" const unsigned op1f_sounds_1 OP1F_NAMED("op1f_sounds_1");
 // The rules.
 //   1. What is said holds for the frame it is said in and for the next one (Op1fFrame.frame N and N + 1). After that
 //      the base answers with the stock layout for that part again: a pack that stops drawing so just stops saying.
-//   2. The two parts are apart: one pack may say the rows and another the time scale. The latest saying of a part wins
-//      (frame functions run in file-name order, so of two packs in one frame the later file).
+//   2. The parts are apart: one pack may say the rows and another the time scale (and, from base 61, a third the
+//      ruler). The latest saying of a part wins (frame functions run in file-name order, so of two packs in one frame
+//      the later file).
 //   3. A reader whose frame function runs before the sayer's sees what was said in the frame before (rule 1); a change
 //      of layout reaches it one frame late.
 //   4. Columns and tape frames: use op1f_tape_view_column and op1f_tape_view_at (below), which hold every sum inside
 //      32 bits and need no division of the pack's. A pack that wants its own sums: with W = frames256 >> 8 and
 //      F = frames256 & 255, the frame at column c is place + n x W + ((n x F) >> 8) for n = c - head; marks are drawn
-//      only inside left to right - 1. The reader reads the tape's place itself.
-//   5. The stock answer (nobody said the part): tracks 1 to 4 on the stock tape screen's four bands (top rows 166, 173,
-//      180, 187, 5 rows each), tracks 5 to 8 rows 0; head 240, left 0, right 480, frames256 282240 (1,102.5 frames a
-//      column, 40 columns a second at any tempo).
-//   6. The record says where the tracks' bands are, nothing about who paints last.
+//      only inside left to right - 1. The reader reads the tape's place itself (in frames).
+//   5. The stock answer (nobody said the part). From base 61 (the mark op1f_tape_view_2): rows, tracks 1 to 4 on the
+//      tape screen's four bands (top rows 187, 195, 203, 211, 7 rows each), tracks 5 to 8 rows 0; ruler, the tape
+//      screen's time ruler (top row 170, 11 rows); time, read from the tape screen each frame: left 0, right 480,
+//      frames256 44,100 x 256 / the columns a second the tape screen draws now (so it follows the screen's zoom), and
+//      head the column where the tape's place lies among the clips drawn in this frame: the column nearest 239.5 +
+//      (place - the time at the screen's centre) x the columns a second, a half going up, and so does up to 1/32 of
+//      a column under a half, so a view settled on the place reads 240. The play head line stays at columns 239 and
+//      240; head is 240 while the clips sit on it, and for a few frames after the tape jumps (a loop's return,
+//      say), while the clips are still moving to the line, it is where the place lies among them. In
+//      a frame where what the base reads is out of its range, or rule 8 would refuse the answer: head 240, frames256
+//      282240. Bases 55 to 60 answered: tracks 1 to 4 at top rows 166, 173, 180, 187, 5 rows each, no ruler (bytes
+//      60); head 240, left 0, right 480, frames256 282240 (1,102.5 frames a column, 40 columns a second at any tempo
+//      and zoom) in every frame.
+//   6. The record says where the tracks' bands are, nothing about who paints last. A pack whose marks must lie over
+//      another pack's paint of the whole screen paints them from a late function (base 61, op1f_late_join, below).
 //   7. The log: one line for a card's first say of a part (the base keeps up to 16 cards a part across fall backs; a
 //      further card's say is taken without a line);
 //      one line for a fall back to stock only when the part had been said in at least 60 frames in a row, and after
 //      such a line the part's next say has its line again. A sayer that flickers logs its first say and nothing after.
-//   8. A say that would have a reader paint outside the picture is refused, and nothing changes: rows, a track with
-//      rows under 0, or rows above 0 with top under 0 or top + rows above 224; time, left under 0, right above 480,
-//      right not above left, frames256 under 256 or 8388608 (2^23) and above, head under -4096 or above 4096.
+//   8. A say that would have a reader paint outside the picture is refused, and nothing changes: rows, a track (or,
+//      for the ruler part of base 61, the ruler) with rows under 0, or rows above 0 with top under 0 or top + rows
+//      above 224;
+//      time, left under 0, right above 480, right not above left, frames256 under 256 or 8388608 (2^23) and above,
+//      head under -4096 or above 4096.
+//   9. From base 61 the ruler is a part of its own, OP1F_TAPE_VIEW_RULER, with its own hold, fall back and log lines
+//      as the other two. A say reads view->ruler only when `parts` names it, and then view->bytes must be 64 or more
+//      (else the say is refused and nothing changes); a say of the rows or the time never reads or changes the ruler,
+//      whatever bytes says. Bases 55 to 60 refuse the bit as unknown, and with it the whole say: a pack names the
+//      ruler only when op1f_tape_view_2's address is not 0.
 //
 // A pack that uses it takes these names as optional (weak) ones on its own declarations, so it still runs on an older
-// base: there it uses its own numbers for the stock tape screen. The mark's address is not 0 on base 55 on.
+// base: there it uses its own numbers for the stock tape screen. The mark's address is not 0 on base 55 on. The second
+// mark's is not 0 on base 61 on: the stock rows are the tape screen's own bands, the stock time follows the tape
+// screen, the record holds the ruler (bytes 64; the part OP1F_TAPE_VIEW_RULER), and op1f_tape_view_column sets the
+// column also when it answers 0.
+// A pack that finds op1f_tape_view_1 and not op1f_tape_view_2 is on a base 55 to 60, with rule 5's older answer.
 extern "C" const char op1f_tape_view_1 OP1F_NAMED("op1f_tape_view_1");
+extern "C" const char op1f_tape_view_2 OP1F_NAMED("op1f_tape_view_2");
 
 struct Op1fTapeTrack { short top, rows; };     // the first screen row of the track's band and how many rows it takes;
                                                // rows 0: the track is not shown now
 struct Op1fTapeView {
-    unsigned bytes;            // 60: this record's size (a later base may add to its end: read past 60 only when bytes says so)
-    unsigned rows_said;        // 0: track[] is the stock tape screen's own; else Op1fFrame.frame of the frame it was said in
+    unsigned bytes;            // 64 from base 61, 60 before: this record's size (a later base may add to its end: read
+                               // past 60 only when bytes says so)
+    unsigned rows_said;        // 0: track[] is the stock tape screen's own; else Op1fFrame.frame of the frame it was
+                               // said in
     unsigned time_said;        // the same for the time part (head, left, right, frames256)
     int head;                  // time: the column the tape's place is drawn at
     int left, right;           // time: the tracks' area, its first column and the one after its last
     unsigned frames256;        // time: tape frames (44,100 a second) a column, x 256; never 0
     Op1fTapeTrack track[8];    // rows: tape tracks 1 to 8
-};                             // 28 + 32 = 60 bytes
+    Op1fTapeTrack ruler;       // the ruler part, base 61 on (bytes 64): the band of the tape screen's time ruler,
+                               // where a pack hangs its flags off it
+};                             // 28 + 32 + 4 = 64 bytes
 static_assert(sizeof(Op1fTapeTrack) == 4 && OP1F_PLACE_IN(Op1fTapeTrack, rows) == 2, "a tape track's band is 4 bytes at base 55");
-static_assert(sizeof(Op1fTapeView) == 60 && OP1F_PLACE_IN(Op1fTapeView, rows_said) == 4 && OP1F_PLACE_IN(Op1fTapeView, time_said) == 8 &&
+static_assert(sizeof(Op1fTapeView) == 64 && OP1F_PLACE_IN(Op1fTapeView, rows_said) == 4 && OP1F_PLACE_IN(Op1fTapeView, time_said) == 8 &&
               OP1F_PLACE_IN(Op1fTapeView, head) == 12 && OP1F_PLACE_IN(Op1fTapeView, left) == 16 && OP1F_PLACE_IN(Op1fTapeView, right) == 20 &&
-              OP1F_PLACE_IN(Op1fTapeView, frames256) == 24 && OP1F_PLACE_IN(Op1fTapeView, track) == 28,
-              "the tape view is 60 bytes at base 55");
+              OP1F_PLACE_IN(Op1fTapeView, frames256) == 24 && OP1F_PLACE_IN(Op1fTapeView, track) == 28 &&
+              OP1F_PLACE_IN(Op1fTapeView, ruler) == 60,
+              "the tape view is 60 bytes at base 55, the ruler behind them from base 61");
 
 enum { OP1F_TAPE_VIEW_ROWS = 1, OP1F_TAPE_VIEW_TIME = 2 };
+enum { OP1F_TAPE_VIEW_RULER = 4 };         // base 61 on: only when op1f_tape_view_2's address is not 0 (rule 9)
 
 // What holds in this frame. Never 0. Display thread only (a frame function, a page's paint). The record is the
 // base's: read it, do not keep the pointer's contents across frames.
 extern "C" const Op1fTapeView* op1f_tape_view(void) OP1F_NAMED("op1f_tape_view");
 
 // A pack that draws the tracks elsewhere, or at another time scale, says so from its frame function, in every frame
-// in which it draws them so. `parts` names what it says: OP1F_TAPE_VIEW_ROWS (track[] is read), OP1F_TAPE_VIEW_TIME
-// (head, left, right and frames256 are read), or both; the other part is left as it is. view->bytes is 60 or more (a
-// later base takes a record of base 55's 60 bytes still). 0 when taken; not 0 when refused (card 0, view 0 or
-// view->bytes under 60, parts 0 or unknown bits, or a part rule 8 refuses), and then nothing changes.
+// in which it draws them so. `parts` names what it says, any of three: OP1F_TAPE_VIEW_ROWS (track[] is read),
+// OP1F_TAPE_VIEW_TIME (head, left, right and frames256 are read), OP1F_TAPE_VIEW_RULER (base 61 on: ruler is read,
+// and view->bytes must be 64 or more); the parts not named are left as they are. view->bytes is 60 or more (a later
+// base takes a record of base 55's 60 bytes still). 0 when taken; not 0 when refused (card 0, view 0 or view->bytes
+// under 60, parts 0 or unknown bits, the ruler named with bytes under 64, or a part rule 8 refuses), and then
+// nothing changes.
 extern "C" int op1f_tape_view_say(const Op1fCard* card, unsigned parts, const Op1fTapeView* view) OP1F_NAMED("op1f_tape_view_say");
 
 // The column a tape frame is drawn at, the tape's place being `place` frames: head + (frame - place) x 256 /
-// frames256, rounded to the nearest (a half away from the head). 1 and *column set when it lies in left to
-// right - 1; 0 when it is outside (then *column is left alone). column 0: refused, answers 0. By the record that holds
-// in this frame; display thread only.
+// frames256, rounded to the nearest (a half away from the head), held within 8192 columns of the head. 1 when it lies
+// in left to right - 1, 0 when it is outside; from base 61 *column is set in both cases (a frame further than 8192
+// columns away is set at head - 8192 or head + 8192), so that a mark may slide in from the edge; bases 55 to 60 left
+// *column alone when they answered 0. A pack that tests the answer, not a value it left in *column, behaves the same
+// on every base. column 0: refused, answers 0. By the record that holds in this frame; display thread only.
 extern "C" int op1f_tape_view_column(unsigned frame, unsigned place, int* column) OP1F_NAMED("op1f_tape_view_column");
 
 // The tape frame drawn at a column, the tape's place being `place` frames: place + floor((column - head) x
@@ -2716,5 +2750,44 @@ extern "C" void op1f_effect_hide_changed(void) OP1F_NAMED("op1f_effect_hide_chan
 
 // Whether the unit's effect list shows the unit's effect `type` (rule 6).
 extern "C" int op1f_effect_shown(unsigned type) OP1F_NAMED("op1f_effect_shown");
+
+// Base 61: the late paint call (module/build_b61_late.cpp). Up to here every word is the earlier parts' (the effects
+// hidden last); this part only adds behind it. No new level or kind of ask.
+//
+// The base calls the cards' frame functions in the list's order (the packs' file names). A pack that paints marks on a
+// stock screen (the tape's, say) from its frame function is covered by a pack later in that order that paints the
+// whole screen. A late function is called after every card's frame function, so what it paints lies over theirs.
+//
+// The rules.
+//   1. A pack joins once, from its frame function: op1f_late_join(card, fn). 1 when fn is on the list for that card
+//      (joined now, or already: a second call with the same card and function changes nothing); 0 when card or fn is
+//      0, the card is not one of the cards the base serves, or the list holds OP1F_LATE_JOINS functions. There is no
+//      leave: a function with nothing to paint in a frame returns at once.
+//   2. Each frame, after every card's frame function and before the unit's own popups are drawn over a pack's page,
+//      the base calls each joined function, in the order joined, with the same Op1fFrame the frame functions got; but
+//      only for a card whose frame function was called in this frame: a card switched off or left out is passed by,
+//      and so is every card in a frame in which the base calls no frame function. A function joined during these calls
+//      is called from the next frame on.
+//   3. Inside it everything a frame function may do holds the same way: the paint helpers on the frame's canvas, the
+//      text, the files, the log, the page's calls. The base counts the call as one of the card's own, as for its frame
+//      function, and adds its time to the card's frame call in the base's measure (the log's "frame call" line: a
+//      frame's call is the frame function's time and its late functions' together), so every rule the base keeps per
+//      card holds. Two late functions paint in the order they joined: the later one's marks lie over the earlier one's.
+//   4. Display thread only: op1f_late_join from the pack's frame function; fn is called on the display thread, and
+//      must return promptly as a frame function must.
+//   5. The log: one line when a card's function joins, one the first time the list is found full.
+//
+// A pack that uses it takes these names as optional (weak) ones on its own declarations, so it still runs on an older
+// base, where op1f_late_join is 0 and the pack paints from its frame function instead. The mark's address is not 0 on
+// base 61 on.
+extern "C" const char op1f_late_1 OP1F_NAMED("op1f_late_1");
+
+enum { OP1F_LATE_JOINS = 16 };
+
+// A pack's late function: this frame's paint over every card's frame function's, with the frame's record (rule 2).
+typedef void (*Op1fLateFn)(const Op1fFrame* frame);
+
+// A pack's function joins the list (rule 1). From the pack's frame function (the display thread).
+extern "C" int op1f_late_join(const Op1fCard* card, Op1fLateFn fn) OP1F_NAMED("op1f_late_join");
 
 #endif

@@ -856,6 +856,16 @@ static void (*const b59_none_extra_frame)() = 0;
 #else
 extern "C" void op1f_extra_frame() OP1F_NAMED("op1f_extra_frame") __attribute__((weak));
 #endif
+// Base 61: the late paint call (module/build_b61_late.cpp): once a frame, after every frame function, the joined late
+// functions of the cards whose frame function was called; weak: away, nothing of it. A late function has a frame
+// function's type; the base calls it through op1f_cards_late_call, below.
+typedef void (*LateFn)(const Op1fFrame* now);
+#if defined(OP1F_HOST)
+static void (*const b61_none_late_frame)(const Op1fFrame* now, const Op1fSlotSet* called) = 0;
+#define op1f_late_frame (*b61_none_late_frame)
+#else
+extern "C" void op1f_late_frame(const Op1fFrame* now, const Op1fSlotSet* called) OP1F_NAMED("op1f_late_frame") __attribute__((weak));
+#endif
 static struct {
     u32 screen;                                         // the drum sampler's screen, asked once; 0 before
 } drumpage;
@@ -4024,8 +4034,28 @@ static OP1F_APART void release_left_77() {
         STOCK_LOG(3, LOG_FILE, 53, "page: the shapes of a document that left screen %u released (%u), of slot %u", (u32)PAGE_SCREEN, releases, (u32)slot);
 }
 
+// Base 61: this frame's microseconds of each card's call: its frame function's, then its late functions' added, folded
+// into its measure after them. The display thread's; only a slot whose frame function was called in this frame is read.
+static u32 frame_took[MOST];
+
+// Base 61: from the late paint unit (module/build_b61_late.cpp), once a frame, after every frame function and before
+// the paint helpers' canvas is taken away: a card's late function called as its frame function is (whose call it
+// is, where the stack stands), its time added to this frame's call of the card. A slot that is not a card with a
+// frame function, or a call from inside another call, is passed by.
+extern "C" void op1f_cards_late_call(unsigned slot, LateFn fn, const Op1fFrame* now) OP1F_NAMED("op1f_cards_late_call");
+extern "C" void op1f_cards_late_call(unsigned slot, LateFn fn, const Op1fFrame* now) {
+    if (fn == 0 || now == 0 || slot >= state.seen || !op1f_slot_test(&state.framed, slot) || state.calling != 0) return;
+    u32 before = stamp();
+    state.calling_sp = stack_here();                    // M3: as for the frame function
+    state.calling = slot + 1u;
+    fn(now);
+    state.calling = 0;
+    frame_took[slot] += microseconds(stamp() - before);
+}
+
 // From the measuring unit's frame function, once a frame, after our own features' frame work and before the shared
-// screens are dressed: the clock, the page, then each used card's frame function in the list's order.
+// screens are dressed: the clock, the page, then each used card's frame function in the list's order, then (base 61)
+// the late functions joined.
 extern "C" void op1f_cards_frame() OP1F_NAMED("op1f_cards_frame");
 static inline void places_ready();                          // R4: pictures that take a place, below
 static OP1F_APART void said_passed();
@@ -4120,13 +4150,20 @@ extern "C" void op1f_cards_frame() {
     for (u32 i = 0; i < state.seen; ++i) {
         if (!op1f_slot_test(&state.framed, i)) continue;
         const Op1fCard* card = op1f_cards_2.slots[i].card;
-        Measure* m = &state.measure[i];
         u32 before = stamp();
         state.calling_sp = stack_here();                    // M3: where this thread's stack stands at the call
         state.calling = i + 1;                              // M3: whose frame function runs, for the files and the text
         card->frame(&now);
         state.calling = 0;
-        u32 took = microseconds(stamp() - before);
+        frame_took[i] = microseconds(stamp() - before);
+    }
+    // Base 61: the late functions, in the order they joined, of the cards called above: state.framed is set once, at
+    // the check, and every slot in it had its frame function called by the loop above.
+    if (&op1f_late_frame != 0) op1f_late_frame(&now, &state.framed);
+    for (u32 i = 0; i < state.seen; ++i) {                  // each card's measure: this frame's call, its late functions' time with it
+        if (!op1f_slot_test(&state.framed, i)) continue;
+        Measure* m = &state.measure[i];
+        u32 took = frame_took[i];
         ++m->calls;
         m->sum += took;
         if (took < m->least) m->least = took;

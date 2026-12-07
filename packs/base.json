@@ -49,6 +49,7 @@
     "module/build_b59_extra.s",
     "module/build_b60_effect_hide.cpp",
     "module/build_b60_effect_hide.s",
+    "module/build_b61_late.cpp",
     "module/build_r6d_popups.s",
     "module/build_r6b_keeps.cpp",
     "module/build_r4_keeps.s",
@@ -169,6 +170,7 @@
     "op1f_tape_view_column",
     "op1f_tape_view_at",
     "op1f_tape_view_1",
+    "op1f_tape_view_2",
     "op1f_tape_gain_join",
     "op1f_tape_gain",
     "op1f_tape_gain_1",
@@ -184,7 +186,9 @@
     "op1f_effect_hide_join",
     "op1f_effect_hide_changed",
     "op1f_effect_shown",
-    "op1f_effect_hide_1"
+    "op1f_effect_hide_1",
+    "op1f_late_1",
+    "op1f_late_join"
   ],
   "pictures": [
     {
