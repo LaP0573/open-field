@@ -5,13 +5,13 @@
   "categories": [
     "sequencing"
   ],
-  "description": "Eight-track sequencer with scenes, scale and drum-pad rolls, live and captured sounds, solo, and Tape recording.",
+  "description": "Eight-track sequencer with scenes, a piano roll, two banks of playable and recordable effects, and Tape recording.",
   "repository": "https://github.com/ha1dcre/xyz-field",
-  "commit": "189b6cf295178550bd329569f26a02c44539de8c",
+  "commit": "f639208f14c089920bc2f49ebc3504deb6ff5cea",
   "path": "XYZ.pack",
-  "sha256": "51955d115103801001ff0bff153a74bce979db69c19af8721b45f9f2b29f3deb",
-  "bytes": 160644,
-  "version": 28,
+  "sha256": "bca931b864e7e1054628d4e3ebf64b6a75d6852618c3b34c1f3065a65fba35a2",
+  "bytes": 205184,
+  "version": 29,
   "firmware": "1.7.3",
   "places": 1,
   "needs": [],
