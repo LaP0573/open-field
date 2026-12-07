@@ -91,6 +91,7 @@ Starting with base 33, new capabilities are added without incrementing the level
 | 56 | [The tape gain](#base-56-the-tape-gain): any number of packs lower the tape's tracks at once, each with a function of its own called every audio block while the tape moves; the base multiplies their gains into tracks 1 to 4 and offers tracks 5 to 8's to a pack that adds tracks | `op1f_tape_gain_1` (imported weak) |
 | 57 | [A hosted page anywhere](level-8.md): `op1f_rack_page_show` lets a host show a wagon's effect page over its own page in any mode (a tape pack's slots, a mixer's lanes), the knobs going to the effect and every other key to the host; for effects that declare wagons | `op1f_hosted_2` |
 | 58 | [Sound sets and moved recordings](level-7.md#sound-sets-and-moved-recordings-base-58): `op1f_sound_set_save` writes a kind's eight sounds as one file shaped like the unit's slots file, `op1f_sound_give` moves a slot's recording into the pack's folder, `op1f_sound_set_load` loads a sound of such a set and, with `OP1F_SOUND_TAKE_FILE`, moves its recording onto the slot instead of copying it; names of the sound calls may hold one sub folder | `op1f_sounds_2` |
+| 59 | [Extra sounds](#base-59-extra-sounds): a pack plays notes on up to two more synth or drum sounds beside the one the unit is on, rendered in the same audio block; what the unit itself plays is never touched | `op1f_extra_1` (imported weak) |
 | 59 | [The effects hidden](#base-59-the-effects-hidden): any number of packs leave the unit's own effects out of the unit's effect lists, each with a function that says which, and `op1f_effect_shown` tells a pack that makes its own list of the unit's effects which ones the lists show | `op1f_effect_hide_1` (imported weak) |
 
 A pack with a card does not need to list `base` in its recipe's `works_with`—the level mark handles that dependency. The four packs in [open-field-packs](https://github.com/LaP0573/open-field-packs) (`8 tracks`, `fx train`, `lfo`, and `sidechain`) only list each other in `works_with` for symbols they exchange directly (`8 tracks` with `sidechain`, and `fx train` with `lfo`).
@@ -153,6 +154,77 @@ if (&op1f_tape_gain_1 != 0 && &op1f_tape_gain_join != 0 && !joined) joined = op1
 
 The base's place is the tape's block driver's call at `0x11a08242`, just before the block is read ([the change list](changes.md)). A pack that patches that place directly would take it from the base (see [two packs at one place](level-6.md#two-packs-at-one-place-of-the-firmware)): join the list instead.
 
+### Base 59: extra sounds
+
+The unit plays one sound at a time, the synth or drum sound it is on. From base 59 a pack may play notes on other sounds as well, up to two at once: a bass line on synth sound 3 while the owner plays sound 1, a hit on a drum sound under a synth part. The base renders each of these extras in the same audio block as the unit's own sound and adds it in. What the unit itself plays is never touched: when the sound block grows too costly, the extras lose first.
+
+A sound is one number: 0 to 7 for the synth's sounds 1 to 8, 8 to 15 for the drum's sounds 1 to 8, whichever instrument the unit is on.
+
+- **Joining.** From its frame function, a pack calls `op1f_extra_join(card)`. It answers 1 when the card is on the list (joined now, or already), and 0 when `card` is 0 or the list already holds `OP1F_EXTRA_PACKS` (8) packs. A pack may call it every frame until it answers 1. There is no leave. At the first join of any pack the base asks for the extras' memory (below, "The extras' memory").
+- **Notes.** `op1f_extra_note_on(card, sound, note, velocity)` and `op1f_extra_note_off(card, sound, note)` put the note on the base's list of waiting notes and return; the audio thread takes the list at its next block. They answer 1 when the note is on the list, and 0 when it is refused at the call: the card has not joined, `sound` is above 15, `note` is above 127 or not a key of a drum sound, `velocity` is 0 or above 127, or the list is full (32 notes). On the list does not mean heard: a note on that could not sound is told by a lost record. When a note off finds the list full, the base lets every extra go, so that no note is left on.
+- **A note belongs to the sound.** Two packs that play the same note on the same sound share one note, and either one's note off ends it. `op1f_extra_stop(card)` ends every note this pack has on any extra, the waiting ones too: the notes whose latest note on was this pack's. A note another pack played later on the same sound stays that pack's and sounds on. A note on for a note that is already held is handed to the unit's note on again; the note is then the pack's whose note on came last, and the base keeps it as one note, which one note off ends. It answers 1 when taken, 0 when the card has not joined. A sequencer calls it from `run(OP1F_RUN_STOP)`.
+- **Lost notes.** Every note on a pack put on the list that does not sound until its own note off is told once, by a record in the pack's ring of 16. `op1f_extra_lost(card, &lost)` answers 1 and fills an `Op1fExtraLost` (`sound`, `note`, `how`, `why`) with the oldest record not read yet; 0 when there is none, the card has not joined or the pointer is 0. `how` is `OP1F_EXTRA_REFUSED` when the note never began and `OP1F_EXTRA_LET_GO` when it had begun and the base ended it; `why` is one of the header's `OP1F_EXTRA_WHY_*` reasons. A shared note's record goes to the pack whose note on came last. A ring that is ended is not a note and is not told, nor is a note off that finds no note, nor a note ended by `op1f_extra_stop`. A pack that reads too slowly loses its oldest records, and the next read answers one record with `how` `OP1F_EXTRA_MISSED` (`sound`, `note` and `why` 0): take every note of yours as ended.
+- **The reasons** (`why`, and the words in the log): `OP1F_EXTRA_WHY_QUEUE` (1) the list of waiting notes was full; `OP1F_EXTRA_WHY_ENGINE` (2) the sound's engine plays no notes; `OP1F_EXTRA_WHY_TWICE` (3) the sound is on a pack's engine that already plays elsewhere and may not play twice; `OP1F_EXTRA_WHY_LIVE` (4) the unit is on that sound; `OP1F_EXTRA_WHY_NOTES` (5) the extra holds 32 notes; `OP1F_EXTRA_WHY_NO_MEMORY` (6) the unit has no memory left for what this sound needs as an extra, which lasts until the restart; `OP1F_EXTRA_WHY_PACK_ENGINE` (7) the sound's pack engine is gone, switched off, or got no memory for the extra's voices; `OP1F_EXTRA_WHY_NOT_READY` (8) the memory this note needs is being asked for: try again in a moment; `OP1F_EXTRA_WHY_LOAD` (9) the load guard; `OP1F_EXTRA_WHY_TAKEN` (10) every extra is taken by another sound; `OP1F_EXTRA_WHY_INSTALL` (11) packs are being installed; `OP1F_EXTRA_WHY_STOPPED` (12) the sound was loaded, changed or built again while the note sounded.
+- **The extras' memory.** At the first join of any pack the base asks for the extras' memory: the lines of a delay or cwo effect and each extra's lines for the String engine. Until it is there, `ready` is 0 and a note that needs it (a String sound, a sound with a delay or cwo) is refused with `OP1F_EXTRA_WHY_NOT_READY`. `ready` is 1 once every ask is answered, given or refused; a note that needs memory the unit refused is refused with `OP1F_EXTRA_WHY_NO_MEMORY` until the restart. A sound on a pack's engine needs a set of voice memory for each extra, asked once a start for each extra and engine: within a second of the first join for the engines the synth's sounds are on then, else at the first note that extra is given on that engine. That note is refused with `OP1F_EXTRA_WHY_NOT_READY`, and the notes from a moment later on play. A set the unit refused is told with `OP1F_EXTRA_WHY_PACK_ENGINE`.
+- **What is free.** `op1f_extra_state()` answers the address of one `Op1fExtraState`, never 0 and always the same: ask once, keep the pointer, read single words on any thread. `bytes` is the record's size, 60 in base 59 (a later base may add words behind). `most` is how many extras sound at once, 2. `ready` is 1 once every ask for the extras' memory is answered, given or refused (rule 1). `live` is the sound the unit is on, 0 to 15, never an extra. `sound[i]` is extra i's sound, -1 while it is free, and `notes[i]` the notes it holds; only the first `most` are used. `free` is how many more sounds could get an extra now (empty extras, idle ones and ones that only ring). `room` is not 0 while one more note has room under the load guard. `load` is the sound block's load as the guard sees it, 256 at the guard's budget.
+- **Inside the render.** `op1f_extra_now` is 0 while the unit's own sound renders, and the extra's sound + 1 (1 to 8 a synth sound, 9 to 16 a drum sound) from just before an extra's notes and render until just after them, on the audio thread. It counts from 1 so that 0 is the unit's own sound; the calls and the state record count sounds from 0. A pack with places of its own inside the render or the note functions reads it and steps aside while it is not 0. A pack reads it and never writes it (the header declares it `const` for a pack). It declares the name weak like the rest of the part and takes an address of 0 as "always 0", so that it still runs on an older base: `(&op1f_extra_now != 0 && op1f_extra_now != 0)`.
+- **A pack's engine on several sounds.** A pack with a synth engine of its own ([level 9](level-9.md#two-engines)) calls `op1f_extra_engine_twice(card, name)` from its frame function when that engine keeps a note's whole state in the voice memory `render` is handed: the engine may then sound on the unit's own sound and on extras at once. It answers 1 when noted, 0 when the card has no engine of that name; a pack may call it every frame until it answers 1.
+- **Threads.** `op1f_extra_join` and `op1f_extra_engine_twice` from the frame function only: they log, and the join asks for memory. The note calls, `op1f_extra_stop` and `op1f_extra_lost` from any function of the pack on any thread: the frame function, an input function, a sequencer's `tick`, `key`, `run` and `octave`, a `note` listener of the notes heard, on the audio thread too. They call no firmware, log nothing and never wait. The state record is read on any thread.
+
+What you can count on:
+
+- Two extras at once. A note on for a third sound takes the extra idle longest, else ends one that only rings, else is refused (`OP1F_EXTRA_WHY_TAKEN`).
+- A sound's long release or echo holds its extra while it rings, so a third sound is refused meanwhile. An extra's echo tail lasts 11.9 s at most.
+- When the sound block grows too costly, notes go missing in this order: an echo's tail first, then a new note does not start and the note held longest is let go, then one extra is faded out. What is played on the unit itself is never touched. Every note of a pack refused or let go this way is told in its lost records (`OP1F_EXTRA_WHY_LOAD`).
+- A synth extra plays note numbers as pitches: the octave keys do not move it. A drum extra takes the notes 53 to 76, its sound's 24 keys, and plays them at its sound's own octave.
+- An extra plays its sound's own stock effect and stock LFO. Spring and mother exist once in the unit: while the unit's own sound or the other extra has the same one, the extra plays without it. A pack's effect on that sound plays dry on the extra. A sound on a pack's [layer](layers.md) plays the stock effect under the layer. A sound whose effect or layer names a pack that is not installed plays as an extra what the unit plays for it: the stock effect as the sound's own switch stands.
+- An extra's sound is added to the sound of the instrument the unit is on, behind that instrument's own effect, and goes on from there with it. A pack's [sound stage](level-6.md) in an instrument's path runs once a block, for the unit's own sound: it is not run for an extra and does not get an extra's sound. A stage at the master gets the whole.
+- The extras' notes pass no dispatcher: no other pack hears them, no `notes` listener is called, and no MIDI goes out.
+- When the unit goes onto an extra's sound, the extra is let go (`OP1F_EXTRA_WHY_LIVE`). A sound loaded, changed or built again while it sounds as an extra lets its notes go (`OP1F_EXTRA_WHY_STOPPED`).
+- While packs are being installed, from the first file the install page sends until the unit restarts, or until no transfer has run for two seconds, the extras rest: a sounding extra fades out and its notes are told (`OP1F_EXTRA_LET_GO`), new notes are refused (`OP1F_EXTRA_WHY_INSTALL`) and `room` reads 0.
+- An extra holds 32 notes at most (`OP1F_EXTRA_WHY_NOTES`). A sound on an engine that plays no notes, such as AMP, plays nothing as an extra (`OP1F_EXTRA_WHY_ENGINE`).
+- A pack's engine plays as an extra when no other sound on it sounds. Beside itself (the unit's sound or the other extra on the same engine) it sounds only when its pack has said so with `op1f_extra_engine_twice(card, name)` ([level 9](level-9.md#two-engines)); otherwise such a note is refused, or the extra let go (`OP1F_EXTRA_WHY_TWICE`).
+- No pitch bend and no pitch offset for an extra yet.
+
+A pack using the extras still runs on an older base if it declares the names as weak imports and checks them first; on an older base `op1f_extra_join` is 0 and no extra plays:
+
+```cpp
+extern "C" const char op1f_extra_1 OP1F_NAMED("op1f_extra_1") __attribute__((weak));
+extern "C" int op1f_extra_join(const Op1fCard* card) OP1F_NAMED("op1f_extra_join") __attribute__((weak));
+extern "C" int op1f_extra_note_on(const Op1fCard* card, unsigned sound, unsigned note, unsigned velocity) OP1F_NAMED("op1f_extra_note_on") __attribute__((weak));
+extern "C" int op1f_extra_note_off(const Op1fCard* card, unsigned sound, unsigned note) OP1F_NAMED("op1f_extra_note_off") __attribute__((weak));
+extern "C" int op1f_extra_lost(const Op1fCard* card, Op1fExtraLost* out) OP1F_NAMED("op1f_extra_lost") __attribute__((weak));
+extern "C" const volatile Op1fExtraState* op1f_extra_state(void) OP1F_NAMED("op1f_extra_state") __attribute__((weak));
+
+static volatile int joined;          // 1 once the join answered 1: never on an older base
+
+// in the frame function, until it answers 1:
+if (&op1f_extra_1 != 0 && &op1f_extra_join != 0 && !joined && op1f_extra_join(&my_card)) joined = 1;
+
+// then from any function, once joined: note 48 on synth sound 2 (number 1), key 53 on drum sound 1 (number 8)
+if (joined) {
+    op1f_extra_note_on(&my_card, 1, 48, 100);
+    op1f_extra_note_on(&my_card, 8, 53, 127);
+}
+// ... and later
+if (joined) {
+    op1f_extra_note_off(&my_card, 1, 48);
+    op1f_extra_note_off(&my_card, 8, 53);
+}
+
+// in the frame function, once joined: what was lost, and what is free
+if (joined) {
+    Op1fExtraLost lost;
+    while (op1f_extra_lost(&my_card, &lost)) { /* lost.sound, lost.note: that note is over */ }
+    const volatile Op1fExtraState* s = op1f_extra_state();
+    if (s->free == 0 || s->room == 0) { /* a new sound or a new note would be refused now */ }
+}
+```
+
+The log's lines start `extra sounds:`. One line when a pack joins (`extra sounds: '<pack>' joined (1 of 8)`), one warning when the list is full. One line, `extra sounds: resting while packs are installed`, at the start of a transfer, and `extra sounds: playing again` when the extras play again (both once a pack has joined). One line when a pack did not read its lost notes in time (`... '<pack>' did not read its lost notes in time: <n> record(s) dropped in all`), once a period at most. A line when the memory for a String engine's lines or for a delay or cwo effect is refused. Now and then, only when their numbers moved: a line for each extra that rendered (its sound, engine type and cycles a block), the counts (`notes on`, `off`, `refused` with the last reason in words, `let go`, and `effect left out`, the blocks an extra played without its effect because a spring or mother already served another sound), and the load guard's limits, counts and cost.
+
+The example [`duet`](../examples/duet/README.md) shows it: each synth note doubled an octave lower on the next synth sound, with a hit on the first drum sound.
+
 ### Base 59: the effects hidden
 
 Some packs leave the unit's own effects out of the unit's effect lists: an owner who never uses DELAY or PHONE wants them gone from shift + T3. A pack could patch how the list is made on its own, but two packs cannot patch the same place of the firmware, and a pack that makes a list of the unit's effects of its own (a train's wagon picker, say) could only follow one such pack by its name. The base holds the place once instead and hands it to any number of packs: each pack gives the base a function that says which of the unit's effects to hide, the base leaves out of the lists what any of them hides, and any pack can ask the base which effects the lists show.
@@ -212,8 +284,9 @@ Base 40 adds support for loader N2, which has been the default on the install pa
 | [`ping`](../examples/ping/README.md) | 8 & 10 | Beat-synced ping-pong delay riding on `delay`, with tail ring-out on bypass | Open the mixer master effect list, select `ping`; T3 opens its page |
 | [`pluck`](../examples/pluck/README.md) | 9 & 10 | Karplus-Strong plucked string synth engine, 8 parameters, per-voice memory, 2 bundled presets | Shift + T1 on a synth sound, select `pluck`; T1 opens its page |
 | [`fold`](../examples/fold/README.md) | 9 & 10 | Stereo wavefolder synth engine with 2 bundled presets | Shift + T1 on a synth sound, select `fold`; T1 opens its page |
+| [`duet`](../examples/duet/README.md) | 5 (base 59) | Two extra sounds beside the one you play: each synth note doubled an octave lower on the next synth sound, with a hit on the first drum sound | Install it and play the synth |
 
-`dub`, `sketch`, and `yoyo` all bind Shift + metronome. Because events are offered in filename order, only the earliest file alphabetically receives the shortcut, so install only one of those three at a time. The level 8 and 9 examples bind no global shortcuts—they appear directly in the stock lists and display live modulated parameter values on their pages (level 10).
+`dub`, `sketch`, and `yoyo` all bind Shift + metronome. Because events are offered in filename order, only the earliest file alphabetically receives the shortcut, so install only one of those three at a time. The level 8 and 9 examples bind no global shortcuts—they appear directly in the stock lists and display live modulated parameter values on their pages (level 10). `duet` binds no shortcut either: it plays along with the notes you play.
 
 None of these examples patch firmware code or reference firmware addresses. Running `python -I tools/build_all.py` builds them all into `out/examples/`, and each example's README gives the command to build it standalone. See [a first pack](first-pack.md) for a walkthrough of `wink`.
 
@@ -578,6 +651,7 @@ A pack that overloads the audio thread shows up in `aud`, and slow UI code shows
 - **Audio stages before an instrument's effect, or per tape track.** Level 6 provides three tap points: post-effect on an instrument, and pre-/post-effect on the master bus.
 - **Multi-pack drum engines.** Level 9 engines target synth sounds only (base 43 adds a single-pack drum engine interface via `op1f_drum_engine_1`).
 - **More than four knobs on an effect, or eight on a synth engine.** Extra parameters must be persisted via level 7 and edited on a custom page.
+- **More from an extra sound.** No pitch bend, pitch offset or per-note level change for an extra, and no more than two extras at once ([base 59](#base-59-extra-sounds)).
 - **Subdirectories in USB disk mode.** A pack can create subdirectories on disk, but USB disk mode hides them and `op1f_list` skips them.
 - **File writes from an input callback.** Always rejected (`OP1F_NOT_NOW`); defer writes to the frame callback.
 - **Global settings inside the firmware's own settings file.** Starting in base 32, pack settings appear in the system settings menu and are persisted by the base in its own settings file ([level 6](level-6.md#settings-base-32)); anything else goes in a pack's level 3 folder.

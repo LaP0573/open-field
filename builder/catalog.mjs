@@ -161,7 +161,7 @@ export function readListing(data, firmware) {
       (waiting || (SHA256.test(entry.sha256 ?? "") && Number.isInteger(entry.bytes) && entry.bytes > 0)) && Number.isInteger(entry.version) &&
       Array.isArray(entry.categories) && entry.categories.length > 0 && entry.categories.every((c) => c in data.categories) &&
       typeof entry.description === "string" && typeof entry.author === "string" && Array.isArray(entry.needs ?? []);
-    if (!fine) { problems.push((typeof entry.id === "string" ? entry.id : "an entry") + ": not in form, left out"); continue; }
+    if (!fine || (entry.formerly !== undefined && !idOk(entry.formerly))) { problems.push((typeof entry.id === "string" ? entry.id : "an entry") + ": not in form, left out"); continue; }
     const filesWhy = filesFault(entry);
     if (filesWhy) { problems.push(entry.id + ": " + filesWhy + ", left out"); continue; }
     if ([...offered.keys()].some((id) => id.toLowerCase() === entry.id.toLowerCase()) || heldBack.has(entry.id.toLowerCase())) { problems.push(entry.id + ": named twice, left out"); continue; }
@@ -218,11 +218,12 @@ export function searchWords(query) {
   return String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
 }
 
-// Whether an offered entry answers a search: every word is found, whatever its capitals, in the pack's id, its
-// description, its author or the label of one of its categories (`labels`, readListing's). No words: every pack does.
+// Whether an offered entry answers a search: every word is found, whatever its capitals, in the pack's id, the id it
+// had before a new name (`formerly`), its description, its author or the label of one of its categories (`labels`,
+// readListing's). No words: every pack does.
 export function matchesSearch(entry, words, labels) {
   if (!words.length) return true;
-  const text = [entry.id, entry.description, entry.author, ...(entry.categories ?? []).map((c) => (labels && labels.get(c)) ?? "")].join("\n").toLowerCase();
+  const text = [entry.id, entry.formerly ?? "", entry.description, entry.author, ...(entry.categories ?? []).map((c) => (labels && labels.get(c)) ?? "")].join("\n").toLowerCase();
   return words.every((w) => text.includes(w));
 }
 
@@ -281,16 +282,18 @@ export function entryForFile(listing, name) {
 
 // The versions of pack files the page can recognise on a unit by their SHA-256 alone: every entry of the listing for
 // this firmware that names a file (whatever its status), and an entry's `earlier` files where the listing gives them
-// ([{version, sha256}], older files of the same pack). Map sha256 -> {id, version}. The install page uses it to tell
-// an older file of a pack ("an update is out") from a file it does not know ("a different file").
+// ([{version, sha256}], older files of the same pack). Map sha256 -> {id, version, status}, the entry's status. The
+// install page uses it to tell an older file of a pack ("an update is out") from a file it does not know ("a different
+// file"), and an example's file from a retired pack's.
 export function knownVersions(data, firmware) {
   const out = new Map();
   if (!data || !Array.isArray(data.packs)) return out;
   for (const entry of data.packs) {
     if (!entry || typeof entry !== "object" || entry.firmware !== firmware || typeof entry.id !== "string") continue;
-    if (SHA256.test(entry.sha256 ?? "") && Number.isInteger(entry.version)) out.set(entry.sha256, { id: entry.id, version: entry.version });
+    const status = typeof entry.status === "string" ? entry.status : null;
+    if (SHA256.test(entry.sha256 ?? "") && Number.isInteger(entry.version)) out.set(entry.sha256, { id: entry.id, version: entry.version, status });
     for (const old of Array.isArray(entry.earlier) ? entry.earlier : []) {
-      if (old && SHA256.test(old.sha256 ?? "") && Number.isInteger(old.version) && !out.has(old.sha256)) out.set(old.sha256, { id: entry.id, version: old.version });
+      if (old && SHA256.test(old.sha256 ?? "") && Number.isInteger(old.version) && !out.has(old.sha256)) out.set(old.sha256, { id: entry.id, version: old.version, status });
     }
   }
   return out;
@@ -812,10 +815,17 @@ export function readCounts(data) {
   return out;
 }
 
-// The packs with the most likes (`counts`, readCounts's): `count` of them at most, most first; a tie by the later day
-// of listing (one without a day after those with one), then by id whatever its capitals. A pack with no like is left out.
+// The id a pack's likes are counted under, here and by the counter: the id it had before a new name (its entry's
+// `formerly`, docs/catalog.md), so that its likes and the hearts given carry over; its own id when it has none.
+export function likeKey(entry) {
+  return typeof entry.formerly === "string" && entry.formerly ? entry.formerly : entry.id;
+}
+
+// The packs with the most likes (`counts`, readCounts's, by likeKey): `count` of them at most, most first; a tie by the
+// later day of listing (one without a day after those with one), then by id whatever its capitals. A pack with no like
+// is left out.
 export function topLiked(entries, counts, count = TOP) {
-  const likes = (e) => (counts && counts.get(e.id)) || 0;
+  const likes = (e) => (counts && counts.get(likeKey(e))) || 0;
   const day = (e) => listedDate(e.listed) || "";
   const id = (e) => e.id.toLowerCase();
   return [...entries].filter((e) => e && likes(e) > 0).sort((a, b) => likes(b) - likes(a) ||
@@ -828,7 +838,8 @@ export function likeWords(count, liked) {
   return (liked ? "\u2665\ufe0e" : "\u2661") + (count > 0 ? " " + count : "");
 }
 
-// The packs this browser liked, as it kept them (a list of ids): a Set, empty when nothing or nothing readable was kept.
+// The packs this browser liked, as it kept them (a list of ids, each pack's likeKey): a Set, empty when nothing or
+// nothing readable was kept.
 export function readLiked(text) {
   let kept;
   try { kept = JSON.parse(text); } catch (e) { return new Set(); }
@@ -901,8 +912,8 @@ export async function likeCounts(address, get = fetchCounter, wait = LIKES_WAIT)
   try { return readCounts(data); } catch (e) { throw new Error("gave counts out of form (" + e.message + ")"); }
 }
 
-// A like of the pack `id` (`on` true) or its taking back (POST /like): readLikeAnswer's answer, null when the counter's
-// answer is not one; an error when there was no answer.
+// A like of the pack `id` (`on` true) or its taking back (POST /like), `id` its likeKey: readLikeAnswer's answer, null
+// when the counter's answer is not one; an error when there was no answer.
 export async function sendLike(address, id, on, get = fetchCounter, wait = LIKE_WAIT) {
   const { data } = await askCounter(address, "/like", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, on: !!on }) }, get, wait);
   return readLikeAnswer(data, id);

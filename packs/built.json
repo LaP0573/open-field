@@ -47,8 +47,8 @@
    "sha256": "3b20570aa78c4d3f3d8de1d9846cc8d723eaeccec3169c26b2ef3baecb63c3c0"
   },
   "examples/pluck.pack": {
-   "bytes": 3688,
-   "sha256": "baaa8de587624465f969a856cac7dd00ec8de5247d8b22f52e6f191063602645"
+   "bytes": 3848,
+   "sha256": "f1b49433fc575c566364fb82ae5ea8fbbc42ebbbd4f54975b998638d5b8b2b74"
   },
   "examples/sketch.pack": {
    "bytes": 8038,
@@ -65,6 +65,10 @@
   "examples/yoyo.pack": {
    "bytes": 4381,
    "sha256": "e0b949f11b525a880582617c00c6491e3703dd3d9ce1444fafb47fa4aee7ef54"
+  },
+  "examples/duet.pack": {
+   "bytes": 3736,
+   "sha256": "39c2d0ccb3eb11806094a6a6f98f0fe60d355e05a9f2e22f499c5040b0c8f414"
   }
  }
 }

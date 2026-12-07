@@ -32,6 +32,8 @@ An LFO layer behaves identically in a sound's LFO list: Shift+T4 opens the list,
 
 Starting in base 35, opening the effect list (Shift+T3, including on the mixer) places the cursor on the active pack effect's row. Earlier bases opened the list on the underlying stock effect instead. This applies automatically to level 8 effects as well, with no pack changes required.
 
+From base 59 a pack may play a sound as an [extra sound](base.md#base-59-extra-sounds), beside the one the unit is on. A sound that rides your effect layer then plays the stock effect under the layer, and your pack's own part is not run for the extra: a part inside the render or the note functions reads `op1f_extra_now` and steps aside while it is not 0. The pack reads `op1f_extra_now` and never writes it (the header declares it `const` for a pack); it declares the name weak like the rest of the part and takes an address of 0 as "always 0", so that it still runs on an older base. When the layer's pack is not installed, the extra plays what the unit plays for that sound: the stock effect as the sound's own switch stands. An extra plays its sound's stock LFO.
+
 ## An effect that is a layer
 
 Declare an `effect` ask with `"layer": true`:

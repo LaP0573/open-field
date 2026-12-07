@@ -56,6 +56,7 @@ Each entry lives in `catalog/packs/<id>.json`, named identically to its `id`. Ex
 | `files` | Optional extra files for the pack's own folders, 0–8 items, `listed` entries only: `{"path": ..., "sha256": ..., "bytes": ..., "to": ...}` (pinned) or `{"path": ..., "to": ...}` (branch-tracking). See [Files for the pack's folders](#files-for-the-packs-folders). |
 | `changes` | Optional notes on what is new in each version, shown on the install page: `{"path": "<file>.json"}`, a file in your repository that you change without a pull request here (the base's entry has none: open-field's own notes are `catalog/changes.json`). See [What's new](#whats-new). |
 | `manual` | Optional manual for `listed` entries, shown in a panel on the install page: `{"path": "<file>.md"}`, a Markdown file in your repository that you change without a pull request here. See [A manual](#a-manual). |
+| `formerly` | Optional, for a pack that takes a new name: the `id` of the `retired` entry it replaces. See [A new name](#a-new-name). |
 
 `base.pack`'s entry uses `offers_level` instead of `level` to advertise the highest base level it provides. Entries requiring a higher level are rejected.
 
@@ -258,6 +259,21 @@ Both `catalog_check.py` and the install page validate PNG signatures, IHDR dimen
 
 Category definitions are maintained in `catalog/listing.json`. Mention in your PR if you need a new category.
 
+## A new name
+
+An `id` never changes. A pack that takes a new name gets a new entry, under its new `id`, that names its old one in `formerly`, and the old entry becomes `retired` (in the same pull request or before). For example, a pack once listed as `old name`:
+
+```json
+"id": "new name",
+"formerly": "old name"
+```
+
+- `formerly` is the `id` of a `retired` entry of the listing, spelled exactly alike, which names no `formerly` of its own: a pack is renamed once. That entry was `listed` or `retired` before the pull request that names it (`listed` then and `retired` in the same pull request is fine), never one the same pull request adds.
+- Only a `listed` or `retired` entry has it, it is not the entry's own `id`, and no two entries name the same one (ignoring capitals).
+- It comes with the entry's first listing and then never changes nor goes away, as an `id`.
+
+The install page counts the new entry's likes under the old `id`, so its likes and the hearts already given carry over. Over USB, it takes the old pack's file off the unit (the file whose header names the old `id`; with no header read, the one whose SHA-256 the listing gives for it; with neither, `<old id>.pack`) in the same change that puts the new pack's file on, before it, so the two never run together, and it names the old file on the unit as the old name of the new pack. A file of the old pack picked on the computer does not go on beside the new one.
+
 ## Status
 
 - **`reserved`**: reserves an `id` and folder names for an in-progress pack; omits `repository`/`commit` and is not shown on the install page.
@@ -271,7 +287,7 @@ Entries transition forward only and are never deleted.
 
 All pack authors follow the same listing process. First-party packs (`8 tracks`, `fx train`, `lfo`, `sidechain`) live in [open-field-packs](https://github.com/LaP0573/open-field-packs) and are listed like any third-party pack. (The folder names `fx` and `lfo` are reserved for `fx train` and `lfo` for backward compatibility with bases ≤20.)
 
-The ten card-based examples (`wink`, `yoyo`, `list`, `sketch`, `echo`, `dub`, `crush`, `ping`, `pluck`, `fold`) have `reserved` entries to protect their IDs and folders (`list`, `sketch`, `echo`, `dub`) without cluttering the install page. `trampolines` has no catalog entry.
+The eleven card-based examples (`wink`, `yoyo`, `list`, `sketch`, `echo`, `duet`, `dub`, `crush`, `ping`, `pluck`, `fold`) have `reserved` entries to protect their IDs and folders (`list`, `sketch`, `echo`, `dub`) without cluttering the install page. `trampolines` has no catalog entry.
 
 ## On the install page
 

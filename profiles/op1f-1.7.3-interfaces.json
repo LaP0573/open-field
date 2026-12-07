@@ -624,14 +624,74 @@
   "0x8f011068": {
    "name": "factory",
    "group": "sounds",
-   "what": "Makes an effect object of a type, 0 to 10, for an index, 0 or 1, and gives it back; 0, with a line in the log, for any other type or index. Each index has one room: an object made for an index is made in the place of the one made before for it. The object's first word is its table of functions.",
-   "thread": "Ours: in place of the firmware's own call, on whatever thread that call runs."
+   "what": "Makes an effect object of a type, 0 to 10, for an index, 0 or 1, and gives it back. What must hold: a type of 11 or more stops the unit, and for an index other than 0 or 1 it gives back 0 with a line in the log; our code calls it only with a type 0 to 10 and an index 0 or 1. Each index has one room: an object made for an index is made in the place of the one made before for it. The object's first word is its table of functions.",
+   "thread": "Ours: in place of the firmware's own call, on whatever thread that call runs; and the audio thread, where the extras' unit (`build_b59_extra.cpp`) calls it directly for an extra's effect, index 0."
   },
   "0x8d505390": {
    "name": "build",
    "group": "sounds",
    "what": "Makes the effect object of `index` anew for a type and puts it in the index's word. A type `factory` refuses stops the unit.",
    "thread": "Ours: the display thread."
+  },
+  "0x11a04160": {
+   "name": "synth_render",
+   "group": "sounds",
+   "what": "The synth's render of one audio block: the call the firmware's block function makes at `0x11a05f84` while the unit is on the synth, whose place the base takes (`build_b59_extra.s`). Our code hands over the three words the block function had for the call, as they came, and gives the answer back to the block function for the unit's own sound. For an extra sound (base 59) it calls it once more in the same block, with the extra's sound put in place of the unit's, the instrument word `0x11902da4` on the synth (0) and the render's bus at `0x119021a0` (256 words) cleared; it reads the block from the output words at `0x11902ba0` and `0x11902ca0` (64 each), puts the unit's sound back and does not use that answer.",
+   "thread": "Ours: the audio thread, in place of the firmware's own call."
+  },
+  "0x11a036a0": {
+   "name": "drum_render",
+   "group": "sounds",
+   "what": "The same for the drum: the call at `0x11a05f7c` while the unit is on the drum; for an extra, the instrument word on the drum (1).",
+   "thread": "As `synth_render`."
+  },
+  "0x8f007900": {
+   "name": "synth_note_on",
+   "group": "sounds",
+   "what": "Begins a note on the synth sound that is in place. Our code hands the note (0 to 127), the velocity (1 to 127), 1 and 0. Our code calls it in place of the dispatcher's `note_on`, so that an extra's note reaches no pack and sends no MIDI. The instrument word `0x11902da4` must be on the synth: on the drum the call stops the unit. Our code calls it for an extra sound only, with the extra's sound in place, before the extra's render, at most 8 notes a block, and never while the unit applies a sound (the byte `0x0802e3d8` not 0).",
+   "thread": "Ours: the audio thread."
+  },
+  "0x8f007e18": {
+   "name": "synth_note_off",
+   "group": "sounds",
+   "what": "Ends a note on the synth sound that is in place. Our code hands the note, 0, 1 and 0, under the same conditions as `synth_note_on`.",
+   "thread": "As `synth_note_on`."
+  },
+  "0x8f0073c4": {
+   "name": "drum_note_on",
+   "group": "sounds",
+   "what": "Begins a note on the drum sound that is in place. Our code hands the note, a key of the drum (53 to 76), the velocity, 1, 0, and on the stack the semitones the note is raised by: twelve times the sound's octave (the word at `0x0802be28` + 4 x slot, held to -4 to 4). Called in place of the dispatcher's call, as `synth_note_on` is. What must hold: the instrument word on the drum, and the byte `0x0802bdec` 0 (no drum sound being loaded); our code makes no call otherwise.",
+   "thread": "As `synth_note_on`."
+  },
+  "0x8f0076e0": {
+   "name": "drum_note_off",
+   "group": "sounds",
+   "what": "Ends a note on the drum sound that is in place. Our code hands the note, 0, 1 and 0, under the same conditions as `drum_note_on`.",
+   "thread": "As `synth_note_on`."
+  },
+  "0x8f0112e8": {
+   "name": "engine_factory",
+   "group": "sounds",
+   "what": "Makes the engine objects of the synth sound that is in place, for an engine type. Our code hands the type (the slot's engine), the address of the six words the objects' pointers go into (`0x84a03c4c`) and the slot, 0 to 7, and does not use what comes back. It calls it for an extra sound only, with the extra's sound in place, when the extra is built: at its first note, and again after the slot's engine, effect or LFO changed. Around the call it names the extra being built (`op1f_engines_extra_building`), so that a slot on a pack's engine gets the extra's own objects.",
+   "thread": "Ours: the audio thread."
+  },
+  "0x8f01150c": {
+   "name": "drum_engine_factory",
+   "group": "sounds",
+   "what": "The same for the drum: the type, 9 or 10, the address of the eight words for the pointers (`0x84a03c64`) and the slot.",
+   "thread": "As `engine_factory`."
+  },
+  "0x8d50542c": {
+   "name": "synth_lfo_build",
+   "group": "sounds",
+   "what": "Makes the LFO objects of the synth sound that is in place, for an LFO type, 0 to 5: the slot's LFO word at `0x119035a0` + 4 x slot. Our code hands the type and nothing else, and makes no call for a type above 5. It calls it for an extra sound only, with the extra's sound in place, right after `engine_factory` and the extra's effect.",
+   "thread": "As `engine_factory`."
+  },
+  "0x8d505478": {
+   "name": "drum_lfo_build",
+   "group": "sounds",
+   "what": "The same for the drum sound in place: the type from the word at `0x119035c0` + 4 x slot, right after `drum_engine_factory`.",
+   "thread": "As `engine_factory`."
   },
   "0x8d4fee88": {
    "name": "user_sounds",

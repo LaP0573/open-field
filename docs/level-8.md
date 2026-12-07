@@ -297,6 +297,7 @@ Starting in base 57, a host can also show a wagon's effect page over its own pag
 
 - **Multiple effect packs coexist.** Effects from different packs can run concurrently in different places (one on a patch and one on the master bus, or on separate patches). Each place runs one effect at a time, matching built-in behavior.
 - **No firmware patch sites required.** If an existing effect pack patches the firmware's audio path directly, migrate it to an `effect` ask. The [level 6](level-6.md) conflict warning about two packs patching the same address then no longer applies.
+- **Extra sounds (base 59).** A sound whose effect is your pack's effect plays dry when another pack plays it as an [extra sound](base.md#base-59-extra-sounds): your `process` is not called for it. A sound on a layer plays the stock effect under the layer there ([layers](layers.md#for-every-ride-from-base-35-on)).
 
 ## The lines the base writes
 

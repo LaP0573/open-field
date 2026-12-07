@@ -95,6 +95,7 @@
 #include "build_r6d_base.h"                             // R6d: level 9's names, and level 10's
 #include "build_r17_sample.h"                           // base 48: op1f_sample_crc8, the CRC-32 of eight bytes as the base's table holds a site's
 #include "build_r36_hidden.h"                           // R36: the records of the sounds the base wrote, and what the hidden-folders unit asks
+#include "build_b59_extra_limits.h"                     // Base 59: extra sounds: OP1F_EXTRAS, how many at once
 #ifdef __GNUC__
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"     // the gate's half for the power popup: this unit is handed no frame to see it by
@@ -364,6 +365,14 @@ struct Engine {
     u32 period_renders, period_sum, period_most, period_over;   // base 46: the period's figures as the frame took them, the display thread's alone
     Budget budget;
     u32 sounds_checked;                                // 1 its sounds may be written, 2 one of them is not one the base can write
+    volatile u32 twice;                                // base 59: its pack said it may sound on several sounds at once (op1f_extra_engine_twice)
+    // Base 59: extra sounds: a block of six voices for each extra's set (voices_x[which]), asked only when that
+    // extra first wants this engine (`want_x[which]`, set by op1f_engines_extra_may on the audio thread), given and
+    // polled on the display thread as the first block is. One block an extra, OP1F_EXTRAS of them.
+    int handle_x[OP1F_EXTRAS];
+    volatile u32 memory_x[OP1F_EXTRAS];                // NONE, CLEARING, READY, REFUSED
+    u8* volatile state_x[OP1F_EXTRAS];
+    volatile u32 want_x[OP1F_EXTRAS];
 };
 static Engine engines[ENGINES];
 
@@ -389,6 +398,10 @@ static volatile u32 rows_added;                        // the rows added at the 
 // not here, `away_name[slot]`). Written by the pick, the assign and the frame, inside a mask; read by every thread.
 static volatile u32 rides[SLOTS];
 static char away_name[SLOTS][NAME];
+// Base 59: for the extra sounds' unit (module/build_b59_extra.cpp): what `rides` says of a synth slot; any thread, one
+// word read. Two slots with the same ride that is not 0 play the same engine.
+extern "C" unsigned op1f_engines_rides(unsigned slot) OP1F_NAMED("op1f_engines_rides");
+extern "C" unsigned op1f_engines_rides(unsigned slot) { return slot < (u32)SLOTS ? rides[slot] : 0u; }
 // R17 (base 39): the sounds loaded onto each synth slot since the start (the assign's OP1F_KEPT_LOADED, whatever the
 // sound names), for the sample unit's `dropped` (op1f_engines_ride), which asks only whether the count moved: a plain
 // increment, no mask (two assigns at once still move it), so a load at rest takes no mask, as before base 39.
@@ -413,10 +426,16 @@ struct Voice {
     volatile u32 due;                                  // a `reset` is owed before the next render
     volatile u32 swap;                                 // the swap that put it there, counted
     volatile u32 stereo;                               // the answer of +0x1c: how its last render filled `out`
+    u32 set;                                           // Base 59: 0 the live set (voices), 1 + which for extra `which` (voices_x[which])
 };
 static const void* voice_table[TABLE_WORDS];          // made at the first frame: the base's five, dsynth's other six
 static volatile u32 table_ready;
 static Voice voices[VOICES];
+// Base 59: extra sounds (module/build_b59_extra.cpp): each extra's own six objects. They stand in the six words only
+// while that extra's state is in, inside the audio block, so only the audio thread starts, releases and renders them
+// (no mask); the display thread reads them for their resets alone. Their memory is the engine's block for that extra.
+static Voice voices_x[OP1F_EXTRAS][VOICES];
+static volatile u32 extra_building;                    // which + 1 while the extra sounds' unit calls the factory for extra `which`, 0 else
 
 // What other threads tell the display thread: a bit a slot, set and taken under a mask.
 static volatile u32 picked;                            // a ride begun by a pick, its start values still to be written
@@ -499,6 +518,30 @@ static const Engine* engine_of_ride(u32 r) {
     u32 n = op1f_engines_registered;
     if (r == 0 || r > n) return 0;
     return &engines[r - 1u];
+}
+
+// Base 59: for the extra sounds' unit: 1 when the pack of the engine of ride `r` has said that it may sound on several
+// sounds at once (a note's whole state in its voice memory), else 0. Any thread: one word read.
+extern "C" unsigned op1f_engines_twice(unsigned r) OP1F_NAMED("op1f_engines_twice");
+extern "C" unsigned op1f_engines_twice(unsigned r) {
+    const Engine* e = engine_of_ride(r);
+    return e != 0 && e->twice != 0 ? 1u : 0u;
+}
+
+// Base 59: for op1f_extra_engine_twice (module/build_b59_extra.cpp), the display thread: the registered engine `name` of
+// `card` marked as one that may sound on several sounds at once. 0: no such engine; 1: marked now; 2: marked already.
+extern "C" unsigned op1f_engines_twice_set(const Op1fCard* card, const char* name) OP1F_NAMED("op1f_engines_twice_set");
+extern "C" unsigned op1f_engines_twice_set(const Op1fCard* card, const char* name) {
+    if (card == 0 || name == 0) return 0;
+    u32 n = op1f_engines_registered, seen = op1f_cards_2.count > (u32)CARDS ? (u32)CARDS : op1f_cards_2.count;
+    for (u32 i = 0; i < n; ++i) {
+        Engine* e = &engines[i];
+        if (e->slot >= seen || op1f_cards_2.slots[e->slot].card != card || !same_text(name, e->name, NAME)) continue;
+        if (e->twice) return 2u;
+        e->twice = 1;
+        return 1u;
+    }
+    return 0;
 }
 
 static u32 slot_words(u32 slot) { return KNOB_WORDS + 32u * slot; }
@@ -598,7 +641,10 @@ static u32 voice_render(Voice* self, int* out, const u32* words) {
     u32 slot = self->slot & 7u;
     u32 ride = rides[slot];
     Engine* e = (Engine*)engine_of_ride(ride);
-    if (e == 0 || e->budget.off || e->memory != (u32)READY || self->due) {           // away, switched off, its memory not here, or a reset owed
+    u32 x = self->set;                                                              // Base 59: an extra's set uses that extra's block
+    u32 w = x ? x - 1u : 0u;                                                        // which extra
+    if (e == 0 || e->budget.off || w >= (u32)OP1F_EXTRAS
+        || (x ? e->memory_x[w] : e->memory) != (u32)READY || self->due) {           // away, switched off, its memory not here, or a reset owed
         self->stereo = 0;
         silence(out, FRAMES);
         return 0;
@@ -609,7 +655,7 @@ static u32 voice_render(Voice* self, int* out, const u32* words) {
     u32 seq = h->seq + 1u;
     h->seq = seq;                                                                   // odd: being written
     h->ride = ride;
-    if (waves() != 0) {                                                             // Base 47: the last block's move
+    if (x == 0 && waves() != 0) {                                                   // Base 47: the last block's move (base 59: never the extra's: its LFO is off)
         wave_render(e, slot, ride, words, values);
         for (u32 i = 0; i < e->count; ++i) h->values[i] = values[i];
     } else {
@@ -644,11 +690,17 @@ static u32 voice_render(Voice* self, int* out, const u32* words) {
     block.events = events;
     block.period = RD32(PERIOD);
     block.playing = RD32(TRANSPORT) != 0 ? 1u : 0u;
-    block.state = e->voice_bytes ? (void*)(e->state + e->stride * self->voice) : 0;
+    block.state = e->voice_bytes ? (void*)((x ? e->state_x[w] : e->state) + e->stride * self->voice) : 0;
     self->stereo = stereo;
     u32 began = cycles_now();
     e->table->render(&block);
-    account(e, began, cycles_now() - began);
+    u32 took = cycles_now() - began;
+    if (x == 0) account(e, began, took);
+    else if (took > CYCLES_OFF) {                                                   // Base 59: the extra's renders are not counted; one
+        e->budget.off_overs = 0;                                                    // render past the hard limit still switches off
+        e->budget.off_cycles = took;
+        e->budget.off = 1;
+    }
     return 0;
 }
 
@@ -704,6 +756,10 @@ extern "C" void op1f_engines_wave_out(unsigned slot, const Op1fWaveBlock* b) {
 // +0xc and +0x14: a note begins or is let go on the voice (the note's thread, or the audio thread inside its block).
 static u32 voice_start(Voice* self, const u32* words) {
     (void)words;
+    if (self->set) {                                                                // Base 59: the extra's, the audio thread's alone
+        self->begins = self->begins + 1u;
+        return 0;
+    }
     u32 mask;
     MASK_OFF(mask);
     self->begins = self->begins + 1u;
@@ -713,6 +769,10 @@ static u32 voice_start(Voice* self, const u32* words) {
 
 static u32 voice_release(Voice* self, const u32* words) {
     (void)words;
+    if (self->set) {
+        self->ends = self->ends + 1u;
+        return 0;
+    }
     u32 mask;
     MASK_OFF(mask);
     self->ends = self->ends + 1u;
@@ -775,6 +835,57 @@ static int six_are_ours() {
     return 1;
 }
 
+// Base 59: extra `which`'s build (the audio thread, inside the extra sounds' unit, both slot words on the extra's slot, the extra's
+// state in): that extra's six objects into the six words for that slot when it rides an engine and the six hold
+// dsynth's. The live set is left alone. No mask: nothing but the audio thread touches the extras' objects but their
+// resets, which the display thread makes only between two blocks.
+static void swap_in_x(u32 type, u32 out, u32 which) {
+    if (which >= (u32)OP1F_EXTRAS || type != (u32)DSYNTH || out != SIX_WORDS) return;
+    u32 g = RD32(GUI_SLOT);
+    if (g >= (u32)SLOTS || rides[g] == 0 || slot_type(g) != (u32)DSYNTH) return;
+    if (!table_ready || !six_are_dsynth()) return;
+    const Engine* e = engine_of_ride(rides[g]);
+    u32 due = e != 0 && e->table->reset != 0 ? 1u : 0u;
+    for (u32 v = 0; v < (u32)VOICES; ++v) {
+        Voice* o = &voices_x[which][v];
+        o->table = voice_table;
+        o->stock = RD32(SIX_WORDS + 4u * v);
+        o->voice = v;
+        o->slot = g;
+        o->set = 1u + which;
+        o->seen_begins = o->begins;
+        o->seen_ends = o->ends;
+        o->fresh = 1;
+        o->due = due;
+        o->swap = o->swap + 1u;
+        o->stereo = 0;
+        WR32(SIX_WORDS + 4u * v, (u32)o);
+    }
+}
+
+// Base 59: extra sounds, for its unit around its call of the factory for an extra (the audio thread): which + 1 before, for extra
+// `which`, 0 after. While it is not 0, op1f_engine_built puts that extra's own six objects in, not the live set, and
+// counts no build.
+extern "C" void op1f_engines_extra_building(unsigned on) OP1F_NAMED("op1f_engines_extra_building");
+extern "C" void op1f_engines_extra_building(unsigned on) {
+    extra_building = on;
+}
+
+// Base 59: extra sounds, for its unit (the audio thread): whether extra `which`'s slot may ride its engine now. 0: yes (registered,
+// not switched off, that extra's block ready); 1: not yet (the block asked, or on its way); 2: it cannot (away,
+// switched off, no room, or no such extra). One word written, for the display thread's frame.
+extern "C" unsigned op1f_engines_extra_may(unsigned slot, unsigned which) OP1F_NAMED("op1f_engines_extra_may");
+extern "C" unsigned op1f_engines_extra_may(unsigned slot, unsigned which) {
+    if (slot >= (u32)SLOTS || which >= (u32)OP1F_EXTRAS) return 2u;
+    Engine* e = (Engine*)engine_of_ride(rides[slot]);
+    if (e == 0 || e->budget.off) return 2u;
+    u32 m = e->memory_x[which];
+    if (m == (u32)READY) return 0u;
+    if (m == (u32)REFUSED) return 2u;
+    if (m == (u32)NONE) e->want_x[which] = 1;
+    return 1u;
+}
+
 // ---------------------------------------------------------------- E1: a synth engine built
 
 // From the factory's entry (module/build_r6_engines.s) after the firmware's factory has returned, while level 9 is
@@ -783,6 +894,11 @@ static int six_are_ours() {
 // its type word still reads dsynth and the six words hold dsynth's objects.
 extern "C" void op1f_engine_built(unsigned type, unsigned out) OP1F_NAMED("op1f_engine_built");
 extern "C" void op1f_engine_built(unsigned type, unsigned out) {
+    u32 building = extra_building;
+    if (building) {                                                                 // Base 59: an extra's build, not counted
+        swap_in_x(type, out, building - 1u);
+        return;
+    }
     builds = builds + 1u;
     if (type != (u32)DSYNTH) return;
     u32 g = RD32(GUI_SLOT);
@@ -1380,6 +1496,38 @@ static void poll_memory(Engine* e) {
         op1f_log(3, LOG_FILE, 9, "engine: '%s' has %u bytes for its six voices at 0x%08x", e->name, (u32)VOICES * e->stride, (u32)block);
 }
 
+// Base 59: extra `w`'s block, asked once that extra wants the engine; the same unit, the same size and alignment.
+static void give_memory_x(Engine* e, u32 w) {
+    if (!e->want_x[w] || e->memory_x[w] != (u32)NONE) return;
+    if (e->voice_bytes == 0) {
+        e->state_x[w] = 0;
+        BARRIER();
+        e->memory_x[w] = READY;
+        return;
+    }
+    char whose[48];
+    u32 at = put(whose, 0, 48, "the extra's six voices of '");
+    at = put(whose, at, 48, e->name);
+    put(whose, at, 48, "'");
+    e->handle_x[w] = op1f_memory_more((u32)VOICES * e->stride, e->voice_align, whose);
+    if (e->handle_x[w] <= 0) {
+        e->memory_x[w] = REFUSED;
+        op1f_log(1, LOG_FILE, 10, "engine: '%s' has no room for extra %u's six voices: %s", e->name, w, op1f_memory_refusal());
+        return;
+    }
+    e->memory_x[w] = CLEARING;
+}
+
+static void poll_memory_x(Engine* e, u32 w) {
+    if (e->memory_x[w] != (u32)CLEARING) return;
+    void* block = op1f_memory_block(e->handle_x[w]);
+    if (block == 0) return;
+    e->state_x[w] = (u8*)block;
+    BARRIER();
+    e->memory_x[w] = READY;
+    op1f_log(3, LOG_FILE, 9, "engine: '%s' has %u bytes for extra %u's six voices at 0x%08x", e->name, (u32)VOICES * e->stride, w, (u32)block);
+}
+
 static void store_read();
 
 // ---------------------------------------------------------------- the unit's user sounds (R6d)
@@ -1509,6 +1657,29 @@ static void resets() {
         u32 mask;
         MASK_OFF(mask);
         if (o->swap == swap) o->due = 0;                                            // a swap since is owed its own reset
+        MASK_ON(mask);
+    }
+}
+
+// Base 59: every extra's objects' resets, each with its own block. They need not stand in the six words: a voice owed a
+// reset renders silence until it is made, and the extras' objects are rendered only inside the audio block.
+static void resets_x() {
+    for (u32 w = 0; w < (u32)OP1F_EXTRAS; ++w)
+    for (u32 v = 0; v < (u32)VOICES; ++v) {
+        Voice* o = &voices_x[w][v];
+        if (!o->due) continue;
+        u32 slot = o->slot & 7u;
+        const Engine* e = engine_of_ride(rides[slot]);
+        if (e == 0 || e->table->reset == 0) {
+            o->due = 0;
+            continue;
+        }
+        if (e->memory_x[w] != (u32)READY) continue;
+        u32 swap = o->swap;
+        call_reset(e, slot, v, e->voice_bytes ? (void*)(e->state_x[w] + e->stride * v) : 0);
+        u32 mask;
+        MASK_OFF(mask);
+        if (o->swap == swap) o->due = 0;
         MASK_ON(mask);
     }
 }
@@ -1653,12 +1824,17 @@ static ENGINES_APART void frame_work() {
     }
     for (u32 k = 0; k < n; ++k) {
         poll_memory(&engines[k]);
+        for (u32 w = 0; w < (u32)OP1F_EXTRAS; ++w) {                                // Base 59: one word an extra a frame until it wants it
+            give_memory_x(&engines[k], w);
+            poll_memory_x(&engines[k], w);
+        }
         say_off(&engines[k]);
     }
     if (n && !unit.count_said) say_count();                                         // R6d: not to be had at the first frame: at a later one
     heard_expire();
     swap_if_due();
     resets();
+    resets_x();
     sounds_frame();
     period();
     u32 any = n;                                                                    // with nothing registered and nothing named, at rest again
