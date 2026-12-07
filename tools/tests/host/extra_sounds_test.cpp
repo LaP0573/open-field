@@ -6,7 +6,8 @@
 // take_stops) stand for it. Also the engines' pool swapped by parts (pool_set, pool_in, pool_out on the PC's own
 // arrays): the parts by engine type and layers, each word in or out as it should be, the live words all back after. And
 // the swap's hot record (struct Hot, in L2 on the unit; a static record here): its layout, its emptying over garbage, the
-// pool exchanged through its stores.
+// pool exchanged through its stores. And the room the guard gives a note on (room_of, room_for): by the extra's cost a
+// voice, its floor and its most.
 // Built for a 32-bit target (the card header holds four-byte addresses), once for every case:
 //   em++ -std=c++17 -DOP1F_HOST -I module tools/tests/host/extra_sounds_test.cpp -o <out>.js && node <out>.js
 // or Visual Studio's compiler for x86. tools/tests/test_extra_sounds.py runs it. VERBOSE=1 prints the base's lines.
@@ -354,6 +355,73 @@ int main() {
                 }
         CHECK(cases == 16u * OP1F_EXTRAS);
         for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) empty_extra(i);
+    }
+
+    // 9. The room of a note on (room_of, room_for): an extra that rendered in the last block, sounds and is not fading
+    // asks its render's cost a voice sounding, held between OP1F_EXTRA_ROOM_LEAST and the guard's room; any other note
+    // on asks the guard's room whole. The reciprocals are 4096 / voices rounded up: never under the true quotient, at
+    // most cost / 4096 + 1 over it, and the product in 32 bits up to a cost of 1,000,000. The active bytes counted.
+    {
+        CHECK(guard_room == (u32)OP1F_EXTRA_ROOM && OP1F_EXTRA_ROOM == 60000 && OP1F_EXTRA_ROOM_LEAST == 8000);
+        Extra* x = &extras[0];
+        empty_extra(0);
+        x->sound = 1;
+        x->sounding = 1;
+        x->voices = 6;                                      // dsynth: all six voice bytes for one note
+        u32 six = room_of(x, 132000u, 0u);
+        CHECK(six >= 22000u && six <= 22000u + 132000u / 4096u + 1u);
+        u32 base = 421000u;                                 // his case: the block while the chords, the bass and the melody play
+        CHECK(base + six <= (u32)OP1F_EXTRA_BUDGET && base + guard_room > (u32)OP1F_EXTRA_BUDGET);
+        x->voices = 1;                                      // phase, one voice
+        u32 one = room_of(x, 60000u, 0u);
+        CHECK(one == 60000u);
+        x->voices = 2;                                      // phase, two voices
+        u32 two = room_of(x, 87500u, 0u);
+        CHECK(two == 43750u);
+        x->voices = 1;
+        u32 ceiling = room_of(x, 200000u, 0u);              // one costly voice: never more than the guard's room
+        CHECK(ceiling == guard_room);
+        x->voices = 6;
+        u32 least = room_of(x, 30000u, 0u);                 // 5,000 a voice: held at the floor
+        CHECK(least == (u32)OP1F_EXTRA_ROOM_LEAST);
+        CHECK(room_of(x, 132000u, 1u) == guard_room);       // built in this block
+        CHECK(room_of(x, 0u, 0u) == guard_room);            // did not render in the last block
+        x->fade = FADE_RING;
+        CHECK(room_of(x, 132000u, 0u) == guard_room);       // fading
+        x->fade = FADE_NONE;
+        x->voices = 0;
+        CHECK(room_of(x, 132000u, 0u) == guard_room);       // no voice sounding: a list entry alone
+        x->sounding = 0;
+        x->voices = 6;
+        u32 idle = room_of(x, 132000u, 0u);                 // idle or only ringing
+        CHECK(idle == guard_room);
+        x->sounding = 1;
+        guard_room = 5000u;                                 // a test build's room under the floor: the room is never more
+        CHECK(room_of(x, 132000u, 0u) == 5000u && room_of(x, 30000u, 0u) == 5000u);
+        guard_room = OP1F_EXTRA_ROOM;
+        x->render_last = 132000u;
+        empty_extra(0);
+        CHECK(x->render_last == 0 && x->voices == 0);       // an emptied extra's next note asks the whole room
+        x->sound = NO_SOUND;
+
+        u32 bad = 0, over_most = 0;
+        for (u32 v = 1; v <= 8u; ++v) {
+            CHECK(ROOM_RECIPROCAL[v] == (4096u + v - 1u) / v);
+            for (u32 cost = 64000u; cost <= 1000000u; cost += 997u) {   // over 8 x the floor: no floor
+                u32 q = cost / v, r = room_for(cost, v, 0xffffffffu);
+                if (r < q || r > q + cost / 4096u + 1u) ++bad;
+                if (r - q > over_most) over_most = r - q;
+            }
+            u32 top = room_for(1000000u, v, 0xffffffffu);
+            if (top < 1000000u / v || top > 1000000u / v + 245u) ++bad;   // the largest product: no overflow
+            if (room_for(4000000u, v, 0xffffffffu) != top) ++bad;           // a cost above it is taken as 1,000,000
+        }
+        CHECK(bad == 0);
+        CHECK(room_for(132000u, 0u, 777u) == 777u && room_for(132000u, 9u, 777u) == 777u);
+        CHECK(bytes_set(0u) == 0 && bytes_set(0x01000000u) == 1u && bytes_set(0x01010101u) == 4u && bytes_set(0x00ff00ffu) == 2u);
+        printf("room of a note on: dsynth six voices 132000 -> %u, phase one voice 60000 -> %u, two 87500 -> %u, "
+               "one at 200000 -> %u, six at 30000 -> %u, idle -> %u; over the quotient at most %u\n",
+               six, one, two, ceiling, least, idle, over_most);
     }
 
     CHECK(masks_open == 0);
