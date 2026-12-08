@@ -126,22 +126,45 @@ static void apply_state(unsigned a, unsigned b) { events.push_back(format("state
 static void apply_mode(unsigned m) { events.push_back(format("mode %u", m)); }
 static unsigned voices_of[8];
 static unsigned synth_voices(unsigned slot) { events.push_back(format("voices %u", slot)); return voices_of[slot & 7]; }
+// A record's apply calls these eight through the base's call sites (the base table): the effect member's clear, the
+// LFO member's clear and build, then the engine's build at the record's end. The module's, defined below.
+extern "C" void op1f_sounds_synth_effect_clear(unsigned index);
+extern "C" void op1f_sounds_drum_effect_clear(unsigned index);
+extern "C" void op1f_sounds_synth_lfo_clear();
+extern "C" void op1f_sounds_drum_lfo_clear();
+extern "C" void op1f_sounds_synth_lfo_set(unsigned kind);
+extern "C" void op1f_sounds_drum_lfo_set(unsigned kind);
+extern "C" void op1f_sounds_synth_engine_set(unsigned type);
+extern "C" void op1f_sounds_drum_engine_set(unsigned type);
 static void synth_record_apply(unsigned address) {
     unsigned slot = (address - A_RECORDS_SYNTH) / 0x34u;
     events.push_back(format("apply synth %u", slot));
     voices_of[slot & 7] += 2;                              // the engine applied plays two voices more
+    op1f_sounds_synth_effect_clear(0);
+    op1f_sounds_synth_lfo_clear();
+    op1f_sounds_synth_lfo_set(slot + 1);                   // a made-up LFO kind and engine type a slot
+    op1f_sounds_synth_engine_set(10 + slot);
 }
 static void synth_voices_move(int d) { events.push_back(format("move %d", d)); }
 static void synth_voices_done() { events.push_back("voices done"); }
-static void drum_record_apply(unsigned address) { events.push_back(format("apply drum %u", (address - A_RECORDS_DRUM) / 0x34u)); }
+static void drum_record_apply(unsigned address) {
+    unsigned slot = (address - A_RECORDS_DRUM) / 0x34u;
+    events.push_back(format("apply drum %u", slot));
+    op1f_sounds_drum_effect_clear(0);
+    op1f_sounds_drum_lfo_clear();
+    op1f_sounds_drum_lfo_set(slot + 1);
+    op1f_sounds_drum_engine_set(slot < 4 ? 9 : 10);         // the drum sampler or dbox
+}
 static void drum_done() { events.push_back("drum done"); }
 static void apply_end() { events.push_back("end"); }
-// The live instrument's builds (the base's rebuild after a slot that is not the built slot of the instrument that plays).
-static void synth_engine_build(unsigned type, unsigned table, unsigned slot) { events.push_back(format("build synth engine %u %x %u", type, table, slot)); }
-static void drum_engine_build(unsigned type, unsigned table, unsigned slot) { events.push_back(format("build drum engine %u %x %u", type, table, slot)); }
-static void effect_build(unsigned index, unsigned type) { events.push_back(format("build effect %u %u", index, type)); }
-static void synth_lfo_build(unsigned kind) { events.push_back(format("build synth lfo %u", kind)); }
-static void drum_lfo_build(unsigned kind) { events.push_back(format("build drum lfo %u", kind)); }
+// The firmware's seven behind those call sites: the objects the audio plays, cleared or built.
+static void effect_clear(unsigned index) { events.push_back(format("build: effect %u cleared", index)); }
+static void synth_lfo_clear() { events.push_back("build: synth lfo cleared"); }
+static void drum_lfo_clear() { events.push_back("build: drum lfo cleared"); }
+static void synth_lfo_set(unsigned kind) { events.push_back(format("build: synth lfo %u", kind)); }
+static void drum_lfo_set(unsigned kind) { events.push_back(format("build: drum lfo %u", kind)); }
+static void synth_engine_set(unsigned type) { events.push_back(format("build: synth engine %u", type)); }
+static void drum_engine_set(unsigned type) { events.push_back(format("build: drum engine %u", type)); }
 static void voices_rest() { ++rests; events.push_back("rest"); }
 static unsigned screen_of_type(unsigned type) {
     ++map_asked;
@@ -170,11 +193,13 @@ static unsigned screen_of_type(unsigned type) {
 #define STOCK_DRUM_RECORD_APPLY drum_record_apply
 #define STOCK_DRUM_DONE drum_done
 #define STOCK_APPLY_END apply_end
-#define STOCK_SYNTH_ENGINE_BUILD synth_engine_build
-#define STOCK_DRUM_ENGINE_BUILD drum_engine_build
-#define STOCK_EFFECT_BUILD effect_build
-#define STOCK_SYNTH_LFO_BUILD synth_lfo_build
-#define STOCK_DRUM_LFO_BUILD drum_lfo_build
+#define STOCK_EFFECT_CLEAR effect_clear
+#define STOCK_SYNTH_LFO_CLEAR synth_lfo_clear
+#define STOCK_DRUM_LFO_CLEAR drum_lfo_clear
+#define STOCK_SYNTH_LFO_SET synth_lfo_set
+#define STOCK_DRUM_LFO_SET drum_lfo_set
+#define STOCK_SYNTH_ENGINE_SET synth_engine_set
+#define STOCK_DRUM_ENGINE_SET drum_engine_set
 #define STOCK_VOICES_REST voices_rest
 #define STOCK_SCREEN_OF_TYPE screen_of_type
 // The save's (base 55): the disk as `sizes`, the calls as events; the slow clock in its ticks (41.9 ms each); the
@@ -576,10 +601,9 @@ static void apply_cases() {
     bytes[A_FLAG_DRUM] = 0;
     events.clear();
     op1f_sounds_key_turn();
-    std::vector<std::string> want = { "begin", "state 0 2", "mode 1", "apply drum 2", "drum done",
-                                      "build synth engine 0 84a03c4c 7", "build effect 0 0", "build synth lfo 0", "mode 0", "end",
-                                      "begin", "state 0 2", "mode 1", "voices 3", "apply synth 3", "voices 3", "move 2", "voices done",
-                                      "build synth engine 0 84a03c4c 7", "build effect 0 0", "build synth lfo 0", "mode 0", "end" };
+    std::vector<std::string> want = { "begin", "state 0 2", "mode 1", "apply drum 2", "rest", "mode 0", "end",
+                                      "begin", "state 0 2", "mode 1", "voices 3", "apply synth 3", "voices 3", "voices done",
+                                      "mode 0", "end" };
     check("apply: each listed slot applied in the firmware's bracket", events == want, joined(events));
     events.clear();
     op1f_sounds_key_turn();
@@ -588,7 +612,7 @@ static void apply_cases() {
     fresh("order synth active");
     set_active(0);
     words[A_LIVE_SYNTH] = 2;
-    words[A_SHOWN_SYNTH] = 6;
+    words[A_SHOWN_SYNTH] = 2;
     words[A_LIVE_DRUM] = 3;
     words[A_SHOWN_DRUM] = 3;
     listed(SYNTH, 2, "user/pf/tp/a.json");
@@ -599,13 +623,18 @@ static void apply_cases() {
     op1f_sounds_key_turn();
     want = { "apply drum 1", "apply drum 3", "apply synth 5", "apply synth 2" };
     check("apply: the instrument not active first, the active one's playing slot last", picked("apply") == want, joined(picked("apply")));
-    check("apply: the screen asked only when the active instrument's shown slot is applied", picked("screen").empty(), joined(events));
+    listed(SYNTH, 5, "user/pf/tp/b.json");
+    listed(DRUM, 1, "user/pf/tp/d.json");
+    events.clear();
+    op1f_sounds_key_turn();
+    check("apply: the screen asked only when the active instrument's shown slot is applied",
+          picked("apply").size() == 2 && picked("screen").empty(), joined(events));
 
     fresh("order drum active");
     set_active(1);
     words[A_LIVE_SYNTH] = 2;
     words[A_LIVE_DRUM] = 0;
-    words[A_SHOWN_DRUM] = 4;
+    words[A_SHOWN_DRUM] = 0;
     listed(DRUM, 0, "user/pf/tp/a.json");
     listed(DRUM, 4, "user/pf/tp/b.json");
     listed(SYNTH, 2, "user/pf/tp/c.json");
@@ -645,52 +674,101 @@ static void apply_cases() {
     check("apply: its line said", lines.size() == 1 && lines.back().find("sounds: 0 posted (none), 2 applied (synth 6), the screen asked: 0") != std::string::npos,
           joined(lines));
 
-    // The pool of the live objects (rebuild_live): a slot of the other instrument, or another slot of the same one,
-    // leaves the instrument that plays built again for its built slot; its own built slot needs nothing more.
-    fresh("live rebuilt, synth plays");
+    // The objects the audio plays (one pool for both instruments): a record's apply of a slot that is not the built
+    // slot of the instrument that plays clears and builds nothing (build_passed); that slot's apply clears and builds
+    // as the firmware's own apply does; outside the base's applies every call goes through.
+    fresh("live kept, synth plays");
     set_active(0);
     words[A_LIVE_SYNTH] = 2;
     words[A_SHOWN_SYNTH] = 2;
     words[A_LIVE_DRUM] = 0;
     words[A_SHOWN_DRUM] = 0;
-    words[A_TYPES + 4 * 2] = 12;                              // dsynth
-    words[0x11904794u + 4 * 2] = 5;                           // its effect type
-    words[0x119035a0u + 4 * 2] = 4;                           // its LFO kind: midi
     listed(DRUM, 0, "user/pf/tp/kit.json");
     bytes[A_FLAG_DRUM] = 0;
     events.clear();
     op1f_sounds_key_turn();
-    want = { "begin", "state 0 2", "mode 1", "apply drum 0", "drum done",
-             "build synth engine 12 84a03c4c 2", "build effect 0 5", "build synth lfo 4", "mode 0", "end" };
-    check("live: a drum slot applied while the synth plays, the synth's engine, effect and LFO built again for its built slot",
+    want = { "begin", "state 0 2", "mode 1", "apply drum 0", "rest", "mode 0", "end" };
+    check("live: the drum's built slot applied while the synth plays: its clears and builds passed by, no drum end, the synth's voices put to rest",
           events == want, joined(events));
+    listed(SYNTH, 5, "user/pf/tp/lead.json");
+    bytes[A_FLAG_SYNTH] = 0;
+    events.clear();
+    op1f_sounds_key_turn();
+    check("live: another synth slot applied while the synth plays, nothing cleared or built over its built slot",
+          picked("build").empty() && picked("apply").size() == 1 && picked("move").empty() && picked("voices done").size() == 1, joined(events));
     listed(SYNTH, 2, "user/pf/tp/pad.json");
     bytes[A_FLAG_SYNTH] = 0;
     events.clear();
     op1f_sounds_key_turn();
-    check("live: the built slot of the instrument that plays applied, nothing built again", picked("build").empty() && picked("apply").size() == 1,
-          joined(events));
+    want = { "build: effect 0 cleared", "build: synth lfo cleared", "build: synth lfo 3", "build: synth engine 12" };
+    check("live: the built slot of the instrument that plays applied, cleared and built as the firmware's own apply does",
+          picked("build") == want && picked("apply").size() == 1 && picked("move").size() == 1 && picked("voices done").size() == 1 && picked("rest").empty(), joined(events));
 
-    fresh("live rebuilt, drum plays");
+    fresh("live kept, drum plays");
     set_active(1);
     words[A_LIVE_SYNTH] = 1;
     words[A_SHOWN_SYNTH] = 1;
     words[A_LIVE_DRUM] = 3;
     words[A_SHOWN_DRUM] = 3;
-    words[0x11904734u + 4 * 3] = 9;                           // the drum sampler
-    words[0x119047b4u + 4 * 3] = 2;
-    words[0x119035c0u + 4 * 3] = 1;
     listed(SYNTH, 1, "user/pf/tp/pad.json");
     bytes[A_FLAG_SYNTH] = 0;
     listed(DRUM, 5, "user/pf/tp/kit.json");
     bytes[A_FLAG_DRUM] = 0;
+    listed(DRUM, 3, "user/pf/tp/kit2.json");
+    bytes[A_FLAG_DRUM] = 0;
     events.clear();
     op1f_sounds_key_turn();
-    std::vector<std::string> builds = picked("build");
-    want = { "build drum engine 9 84a03c64 3", "build effect 0 2", "build drum lfo 1",
-             "build drum engine 9 84a03c64 3", "build effect 0 2", "build drum lfo 1" };
-    check("live: a synth slot and another drum slot applied while the drum plays, the drum's built again after each", builds == want,
-          joined(events));
+    want = { "build: effect 0 cleared", "build: drum lfo cleared", "build: drum lfo 4", "build: drum engine 9" };
+    check("live: the synth's built slot and another drum slot applied while the drum plays, passed by; the drum's built slot built",
+          picked("build") == want && picked("apply").size() == 3, joined(events));
+    check("live: the synth's slot applied while the drum plays, none of the synth's steps on the held notes, nothing put to rest",
+          picked("voices").empty() && picked("move").empty() && picked("rest").empty() && picked("drum done").size() == 2, joined(events));
+
+    fresh("live, the firmware's own");
+    set_active(0);
+    words[A_LIVE_SYNTH] = 2;
+    events.clear();
+    op1f_sounds_synth_effect_clear(0);
+    op1f_sounds_drum_effect_clear(1);
+    op1f_sounds_drum_lfo_clear();
+    op1f_sounds_drum_lfo_set(4);
+    op1f_sounds_drum_engine_set(10);
+    op1f_sounds_synth_lfo_clear();
+    op1f_sounds_synth_lfo_set(1);
+    op1f_sounds_synth_engine_set(12);
+    want = { "build: effect 0 cleared", "build: effect 1 cleared", "build: drum lfo cleared", "build: drum lfo 4", "build: drum engine 10",
+             "build: synth lfo cleared", "build: synth lfo 1", "build: synth engine 12" };
+    check("live: outside the base's applies (the firmware's own) every clear and build goes through", events == want, joined(events));
+
+    // Between two instruments or two slots the audio builds the sound it goes to: the listed slots wait, and the frame
+    // wakes the key loop for them.
+    fresh("settled");
+    set_active(0);
+    words[A_ACTIVE_B] = 1;                                    // the keys on the drum, the audio not yet
+    words[A_LIVE_SYNTH] = 2;
+    words[A_SHOWN_SYNTH] = 2;
+    listed(DRUM, 4, "user/pf/tp/kit.json");
+    bytes[A_FLAG_DRUM] = 0;
+    events.clear();
+    op1f_sounds_key_turn();
+    wakes = 0;
+    op1f_sounds_frame();
+    check("settled: between two instruments nothing applied, the frame wakes the key loop", picked("apply").empty() && wakes == 1,
+          format("%u wakes: ", wakes) + joined(events));
+    set_active(1);
+    words[A_LIVE_DRUM] = 0;
+    words[A_SHOWN_DRUM] = 3;                                  // on the drum, its slot 3 shown, the audio still on slot 0
+    events.clear();
+    op1f_sounds_key_turn();
+    check("settled: between two slots nothing applied", picked("apply").empty(), joined(events));
+    words[A_LIVE_DRUM] = 3;
+    events.clear();
+    op1f_sounds_key_turn();
+    wakes = 0;
+    op1f_sounds_frame();
+    op1f_sounds_frame();
+    check("settled: once the unit stands on one slot, applied; no wake asked for it after", picked("apply") == std::vector<std::string>{ "apply drum 4" } && wakes == 0,
+          format("%u wakes: ", wakes) + joined(events));
 }
 
 // ---------------------------------------------------------------- the batch's line
@@ -721,11 +799,12 @@ static void batch_cases() {
 
     lines.clear();
     set_active(1);
-    words[A_LIVE_DRUM] = 0;
+    words[A_LIVE_DRUM] = 4;
     words[A_SHOWN_DRUM] = 4;
     op1f_sound_load(CARD, 0, "kit", OP1F_KEEP_DRUM, 4);
     op1f_sounds_key_turn();
     listed(DRUM, 4, "user/pf/tp/kit.json");
+    bytes[A_FLAG_DRUM] = 0;                                   // the firmware's consumer has had its turn
     op1f_sounds_key_turn();
     check("line: the screen requests of a batch counted", lines.size() == 1
           && lines[0].find("sounds: 1 posted (drum 4), 1 applied (drum 4), the screen asked: 1") != std::string::npos, joined(lines));
