@@ -2529,7 +2529,8 @@ extern "C" const volatile int* op1f_tape_gain(void) OP1F_NAMED("op1f_tape_gain")
 //   6. The load guard: when the whole sound block takes too long, notes go missing, oldest first: an echo tail first,
 //      then a new note does not start and the note held longest is let go, then one extra is faded out. A new note on
 //      an extra that already sounds needs room for what one of its voices cost in its last block; a note that starts
-//      an extra needs more.
+//      an extra needs more. A sound the guard let go stays set up: its next note asks the room of a note that starts
+//      an extra already set up, not a new setup.
 //   7. An extra plays its sound's own stock effect and stock LFO. A pack's effect on an extra's sound plays dry, and a
 //      pack's parts that run inside the render or the note functions step aside while op1f_extra_now is not 0. A sound
 //      that rides a pack's effect layer plays, as an extra, the stock effect under the layer. A sound whose effect or

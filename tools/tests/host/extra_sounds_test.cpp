@@ -658,6 +658,199 @@ int main() {
     CHECK(drum_refusal(10u, 3u) == 0u);
     mock_drum_rides[3] = 0;
 
+    // 12. A fade's end (end_fade). A cut by the guard (WHY_BUDGET) lets the extra go keeping its build (keep_extra,
+    // quiet_extra): its sound and the five words its build set up kept, so that its next note is no build and asks
+    // the guard's room; in its store the voices' words 0, the six voice records at their start, the two filter states
+    // 0, every other word of the record as it was; its held notes told (let go) and its waiting note thrown (refused),
+    // WHY_BUDGET, counted; its delay's line WIPE, then cleared by the frame side and USED again; its next render faded
+    // in. A cut for an install drops it as before; a ring ended keeps it, its waiting notes too; an extra emptied with
+    // its line WIPE leaves it STALE, then cleared and CLEAN.
+    {
+        static u32 line_words[LINE_BYTES / 4u];             // the line the frame side gave (a static buffer stands in)
+        const u32 I = 2u, L = 1u, PACK = 6u, SOUND = 4u;
+        const BuildKey delay = { 3u, 0u, 0u, 0xffffffffu, 0u };   // DrWave with a delay (effect type 0), no LFO
+        u32 voice_words = 0, records_at = 0, filters_at = 0;     // the places in a store, from RANGES
+        for (u32 r = 0; r < 3u; ++r) voice_words += RANGES[r].words;
+        records_at = voice_words + RANGES[3].words;
+        filters_at = records_at + RANGES[4].words;
+        const u32 filter_words = RANGES[5].words + RANGES[6].words;
+        CHECK(voice_words == 195u && records_at == (u32)RECORDS_AT && filters_at == 239u && filter_words == 8u);
+        CHECK(voice_words == (u32)VOICE_WORDS && filters_at == (u32)FILTERS_AT && filter_words == (u32)FILTERS_WORDS);
+        CHECK(RANGES[3].at == 0x84a03c4cu && RANGES[5].at == 0x84a01674u && RANGES[6].at == 0x84a0152cu);
+        for (u32 l = 0; l < (u32)OP1F_EXTRA_LINES; ++l) {   // no ask of the frame side's but this line's
+            lines[l].state = LINE_NONE;
+            lines[l].at = 0;
+            lines[l].handle = -1;
+        }
+        for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) extras[i].string_handle = -1;
+        u32* words = (u32*)HOT;
+        const u32 all = (u32)(sizeof(Hot) / 4u);
+        const u32 store_at = (u32)(HOT->extra[I].store - words);
+        // An extra on sound 4, built with a delay on line L, two notes held and one waiting, its words a pattern.
+        auto set = [&](u32 why) {
+            fresh();
+            Extra* x = &extras[I];
+            for (u32 k = 0; k < all; ++k) words[k] = 0x3c000000u ^ k;
+            x->sound = SOUND;
+            set_up(x, delay);
+            x->fx = 0u;
+            x->lfo = NO_LAYER;
+            for (u32 k = 0; k < (u32)PAIR_WORDS; ++k) x->pair[k] = 0x7100u + k;
+            for (u32 k = 0; k < (u32)VOCODER_WORDS; ++k) x->vocoder[k] = 0x7200u + k;
+            for (u32 k = 0; k < 3u; ++k) x->small[k] = 0x7300u + k;
+            hold(I, SOUND, 60u, PACK);
+            hold(I, SOUND, 64u, PACK);
+            wait_on(I, PACK, 67u);
+            x->list_count = 2u;
+            x->ring_left = 40u;
+            x->ring_quiet = 3u;
+            x->voices = 2u;
+            x->render_last = 90000u;
+            x->fade = FADE_CUT;
+            x->fade_why = why;
+            for (u32 k = 0; k < LINE_BYTES / 4u; ++k) line_words[k] = 0x5a5a0000u ^ k;
+            lines[L].state = LINE_USED;
+            lines[L].at = (u32)(size_t)line_words;
+            lines[L].handle = 1;
+            x->line = L;
+        };
+        // The record of the pack's lost note at `at`: its note, how and why, as one word.
+        auto told = [&](u32 at) { return lost_ring[PACK][at & (LOST - 1)] & 0xffffff00u; };
+        auto record = [](u32 note, u32 how, u32 why) { return (note << 8) | (how << 16) | (why << 24); };
+
+        // The cut by the guard.
+        set(WHY_BUDGET);
+        Extra* x = &extras[I];
+        fx_holder[0] = I;                                   // spring held: render_busy gives it up while the extra is idle
+        u32 let_before = let_go, refused_before = refused, lost_before = lost_head[PACK];
+        end_fade(I, FADE_CUT);
+        CHECK(x->sound == SOUND && x->type == delay.type && x->ride == delay.ride && x->fx_word == delay.fx_word &&
+              x->lfo_word == delay.lfo_word && x->dry == delay.dry && x->fx == 0u && x->lfo == (u32)NO_LAYER);
+        CHECK(x->pair[2] == 0x7102u && x->vocoder[180] == 0x7200u + 180u && x->small[2] == 0x7302u && fx_holder[0] == I);
+        u32 cleared = 0, wrong = 0;
+        for (u32 k = 0; k < all; ++k) {
+            u32 want = 0x3c000000u ^ k;
+            if (k >= store_at && k < store_at + (u32)STORE_WORDS) {
+                u32 s = k - store_at;
+                if (s < voice_words || (s >= filters_at && s < filters_at + filter_words)) want = 0;
+                else if (s >= records_at && s < filters_at) want = (s - records_at) % 5u == 4u ? 0x7fffu : 0u;
+                if (want != (0x3c000000u ^ k)) ++cleared;
+            }
+            if (words[k] != want) ++wrong;
+        }
+        CHECK(wrong == 0 && cleared == voice_words + RANGES[4].words + filter_words);
+        CHECK(x->held_count == 0 && x->list_count == 0 && waiting(x) == 0 && x->sounding == 0 && x->ring_left == 0 &&
+              x->ring_quiet == 0 && x->voices == 0 && x->render_last == 0 && x->off_note == 0);
+        CHECK(x->fade == (u32)FADE_NONE && x->fade_why == (u32)WHY_BUDGET && x->fade_in == 1u);
+        CHECK(lost_head[PACK] == lost_before + 3u && let_go == let_before + 1u && refused == refused_before + 1u);
+        CHECK(told(lost_before) == record(67u, OP1F_EXTRA_REFUSED, WHY_BUDGET));
+        CHECK(told(lost_before + 1u) == record(60u, OP1F_EXTRA_LET_GO, WHY_BUDGET));
+        CHECK(told(lost_before + 2u) == record(64u, OP1F_EXTRA_LET_GO, WHY_BUDGET));
+        CHECK(x->line == L && lines[L].state == (u32)LINE_WIPE);
+        u32 room = room_of(x, 0u, 0u);
+        CHECK(room == guard_room);                          // an idle extra already built: the guard's room, no build's
+        fx_holder[0] = NO_EXTRA;
+        frame_asks();                                       // the frame side: the old sound cleared, the line USED again
+        u32 left = 0;
+        for (u32 k = 0; k < LINE_BYTES / 4u; ++k) left |= line_words[k];
+        CHECK(left == 0 && lines[L].state == (u32)LINE_USED && x->line == L && masks_open == 0);
+        u32 after_frame = lines[L].state;
+
+        // A cut for an install: dropped as before.
+        set(WHY_INSTALL);
+        lost_before = lost_head[PACK];
+        end_fade(I, FADE_CUT);
+        CHECK(x->sound == (u32)NO_SOUND && x->type == (u32)NOT_BUILT && x->line == (u32)NO_LINE && x->fade_in == 0);
+        CHECK(lines[L].state == (u32)LINE_STALE && lost_head[PACK] == lost_before + 3u);
+        CHECK(told(lost_before + 1u) == record(60u, OP1F_EXTRA_LET_GO, WHY_INSTALL));
+        u32 install_sound = x->sound;
+
+        // A ring ended: kept, its waiting note too, nothing told.
+        set(WHY_BUDGET);
+        x->sounding = 0;
+        x->fade = FADE_RING;
+        lost_before = lost_head[PACK];
+        let_before = let_go;
+        end_fade(I, FADE_RING);
+        CHECK(x->sound == SOUND && x->type == delay.type && x->fx_word == delay.fx_word && waiting(x) == 1u);
+        CHECK(x->held_count == 0 && x->ring_left == 0 && x->fade == (u32)FADE_NONE && x->fade_in == 1u);
+        CHECK(lost_head[PACK] == lost_before && let_go == let_before);
+        CHECK(HOT->extra[I].store[0] == 0 && HOT->extra[I].store[records_at + 4u] == 0x7fffu &&
+              HOT->extra[I].store[voice_words] == (0x3c000000u ^ (store_at + voice_words)));
+        CHECK(lines[L].state == (u32)LINE_WIPE && room_of(x, 0u, 0u) == guard_room);
+        u32 ring_type = x->type;
+
+        // Emptied with its line WIPE (another sound took it): STALE, then cleared and CLEAN.
+        empty_extra(I);
+        CHECK(lines[L].state == (u32)LINE_STALE && x->line == (u32)NO_LINE && x->fade_in == 0);
+        for (u32 k = 0; k < LINE_BYTES / 4u; ++k) line_words[k] = 0x5a5a0000u ^ k;
+        frame_asks();
+        left = 0;
+        for (u32 k = 0; k < LINE_BYTES / 4u; ++k) left |= line_words[k];
+        CHECK(left == 0 && lines[L].state == (u32)LINE_CLEAN && masks_open == 0);
+
+        // A kept extra is idle: never the guard's to cut, though its fade block's cost stays its cost_last. Another
+        // extra that sounds at a lower cost is cut, one that only rings is the ring step's.
+        set(WHY_BUDGET);
+        end_fade(I, FADE_CUT);
+        x->cost_last = 400000u;
+        CHECK(costliest(0u) == (u32)NO_EXTRA && costliest(1u) == (u32)NO_EXTRA);
+        hold(0u, 1u, 60u, PACK);                            // extra 0 sounds
+        extras[0].cost_last = 100000u;
+        extras[1].sound = 9u;                               // extra 1 only rings
+        extras[1].ring_left = 10u;
+        extras[1].cost_last = 50000u;
+        u32 cut_pick = costliest(0u), ring_pick = costliest(1u);
+        CHECK(cut_pick == 0u && ring_pick == 1u);
+        empty_extra(0u);
+        extras[0].sound = NO_SOUND;
+        empty_extra(1u);
+        extras[1].sound = NO_SOUND;
+
+        // The note offs that come for a kept extra: dropped without a swap, nothing told, no note function called, its
+        // fade-in not spent; a held note they end is ended. With a note on among them they stay for take_notes; on an
+        // extra that sounds or rings they stay too.
+        held_on(x, 62u, PACK);                              // a held note whose voice has ended (a drum's hit)
+        wait_raw(I, PACK, 60u, 0u);                         // a note off of a note the guard let go
+        wait_raw(I, PACK, 61u, 100u);
+        x->wait[(x->wait_head - 1u) & (WAIT - 1)] |= SKIP;  // a note on taken back
+        wait_raw(I, PACK, 62u, 0u);
+        lost_before = lost_head[PACK];
+        refused_before = refused;
+        mock_ons = mock_offs = 0;
+        u32 dropped = drop_offs(x);
+        CHECK(dropped == 1u && waiting(x) == 0 && x->held_count == 0 && x->fade_in == 1u);
+        CHECK(lost_head[PACK] == lost_before && refused == refused_before && mock_ons == 0 && mock_offs == 0);
+        wait_raw(I, PACK, 60u, 0u);
+        wait_on(I, PACK, 64u);
+        u32 with_on = drop_offs(x);
+        CHECK(with_on == 0 && waiting(x) == 2u);
+        x->wait_tail = x->wait_head;
+        wait_raw(I, PACK, 60u, 0u);
+        x->ring_left = 3u;                                  // it rings: its note off goes through the swap as before
+        CHECK(drop_offs(x) == 0 && waiting(x) == 1u);
+        x->ring_left = 0;
+        x->sounding = 1u;
+        CHECK(drop_offs(x) == 0 && waiting(x) == 1u);
+        x->sounding = 0;
+        x->fade = FADE_RING;
+        CHECK(drop_offs(x) == 0 && waiting(x) == 1u);
+        x->fade = FADE_NONE;
+        x->wait_tail = x->wait_head;
+
+        for (u32 l = 0; l < (u32)OP1F_EXTRA_LINES; ++l) {
+            lines[l].state = LINE_NONE;
+            lines[l].at = 0;
+            lines[l].handle = 0;
+        }
+        for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) extras[i].string_handle = 0;
+        fresh();
+        printf("a fade's end: a cut by the guard keeps type %u on sound %u, %u store words cleared, %u wrong, room %u, "
+               "line %u then %u; an install's cut -> sound %u; a ring ended keeps type %u; a kept extra at 400000 -> cut "
+               "%u, ring %u; its note offs alone -> dropped %u, with a note on -> %u\n", delay.type, SOUND, cleared,
+               wrong, room, (u32)LINE_WIPE, after_frame, install_sound, ring_type, cut_pick, ring_pick, dropped, with_on);
+    }
+
     CHECK(masks_open == 0);
     if (failures) {
         printf("extra sounds host test: %d failed\n", failures);
