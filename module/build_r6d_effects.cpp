@@ -1,4 +1,15 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
+// Base 64: more values (module/build_r6e_card.h, "Base 64: more values"; the more unit, module/build_b64_more.h). An
+// effect's table of 196 bytes (OP1F_EFFECT_MORE_BYTES) is taken as one of 180 or 188 is, its wagons word at +184 read as
+// before, and its tail held to the card's rules at the catalog's first read (more_tail: the more unit says the line
+// of a tail that breaks one, at its first ride). Each change of a place's ride is told to the more unit at the frame
+// (more_rides: a pick OP1F_MORE_PICKED, a load or the start OP1F_MORE_LOADED, the start's second read of the member, at
+// the values unit's start tell, only where it changed the ride, any other change as a pick); a place's
+// `process` is handed an Op1fEffectBlockMore when op1f_more_hand answers more than 0, with the tick wave_wrap reads; a
+// run inside a pack is handed its more values at their starts. Each block with more values takes a room of its own
+// (more_room, by depth: a run inside a pack runs inside a place's `process`). The more unit's names are weak: away,
+// every call and block is base 63's.
+//
 // Base 49: 128 effects of packs in all (OP1F_EFFECTS_MOST; 16 before), ids 15 to 142 of the unit's lists, and every table
 // safe up to 255: the rides of the instances a bit an effect in words of 32, the period's figures not on the display
 // thread's stack, a lend's effect a byte, and the start's lines of the effects past the sixteenth said in one line.
@@ -145,6 +156,7 @@
 // the audio thread's way counts with none (the PC's tests hold both). Compiled for the PC as it is, with OP1F_HOST
 // defined: the stand-ins come in through a header of the PC's own (for tests this tree does not hold).
 
+#include "build_b64_more.h"                             // base 64: the more unit's names, and with them module/build_r6e_card.h, first
 #include "build_r6d_base.h"                            // R6d: base 28's shared names, level 9's and level 10's
 #ifdef __GNUC__
 #pragma GCC diagnostic push
@@ -360,6 +372,10 @@ struct Effect {
     u32 hosted;                                        // R22 (base 44): it declares wagons (OP1F_HOSTED_WAGONS at +184)
 };
 static Effect effects[EFFECTS];
+// Base 64: an effect's more values, by its number, when its tail is in order (more_tail): the first and the count. Beside
+// the records, which keep base 63's size.
+struct More { const Op1fParam* values; u32 count; };
+static More mores[EFFECTS];
 static Op1fRackEntry entries[EFFECTS];
 
 // What the check found, said at the first frame.
@@ -476,6 +492,10 @@ static volatile u32 told;                              // the values unit told a
 static volatile u32 told_load;                         // R6d: the loads among them, whose apply may come after the tell
 static volatile u32 back;                              // R11: a pick of a layer's row, or of the row ridden: the switch put back at the frame
 static u32 back_on[PLACES];                            // R11: that switch
+// Base 64 (the display thread's): the places whose member was read since the more unit was last told (read_member: a
+// load, the start), and the table each place's ride was last told to it with (more_rides).
+static u32 more_read;
+static const void* more_told[PLACES];
 
 // R11: what a place held as its list opened (the key thread, EH and C3), put back under a layer at a pick of its row;
 // `ride` the place's ride then (the review's S3: only that ride's row picked again picks nothing).
@@ -693,26 +713,56 @@ static EFFECTS_APART void heard_keep(u32 place, const Effect* e, const int* valu
     h->seq = seq + 1u;                                                              // even: whole
 }
 
+// Base 64: what a `process` is handed of its more values. MORE_NONE: none (a layer); MORE_PLACE: a place of the unit's
+// (0 to 16), the values as the more unit hands them for the tick; MORE_STARTS: a run inside a pack, the starts.
+enum { MORE_NONE = 0, MORE_PLACE = 1, MORE_STARTS = 2, MORE_NEST = 4 };
+// Base 64: the more values of a call of `process`, a room for each depth (the audio thread's alone, never on its stack):
+// a run inside a pack (op1f_rack_run) comes inside a place's `process`, and its values must not overwrite that call's.
+// `more_nest` the rooms in use; a call deeper than MORE_NEST is handed the block of its level.
+static int more_room[MORE_NEST][OP1F_MORE_MOST];
+static u32 more_nest;
+
 // The pack's `process` called once, on the buffers handed in, its values in its own numbers, timed and held to its cost.
-static void run(Effect* e, u32 place, int* left, int* right, const int* values, u32 on, u32 fresh, void* state, Budget* b) {
+// Base 64: `more` how its more values are handed (MORE_), `tick` the instrument's count of blocks for MORE_PLACE.
+static void run(Effect* e, u32 place, int* left, int* right, const int* values, u32 on, u32 fresh, void* state, Budget* b, u32 more, u32 tick) {
     u32 mono = (e->flags & (u32)OP1F_EFFECT_MONO) != 0;
     if (mono)
         for (u32 k = 0; k < (u32)FRAMES; ++k) left[k] = (left[k] >> 1) + (right[k] >> 1);
-    Op1fEffectBlock block;
-    block.bytes = BLOCK_BYTES;
-    block.place = place;
-    block.frames = FRAMES;
-    block.left = left;
-    block.right = mono ? left : right;
-    block.values = values;
-    block.on = on;
-    block.fresh = fresh ? 1u : 0u;
-    block.period = RD32(PERIOD);
-    block.playing = RD32(TRANSPORT) != 0 ? 1u : 0u;
-    block.state = state;
+    Op1fEffectBlockMore block;                                                      // base 64: level 8's block, then the more values
+    block.block.bytes = BLOCK_BYTES;
+    block.block.place = place;
+    block.block.frames = FRAMES;
+    block.block.left = left;
+    block.block.right = mono ? left : right;
+    block.block.values = values;
+    block.block.on = on;
+    block.block.fresh = fresh ? 1u : 0u;
+    block.block.period = RD32(PERIOD);
+    block.block.playing = RD32(TRANSPORT) != 0 ? 1u : 0u;
+    block.block.state = state;
+    u32 nest = more_nest;
+    const More* m = &mores[e->number];
+    if (more != (u32)MORE_NONE && m->count != 0 && nest < (u32)MORE_NEST) {
+        int* room = more_room[nest];
+        u32 n = 0;
+        if (more == (u32)MORE_STARTS) {
+            n = m->count;
+            for (u32 i = 0; i < n; ++i) room[i] = m->values[i].start;
+        } else if (&op1f_more_hand != 0) {
+            n = op1f_more_hand(place, (u32)OP1F_MORE_EFFECT, e->table, tick, room);
+            if (n > (u32)OP1F_MORE_MOST) n = 0;
+        }
+        if (n != 0) {
+            block.block.bytes = OP1F_EFFECT_BLOCK_MORE_BYTES;
+            block.more = room;
+            block.more_count = n;
+            more_nest = nest + 1u;
+        }
+    }
     u32 began = cycles_now();
-    e->table->process(&block);
+    e->table->process(&block.block);
     account(b, e, began, cycles_now() - began);
+    more_nest = nest;
     if (mono)
         for (u32 k = 0; k < (u32)FRAMES; ++k) right[k] = left[k];
 }
@@ -751,7 +801,7 @@ static EFFECTS_APART void layer_run(u32 r, u32 index, const Wrap* w, u32 place, 
     if (!ok) return;
     u32 fresh = w->fresh;
     ((Wrap*)w)->fresh = 0;
-    run(e, place, left, right, 0, on, fresh, state, &places[place].budget);
+    run(e, place, left, right, 0, on, fresh, state, &places[place].budget, (u32)MORE_NONE, 0u);   // base 64: a layer has no more values
 }
 
 // ---------------------------------------------------------------- Base 47: a wave's block, on the audio thread
@@ -910,6 +960,12 @@ static EFFECTS_APART u32 wave_after(u32 host, u32 place, const Wrap* w, int* val
     return moved;
 }
 
+// Base 64: the instrument's count of blocks for a place's hand of more values, as wave_wrap reads it (host 1 for the
+// drum's places and the master's, as module/build_b64_more.h has it).
+static inline u32 more_tick(u32 place) {
+    return op1f_effects_wave_ticks[place < (u32)DRUM ? 0u : 1u];
+}
+
 static u32 wrapped_process(Wrap* self, int* left, int* right, const u32* words) {
     u32 index = self->index;
     u32 place = index ? (u32)MASTER : playing_place();
@@ -932,7 +988,7 @@ static u32 wrapped_process(Wrap* self, int* left, int* right, const u32* words) 
     heard_keep(place, e, values);                                                   // R6d
     u32 fresh = self->fresh;
     self->fresh = 0;
-    run(e, place, left, right, values, 1u, fresh, state, &places[place].budget);
+    run(e, place, left, right, values, 1u, fresh, state, &places[place].budget, (u32)MORE_PLACE, more_tick(place));   // base 64: the tick wave_wrap read
     return 0;
 }
 
@@ -957,6 +1013,7 @@ extern "C" void op1f_effects_after(unsigned point, unsigned host, int* left, int
     const Wrap* w = (const Wrap*)RD32(EFFECT_WORD + 4u * index);
     int wrapped = w == &wraps[index][0] || w == &wraps[index][1];
     int values[VALUES];
+    u32 tick = more_tick(place);                                                    // base 64: this block's, before wave_after counts it
     u32 moved = index == 0 && waves() != 0 ? wave_after(host, place, wrapped ? w : 0, values) : 0u;
     if (!wrapped) return;
     u32 r = may_play(w, index, place);
@@ -976,7 +1033,7 @@ extern "C" void op1f_effects_after(unsigned point, unsigned host, int* left, int
     heard_keep(place, e, values);                                                   // R6d
     u32 fresh = w->fresh;
     ((Wrap*)w)->fresh = 0;
-    run(e, place, left, right, values, 0u, fresh, state, &places[place].budget);
+    run(e, place, left, right, values, 0u, fresh, state, &places[place].budget, (u32)MORE_PLACE, tick);   // base 64: the tick of the wave's block
 }
 
 // ---------------------------------------------------------------- W1: an effect object made
@@ -1353,6 +1410,39 @@ static u32 check(const Op1fAsk* ask, const Op1fCardSlot* slot, u32* a, u32* b) {
     return 0;
 }
 
+// Base 64: a name of a more value, as the more unit holds it: 1 to 15 characters of the rule, zero padded to 16.
+static int more_name_ok(const char* n) {
+    if (!plain_name(n)) return 0;
+    u32 c = 0;
+    while (c < (u32)NAME && n[c] != 0) ++c;
+    for (; c < (u32)NAME; ++c)
+        if (n[c] != 0) return 0;
+    return 1;
+}
+
+// Base 64: the more values of the effect `t` (an ordinary one, checked), whose ask is `bytes` long, in the pack `in`:
+// their count, `*out` the first, or 0 when it has none or its tail breaks a rule of the card's (module/build_r6e_card.h,
+// "Base 64"), as the more unit's tail_check holds it; that unit says the line at the table's first ride.
+static u32 more_tail(const Op1fEffect* t, u32 bytes, const Op1fCardSlot* in, const Op1fParam** out) {
+    *out = 0;
+    if (bytes < (u32)OP1F_EFFECT_MORE_BYTES || !inside((u32)t, in, (u32)OP1F_EFFECT_MORE_BYTES)) return 0;
+    const Op1fMoreTable* tail = &((const Op1fEffectMore*)t)->more;
+    u32 n = tail->count, v = (u32)tail->values;
+    if (n == 0 || n > (u32)OP1F_MORE_MOST || v == 0 || (v & 3u) != 0 || !inside(v, in, n * (u32)sizeof(Op1fParam))) return 0;
+    const Op1fParam* p = tail->values;
+    for (u32 i = 0; i < n; ++i) {
+        if (!more_name_ok(p[i].name) || p[i].low >= p[i].high || (u32)p[i].high - (u32)p[i].low > 65535u || p[i].start < p[i].low ||
+            p[i].start > p[i].high)
+            return 0;
+        for (u32 k = 0; k < t->count; ++k)
+            if (same_text(p[i].name, t->params[k].name, NAME)) return 0;
+        for (u32 k = 0; k < i; ++k)
+            if (same_text(p[i].name, p[k].name, NAME)) return 0;
+    }
+    *out = p;
+    return n;
+}
+
 // The asks of kind OP1F_ASK_EFFECT of the cards the base uses, in the list's order and each card's, held to their form.
 static void look_through() {
     op1f_cards_lists();                                                             // R20 (base 42)
@@ -1454,6 +1544,8 @@ static void enrol(const void* list) {
         const Op1fCardSlot* held = &op1f_cards_2.slots[e->slot];                     // R22 (base 44): wagons declared behind the picture's word
         e->hosted = !layer && held->card->asks[e->ask].bytes >= (u32)OP1F_EFFECT_HOSTED_BYTES && inside((u32)t, held, (u32)OP1F_EFFECT_HOSTED_BYTES) &&
                     ((const u32*)t)[(u32)OP1F_EFFECT_HOSTED_AT >> 2] == (u32)OP1F_HOSTED_WAGONS ? 1u : 0u;
+        mores[n].values = 0;
+        mores[n].count = layer ? 0u : more_tail(t, held->card->asks[e->ask].bytes, held, &mores[n].values);   // base 64: a layer has none
         e->cycles = t->cycles;
         e->count = t->count;
         e->state_bytes = t->state_bytes;
@@ -1748,6 +1840,7 @@ static EFFECTS_APART void plain_ride_yields(u32 place, u32 load) {
 // at the first frame and once at each tell of the values unit, never in a loop: OP1F_NO_FILE (none, or the values unit
 // not at its first frame yet: its OP1F_KEPT_START tell brings it) and OP1F_BAD_NAME are read as no member.
 static void read_member(u32 place, u32 load) {
+    more_read |= 1u << place;                                                       // base 64: told as OP1F_MORE_LOADED at the frame's end
     char text[MEMBER_ROOM];
     int got = op1f_keeps_base_get(keep_where(place), keep_which(place), text, (u32)MEMBER_ROOM);
     char name[NAME];
@@ -1844,6 +1937,31 @@ static const char* aside_reason(const Aside* s) {
     }
 }
 
+// Base 64: each change of a place's ride told to the more unit once the frame's rides are settled (the display thread):
+// a member read at a load or the start OP1F_MORE_LOADED, then a pick (`picks`, a bit a place) OP1F_MORE_PICKED, then any
+// other change as a pick (the unit, MIDI or the train put another effect there; a pack began or ended a layer). The
+// table told: the pack's effect the place rides, or 0 for none of them (the unit's own, one whose pack is away, a layer,
+// which has no more values). A member read again at a start's or a drop's tell (`again`, a bit a place: the first frame
+// read it already) is told only where its ride is not the one told last, so that the start's values are taken once and
+// a value a pack set at its first frame stays. Weak: away, nothing is told.
+static EFFECTS_APART void more_rides(u32 picks, u32 again) {
+    u32 loads = more_read;
+    more_read = 0;
+    if (&op1f_more_ride == 0) return;
+    for (u32 p = 0; p < (u32)PLACES; ++p) {
+        const Effect* e = riding(p);
+        const void* t = e != 0 && !is_layer(e) ? (const void*)e->table : (const void*)0;
+        u32 bit = 1u << p, how;
+        if (loads & bit) {
+            if ((again & bit) != 0 && t == more_told[p]) continue;                 // read again, the ride as told: nothing new
+            how = OP1F_MORE_LOADED;
+        } else if ((picks & bit) != 0 || t != more_told[p]) how = OP1F_MORE_PICKED;
+        else continue;
+        more_told[p] = t;
+        op1f_more_ride(p, (u32)OP1F_MORE_EFFECT, t, how);
+    }
+}
+
 static void first_frame() {
     for (u32 i = 0; i < aside_count; ++i) {
         const Aside* s = &asides[i];
@@ -1868,6 +1986,7 @@ static void first_frame() {
     if (n == 0) return;
     map_all();
     for (u32 p = 0; p < (u32)PLACES; ++p) read_member(p, 0);
+    more_rides(0, 0);                                                               // base 64: the start's rides
     unit.countdown = PERIOD_FRAMES;
 }
 
@@ -2506,6 +2625,7 @@ static void frame_work() {
     }
     for (u32 p = 0; p < (u32)PLACES; ++p)                                           // a member refused with OP1F_NOT_NOW, of a place that rides no more
         if (places[p].member_dirty && riding(p) == 0) write_member(p);
+    more_rides(began | stopped, loaded & ~by_load);                                 // base 64: the rides settled, told to the more unit
     instances_leave();                                                              // base 47
     for (u32 index = 0; index < 2u; ++index) {                                      // `reset` for a build that rides
         const Wrap* w = (const Wrap*)RD32(EFFECT_WORD + 4u * index);
@@ -2904,7 +3024,7 @@ extern "C" int op1f_rack_run(const Op1fCard* card, unsigned which, const Op1fRac
     u32 fresh = r->fresh || k->fresh;
     k->fresh = 0;
     rack_ran(record - 1u, e, values);                                               // R22: the last run's values, as heard
-    run(e, at, r->left, r->right, values, r->on ? 1u : 0u, fresh, k->in.state, &k->budget);   // R22: its place, as its `reset` had it
+    run(e, at, r->left, r->right, values, r->on ? 1u : 0u, fresh, k->in.state, &k->budget, (u32)MORE_STARTS, 0u);   // R22: its place, as its `reset` had it; base 64: its more values at their starts
     return 0;
 }
 

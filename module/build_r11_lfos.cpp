@@ -1,4 +1,11 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
+// Base 64: more values (module/build_r6e_card.h, "Base 64: more values"; the more unit, module/build_b64_more.h). A wave
+// is handed an Op1fWaveBlockMore (216 bytes, OP1F_WAVE_MORE_BYTES), whatever its pack was built for: base 47's block as
+// before, then the more values of the place's effect and of its engine, as the more unit hands them for the block's
+// tick (op1f_more_wave_in) into the unit's own static copy (the audio thread's, 64 values a kind with their ranges);
+// after the wave each value is held to its range and handed back (op1f_more_wave_out), for each kind with a count.
+// Never for the master, which has no wave. The more unit's names are weak: away, the counts are 0.
+//
 // Step R11, base 35: the LFO unit, new. Layers of a sound's list of LFOs (module/build_r6e_card.h, "Base 35: layers").
 // A pack asks for one with an ask of kind OP1F_ASK_LFO (11), its table the head of a kind
 // (Op1fLfo, 28 bytes at base 35). The layer is a row of the list of LFO kinds (shift and T4) that rides over the unit's
@@ -57,6 +64,7 @@
 // values of twelve bytes, the kind byte at +4. Nothing waits; the period line's average is divided by shifts. Compiled for the PC with OP1F_HOST
 // defined: the stand-ins come in through a header of the PC's own (for tests this tree does not hold).
 
+#include "build_b64_more.h"                             // base 64: the more unit's names, and with them module/build_r6e_card.h, first
 #include "build_r6d_base.h"
 #ifdef __GNUC__
 #pragma GCC diagnostic push
@@ -623,9 +631,17 @@ static int held(int v, int low, int high) {
     return v < low ? low : v > high ? high : v;
 }
 
+// Base 64: the more values a wave is handed, of the effect and of the engine, the LFO unit's own copy for the call (the
+// audio thread's alone, never on its stack): the values in and out, their ranges. The more unit fills them
+// (op1f_more_wave_in) and takes what the wave left (op1f_more_wave_out).
+enum { MORE_KINDS = 2 };
+static int more_values[MORE_KINDS][OP1F_MORE_MOST], more_low[MORE_KINDS][OP1F_MORE_MOST], more_high[MORE_KINDS][OP1F_MORE_MOST];
+
 // The effects unit's call, once a block for a played place, the block's effect part filled. 0, and the block as
 // handed, when the place rides no wave or the wave is switched off; else the wave called on a copy of the block, each
-// value it wrote held to the range handed, the engines unit told, and 1.
+// value it wrote held to the range handed, the engines unit told, and 1. Base 64: the copy is an Op1fWaveBlockMore, the
+// more values of the place's effect and engine behind base 47's block (their counts 0 when the more unit is away or
+// the place has none), each held to its range after the wave and handed back to the more unit.
 extern "C" int op1f_lfos_wave_run(Op1fWaveBlock* b) {
     u32 place = b->place;
     if (place >= (u32)PLACES) return 0;
@@ -642,15 +658,36 @@ extern "C" int op1f_lfos_wave_run(Op1fWaveBlock* b) {
     int engines = place < (u32)SLOTS && &op1f_engines_wave_in != 0 && &op1f_engines_wave_out != 0;
     if (engines) op1f_engines_wave_in(place, b);
     else b->engine_count = 0;
-    Op1fWaveBlock now = *b;                                                         // the pack writes the copy: the counts and ranges stay ours
+    Op1fWaveBlockMore now;                                                          // the pack writes the copy: the counts and ranges stay ours
+    now.wave = *b;
+    now.wave.bytes = OP1F_WAVE_MORE_BYTES;                                          // base 64: the more values behind base 47's block
+    u32 more[MORE_KINDS] = {0, 0};                                                  // [OP1F_MORE_ENGINE], [OP1F_MORE_EFFECT]
+    if (&op1f_more_wave_in != 0 && &op1f_more_wave_out != 0)
+        for (u32 k = 0; k < (u32)MORE_KINDS; ++k) {
+            u32 n = op1f_more_wave_in(place, k, b->blocks, more_values[k], more_low[k], more_high[k]);
+            more[k] = n > (u32)OP1F_MORE_MOST ? 0u : n;
+        }
+    now.effect_more_count = more[OP1F_MORE_EFFECT];
+    now.effect_more = more_values[OP1F_MORE_EFFECT];
+    now.effect_more_low = more_low[OP1F_MORE_EFFECT];
+    now.effect_more_high = more_high[OP1F_MORE_EFFECT];
+    now.engine_more_count = more[OP1F_MORE_ENGINE];
+    now.engine_more = more_values[OP1F_MORE_ENGINE];
+    now.engine_more_low = more_low[OP1F_MORE_ENGINE];
+    now.engine_more_high = more_high[OP1F_MORE_ENGINE];
     u32 began = cycles_now();
-    l->wave(&now);
+    l->wave(&now.wave);
     account(l, began, cycles_now() - began);
     u32 effects = b->effect_count > (u32)WAVE_EFFECT_VALUES ? (u32)WAVE_EFFECT_VALUES : b->effect_count;
-    for (u32 i = 0; i < effects; ++i) b->effect_values[i] = held(now.effect_values[i], b->effect_low[i], b->effect_high[i]);
+    for (u32 i = 0; i < effects; ++i) b->effect_values[i] = held(now.wave.effect_values[i], b->effect_low[i], b->effect_high[i]);
     u32 values = b->engine_count > (u32)WAVE_ENGINE_VALUES ? (u32)WAVE_ENGINE_VALUES : b->engine_count;
-    for (u32 i = 0; i < values; ++i) b->engine_values[i] = held(now.engine_values[i], b->engine_low[i], b->engine_high[i]);
+    for (u32 i = 0; i < values; ++i) b->engine_values[i] = held(now.wave.engine_values[i], b->engine_low[i], b->engine_high[i]);
     if (engines) op1f_engines_wave_out(place, b);
+    for (u32 k = 0; k < (u32)MORE_KINDS; ++k) {                                     // base 64: held, and handed back (a wave_in with a count has its wave_out)
+        if (more[k] == 0) continue;
+        for (u32 i = 0; i < more[k]; ++i) more_values[k][i] = held(more_values[k][i], more_low[k][i], more_high[k][i]);
+        op1f_more_wave_out(place, k, more_values[k]);
+    }
     return 1;
 }
 

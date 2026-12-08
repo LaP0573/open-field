@@ -2,6 +2,13 @@
 // OP1F_DRUM_ENGINE_VOICES plays the drum sound's voices itself (module/build_r6e_card.h, "Base 63: a drum engine that
 // sounds", says the interface and its rules).
 //
+// Base 64: more values (module/build_r6e_card.h, "Base 64: more values"; the unit module/build_b64_more.cpp). A table of
+// OP1F_DRUM_VOICES_MORE_BYTES passes the check as one of 48: its tail is the more values unit's to judge. A voice's
+// render asks that unit for the slot's more values (place OP1F_PLACE_DRUM + slot, at the drum's block count) and hands
+// an Op1fDrumVoiceBlockMore when it answers more than 0, else the 56-byte block as before. The drum unit tells a drum
+// slot's ride through op1f_drum_voices_ride (its frame, the display thread), which finds the table the slot rides and
+// tells the more values unit.
+//
 // Where it meets the firmware. The drum, like the synth (level 9, module/build_r6d_engines.cpp), plays its notes on
 // voice objects: eight words at 0x84a03c64, one object each, which the drum's voice factory (0x8f01150c) fills for the
 // drum type of the sound being built and the slot whose sample they play. Once a block the drum's audio stage takes each
@@ -38,6 +45,7 @@
 // (tools/tests/host/drum_voices_test.cpp) that defines the stand-ins named below before it takes this file in.
 
 #include "build_r6e_card.h"
+#include "build_b64_more.h"                             // base 64: the more values unit's ride and hand
 
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -58,6 +66,7 @@ typedef unsigned char u8;
 #define MASK_OFF(mask) ((mask) = mock_mask_off())
 #define MASK_ON(mask) mock_mask_on(mask)
 #define BARRIER()
+#define DRUM_TICK mock_drum_tick
 static inline u32 cycles_now() { return mock_cycles(); }
 #else
 #define VOICE_WORD(v) (((volatile u32*)0x84a03c64u)[v])       // the drum's eight voice objects
@@ -79,6 +88,10 @@ static inline u32 cycles_now() {
     asm volatile("%0 = CYCLES;" : "=d"(c) : : "memory");
     return c;
 }
+// Base 64: the effects unit's count of the instrument's blocks (module/build_r6d_base.h names it for the units that read
+// base 29's header), [1] the drum's: the tick the more values unit keys its moves on. Weak: 0 where it is not linked.
+extern "C" volatile unsigned op1f_effects_wave_ticks[2] OP1F_NAMED("op1f_effects_wave_ticks") __attribute__((weak));
+#define DRUM_TICK (&op1f_effects_wave_ticks != 0 ? op1f_effects_wave_ticks[1] : 0u)
 #endif
 
 static const u32 STOCK_TABLE = 0x848cb728u;            // the drum sampler's voice table: its objects' first word
@@ -226,6 +239,11 @@ static void account(Engine* e, u32 began, u32 took) {
     }
 }
 
+// Base 64: a render's more values and its block (the audio thread's alone): one room for the unit, since renders never
+// nest, so that the 320 bytes are not on the audio thread's stack beside the pack's render.
+static int render_more[OP1F_MORE_MOST];
+static Op1fDrumVoiceBlockMore render_block;
+
 // +0x8, the audio thread: (the object, the voice's 128 stereo frames, the struck key's eight words of the block).
 static u32 voice_render(Voice* self, int* out, const u32* words) {
     int number;
@@ -246,9 +264,18 @@ static u32 voice_render(Voice* self, int* out, const u32* words) {
         events |= (u32)OP1F_VOICE_FRESH;
         self->fresh = 0;
     }
-    Op1fDrumVoiceBlock block;
-    block.bytes = BLOCK_BYTES;
-    block.slot = self->slot & 7u;
+    // Base 64: the slot's more values, asked only of a table long enough to have them, into the unit's room, and the
+    // block there too.
+    int* more = render_more;
+    u32 more_count = 0, slot = self->slot & 7u;
+    if (e->table->head.bytes >= (u32)OP1F_DRUM_VOICES_MORE_BYTES && &op1f_more_hand != 0)
+        more_count = op1f_more_hand((u32)OP1F_PLACE_DRUM + slot, (u32)OP1F_MORE_ENGINE, e->table, DRUM_TICK, more);
+    Op1fDrumVoiceBlockMore& whole = render_block;
+    Op1fDrumVoiceBlock& block = whole.block;
+    block.bytes = more_count ? (u32)OP1F_DRUM_VOICE_MORE_BYTES : (u32)BLOCK_BYTES;
+    whole.more = more_count ? more : 0;
+    whole.more_count = more_count;
+    block.slot = slot;
     block.voice = self->voice;
     block.frames = FRAMES;
     block.rate = RATE;
@@ -410,6 +437,18 @@ extern "C" unsigned op1f_drum_voices_rides(unsigned slot) {
     if (!op1f_drum_voices_awake || slot >= (u32)SLOTS) return 0;
     int number;
     return engine_of_slot(slot, &number) != 0 ? 1u : 0u;
+}
+
+// Base 64: drum slot `slot`'s ride told to the more values unit (module/build_b64_more.h), from the drum unit's frame
+// (the display thread) where it writes or reads the slot's member: `how` OP1F_MORE_PICKED or OP1F_MORE_LOADED, with the
+// table of the engine the slot rides now (a drum engine of a page alone too: the unit finds it has none), or 0 when it
+// rides none or plays another engine than the drum sampler.
+extern "C" void op1f_drum_voices_ride(unsigned slot, unsigned how) OP1F_NAMED("op1f_drum_voices_ride");
+extern "C" void op1f_drum_voices_ride(unsigned slot, unsigned how) {
+    if (slot >= (u32)SLOTS || &op1f_more_ride == 0) return;
+    int e = op1f_drum_engine_on(slot);
+    const Op1fAsk* a = e >= 0 ? op1f_drum_engine_ask((u32)e, 0) : 0;
+    op1f_more_ride((u32)OP1F_PLACE_DRUM + slot, (u32)OP1F_MORE_ENGINE, a != 0 ? a->what : 0, how);
 }
 
 // ---------------------------------------------------------------- the frame
