@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import * as D from "./door.mjs";
 import * as P from "./packs-live.mjs";
+import { readListing } from "./catalog.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 let passed = 0, failed = 0;
@@ -525,13 +526,17 @@ function pack3(name, size, seed) {
   const before = unit.received.length;
   const tooMany = await client.changePacks(many, { firmware: "1.7.3", saveRecord: () => true });
   check("33 packs to go on: refused before anything is sent, with the door's 32", tooMany.stage === "refused" && tooMany.words === "At most 32 packs can go on in one go. Untick a few, send, and then send the rest." && unit.received.length === before, tooMany.words);
-  const plan = { files: [{ name: "lfo.pack", data: newLfo, sha256: sha(newLfo) }, { name: "sidechain.pack", data: sidechain, sha256: sha(sidechain) }], remove: ["wink.pack"] };
+  // the rest of a change over the door's caps (packs-live.mjs rule 14) rides in the plan for the record alone
+  const rest = { add: ["p39"], update: ["lfo"], picked: [], remove: ["x38.pack"], repair: [] };
+  const plan = { files: [{ name: "lfo.pack", data: newLfo, sha256: sha(newLfo) }, { name: "sidechain.pack", data: sidechain, sha256: sha(sidechain) }], remove: ["wink.pack"], next: rest };
   let kept = null, asked = null;
   const out = await client.changePacks(plan, { firmware: "1.7.3", saveRecord: (r) => { kept = JSON.parse(JSON.stringify(r)); return true; }, onAsked: (x) => { asked = x; } });
   check("the change: applied, the unit restarts", out.stage === "applied" && out.apply.restarting && out.apply.outcome === 1, out.words);
   check("the unit asked with the counts: 1 new, 1 updated, 1 removed", asked && asked.newFiles === 1 && asked.replacing === 1 && asked.removing === 1);
   check("on the answer that says it restarts: the ports given back once, the page leaves once", b.released === 1 && b.letGo.length === 1 && b.letGo[0] === "restart");
   check("the record kept before commit, its phase restarting, for OS 1.7.3", kept && kept.phase === "restarting" && kept.firmware === "1.7.3" && kept.sent.length === 2 && kept.removed[0].name === "wink.pack");
+  check("the record keeps the rest of the change by its ids (rule 14), and nothing of it is sent", kept && JSON.stringify(kept.next) === JSON.stringify(rest) &&
+    !unit.pk.has("p39.pack") && !unit.pkin.has("p39.pack") &&!(kept.sent || []).some((f) => f.name === "p39.pack"), JSON.stringify(kept && kept.next));
   check("the unit took the removal first and moved the files", !unit.pk.has("wink.pack") && same(unit.pk.get("lfo.pack"), newLfo) && same(unit.pk.get("sidechain.pack"), sidechain));
   const commits = b.sent.filter((m) => m[0] === 0xF0 && m[1] === 0x7D && m[4] === D.CMD.commit);
   check("commit sent once, with 01", commits.length === 1 && same(D.unpack(commits[0].subarray(6, commits[0].length - 1)).bytes, [1]));
@@ -608,6 +613,11 @@ function pack3(name, size, seed) {
   check("the record saved under a key that names its firmware", D.saveRecord(storage, "1.7.3", rec) && store.has("open-field-change-1.7.3"));
   check("the record read back for its firmware only", D.loadRecord(storage, "1.7.3") !== null && D.loadRecord(storage, "1.7.0") === null);
   check("a pending record before commit and while it restarts", D.recordPending(rec) && D.recordPending(Object.assign({}, rec, { phase: "restarting" })) && !D.recordPending(Object.assign({}, rec, { phase: "checked" })));
+  // rule 14: the rest by its ids, each list copied as names, a missing list empty; none without a rest
+  const withRest = D.makeRecord({ firmware: "1.7.3", next: { add: ["p39"], remove: ["x38.pack"], other: ["dropped"] } });
+  check("a record keeps the rest of a change: its five lists, nothing else, and it reads back", rec.next === null && JSON.stringify(withRest.next) === JSON.stringify({ add: ["p39"], update: [], picked: [], remove: ["x38.pack"], repair: [] }) &&
+    D.saveRecord(storage, "1.7.3", withRest) && JSON.stringify(D.loadRecord(storage, "1.7.3").next) === JSON.stringify(withRest.next), JSON.stringify(withRest.next));
+  D.saveRecord(storage, "1.7.3", rec);
   const broken = { getItem() { throw new Error("no storage"); }, setItem() { throw new Error("no storage"); }, removeItem() { throw new Error("no storage"); } };
   check("a browser that keeps nothing: no throw", D.saveRecord(broken, "1.7.3", rec) === false && D.loadRecord(broken, "1.7.3") === null && D.forgetRecord(broken, "1.7.3") === false);
   const v = D.holdToRecord(rec, { entries: [{ name: "lfo.pack", size: 3, isPack: true }, { name: "wink.pack", size: 1, isPack: true }] }, [{ name: "lfo.pack", sha256: "ab".repeat(32) }]);
@@ -864,8 +874,10 @@ function pack3(name, size, seed) {
   const every = part(install, "  function letGoOfEveryPort() {");
   check("letting go of every port asks the packs section first", every.includes("if (window.openFieldLetGoOfMidi) window.openFieldLetGoOfMidi();"));
   check("opening the install steps lets go too", part(install, "  function openInstall(scroll = true) {").includes("window.openFieldLetGoOfMidi();"));
-  const send = part(live, '  $("send").addEventListener("click", () => guarded(async () => {', "\n  }));\n");
-  check("a change takes the ports again before it sends", send.indexOf("if (!takePorts()) throw") >= 0 && send.indexOf("if (!takePorts()) throw") < send.indexOf("await client.changePacks("));
+  const send = part(live, "  async function sendChange(opts = {}) {");
+  check("a change takes the ports again before it sends; the send button runs it as one guarded talk",
+    send.indexOf("if (!takePorts()) throw") >= 0 && send.indexOf("if (!takePorts()) throw") < send.indexOf("await client.changePacks(") &&
+    live.includes('$("send").addEventListener("click", () => guarded(async () => {\n    endWatch();\n    await sendChange();\n  }));'));
 
   // The page's port functions, as the page has them, run against a model of the browser's MIDI.
   const fns = ["function closeQuietly(port) {", "function releasePorts() {", "function takePorts() {", "function dropAccess() {", "function forgetUnit() {", "function onStateChange(e) {", "function unitWentAway() {"]
@@ -908,6 +920,59 @@ function pack3(name, size, seed) {
     check("during a talk the unit going away closes its ports and is noted; the access stays until the talk's end",
       glue2.held().output === null && glue2.held().input === null && glue2.held().access === model2 && glue2.gone() === true && env.frameDrops === drops && env.watches === watches);
   } catch (e) { check("the page's port functions run against the model", false, e.message); }
+
+  // packs-live.mjs rule 14: the second go. The page's own backCheck, lifted out of it, run against a model of the unit
+  // back after the first go: the rest of the record ticked again on the unit just read, then sent by itself through the
+  // send button's own path (sendChange), or left ticked with words when the first go didn't check out.
+  const backSrc = part(live, "  async function backCheck(rec, opts = {}) {");
+  check("the page's backCheck is found, and sends the rest through the send button's path", backSrc.length > 0 && backSrc.includes("await sendChange({ rest: true, lost });") &&
+    backSrc.indexOf('await readUnit("backSay");') < backSrc.indexOf("P.nextChoices(rowsNow, rec.next)"));
+  check("the second go cancelled or out of time: the rest stays ticked and words say so",
+    send.includes("if (kept && choices) choices = { ticked: new Set(kept.ticked), updates: new Set(kept.updates) };") && send.includes('(opts.rest ? " The rest is still ticked: hit send when you\'re ready, and your OP-1 asks for T1 again." : "")'));
+  check("the words before a send say a change goes in two goes, and the bar says it too", send.includes("const goes = P.goesWords(rowsNow, now);") && live.includes('(live && P.nextWaits(resolved.plan.next) ? ", in two goes" : "")'));
+  const shaOf = (s) => createHash("sha256").update("made up " + s).digest("hex");
+  const made = (id) => ({ id, author: "someone", status: "listed", categories: ["tools"], description: id, repository: "https://github.com/someone/made-up", commit: "0123456789abcdef0123456789abcdef01234567",
+    path: id + ".pack", sha256: shaOf(id), bytes: 1000, version: 1, firmware: "1.7.3", places: 0, needs: ["base"], folders: [] });
+  const listing = readListing({ about: "", categories: { tools: "tools", library: "library" }, packs: [{ id: "base", author: "open-field", status: "bundled", categories: ["library"], description: "the base",
+    path: "builder/base.pack", sha256: shaOf("base"), bytes: 5000, version: 63, firmware: "1.7.3", places: 14, needs: [], folders: [] }, made("a"), made("b"), made("c")] }, "1.7.3");
+  const pageBase = { sha256: shaOf("base"), size: 5000, version: 63, release: "0.42" };
+  const onUnit = (name, sha) => ({ name, size: 1000, sha256: sha, isPack: true, sizeUnknown: false, nameCut: false });
+  const backRows = P.readRows({ listing, base: pageBase, unit: { hello: { baseVersion: 63, release: "0.42", maxWaiting: 128, maxRemovals: 128 },
+    files: [Object.assign(onUnit("base.pack", shaOf("base")), { size: 5000 }), onUnit("a.pack", shaOf("a")), onUnit("b.pack", shaOf("b")), onUnit("old.pack", shaOf("old"))] } });
+  const lift = new Function("env", "with (env) { let resolved = null, choices = null, rowsNow = null, stopFlag = false, leaving = false;\n" +
+    "async function readUnit() { rowsNow = env.rowsAfter; choices = P.initialChoices(rowsNow); }\n" +
+    "function render() { if (!resolved && rowsNow) resolved = P.resolve(rowsNow, choices, env.listing, env.base, picked); }\n" +
+    backSrc + "\n  }\n return { backCheck, state: () => ({ resolved, choices }) }; }");
+  const secondGo = async (rec, allGood, pickedNow = []) => {
+    const els = new Map(), sends = [];
+    const env = {
+      P, picked: pickedNow, listing, base: pageBase, rowsAfter: backRows, ble: null, FW: "1.7.3", known: new Map(), window: {}, USB_BACK_SLOW_MS: 40000, BLE_WORDS: {}, USB_WORDS: {},
+      $: (id) => { if (!els.has(id)) els.set(id, { textContent: "" }); return els.get(id); },
+      setMoment() {}, card() {}, say() {}, showVerdict() {}, showStart() {}, momentFor: () => "packs", store: () => null, connectNow: async () => {}, refusedMidi: () => false,
+      guarded: async (fn) => { await fn(); },
+      D: { reachDoorAgain: async () => ({ kind: "door", hello: {} }), saveRecord: () => true, QUIT_BROWSER_WORDS: "" },
+      client: { checkAfterRestart: async () => ({ verdict: { allGood, files: [], removed: [] } }), canPlace: () => true },
+      sendChange: async (o) => { sends.push({ o, at: glue.state() }); },
+    };
+    const glue = lift(env);
+    await glue.backCheck(rec);
+    return { sends, say: els.get("changeSay") ? els.get("changeSay").textContent : "", after: glue.state() };
+  };
+  try {
+    const rec = D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["c"], remove: ["old.pack"] } });
+    rec.phase = "restarting";
+    const go = await secondGo(rec, true);
+    const sent = go.sends[0];
+    check("the second go: the first go checked out, the rest ticked again and sent by itself once, as the rest",
+      go.sends.length === 1 && sent.o.rest === true && sent.o.lost.length === 0 && sent.at.choices.ticked.has("c.pack") && !sent.at.choices.ticked.has("old.pack") &&
+      sent.at.resolved.plan.send.map((s) => s.id).join() === "c" && sent.at.resolved.plan.remove.join() === "old.pack" && sent.at.resolved.problems.length === 0, JSON.stringify(go.sends.map((s) => s.o)));
+    const bad = await secondGo(Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["c"] } }), { phase: "restarting" }), false);
+    check("the first go not as sent: the rest not sent, still ticked, and said", bad.sends.length === 0 && bad.after.choices.ticked.has("c.pack") && /the rest didn't go by itself\. It's still ticked/.test(bad.say), bad.say);
+    const none = await secondGo(Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [] }), { phase: "restarting" }), true);
+    check("a record with no rest: nothing sent, the ticks as the page starts", none.sends.length === 0 && !none.after.choices.ticked.has("c.pack") && none.after.choices.ticked.has("old.pack"));
+    const lostOne = await secondGo(Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["c"], picked: ["mine"] } }), { phase: "restarting" }), true);
+    check("a picked file of the rest the page no longer holds (a reload): the rest still goes, the file named", lostOne.sends.length === 1 && lostOne.sends[0].o.lost.join() === "mine");
+  } catch (e) { check("the page's backCheck runs against the model", false, e.stack); }
 }
 
 // ---------- 11. save logs: the unit's log files of its last three starts, in one .zip (a door of build 6) ----------

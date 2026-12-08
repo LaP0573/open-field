@@ -30,6 +30,8 @@ The boot screen looks identical under both loaders. You can tell them apart from
 
 Base 40 and later read pool size and file limits dynamically from the loader. Older bases enforce N1's limits even on N2, so the web installer will reject changes that exceed 32 files or N1's memory pool even though the unit could run them.
 
+**How many packs go on in one go.** One change takes at most so many files and so many packs coming off, and the door says both in its `hello`: 32 each up to base 63, 128 each from base 64, as many as N2 runs. The install page never refuses a change for it: one that holds more goes in two goes, the base and what fits first, the rest right after the restart, and your OP-1 asks for T1 each time.
+
 **Recovering from more than 32 files on an older base.** If `user/pk` holds more than 32 files while running a base older than 40, the web installer will reject all changes—including updating `base.pack`—because the resulting count still exceeds 32. To recover, enter USB disk mode (whose `packs` folder shows all files under N2), either delete files down to 32 or copy the new `base.pack` manually, then reboot.
 
 **Downgrading from N2 to N1.** Before flashing an N1 firmware image, trim `packs` to at most 32 files fitting within N1's 2,031,616-byte pool, ensuring `base.pack` is included. N1 scans the first 32 directory entries in filesystem order (not alphabetical order), so exceeding 32 files can silently hide `base.pack` or cause random packs to load.

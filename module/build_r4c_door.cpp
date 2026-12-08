@@ -284,15 +284,18 @@ enum {
     COPY_MOST = 128,                    // protocol 2: the largest message of any command but sink and data (begin's longest is 93)
     PIECE = 16384,                      // build 4: the most bytes one `data` carries after its offset (build 3 8,192)
     DATA_MOST = 7 + (4 + PIECE) + (4 + PIECE + 6) / 7,  // a `data` message at the piece on the wire: 18,736 bytes
-    LARGEST_FILE = 4194304, MARGIN = 8388608, WAITING_MOST = 32,
+    // WAITING_MOST: the files that may wait for one change (32 until 2026-12-08: one change now carries as many pack files
+    // as the loader N2 takes, 128); REMOVALS_MOST the same for the removals noted
+    LARGEST_FILE = 4194304, MARGIN = 8388608, WAITING_MOST = 128,
     START_REMOVALS = 4,                 // the start's emptying: removals a frame
     PAGE_REMOVALS = 3,                  // build 4: `abort 01`, removals a message (build 3 eight)
-    REMOVALS_MOST = 32,                 // build 4: the removals that may be noted
+    REMOVALS_MOST = 128,                // build 4: the removals that may be noted (32 until 2026-12-08)
     // Build 7: PACKS_MOST is N1's most pack files (the record's word 4 in its place: packs_most); KEPT_MOST the files of
     // user/pk the door keeps track of for an apply, N2's 128 and what else the folder holds (build 6: 64)
     HEADER3 = 96, PACK_ALIGN = 32, PACKS_MOST = 32, KEPT_MOST = 192, LIST_COUNTS = 6, ENTRY_BYTES = 20, ENTRIES_MOST = 4096,
     // Build 9: format 3 adds, after the moves, a word of the count P and P places of 116 bytes (the waiting name 40, the
-    // size, the SHA-256, the path 40); moves and places together at most WAITING_MOST: 5,024 bytes at most (build 8 3,740)
+    // size, the SHA-256, the path 40); moves and places together at most WAITING_MOST: 20,000 bytes at most (5,024 with
+    // 32 and 32; build 8 3,740). A note of an older base, at most 32 and 32, is read as it was: the format is unchanged
     NOTE_MOST = 24 + 40 * REMOVALS_MOST + 4 + 116 * WAITING_MOST + 4, NOTE_FORMAT_PLACES = 3, NOTE_PLACE = 116,
     // Build 9 (section 17): a file for a pack's folder, named by its path under user/pf/: the largest `place` takes, the
     // path's bytes (3 to 39), its parts (2 to 4, each 1 to 31 bytes, the first at most 15)
@@ -320,7 +323,8 @@ enum {
     SLICE = 16384,                      // a hash slice (build 2: 32,768 held main_task 23 ms on the unit)
     // Build 7: RAW_MOST stays the most names list, logs and abort 01 take of a folder; the apply's look at user/pk
     // (kept_list) takes up to RAW_ROOM, KEPT_MOST, into the same table (build 6: RAW_MOST, 96, for both). Build 8: list
-    // takes up to RAW_ROOM too, and lists up to LIST_MOST, KEPT_MOST (build 7: 64); logs and abort 01 keep RAW_MOST
+    // takes up to RAW_ROOM too, and lists up to LIST_MOST, KEPT_MOST (build 7: 64); logs keeps RAW_MOST; abort 01 takes
+    // RAW_ROOM since WAITING_MOST is 128 (it kept RAW_MOST while 32 files waited at most)
     LIST_PAGE = 8, LIST_MOST = KEPT_MOST, RAW_MOST = 96, RAW_ROOM = KEPT_MOST, RAW_NAME = 64, NAME_MOST = 39, NAME_LEAST = 6,
     // Build 6 (section 15): logread's most bytes an answer, behind its head of 8 (the size, the offset). 2,056 bytes of
     // payload are 2,358 on the wire, 786 packets: with RING_KEEP's 512 that is 1,298 of the ring's 8,192 words, so the
@@ -962,17 +966,24 @@ static DOOR_APART int pf_path(const u8* p, u32 n, char* where) {
     return 1;
 }
 
-// The door's own name of a waiting file for a pack's folder: pf00.wait to pf31.wait (never a pack file's name, never
-// beginning with a dot), written without a division.
-enum { PLACE_NAME_BYTES = 10 };
+// The door's own name of a waiting file for a pack's folder: pf00.wait to pf99.wait, then pf100.wait to pf127.wait
+// (never a pack file's name, never beginning with a dot), written without a division. The first hundred are the names
+// a door of 32 gave, so its note's places still hold.
+enum { PLACE_NAME_BYTES = 11 };
 static void place_name(char* name, u32 k) {
-    u32 tens = 0;
+    u32 hundreds = 0, tens = 0, at = 2;
+    while (k >= 100) {
+        k -= 100;
+        ++hundreds;
+    }
     while (k >= 10) {
         k -= 10;
         ++tens;
     }
-    name[0] = 'p'; name[1] = 'f'; name[2] = (char)('0' + tens); name[3] = (char)('0' + k);
-    name[4] = '.'; name[5] = 'w'; name[6] = 'a'; name[7] = 'i'; name[8] = 't'; name[9] = 0;
+    name[0] = 'p'; name[1] = 'f';
+    if (hundreds) name[at++] = (char)('0' + hundreds);
+    name[at++] = (char)('0' + tens); name[at++] = (char)('0' + k);
+    name[at++] = '.'; name[at++] = 'w'; name[at++] = 'a'; name[at++] = 'i'; name[at++] = 't'; name[at] = 0;
 }
 
 static int place_name_holds(const char* name) {          // one of the door's names, as a note gives it back
@@ -1222,7 +1233,7 @@ static DOOR_APART int pkin_remove(const char* name, int* answered, int* left) {
 
 // ---------------------------------------------------------------- list
 
-static char raw[RAW_ROOM][RAW_NAME];                    // build 7: RAW_ROOM, kept_list's; build 8: list's too; logs and abort 01 stop at RAW_MOST
+static char raw[RAW_ROOM][RAW_NAME];                    // build 7: RAW_ROOM, kept_list's; build 8: list's too; abort 01's too since WAITING_MOST 128; logs stops at RAW_MOST
 static u32 raw_long[RAW_ROOM];                          // the name was longer than RAW_NAME - 1 bytes
 static u32 order[RAW_ROOM];                             // build 8: RAW_ROOM, list's (build 7: RAW_MOST); logs holds at most RAW_MOST
 
@@ -2418,6 +2429,8 @@ static DOOR_APART u32 end(const u8* args, int count, u32* bytes) {
 }
 
 // `abort 01`: at most PAGE_REMOVALS files of user/pkin/ removed. Bits 3 (files removed) and 4 (more remain) of `flags`.
+// It takes up to RAW_ROOM names of the folder (RAW_MOST, 96, while at most 32 files waited: 128 and the note now pass
+// it), and stops at the first file past PAGE_REMOVALS, which says more remain: the names after it are not looked at.
 static u32 empty_from_page(u32* removed_out) {
     u32 names = 0, removed = 0, failed = 0, others = 0;
     void* dir = STOCK_DIR_OPEN(PKIN_FOLDER);
@@ -2427,7 +2440,7 @@ static u32 empty_from_page(u32* removed_out) {
             if (!entry) break;
             const char* name = entry + DIR_NAME_AT;
             if (name[0] == 0) continue;
-            if (names == RAW_MOST) {
+            if (names == (u32)RAW_ROOM) {
                 ++others;
                 continue;
             }
@@ -2446,7 +2459,7 @@ static u32 empty_from_page(u32* removed_out) {
         if (tstate == T_ENDING && same_name(raw[k], xfer.name)) continue;   // the frame's to remove
         if (tried == PAGE_REMOVALS) {
             ++others;
-            continue;
+            break;                                      // one more is enough to say so; no folder test for the rest
         }
         ++tried;
         int answered = 0, left = -1;
@@ -2624,6 +2637,7 @@ static u32 kept_count, kept_names, kept_more;           // kept, every pack name
 static u32 move_meets[WAITING_MOST];
 static u32 move_w[WAITING_MOST];                        // each move's place in `waiting`
 static u32 move_op[WAITING_MOST];                       // the change that makes it
+static u8 move_new[WAITING_MOST];                       // 1: no file of user/pk has its name (commit's look, kept for count_after)
 static char move_pack[WAITING_MOST][17];
 static u32 set_order[KEPT_MOST + WAITING_MOST];         // kept and moves together, in the order of their names
 static u8 set_placed[KEPT_MOST + WAITING_MOST];
@@ -2681,16 +2695,14 @@ static u32 room_needed(u32 s) {
     return end - pack_base;
 }
 
-// The pack names of user/pk after the first s changes.
+// The pack names of user/pk after the first s changes. A move that replaces a file counts nothing: move_new, set once
+// by commit (with 128 moves the look at every kept name for each point of the apply came to some 6 million compares).
 static u32 count_after(u32 s) {
     u32 c = kept_names;
     for (u32 i = 0; i < kept_count; ++i)
         if (kept[i].removed && kept[i].gone_at && s >= kept[i].gone_at) --c;
-    for (u32 j = 0; j < apply.moves_n; ++j) {
-        int replaces = 0;
-        for (u32 i = 0; i < kept_count; ++i) replaces |= same_name(kept[i].name, apply.moves[j].name);
-        if (!replaces && s >= move_op[j]) ++c;
-    }
+    for (u32 j = 0; j < apply.moves_n; ++j)
+        if (move_new[j] && s >= move_op[j]) ++c;
     return c;
 }
 
@@ -3056,6 +3068,7 @@ static DOOR_APART u32 commit_apply(u32 k, u32* bytes) {
                 kept[e].gone_at = r + j + 1;
                 replaces = 1;
             }
+        move_new[j] = (u8)!replaces;
         if (replaces) ++replaced_n;
         else ++new_n;
     }
@@ -3733,18 +3746,24 @@ static DOOR_APART void note_write(u32 ms) {
         STOCK_FS_CLOSE(handle);
     }
     u32 write_us = microseconds(cycles() - started);
-    int back = -1;
+    // Read back into `slice` a SLICE at a time, each held to its part of the note: since WAITING_MOST and REMOVALS_MOST
+    // are 128 a note can be longer than `slice` (NOTE_MOST 20,000; 128 places and 38 removals pass 16,384). A note of
+    // one slice or less is read as before, in one read from its start; past it, each further slice from its place.
+    int held = 0;
     if (got == (int)n && STOCK_FILE_SIZE(path) == (int)n) {
         int descriptor = STOCK_FILE_OPEN(path, STOCK_READ_MODE);
         if (descriptor >= 0) {
-            back = STOCK_FILE_READ(slice, 1, (int)n, descriptor);
+            held = 1;
+            for (u32 at = 0; held && at < n; at += (u32)SLICE) {
+                u32 piece = n - at < (u32)SLICE ? n - at : (u32)SLICE;
+                held = at == 0 ? STOCK_FILE_READ(slice, 1, (int)piece, descriptor) == (int)piece : read_at(descriptor, at, slice, piece);
+                for (u32 i = 0; held && i < piece; ++i) held = slice[i] == note_bytes[at + i];
+            }
             STOCK_FILE_CLOSE(descriptor);
         }
     }
-    int held = back == (int)n;
-    for (u32 i = 0; held && i < n; ++i) held = slice[i] == note_bytes[i];
     NoteView v;
-    if (held) held = note_parse(slice, n, &v);
+    if (held) held = note_parse(note_bytes, n, &v);     // the bytes read back, every one of them held equal above
     if (!held) {
         int answered = 0, left = -1;
         pkin_remove(NOTE_NAME, &answered, &left);
