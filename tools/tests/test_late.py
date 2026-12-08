@@ -86,7 +86,7 @@ class LatePaint(unittest.TestCase):
         self.assertEqual(recipe["sources"].count("module/build_b61_late.cpp"), 1)
 
     def test_the_header_block(self):
-        text = between(load("module", "build_r6e_card.h"), "// Base 61: the late paint call", "\n#endif")
+        text = between(load("module", "build_r6e_card.h"), "// Base 61: the late paint call", "\n// Base ")     # to the next part, or the end
         self.assertEqual(sorted(set(re.findall(r'OP1F_NAMED\("(\w+)"\)', text))), sorted(NAMES))
         self.assertIn('extern "C" const char op1f_late_1 OP1F_NAMED("op1f_late_1");', text)   # strong: a pack adds the weak
         self.assertIn("typedef void (*Op1fLateFn)(const Op1fFrame* frame);", text)

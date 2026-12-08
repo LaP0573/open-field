@@ -28,8 +28,8 @@ TOOLS = os.path.join(ROOT, "tools")
 STOCK = os.environ.get("OPEN_FIELD_STOCK", "")
 TOOLCHAIN = os.path.join(ROOT, "open-xy", "local", "toolchain", "bin")
 PACKS = ("base",)                                                            # the base, base.pack: a feature lives in a repository of its own
-EXAMPLES = ("crush", "dub", "duet", "echo", "fold", "list", "ping", "pluck", "sketch", "wink", "yoyo")      # the examples with a card and no place of the firmware
-LEVELS = {"wink": 1, "yoyo": 2, "list": 3, "sketch": 4, "echo": 5, "duet": 5, "dub": 7, "crush": 10, "ping": 10, "pluck": 10, "fold": 10}      # the level each card asks for
+EXAMPLES = ("crush", "dub", "duet", "echo", "fold", "list", "ping", "pluck", "sketch", "thump", "wink", "yoyo")      # the examples with a card and no place of the firmware
+LEVELS = {"wink": 1, "yoyo": 2, "list": 3, "sketch": 4, "echo": 5, "duet": 5, "dub": 7, "crush": 10, "ping": 10, "pluck": 10, "fold": 10, "thump": 10}      # the level each card asks for
 
 
 def tool(name):
@@ -207,10 +207,11 @@ class TheRecipes(unittest.TestCase):
             return int(found[0])
         effects = one(r"\bOP1F_EFFECTS_MOST = (\d+)\b", "module", "build_r6e_card.h")
         runs = one(r"\bRACKS = (\d+),", "module", "build_r6d_effects.cpp")
+        drums = one(r"\bOP1F_DRUM_ENGINES_MOST = (\d+)\b", "module", "build_r6e_card.h")
         counts = {
             "module/build_r6e_card.h": one(r"\bOP1F_ENGINES_MOST = (\d+)\b", "module", "build_r6e_card.h"),
             "module/build_r6_card.h": one(r"\bOP1F_ENGINES_MOST = (\d+)\b", "module", "build_r6_card.h"),
-            "module/build_r5_base.h": one(r"\bOP1F_MEMORY_MORE = (\d+)\b", "module", "build_r5_base.h") - 2 * effects - runs,
+            "module/build_r5_base.h": one(r"\bOP1F_MEMORY_MORE = (\d+)\b", "module", "build_r5_base.h") - 2 * effects - runs - drums,     # base 63: one a drum engine that sounds
             "tools/pack_build.py": one(r"^ENGINE_VALUES_MOST, ENGINE_CYCLES_MOST, ENGINE_VOICE_MOST, ENGINES_MOST = \d+, \d+, 1 << 20, (\d+)\b",
                                        "tools", "pack_build.py"),
             "builder/room.mjs": one(r"^export const ENGINES_MOST = (\d+);", "builder", "room.mjs"),
@@ -241,7 +242,8 @@ class TheRecipes(unittest.TestCase):
         runs = one(r"\bRACKS = (\d+),", "module", "build_r6d_effects.cpp")
         engines = one(r"\bOP1F_ENGINES_MOST = (\d+)\b", "module", "build_r6e_card.h")
         more = one(r"\bOP1F_MEMORY_MORE = (\d+)\b", "module", "build_r5_base.h")
-        self.assertEqual(more, 2 * effects + runs + engines, (more, effects, runs, engines))
+        drums = one(r"\bOP1F_DRUM_ENGINES_MOST = (\d+)\b", "module", "build_r6e_card.h")
+        self.assertEqual(more, 2 * effects + runs + engines + drums, (more, effects, runs, engines, drums))     # base 63: one a drum engine that sounds
         self.assertIn("MORE = OP1F_MEMORY_MORE,", text("module", "build_r5_memory.cpp"))
 
     def test_every_copy_of_the_count_of_drum_engines_is_the_same(self):

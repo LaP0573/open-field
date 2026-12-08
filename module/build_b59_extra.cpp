@@ -1268,9 +1268,13 @@ static u32 type_refusal(const Extra* x, u32 which, u32 type, u32 live_type, u32 
 }
 
 // A drum sound. Type 9, the drum sampler (a kit), needs its slot's sample holder (DRUM_SAMPLES, never 0 after the
-// start); type 10, dbox, its page's words kept (KEEPS). A pack's drum engine is type 9 here. Both may sound beside a
-// live sound of their own type.
+// start); type 10, dbox, its page's words kept (KEEPS). A pack's drum engine is type 9 here; one that sounds (base 63,
+// module/build_b63_drum_voices.cpp) plays the drum's voices through the base's one set of eight objects, the unit's own
+// sound's, so a slot that rides one is refused (WHY_PACK_ENGINE). Both may sound beside a live sound of their own type.
+// The drum voices unit (base 63): 1 while a drum slot rides a drum engine that sounds.
+extern "C" unsigned op1f_drum_voices_rides(unsigned slot) OP1F_NAMED("op1f_drum_voices_rides");
 static u32 drum_refusal(u32 type, u32 slot) {
+    if (type == 9u && op1f_drum_voices_rides(slot)) return (u32)WHY_PACK_ENGINE;     // base 63: its voices are the unit's own sound's
     if (type == 9u) return RD32(DRUM_SAMPLES + 4u * slot) != 0 ? 0u : (u32)WHY_TYPE;   // never after the start
     if (type == 10u) return 0u;
     return (u32)WHY_TYPE;
