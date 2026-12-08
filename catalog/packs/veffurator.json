@@ -7,7 +7,7 @@
   ],
   "description": "A saturator with six curves, colour, soft clip and 2x oversampling, with an animated page, in the unit's lists of effects.",
   "repository": "https://github.com/galfaroth/open-field-veff",
-  "commit": "5c8e0875e685e8e803a5d69d24ea0b4e82a1b153",
+  "commit": "7eeae3787801dde5fe15392e99403ae42bc3cf3f",
   "path": "veffurator.pack",
   "sha256": "ae7de55843b1fa3e26400407bfbde083b46b9055528ab614054b0e78fdc8625f",
   "bytes": 45814,
@@ -19,7 +19,7 @@
   "folders": [],
   "picture": {
     "path": "thumbs/veffurator.png",
-    "sha256": "8098cecb840edb3255037f63b300caedb32a3caf6a739434aa02becfcbca3420",
-    "bytes": 17234
+    "sha256": "20c7ab1e5a2d7a667f4c537e3c006aacc08d596a4ac8734f5e61daef337a08fa",
+    "bytes": 14902
   }
 }

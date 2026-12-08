@@ -7,7 +7,7 @@
   ],
   "description": "A degrader after Erosion: a tiny delay wobbled by a sine or band-passed noise, with an animated page, in the unit's lists of effects.",
   "repository": "https://github.com/galfaroth/open-field-veff",
-  "commit": "5c8e0875e685e8e803a5d69d24ea0b4e82a1b153",
+  "commit": "7eeae3787801dde5fe15392e99403ae42bc3cf3f",
   "path": "veffrosion.pack",
   "sha256": "054017034fb2379084aed7f1866312883c9f1d99586790639f59e54a84baf824",
   "bytes": 49186,
@@ -19,7 +19,7 @@
   "folders": [],
   "picture": {
     "path": "thumbs/veffrosion.png",
-    "sha256": "80800ac50fab5d4152d3789b314225d89f61422931f6571c944f1fcce79339b2",
-    "bytes": 12046
+    "sha256": "d61da28f142c73adb56a69f507be2b3398e1923889521627eb1e2574793e99d0",
+    "bytes": 6686
   }
 }

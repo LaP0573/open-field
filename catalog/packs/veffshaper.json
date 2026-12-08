@@ -7,7 +7,7 @@
   ],
   "description": "A parametric waveshaper with an animated transfer curve, in the unit's lists of effects.",
   "repository": "https://github.com/galfaroth/open-field-veff",
-  "commit": "5c8e0875e685e8e803a5d69d24ea0b4e82a1b153",
+  "commit": "7eeae3787801dde5fe15392e99403ae42bc3cf3f",
   "path": "veffshaper.pack",
   "sha256": "d6734560fcaf396de653901ca54a560d69714ffb9eff0f3d117ec46dc5ed7c1f",
   "bytes": 23618,
@@ -19,7 +19,7 @@
   "folders": [],
   "picture": {
     "path": "thumbs/veffshaper.png",
-    "sha256": "89c4dbba0f0ae5664fd6604a53a5cd49fce7b1ca1a7b021d39dd8d63aba6e4c0",
-    "bytes": 19644
+    "sha256": "1fd9ecce1633c109b821745f2b6f360f849b2a81aa93295fad1b252c5cc4256b",
+    "bytes": 20310
   }
 }

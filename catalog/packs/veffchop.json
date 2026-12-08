@@ -7,7 +7,7 @@
   ],
   "description": "Two drum engines: veffchop chops the kit's sample into the 24 keys; veffdrumrack puts your own WAVs on them, picked or at random.",
   "repository": "https://github.com/galfaroth/open-field-veff",
-  "commit": "08ee81655de0cc1d6778bfde5c9857720112b6c9",
+  "commit": "7eeae3787801dde5fe15392e99403ae42bc3cf3f",
   "path": "veffchop.pack",
   "sha256": "c2ba371dd615fc561d6d432df6e4c7439c92571978b991b8f09132bff8ce02c7",
   "bytes": 69352,
@@ -52,7 +52,7 @@
   ],
   "picture": {
     "path": "thumbs/veffchop.png",
-    "sha256": "c2d51ee625f52233a932894c7992d963419dcb43620219548c5198a1b64fda32",
-    "bytes": 19956
+    "sha256": "cd4fe67f3f44572120573cfd1331f6337c1aea26451f7e717071ee18704bf2d5",
+    "bytes": 11211
   }
 }
