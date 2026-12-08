@@ -1,6 +1,8 @@
-// Base 64: more values. An engine (level 9), an effect (level 8) or a drum engine that sounds (base 63) may declare up to
-// OP1F_MORE_MOST values beside its knob values (module/build_r6e_card.h, "Base 64: more values", says the interface and
-// its rules). This unit keeps them for every place, as the base keeps the knob values, and offers the pack's helpers.
+// Base 65: more values (the unit came with base 65; its files keep the name build_b64_more). An engine (level 9), an
+// effect (level 8) or a drum engine that sounds (base 63) may declare up to OP1F_MORE_MOST values beside its knob values
+// (module/build_r6e_card.h, "Base 65: more values", says the interface and its rules). This unit keeps them for every
+// place, as the base keeps the knob values, and offers the pack's helpers. It also keeps which more value the place's
+// own LFO moves ("Base 65: the unit's LFO reaches more values"; the LFO page's side is module/build_b65_lfo_more.cpp).
 // The other units call it (module/build_b64_more.h names the calls, the threads and the ticks):
 //   a ride (the display thread, op1f_more_ride): what a place rides now, picked (the starts, the member part replaced,
 //       the member text handed to the values unit) or loaded (the kept part of that name, held to its ranges, or the
@@ -17,15 +19,23 @@
 //       told again with no member taken since keeps the values set (the effects unit reads a member twice at the start)
 //   the helpers (op1f_more_get, op1f_more_heard from the pack's frame or input function, op1f_more_set from its frame
 //       function), the card and the thread held as level 8's helpers hold them (module/build_r6d_effects.cpp)
-//   a frame (the display thread, op1f_more_frame, at the end of the values unit's frame): a value as heard too old marked
-//       so; the member of each place whose values were set since (once, however many) or that the values unit answered
-//       OP1F_NOT_NOW to handed it; a member taken since drops that write
+//   a frame (the display thread, op1f_more_frame, at the end of the values unit's frame): the LFO page's frame first
+//       (op1f_lfo_more_frame, weak); a value as heard too old marked so; the member of each place whose values or LFO
+//       choice were set since (once, however many) or that the values unit answered OP1F_NOT_NOW to handed it; a member
+//       taken since drops that write
+//   the LFO choice (op1f_more_lfo_get, op1f_more_lfo_set from the key or display thread, op1f_lfo_more_get and
+//       op1f_lfo_more_set from a pack's frame or input function, the latter held to the place's LFO now by the LFO
+//       page's op1f_lfo_more_fits_now, weak): one word a place, written into the member as the part's "lfo"; dropped
+//       when its part's ride changes, taken from a loaded part with its values. A drop of a choice read before is a
+//       compare and clear under the mask (lfo_swap, op1f_more_lfo_drop): a choice the key thread set since is kept
+//   an LFO's move (the audio thread, op1f_more_lfo_move, from the apply of the place's LFO): kept for the part, up to
+//       four sources, and added by the part's next hand, which clears them
 //
 // The threads. The display thread writes a place's ride and its set values; the audio thread reads them, and writes
 // the heard values and the moves. A ride's table is written last and cleared first when it changes, so that a hand
 // that finds the table it rides finds that table's count and values. A set value is one store. An input function may
-// run on the key thread or the audio thread: the helpers it may call read and write nothing but single words, and say
-// no line. Nothing here says a line but from the display thread; nothing waits; nothing is divided by a number that is
+// run on the key thread or the audio thread: the helpers it may call read and write nothing but single words (the owed
+// word under the mask: the key thread sets LFO choices too), and say no line. Nothing here says a line but from the display thread; nothing waits; nothing is divided by a number that is
 // not a power of two. Compiled for the PC with OP1F_HOST defined, by a harness (tools/tests/host/more_test.cpp) that
 // defines the stand-ins named below before it takes this file in.
 
@@ -38,13 +48,18 @@ typedef unsigned short u16;
 typedef unsigned char u8;
 
 #ifdef OP1F_HOST
-// The harness's stand-ins: the masks, the clock, the values unit's call (a pointer: 0 when it is away).
+// The harness's stand-ins: the masks, the clock, the values unit's call and the LFO page's frame and fit (pointers: 0
+// when away).
 #define MASK_OFF(mask) ((mask) = mock_mask_off())
 #define MASK_ON(mask) mock_mask_on(mask)
 #define BARRIER()
 static inline u32 cycles_now() { return mock_cycles(); }
 #define KEEPS_HERE (mock_keeps_more_set != 0)
 #define KEEPS_SET (*mock_keeps_more_set)
+#define LFO_FRAME_HERE (mock_lfo_more_frame != 0)
+#define LFO_FRAME (*mock_lfo_more_frame)
+#define LFO_FITS_HERE (mock_lfo_more_fits_now != 0)
+#define LFO_FITS (*mock_lfo_more_fits_now)
 #else
 #define MASK_OFF(mask) asm volatile("cli %0;" : "=d"(mask) : : "memory")
 #define MASK_ON(mask) asm volatile("sti %0;" : : "d"(mask) : "memory")
@@ -56,6 +71,10 @@ static inline u32 cycles_now() {
 }
 #define KEEPS_HERE (&op1f_keeps_more_set != 0)
 #define KEEPS_SET op1f_keeps_more_set
+#define LFO_FRAME_HERE (&op1f_lfo_more_frame != 0)
+#define LFO_FRAME op1f_lfo_more_frame
+#define LFO_FITS_HERE (&op1f_lfo_more_fits_now != 0)
+#define LFO_FITS op1f_lfo_more_fits_now
 #endif
 
 // The cards unit's: the card's slot + 1 while the base calls that card's frame function, else 0.
@@ -95,15 +114,37 @@ struct Part {
 };
 static Part parts[PARTS];
 
-// The part as a loaded member had it (the display thread's alone): its name, its list (whole numbers, saturated to
-// 32 bits; a bit of `not_whole` for a member that was not one). Dropped at a pick of that part.
+// The part as a loaded member had it (the display thread's, but `has_lfo`): its name, its list (whole numbers,
+// saturated to 32 bits; a bit of `not_whole` for a member that was not one), its "lfo" (`lfo`, a whole number, while
+// `has_lfo`; cleared by a choice set on the place from any thread, one word). Dropped at a pick of that part.
 struct Kept {
     char name[16];
     u32 present, count;
     u32 not_whole[2];
     int values[MOST];
+    volatile u32 has_lfo;
+    int lfo;
 };
 static Kept kept[PARTS];
+
+// Base 65: the choice of each place's own LFO (places 0 to 15): 0, OP1F_LFO_MORE_ENGINE + index or OP1F_LFO_MORE_EFFECT
+// + index. One word: any thread reads it; the key and display threads write it.
+static volatile u32 lfo_choice[MASTER];
+
+// Base 65: the LFO moves of a part (the audio thread's alone; places 0 to 15): `count` sources, in the order of their
+// last move (the oldest first), each with the ride it was made on, the value's number and the apply's output.
+enum { LFO_SOURCES = 4 };
+struct LfoMove {
+    const void* source;
+    const void* table;
+    u32 index;
+    int move16;
+};
+struct LfoMoves {
+    u32 count;
+    LfoMove at[LFO_SOURCES];
+};
+static LfoMoves lfo_moves[WAVE_PARTS];
 
 // The values as last handed, the move applied, each less its value's low (the audio thread writes them between two
 // steps of `seq`, odd while it writes; op1f_more_heard reads them between two reads of it). `table` the ride they are
@@ -140,9 +181,32 @@ static volatile u8 seen[CARDS * ASKS];
 // thread's): its member text is the kept part's, never the ride before the load's, until that unit's next ride.
 static u8 taken[PARTS];
 
-static u32 owed;                                       // a bit a place: its member text to hand to the values unit at the frame
+static volatile u32 owed;                              // a bit a place: its member text to hand to the values unit at the frame
 static u32 refused_said;                               // a bit a place: a refusal of the values unit said
 static char text_room[TEXT_ROOM];                      // the member text handed (the display thread's)
+
+// A place's bit of `owed` set or cleared under the mask: the key thread sets LFO choices (op1f_more_lfo_set).
+static void owe(u32 bit, u32 on) {
+    u32 mask;
+    MASK_OFF(mask);
+    if (on) owed |= bit;
+    else owed &= ~bit;
+    MASK_ON(mask);
+}
+
+// Base 65: a place's LFO choice swapped from `was` (as the caller read it) to `now` under the mask, only while the word
+// still holds `was`: a choice the key thread set since is kept. `owe_it`: the member owed too. Answers 1 when swapped.
+static u32 lfo_swap(u32 place, u32 was, u32 now, u32 owe_it) {
+    u32 mask, done = 0;
+    MASK_OFF(mask);
+    if (lfo_choice[place] == was) {
+        lfo_choice[place] = now;
+        if (owe_it) owed |= 1u << place;
+        done = 1;
+    }
+    MASK_ON(mask);
+    return done;
+}
 
 // ---------------------------------------------------------------- small things
 
@@ -160,6 +224,19 @@ static u32 part_of(u32 place, u32 which) {
 
 static u32 kind_of(u32 place, u32 which) {
     return which ? (u32)KIND_EFFECT : place < (u32)DRUM ? (u32)KIND_ENGINE : (u32)KIND_DRUM;
+}
+
+// An LFO choice's part (0 the engine, 1 the effect) and its value's number; the choice of a part's value.
+static u32 lfo_which(u32 choice) {
+    return choice >= (u32)OP1F_LFO_MORE_EFFECT ? 1u : 0u;
+}
+
+static u32 lfo_index(u32 choice) {
+    return choice - (choice >= (u32)OP1F_LFO_MORE_EFFECT ? (u32)OP1F_LFO_MORE_EFFECT : (u32)OP1F_LFO_MORE_ENGINE);
+}
+
+static u32 lfo_choice_of(u32 which, u32 index) {
+    return (which ? (u32)OP1F_LFO_MORE_EFFECT : (u32)OP1F_LFO_MORE_ENGINE) + index;
 }
 
 static int value_at(const Part* p, u32 k) {
@@ -375,20 +452,29 @@ static int find_ask(const void* table, u32 kind, u32* slot, u32* ask) {
 // ---------------------------------------------------------------- the member's text
 
 // A part's text: "engine" or "effect", then its name and values: the ride's, or the kept part's where the part rides
-// none or a loaded member was taken and its unit has not told the ride since. 0 when the part has none.
+// none or a loaded member was taken and its unit has not told the ride since; then "lfo": the place's LFO choice when
+// it is the ride's part's, or the kept part's as it was loaded. 0 when the part has none.
 static u32 part_text(Out* o, u32 place, u32 which, u32 first) {
     u32 i = part_of(place, which);
     const Part* p = &parts[i];
     const Kept* k = &kept[i];
     const void* table = taken[i] ? (const void*)0 : (const void*)p->table;
     const char* name;
-    u32 n;
+    u32 n, lfo_there = 0;
+    int lfo = 0;
     if (table != 0 && p->count != 0) {
         name = ((const Op1fKindHead*)table)->name;
         n = p->count;
+        u32 c = place < (u32)MASTER ? lfo_choice[place] : 0u;
+        if (c != 0 && lfo_which(c) == which && lfo_index(c) < n) {
+            lfo_there = 1;
+            lfo = (int)lfo_index(c);
+        }
     } else if (k->present) {
         name = k->name;
         n = k->count;
+        lfo = k->lfo;
+        lfo_there = k->has_lfo;
     } else {
         return 0;
     }
@@ -402,7 +488,12 @@ static u32 part_text(Out* o, u32 place, u32 which, u32 first) {
         else if (k->not_whole[v >> 5] & (1u << (v & 31u))) out_text(o, "null");
         else out_int(o, k->values[v]);
     }
-    out_text(o, "]}");
+    out_text(o, "]");
+    if (lfo_there) {
+        out_text(o, ", \"lfo\": ");
+        out_int(o, lfo);
+    }
+    out_text(o, "}");
     return 1;
 }
 
@@ -430,13 +521,13 @@ extern "C" int op1f_more_member_text(unsigned place, char* out, unsigned room) {
 // answers OP1F_NOT_NOW.
 static void tell_keeps(u32 place) {
     u32 bit = 1u << place;
-    owed &= ~bit;
+    owe(bit, 0u);
     if (!KEEPS_HERE) return;
     int n = op1f_more_member_text(place, text_room, (u32)TEXT_ROOM);
     if (n < 0) return;                                                              // never: the room holds two whole parts
     int answer = KEEPS_SET(place, n > 0 ? text_room : (const char*)0);
     if (answer == (int)OP1F_NOT_NOW) {
-        owed |= bit;
+        owe(bit, 1u);
         return;
     }
     if (answer < 0 && (refused_said & bit) == 0) {
@@ -447,8 +538,26 @@ static void tell_keeps(u32 place) {
 
 // ---------------------------------------------------------------- the ride
 
+// Base 65: part i's ride just written (the display thread). The kept part's "lfo" (`from`: the ride took the kept
+// part) becomes the place's choice when it is below the ride's count `n` and the place has no choice of its other part
+// (the other part's kept "lfo" then dropped: one part a place); else the place's choice is dropped when it is this
+// part's. Each a swap from the choice read (lfo_swap): one the key thread set in between is kept. Neither owes the
+// member: a pick hands it at once, a load keeps it as loaded.
+static void lfo_ridden(u32 i, u32 from, u32 n) {
+    if (i >= (u32)WAVE_PARTS) return;
+    u32 place = i >> 1, which = i & 1u;
+    const Kept* k = &kept[i];
+    u32 c = lfo_choice[place];
+    u32 mine = c != 0 && lfo_which(c) == which;
+    if (from && k->has_lfo && k->lfo >= 0 && (u32)k->lfo < n && (c == 0 || mine)) {
+        if (lfo_swap(place, c, lfo_choice_of(which, (u32)k->lfo), 0u)) kept[i ^ 1u].has_lfo = 0;
+    } else if (mine) {
+        lfo_swap(place, c, 0u, 0u);
+    }
+}
+
 // The part's ride written: `table` with `n` values (`params`), each at its start or as the kept part of its name has
-// it (`take`). The table cleared first when it changes, written last.
+// it (`take`). The table cleared first when it changes, written last. Then the place's LFO choice (lfo_ridden).
 static void publish(u32 i, const void* table, const Op1fParam* params, u32 n, u32 take) {
     Part* p = &parts[i];
     const Kept* k = &kept[i];
@@ -457,6 +566,7 @@ static void publish(u32 i, const void* table, const Op1fParam* params, u32 n, u3
         BARRIER();
         p->count = 0;
         p->params = 0;
+        lfo_ridden(i, 0u, 0u);
         return;
     }
     if (p->table != table || p->count != n || p->params != params) {
@@ -473,6 +583,7 @@ static void publish(u32 i, const void* table, const Op1fParam* params, u32 n, u3
     }
     BARRIER();
     p->table = table;
+    lfo_ridden(i, from, n);
 }
 
 extern "C" void op1f_more_ride(unsigned place, unsigned which, const void* table, unsigned how) {
@@ -637,13 +748,16 @@ static void skip_value(Scan* s, u32 depth) {
     }
 }
 
-// A part {"name": "...", "values": [...]} into `k`; present when its name is one of the rule.
+// A part {"name": "...", "values": [...], "lfo": n} into `k`; present when its name is one of the rule. "lfo" kept
+// when it is a whole number (saturated to 32 bits), else none.
 static void part_in(Scan* s, Kept* k) {
     u32 named = 0;
     k->present = 0;
     k->count = 0;
     k->not_whole[0] = k->not_whole[1] = 0;
     k->name[0] = 0;
+    k->has_lfo = 0;
+    k->lfo = 0;
     if (!eat(s, '{')) {
         s->bad = 1;
         return;
@@ -695,6 +809,14 @@ static void part_in(Scan* s, Kept* k) {
                         break;
                     }
             }
+        } else if (plain && same_name(key, "lfo")) {
+            blank(s);
+            char c = *s->at;
+            int v = 0, whole = 0;
+            if (c == '-' || (c >= '0' && c <= '9')) whole = number_in(s, &v);
+            else skip_value(s, 8u);
+            k->has_lfo = (u32)whole;
+            k->lfo = whole ? v : 0;
         } else {
             skip_value(s, 8u);
         }
@@ -707,7 +829,8 @@ static void part_in(Scan* s, Kept* k) {
 
 extern "C" void op1f_more_member_taken(unsigned place, const char* text) {
     if (place >= (u32)PLACES) return;
-    owed &= ~(1u << place);                                                         // the loaded member stands: no write of the ride before it
+    owe(1u << place, 0u);                                                           // the loaded member stands: no write of the ride before it
+    if (place < (u32)MASTER) lfo_choice[place] = 0;                                 // nor its LFO choice: the member's "lfo" comes with its values
     Kept got[2];
     got[0].present = got[1].present = 0;
     if (text != 0 && *text != 0) {
@@ -743,9 +866,12 @@ extern "C" void op1f_more_member_taken(unsigned place, const char* text) {
             k->not_whole[0] = got[which].not_whole[0];
             k->not_whole[1] = got[which].not_whole[1];
             for (u32 v = 0; v < k->count; ++v) k->values[v] = got[which].values[v];
+            k->lfo = got[which].lfo;
+            k->has_lfo = got[which].has_lfo && !(which == 1u && valid(place, 0u) && got[0].present && got[0].has_lfo);   // one part: the engine's
             k->present = 1;
         } else {
             k->present = 0;
+            k->has_lfo = 0;
         }
         // A ride of the part's name takes the values at once (the sound rides what it rode); any other waits for its
         // unit's next ride, the text the kept part's until then (the ride before the load's values stay as they are).
@@ -765,6 +891,20 @@ extern "C" void op1f_more_member_taken(unsigned place, const char* text) {
 extern "C" unsigned op1f_more_hand(unsigned place, unsigned which, const void* table, unsigned tick, int* out) {
     if (table == 0 || out == 0 || !valid(place, which)) return 0;
     u32 i = part_of(place, which);
+    // Base 65: the part's LFO moves since its last hand, of this ride, taken whole; the part's cleared.
+    u32 lfo_count = 0, lfo_at[LFO_SOURCES];
+    int lfo_move[LFO_SOURCES];
+    if (i < (u32)WAVE_PARTS) {
+        LfoMoves* l = &lfo_moves[i];
+        u32 c = l->count > (u32)LFO_SOURCES ? (u32)LFO_SOURCES : l->count;
+        for (u32 e = 0; e < c; ++e)
+            if (l->at[e].table == table) {
+                lfo_at[lfo_count] = l->at[e].index;
+                lfo_move[lfo_count] = l->at[e].move16;
+                ++lfo_count;
+            }
+        l->count = 0;
+    }
     const Part* p = &parts[i];
     if (p->table != table) return 0;
     u32 n = p->count;
@@ -778,17 +918,19 @@ extern "C" unsigned op1f_more_hand(unsigned place, unsigned which, const void* t
     h->seq = seq;                                                                   // odd: being written
     h->table = table;
     for (u32 k = 0; k < n; ++k) {
-        int low = params[k].low, high = params[k].high;
-        int v = (int)((u32)low + (u32)p->set[k]);
+        int low = params[k].low;
+        u32 span = (u32)params[k].high - (u32)low;                                  // at most 65535
+        int r = (int)p->set[k];                                                     // the value less its low
         if (moved) {
-            u32 o = m->offset[k];
-            if (o != 0) {
-                if (m->down[k >> 5] & (1u << (k & 31u))) v = (u32)v - (u32)low < o ? low : (int)((u32)v - o);
-                else v = (u32)high - (u32)v < o ? high : (int)((u32)v + o);
-            }
+            int o = (int)m->offset[k];
+            r = (m->down[k >> 5] & (1u << (k & 31u))) ? r - o : r + o;
         }
+        for (u32 e = 0; e < lfo_count; ++e)                                         // move16 * span fits in 32 bits
+            if (lfo_at[e] == k) r += (lfo_move[e] * (int)span) >> 15;
+        r = r < 0 ? 0 : (u32)r > span ? (int)span : r;
+        int v = (int)((u32)low + (u32)r);
         out[k] = v;
-        h->values[k] = (u16)((u32)v - (u32)low);
+        h->values[k] = (u16)r;
     }
     h->stamp = cycles_now();
     h->live = 1;
@@ -846,6 +988,39 @@ extern "C" void op1f_more_wave_out(unsigned place, unsigned which, const int* va
         m->move_tick = m->hand_tick;                                                // the renders after the last one
     }
     m->move_table = table;
+}
+
+static void lfo_copy(LfoMove* to, const LfoMove* from) {
+    to->source = from->source;
+    to->table = from->table;
+    to->index = from->index;
+    to->move16 = from->move16;
+}
+
+// Base 65: an LFO's move kept for the part's next hand, last in the order: the source's older move taken out first, or
+// the oldest when four sources are kept already.
+extern "C" void op1f_more_lfo_move(unsigned place, unsigned which, const void* source, unsigned index, int move16) {
+    if (place >= (u32)MASTER || which > 1u || index >= (u32)MOST) return;
+    u32 i = part_of(place, which);
+    LfoMoves* l = &lfo_moves[i];
+    u32 n = l->count > (u32)LFO_SOURCES ? (u32)LFO_SOURCES : l->count;
+    u32 out = n;
+    for (u32 e = 0; e < n; ++e)
+        if (l->at[e].source == source) {
+            out = e;
+            break;
+        }
+    if (out == n && n == (u32)LFO_SOURCES) out = 0;
+    if (out < n) {
+        for (u32 e = out; e + 1u < n; ++e) lfo_copy(&l->at[e], &l->at[e + 1u]);
+        --n;
+    }
+    LfoMove* to = &l->at[n];
+    to->source = source;
+    to->table = parts[i].table;
+    to->index = index;
+    to->move16 = held(move16, -32768, 32767);
+    l->count = n + 1u;
 }
 
 // ---------------------------------------------------------------- the helpers
@@ -931,13 +1106,68 @@ extern "C" int op1f_more_set(const Op1fCard* card, unsigned ask, unsigned place,
     u16 word = (u16)((u32)held(value, low, high) - (u32)low);
     if (p->set[index] == word) return 0;
     p->set[index] = word;                                                           // one store: the next block hands it
-    owed |= 1u << place;                                                            // the member written once, at the next frame
+    owe(1u << place, 1u);                                                           // the member written once, at the next frame
     return 0;
+}
+
+// ---------------------------------------------------------------- base 65: the LFO choice
+
+extern "C" unsigned op1f_more_lfo_get(unsigned place) {
+    return place < (u32)MASTER ? lfo_choice[place] : 0u;
+}
+
+extern "C" unsigned op1f_more_lfo_count(unsigned place, unsigned which, const Op1fParam** values) {
+    if (values != 0) *values = 0;
+    if (!valid(place, which)) return 0;
+    const Part* p = &parts[part_of(place, which)];
+    const void* table = p->table;                                                   // written last, cleared first
+    if (table == 0) return 0;
+    BARRIER();
+    u32 n = p->count;
+    const Op1fParam* params = p->params;
+    BARRIER();
+    if (p->table != table || n == 0 || n > (u32)MOST || params == 0) return 0;      // a ride told between: none this time
+    if (values != 0) *values = params;
+    return n;
+}
+
+extern "C" int op1f_more_lfo_set(unsigned place, unsigned choice) {
+    if (place >= (u32)MASTER || choice > (u32)OP1F_LFO_MORE_LAST) return OP1F_BAD_VALUE;
+    if (choice != 0 && lfo_index(choice) >= op1f_more_lfo_count(place, lfo_which(choice), 0)) return OP1F_BAD_VALUE;
+    if (choice != 0) kept[2u * place].has_lfo = kept[2u * place + 1u].has_lfo = 0;   // one part a place: a kept part's goes
+    if (lfo_choice[place] == choice) return 0;
+    lfo_choice[place] = choice;                                                     // one store
+    owe(1u << place, 1u);
+    return 0;
+}
+
+extern "C" int op1f_more_lfo_drop(unsigned place, unsigned choice) {
+    if (place >= (u32)MASTER || choice == 0) return 0;
+    return (int)lfo_swap(place, choice, 0u, 1u);
+}
+
+extern "C" int op1f_lfo_more_get(const Op1fCard* card, unsigned place, unsigned* choice) {
+    int slot = slot_of(card);
+    if (slot < 0) return OP1F_BAD_NAME;
+    if (!from_frame(slot) && !op1f_cards_inside(card)) return OP1F_NOT_NOW;
+    if (place >= (u32)MASTER || choice == 0) return OP1F_BAD_NAME;
+    *choice = lfo_choice[place];
+    return 0;
+}
+
+extern "C" int op1f_lfo_more_set(const Op1fCard* card, unsigned place, unsigned choice) {
+    int slot = slot_of(card);
+    if (slot < 0) return OP1F_BAD_NAME;
+    if (!from_frame(slot) && !op1f_cards_inside(card)) return OP1F_NOT_NOW;
+    if (place >= (u32)MASTER) return OP1F_BAD_NAME;
+    if (choice != 0 && LFO_FITS_HERE && !LFO_FITS(place, choice)) return OP1F_BAD_VALUE;   // not the place's LFO now: the frame would drop it
+    return op1f_more_lfo_set(place, choice);
 }
 
 // ---------------------------------------------------------------- the frame
 
 extern "C" void op1f_more_frame() {
+    if (LFO_FRAME_HERE) LFO_FRAME();                                                // base 65: the LFO page's choices checked first
     u32 now = cycles_now(), old[2] = {0, 0};
     for (u32 i = 0; i < (u32)PARTS; ++i)
         if (heard[i].live && now - heard[i].stamp > HEARD_CYCLES) old[i >> 5] |= 1u << (i & 31u);

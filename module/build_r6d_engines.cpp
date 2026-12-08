@@ -1,5 +1,5 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
-// Base 64: more values (module/build_r6e_card.h, "Base 64: more values"; the unit module/build_b64_more.cpp). An
+// Base 65: more values (module/build_r6e_card.h, "Base 65: more values"; the unit module/build_b64_more.cpp). An
 // engine's table may be OP1F_ENGINE_MORE_BYTES long: its tail is the more values unit's to judge. A slot's ride is told
 // to that unit on the display thread, where this unit writes or reads its member: OP1F_MORE_PICKED with the engine's
 // table where the member is written after a pick, 0 where a pick or a build of the unit's own engine ends the ride;
@@ -150,7 +150,7 @@ typedef u32 (*MayAddFn)();                             // base 48
 // the stub's alone.
 extern "C" u8 op1f_engine_pick_room[] OP1F_NAMED("op1f_engine_pick_room");
 
-// Base 64: the header's words for more values and the more values unit's two calls (module/build_r6e_card.h, "Base 64:
+// Base 65: the header's words for more values and the more values unit's two calls (module/build_r6e_card.h, "Base 65:
 // more values"; module/build_b64_more.h), named here where those headers are not read (this unit reads base 29's
 // header), as module/build_r6d_base.h names base 47's. The same layout as the header's: the sizes are held below. The
 // two calls are weak: a base linked without the unit reads their addresses as 0. On the PC a harness that stands in
@@ -166,7 +166,7 @@ extern "C" void op1f_more_ride(unsigned place, unsigned which, const void* table
 extern "C" unsigned op1f_more_hand(unsigned place, unsigned which, const void* table, unsigned tick, int* out) OP1F_NAMED("op1f_more_hand") __attribute__((weak));
 #endif
 static_assert(sizeof(Op1fVoiceBlockMore) == 60 && (unsigned)OP1F_VOICE_MORE_BYTES == 60u && (unsigned)OP1F_ENGINE_MORE_BYTES == 292u &&
-              (unsigned)OP1F_MORE_MOST == 64u, "base 64's engine with more values and its block, as the header has them");
+              (unsigned)OP1F_MORE_MOST == 64u, "base 65's engine with more values and its block, as the header has them");
 #if !defined(OP1F_HOST) || defined(OP1F_HOST_MORE)
 #define MORE_RIDE(place, table, how) (&op1f_more_ride != 0 ? op1f_more_ride((place), (unsigned)OP1F_MORE_ENGINE, (table), (how)) : (void)0)
 #define MORE_HAND(place, table, tick, out) (&op1f_more_hand != 0 ? op1f_more_hand((place), (unsigned)OP1F_MORE_ENGINE, (table), (tick), (out)) : 0u)
@@ -668,7 +668,7 @@ static void wave_render(const Engine* e, u32 slot, u32 ride, const u32* words, i
     wave_in_tick[slot] = tick + 1u;
 }
 
-// Base 64: a render's more values and its block (the audio thread's alone): one room for the unit, since renders never
+// Base 65: a render's more values and its block (the audio thread's alone): one room for the unit, since renders never
 // nest, so that the 316 bytes are not on the audio thread's stack beside the pack's render.
 static int render_more[OP1F_MORE_MOST];
 static Op1fVoiceBlockMore render_block;
@@ -714,7 +714,7 @@ static u32 voice_render(Voice* self, int* out, const u32* words) {
         events |= (u32)OP1F_VOICE_FRESH;
         self->fresh = 0;
     }
-    // Base 64: the slot's more values, asked only of a table long enough to have them (an extra's with its own slot),
+    // Base 65: the slot's more values, asked only of a table long enough to have them (an extra's with its own slot),
     // into the unit's room, and the block there too.
     int* more = render_more;
     u32 more_count = 0;
@@ -1101,7 +1101,7 @@ static int function_in(u32 f, const Op1fCardSlot* slot) {
 }
 
 // Why an ask of this kind is left aside (WHY_), or 0. For WHY_ORDER, (a, b):
-//   (the ask's bytes, 284)                 its table is too small or too large, or there is none (base 64: one of 292
+//   (the ask's bytes, 284)                 its table is too small or too large, or there is none (base 65: one of 292
 //                                          has more values, its tail the more values unit's to judge)
 //   (the bytes its head says, the ask's)   the two differ
 //   (its place from the pack's first byte, the pack's bytes)   `what` not inside the pack on a word
@@ -1368,7 +1368,7 @@ static int member_name(const char* text, char* name) {
 // values unit cannot take it now. A slot that names an engine that is away keeps its member as it is.
 static u32 member_due;                                 // a bit a slot: to be written at a frame
 
-// Base 64: a slot's ride told to the more values unit (module/build_b64_more.h), on the display thread: `how`
+// Base 65: a slot's ride told to the more values unit (module/build_b64_more.h), on the display thread: `how`
 // OP1F_MORE_PICKED or OP1F_MORE_LOADED, with the table of ride `r` (0 for none, or an engine whose pack is away). A
 // load may be told twice (at its assign and at its member's read): the more unit takes a loaded member's values once.
 static void tell_more(u32 slot, u32 r, u32 how) {
@@ -1424,7 +1424,7 @@ static void say_away(u32 slot) {
 
 // The member of a slot read after a start, a load or a drop: the slot rides its engine when it is registered and the
 // unit keeps dsynth there; a name whose pack is away keeps the slot silent; a slot whose type is no longer dsynth lets
-// its member go. Base 64: the ride told to the more values unit as LOADED at every read, the same ride too (a sound
+// its member go. Base 65: the ride told to the more values unit as LOADED at every read, the same ride too (a sound
 // whose file holds no more values takes the starts, told once its member op1f_more was taken); as PICKED with 0 where
 // the member goes, as it goes at a pick of the unit's own engine.
 static void read_member(u32 slot) {
@@ -1443,7 +1443,7 @@ static void read_member(u32 slot) {
         MASK_ON(mask);
         if (was) say_ride(slot, 0, 0, slot_type(slot));
         write_member(slot);
-        tell_more(slot, 0, (u32)OP1F_MORE_PICKED);                                  // Base 64: its part goes with the member
+        tell_more(slot, 0, (u32)OP1F_MORE_PICKED);                                  // Base 65: its part goes with the member
         return;
     }
     MASK_OFF(mask);
@@ -1684,7 +1684,7 @@ static void first_frame() {
     if (n) map_all();
     if (n) say_count();                                                             // R6d: the room for the engines' sounds
     for (u32 k = 0; k < n; ++k) give_memory(&engines[k]);
-    for (u32 s = 0; s < (u32)SLOTS; ++s)                                           // Base 64: a slot named by no member rides nothing, as the
+    for (u32 s = 0; s < (u32)SLOTS; ++s)                                           // Base 65: a slot named by no member rides nothing, as the
         if (named & (1u << s)) read_member(s);                                  // more values unit's place stands: nothing to tell it
     swap_if_due();
     if (n) store_read();
@@ -1826,14 +1826,14 @@ static ENGINES_APART void frame_work() {
         if (stopped & bit) {
             say_ride(s, 0, "another engine was picked", 0);
             write_member(s);                                                        // the member goes: the next save writes no engine
-            tell_more(s, 0, (u32)OP1F_MORE_PICKED);                                 // Base 64: and its more values' part
+            tell_more(s, 0, (u32)OP1F_MORE_PICKED);                                 // Base 65: and its more values' part
         }
         if (by_load & bit) {                                                        // the assign set the ride before the build: said, kept
             u32 r = rides[s];
             if (r == (u32)RIDE_AWAY) say_away(s);
             else if (r) say_ride(s, engines[r - 1u].name, 0, 0);
             else say_ride(s, 0, "a sound without it was loaded", 0);
-            tell_more(s, r, (u32)OP1F_MORE_LOADED);                                 // Base 64: once a load, at its ride
+            tell_more(s, r, (u32)OP1F_MORE_LOADED);                                 // Base 65: once a load, at its ride
         }
         if ((still & bit) && settle_build[s] != built && ((picked & bit) == 0 || (seen & bit) != 0)) {
             MASK_OFF(mask);
@@ -1862,7 +1862,7 @@ static ENGINES_APART void frame_work() {
                 set_words(s, eight, (1u << e->count) - 1u);
                 say_ride(s, e->name, 0, 0);
                 write_member(s);
-                tell_more(s, rides[s], (u32)OP1F_MORE_PICKED);                      // Base 64: its more values at their starts
+                tell_more(s, rides[s], (u32)OP1F_MORE_PICKED);                      // Base 65: its more values at their starts
             }
         }
     }
@@ -1876,7 +1876,7 @@ static ENGINES_APART void frame_work() {
             MASK_ON(mask);
             say_ride(s, 0, 0, slot_type(s));
             write_member(s);
-            tell_more(s, 0, (u32)OP1F_MORE_PICKED);                                 // Base 64: as a pick of the unit's own engine
+            tell_more(s, 0, (u32)OP1F_MORE_PICKED);                                 // Base 65: as a pick of the unit's own engine
             continue;
         }
         if (member_due & bit) write_member(s);

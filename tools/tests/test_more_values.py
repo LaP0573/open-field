@@ -1,4 +1,4 @@
-"""tools/pack_build.py and base 64: more values, as a recipe asks for them (an engine, an effect, a drum engine that
+"""tools/pack_build.py and base 65: more values, as a recipe asks for them (an engine, an effect, a drum engine that
 sounds), as the card's source writes the table's tail and the mark, and as a linked table is held to the recipe.
 
   python -I -m unittest discover -s tools/tests -p "test_more_values.py"
@@ -240,7 +240,7 @@ class Linked(unittest.TestCase):
         return len(raw)
 
     def read(self, ask):
-        """The table `linked` laid out, read back as `check` reads it (base 64)."""
+        """The table `linked` laid out, read back as `check` reads it (base 65)."""
         size = self.linked(ask)
         fields = {"load_address": ORIGIN, "body_bytes": len(self.body), "bss_bytes": 0,
                   "lists": {"imports": [(pack_build.MORE_MARK, True)], "exports": [], "places": self.places}}

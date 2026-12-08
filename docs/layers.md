@@ -113,7 +113,7 @@ void sway_wave(Op1fWaveBlock* now);
 
 Values beyond the count are not read. The base clamps every written value to its range.
 
-**From base 64 the block is longer.** Every wave is handed `Op1fWaveBlockMore`, 216 bytes: the fields above, then the [more values](more-values.md#moved-by-an-lfo-layers-wave) of the slot's effect and of its pack engine (a synth slot's engine or a drum slot's drum engine that sounds), with their ranges, under the same rules as the knob values. `op1f_more_of_wave(now)` answers the longer block, or 0 on an older base. A wave built for base 47 reads only the first 184 bytes.
+**From base 65 the block is longer.** Every wave is handed `Op1fWaveBlockMore`, 216 bytes: the fields above, then the [more values](more-values.md#moved-by-an-lfo-layers-wave) of the slot's effect and of its pack engine (a synth slot's engine or a drum slot's drum engine that sounds), with their ranges, under the same rules as the knob values. `op1f_more_of_wave(now)` answers the longer block, or 0 on an older base. A wave built for base 47 reads only the first 184 bytes.
 
 **When it is called.** Once per block, for every slot that rides the layer and whose sound the instrument's block is playing now: a synth slot, a drum slot with `OP1F_LFO_DRUM`, never the master bus. The call comes before the slot's effect processes that block, whether the effect is switched on or not (`on` tells which). It does not come for a slot that does not ride the layer, while another sound plays, or while the wave is switched off for exceeding its cost.
 

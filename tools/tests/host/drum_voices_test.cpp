@@ -3,7 +3,7 @@
 // an engine that is a page alone; the swap at the factory and from the frame; the render's block (velocity, step, key,
 // the key's words, events begun, let go, cut and fresh), one channel put on both sides, the answer that frees a voice;
 // silence while the memory clears, with a reset owed, or when switched off; the swap out giving back the drum sampler's
-// objects and freeing every voice; the hand over to another engine. Base 64: a table of 56 bytes in order; the render
+// objects and freeing every voice; the hand over to another engine. Base 65: a table of 56 bytes in order; the render
 // handed the 64-byte block with the more values when the more values unit answers some, the 56-byte block when it
 // answers none or the table has no tail; a drum slot's ride told to that unit for a pick, a load and an end. Built for a
 // 32-bit target, once for every case:
@@ -63,7 +63,7 @@ extern "C" const Op1fAsk* op1f_drum_engine_ask(unsigned e, unsigned* card) { if 
 // The extra sounds unit's word (module/build_b59_extra.cpp): an extra's sound + 1 while it is swapped in, else 0.
 static volatile u32 mock_extra_now;
 
-// Base 64: the effects unit's count of the drum's blocks, and the more values unit's two calls: each ride told kept,
+// Base 65: the effects unit's count of the drum's blocks, and the more values unit's two calls: each ride told kept,
 // the hand's arguments kept and `more_answer` values answered (100, 101, ...).
 static volatile u32 mock_drum_tick;
 struct Told { unsigned place, which, how; const void* table; };
@@ -90,7 +90,7 @@ static int failures;
 static Op1fDrumVoiceBlock seen;
 static int renders, resets, reset_voice, answer = 1, took = 100;
 static void* seen_state;
-static unsigned seen_more_count;                                              // base 64: what the block's more values were
+static unsigned seen_more_count;                                              // base 65: what the block's more values were
 static int seen_more[4];
 static unsigned tick_render(const Op1fDrumVoiceBlock* b) {
     ++renders; seen = *b; seen_state = b->state;
@@ -164,7 +164,7 @@ int main() {
         Op1fAsk shortish = {12, 28, &good}; CHECK(op1f_drum_voices_check(&shortish, &slot) != 0);
         Op1fCardSlot elsewhere = {0, lo + 0x100000u, lo + 0x200000u};
         CHECK(op1f_drum_voices_check(&g1, &elsewhere) != 0);            // the table outside its pack
-        // Base 64: a table with more values, 56 bytes, in order (its tail the more values unit's to judge); its head and
+        // Base 65: a table with more values, 56 bytes, in order (its tail the more values unit's to judge); its head and
         // its ask still agree.
         static Op1fDrumVoicesMore longer;
         longer.voices = good; longer.voices.head.bytes = 56; longer.more.count = 0; longer.more.values = 0;
@@ -278,7 +278,7 @@ int main() {
     CHECK(ours());
     op1f_drum_voices_frame();
 
-    // Base 64: tick with more values (56 bytes). The render asks the more values unit for place 8 + slot, tick's table,
+    // Base 65: tick with more values (56 bytes). The render asks the more values unit for place 8 + slot, tick's table,
     // at the drum's block count, and hands the 64-byte block with the values when it answers some; the 56-byte block
     // when it answers none. A table of 48 bytes is not asked.
     static Op1fParam more_params[2];
@@ -299,7 +299,7 @@ int main() {
     CHECK(hands == 2 && seen.bytes == 56 && seen_more_count == 0);            // no tail: not asked
     engines[0].table = &tick_more.voices;
 
-    // Base 64: a drum slot's ride told for the drum unit (op1f_drum_voices_ride, the display thread): a pick of tick on
+    // Base 65: a drum slot's ride told for the drum unit (op1f_drum_voices_ride, the display thread): a pick of tick on
     // drum 3, a load that rides tock, a load or a pick that ends the ride, a slot that plays another engine.
     told_count = 0;
     op1f_drum_voices_ride(2, (unsigned)OP1F_MORE_PICKED);

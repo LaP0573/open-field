@@ -1,10 +1,16 @@
-// Host test of base 64's more values (module/build_b64_more.cpp): a pick gives the starts and hands the member to the
+// Host test of base 65's more values (module/build_b64_more.cpp): a pick gives the starts and hands the member to the
 // values unit; a loaded member's part taken by its name (held to range, a short list, a member that is not a whole
 // number at its start), another name's at the starts, either order of the member and the ride; a part of a pack that
 // is away written back as it was beside a present one; op1f_more_set held to range, its member handed (again at the
 // frame after OP1F_NOT_NOW, not at all with the values unit away); a hand with no move, with an effect's move in its
 // own block and an engine's at the next render, each for one block; the heard values and their fall back; every
-// answer of the three helpers; a broken tail refused with one line, each rule; the master with an effect alone.
+// answer of the three helpers; a broken tail refused with one line, each rule; the master with an effect alone. The
+// unit's own LFO: the choice set, got and counted (BAD_VALUE, one part at a time, dropped by a pick and by a ride of
+// another table), its "lfo" in the member and back through a load, a kept part of an away pack writing it back, the
+// longest member in the room; the LFO's moves (two sources summed, a source's newer move, a fifth source, cleared
+// after one hand, held at both ends, full scale on a span of 65535, after a wave's move); the LFO page's frame called
+// first; a drop compared and cleared under the mask (a newer choice kept, by the frame's drop and by a ride's); the
+// pack's two helpers, the set refused when the choice does not fit the place's LFO now.
 // Built for a 32-bit target (the card header holds four-byte addresses), once, and run once for every case:
 // tools/tests/test_more_unit.py, with emscripten and node,
 //   em++ -std=c++17 -DOP1F_HOST -I module tools/tests/host/more_test.cpp -o <out>.js && node <out>.js
@@ -33,10 +39,22 @@ extern "C" void op1f_log(int level, const char*, int, const char* format, ...) {
     if (verbose) fprintf(stderr, "[%d] %s\n", level, last_line);
 }
 
-// The clock and the masks.
-static unsigned mock_clock = 1000, masks_open;
+// The clock and the masks. The key thread, once, right before the next mask is taken (`key_place` -1: none): a choice
+// set as if between a read of the place's word and the mask.
+extern "C" int op1f_more_lfo_set(unsigned place, unsigned choice);
+static unsigned mock_clock = 1000, masks_open, masks_taken, key_choice;
+static int key_place = -1;
 static unsigned mock_cycles() { return mock_clock; }
-static unsigned mock_mask_off() { ++masks_open; return 0x55u; }
+static unsigned mock_mask_off() {
+    if (key_place >= 0) {
+        unsigned place = (unsigned)key_place;
+        key_place = -1;
+        op1f_more_lfo_set(place, key_choice);
+    }
+    ++masks_open;
+    ++masks_taken;
+    return 0x55u;
+}
 static void mock_mask_on(unsigned was) { if (was == 0x55u) --masks_open; }
 
 // The values unit's op1f_keeps_more_set: what it was handed last, and what it answers.
@@ -51,6 +69,10 @@ static int keeps_set(unsigned place, const char* text) {
     return keeps_answer;
 }
 static int (*mock_keeps_more_set)(unsigned, const char*) = keeps_set;
+
+// Base 65: the LFO page's frame and fit (module/build_b65_lfo_walk.cpp), weak: 0 while it is away; set by a case below.
+static void (*mock_lfo_more_frame)() = 0;
+static int (*mock_lfo_more_fits_now)(unsigned, unsigned) = 0;
 
 // The cards unit's list and calls: slot 0 the pack, slot 1 a card that is not in order.
 Op1fCards2 op1f_cards_2;
@@ -179,6 +201,22 @@ static const char* member(unsigned place) {
 static void frame_on() { calling = 1; inside_call = 0; }
 static void input_on() { calling = 0; inside_call = 1; }
 static void neither() { calling = 0; inside_call = 0; }
+
+// Base 65: the LFO page's frame stand-in: counts its calls and drops the choice of `lfo_drop_place` (when not -1), as
+// the page does for a choice that stops fitting.
+static int lfo_frames, lfo_drop_place = -1;
+static void lfo_frame() {
+    ++lfo_frames;
+    if (lfo_drop_place >= 0) op1f_more_lfo_drop((unsigned)lfo_drop_place, op1f_more_lfo_get((unsigned)lfo_drop_place));
+}
+
+// Base 65: the LFO page's fit stand-in: only (fits_place, fits_choice) fits; its calls counted.
+static unsigned fits_place = 99, fits_choice;
+static int fits_calls;
+static int lfo_fits(unsigned place, unsigned choice) {
+    ++fits_calls;
+    return place == fits_place && choice == fits_choice;
+}
 
 int main() {
     setup();
@@ -488,6 +526,236 @@ int main() {
     CHECK(lines == lines_before + 2 && op1f_more_member_text(14, text, sizeof text) == 0);
     op1f_more_member_taken(14, "{\"engine\": {\"name\": \"Gone\", \"values\": [1]}}");     // a name outside the rule: no part
     CHECK(lines == lines_before + 2 && op1f_more_member_text(14, text, sizeof text) == 0);
+    CHECK(masks_open == 0);
+
+    // Base 65: the choice of the place's own LFO. Place 2 rides tick (3 more values) and crush (2).
+    frame_on();
+    op1f_more_ride(2, 0, &tick, OP1F_MORE_PICKED);
+    op1f_more_ride(2, 1, &crush, OP1F_MORE_PICKED);
+    op1f_more_frame();
+    const Op1fParam* decl = 0;
+    CHECK(op1f_more_lfo_count(2, 0, &decl) == 3 && decl == TICK_MORE && op1f_more_lfo_count(2, 1, &decl) == 2 && decl == CRUSH_MORE);
+    CHECK(op1f_more_lfo_count(2, 2, &decl) == 0 && decl == 0 && op1f_more_lfo_count(3, 0, 0) == 0 && op1f_more_lfo_count(17, 1, 0) == 0);
+    CHECK(op1f_more_lfo_count(8, 0, 0) == 1);                                    // a drum engine that sounds
+    CHECK(op1f_more_lfo_get(2) == 0 && op1f_more_lfo_get(16) == 0 && op1f_more_lfo_get(99) == 0);
+    before = keeps_calls;
+    CHECK(op1f_more_lfo_set(2, OP1F_LFO_MORE_ENGINE + 2) == 0 && op1f_more_lfo_get(2) == 3);
+    CHECK(keeps_calls == before);                                                 // owed: handed at the next frame
+    op1f_more_frame();
+    CHECK(keeps_calls == before + 1 && keeps_place == 2 && masks_open == 0 &&
+          !strcmp(keeps_text, "{\"engine\": {\"name\": \"tick\", \"values\": [10, 0, 2000], \"lfo\": 2}, \"effect\": {\"name\": \"crush\", \"values\": [8, 500]}}"));
+    CHECK(op1f_more_lfo_set(2, OP1F_LFO_MORE_ENGINE + 3) == OP1F_BAD_VALUE && op1f_more_lfo_set(2, OP1F_LFO_MORE_EFFECT + 2) == OP1F_BAD_VALUE);
+    CHECK(op1f_more_lfo_set(2, OP1F_LFO_MORE_LAST + 1) == OP1F_BAD_VALUE && op1f_more_lfo_set(2, OP1F_LFO_MORE_NOT_THE_PLACES) == OP1F_BAD_VALUE);
+    CHECK(op1f_more_lfo_set(3, OP1F_LFO_MORE_ENGINE) == OP1F_BAD_VALUE && op1f_more_lfo_set(3, OP1F_LFO_MORE_EFFECT) == OP1F_BAD_VALUE);   // rides none
+    CHECK(op1f_more_lfo_set(16, OP1F_LFO_MORE_EFFECT) == OP1F_BAD_VALUE && op1f_more_lfo_set(16, 0) == OP1F_BAD_VALUE && op1f_more_lfo_get(16) == 0);
+    CHECK(op1f_more_lfo_get(2) == 3);                                             // refused: as it was
+    CHECK(op1f_more_lfo_set(8, OP1F_LFO_MORE_ENGINE) == 0 && op1f_more_lfo_get(8) == 1 && op1f_more_lfo_set(8, 0) == 0);
+    op1f_more_frame();
+
+    // One part at a time: the effect's choice clears the engine's; the same choice owes nothing.
+    CHECK(op1f_more_lfo_set(2, OP1F_LFO_MORE_EFFECT + 1) == 0 && op1f_more_lfo_get(2) == 66);
+    op1f_more_frame();
+    CHECK(!strcmp(keeps_text, "{\"engine\": {\"name\": \"tick\", \"values\": [10, 0, 2000]}, \"effect\": {\"name\": \"crush\", \"values\": [8, 500], \"lfo\": 1}}"));
+    before = keeps_calls;
+    CHECK(op1f_more_lfo_set(2, OP1F_LFO_MORE_EFFECT + 1) == 0);
+    op1f_more_frame();
+    CHECK(keeps_calls == before);
+
+    // A ride of the other part leaves the choice; a PICKED ride of its part drops it (the same effect picked again too).
+    op1f_more_ride(2, 0, &tock, OP1F_MORE_PICKED);
+    CHECK(op1f_more_lfo_get(2) == 66);
+    op1f_more_ride(2, 1, &crush, OP1F_MORE_PICKED);
+    CHECK(op1f_more_lfo_get(2) == 0 && !strcmp(keeps_text, "{\"engine\": {\"name\": \"tock\", \"values\": [4]}, \"effect\": {\"name\": \"crush\", \"values\": [8, 500]}}"));
+    // A LOADED ride of the same table told again keeps it; one of another table drops it.
+    CHECK(op1f_more_lfo_set(2, OP1F_LFO_MORE_ENGINE) == 0);
+    op1f_more_ride(2, 0, &tock, OP1F_MORE_LOADED);
+    CHECK(op1f_more_lfo_get(2) == 1);
+    op1f_more_ride(2, 0, &tick, OP1F_MORE_LOADED);
+    CHECK(op1f_more_lfo_get(2) == 0);
+    op1f_more_frame();
+
+    // The member with "lfo": its round trip through a load (the member first, then the rides).
+    op1f_more_ride(2, 0, &tick, OP1F_MORE_PICKED);
+    CHECK(op1f_more_lfo_set(2, OP1F_LFO_MORE_ENGINE + 1) == 0);
+    op1f_more_frame();
+    char saved[2100];
+    snprintf(saved, sizeof saved, "%s", keeps_text);
+    CHECK(!strcmp(saved, "{\"engine\": {\"name\": \"tick\", \"values\": [10, 0, 2000], \"lfo\": 1}, \"effect\": {\"name\": \"crush\", \"values\": [8, 500]}}"));
+    op1f_more_ride(2, 0, &tock, OP1F_MORE_PICKED);                               // another sound on the place
+    CHECK(op1f_more_lfo_get(2) == 0);
+    before = keeps_calls;
+    op1f_more_member_taken(2, saved);
+    CHECK(op1f_more_lfo_get(2) == 0 && !strcmp(member(2), saved));               // tock rides yet: the kept part's text
+    op1f_more_ride(2, 0, &tick, OP1F_MORE_LOADED);
+    CHECK(op1f_more_lfo_get(2) == OP1F_LFO_MORE_ENGINE + 1);
+    op1f_more_ride(2, 1, &crush, OP1F_MORE_LOADED);
+    op1f_more_ride(2, 0, &tick, OP1F_MORE_LOADED);                               // told again: kept
+    CHECK(op1f_more_lfo_get(2) == OP1F_LFO_MORE_ENGINE + 1 && !strcmp(member(2), saved));
+    op1f_more_frame();
+    CHECK(keeps_calls == before);                                                 // a load hands nothing
+    op1f_more_member_taken(2, "{\"effect\": {\"name\": \"crush\", \"values\": [3, 4], \"lfo\": 0}}");
+    CHECK(op1f_more_lfo_get(2) == OP1F_LFO_MORE_EFFECT);                          // at once: the ride has its name
+    op1f_more_member_taken(2, "{\"effect\": {\"name\": \"crush\", \"values\": [3, 4], \"lfo\": 2}}");
+    CHECK(op1f_more_lfo_get(2) == 0);                                             // not below the count: none
+    op1f_more_member_taken(2, "{\"effect\": {\"name\": \"crush\", \"values\": [3, 4], \"lfo\": -1}}");
+    CHECK(op1f_more_lfo_get(2) == 0);
+    op1f_more_member_taken(2, "{\"effect\": {\"name\": \"crush\", \"values\": [3, 4], \"lfo\": 0.5}}");
+    CHECK(op1f_more_lfo_get(2) == 0 && strstr(member(2), "lfo") == 0);
+    op1f_more_member_taken(2, "{\"effect\": {\"name\": \"crush\", \"values\": [3, 4], \"lfo\": [0]}}");
+    CHECK(op1f_more_lfo_get(2) == 0 && !strcmp(member(2), "{\"effect\": {\"name\": \"crush\", \"values\": [3, 4]}}"));
+
+    // A kept part of a pack that is away writes its "lfo" back as loaded; a choice set on the place takes it out. Two
+    // parts with "lfo" in a member: the engine's is kept.
+    const char* away = "{\"engine\": {\"name\": \"gone\", \"values\": [1, 2], \"lfo\": 1}, \"effect\": {\"name\": \"crush\", \"values\": [3, 4]}}";
+    op1f_more_member_taken(2, away);
+    op1f_more_ride(2, 0, 0, OP1F_MORE_LOADED);
+    op1f_more_ride(2, 1, &crush, OP1F_MORE_LOADED);
+    CHECK(op1f_more_lfo_get(2) == 0 && !strcmp(member(2), away));
+    CHECK(op1f_more_lfo_set(2, OP1F_LFO_MORE_EFFECT + 1) == 0);
+    CHECK(!strcmp(member(2), "{\"engine\": {\"name\": \"gone\", \"values\": [1, 2]}, \"effect\": {\"name\": \"crush\", \"values\": [3, 4], \"lfo\": 1}}"));
+    op1f_more_member_taken(2, "{\"engine\": {\"name\": \"gone\", \"values\": [1], \"lfo\": 0}, \"effect\": {\"name\": \"crush\", \"values\": [3, 4], \"lfo\": 1}}");
+    CHECK(op1f_more_lfo_get(2) == 0 && !strcmp(member(2), "{\"engine\": {\"name\": \"gone\", \"values\": [1], \"lfo\": 0}, \"effect\": {\"name\": \"crush\", \"values\": [3, 4]}}"));
+    op1f_more_frame();
+
+    // The longest member, "lfo" in it, fits the unit's room for the values unit.
+    {
+        static char longest[4200];
+        Out o = {longest, 0, sizeof longest, 0};
+        out_text(&o, "{\"engine\": {\"name\": \"abcdefghijklmno\", \"values\": [");
+        for (unsigned k = 0; k < 64; ++k) out_text(&o, k ? ", -2147483648" : "-2147483648");
+        out_text(&o, "], \"lfo\": -2147483648}, \"effect\": {\"name\": \"abcdefghijklmn_\", \"values\": [");
+        for (unsigned k = 0; k < 64; ++k) out_text(&o, k ? ", -2147483648" : "-2147483648");
+        out_text(&o, "]}}");
+        longest[o.used] = 0;
+        op1f_more_member_taken(10, longest);
+        int n = op1f_more_member_text(10, text, sizeof text);
+        CHECK(n > 0 && n + 1 <= (int)TEXT_ROOM && !strcmp(text, longest));
+        keeps_answer = 0;
+        before = keeps_calls;
+        tell_keeps(10);
+        CHECK(keeps_calls == before + 1 && !strcmp(keeps_text, longest));
+    }
+
+    // The LFO's moves, taken whole by the part's next hand and cleared. Place 4 rides tick: attack 0..100 from 10, mode
+    // -5..5 from 0, depth 1000..66535 (a span of 65535) from 2000.
+    op1f_more_ride(4, 0, &tick, OP1F_MORE_PICKED);
+    int lfo_a = 0, lfo_b = 0, lfo_c = 0, lfo_d = 0, lfo_e = 0;                  // five LFOs' blocks
+    op1f_more_lfo_move(4, 0, &lfo_a, 0, 16384);                                   // +50
+    op1f_more_lfo_move(4, 0, &lfo_b, 0, -8192);                                   // -25: two sources on one value, summed
+    CHECK(hand(4, 0, &tick, 1) == 3 && values_are(3, 35, 0, 2000));
+    CHECK(hand(4, 0, &tick, 1) == 3 && values_are(3, 10, 0, 2000));            // cleared after one hand
+    op1f_more_lfo_move(4, 0, &lfo_a, 0, 16384);
+    op1f_more_lfo_move(4, 0, &lfo_a, 0, 8192);                                    // the source's newer move replaces its older
+    CHECK(hand(4, 0, &tick, 2) == 3 && values_are(3, 35, 0, 2000));
+    op1f_more_lfo_move(4, 0, &lfo_a, 1, 6554);                                    // mode +2, the oldest
+    op1f_more_lfo_move(4, 0, &lfo_b, 0, 3277);                                    // +10 each
+    op1f_more_lfo_move(4, 0, &lfo_c, 0, 3277);
+    op1f_more_lfo_move(4, 0, &lfo_d, 0, 3277);
+    op1f_more_lfo_move(4, 0, &lfo_e, 0, 3277);                                    // a fifth source: the oldest goes
+    CHECK(hand(4, 0, &tick, 3) == 3 && values_are(3, 50, 0, 2000));
+    op1f_more_lfo_move(4, 0, &lfo_a, 1, 6554);                                    // mode +2
+    op1f_more_lfo_move(4, 0, &lfo_b, 0, 3277);
+    op1f_more_lfo_move(4, 0, &lfo_c, 0, 3277);
+    op1f_more_lfo_move(4, 0, &lfo_d, 0, 3277);
+    op1f_more_lfo_move(4, 0, &lfo_a, 1, 6554);                                    // a's newer move: b is the oldest now
+    op1f_more_lfo_move(4, 0, &lfo_e, 0, 3277);
+    CHECK(hand(4, 0, &tick, 4) == 3 && values_are(3, 40, 2, 2000));
+    op1f_more_lfo_move(4, 0, &lfo_a, 0, 32767);
+    op1f_more_lfo_move(4, 0, &lfo_b, 0, 32767);                                   // 10 + 99 + 99: held to 100
+    op1f_more_lfo_move(4, 0, &lfo_c, 1, -32768);                                  // 0 - 10: held to -5
+    CHECK(hand(4, 0, &tick, 5) == 3 && values_are(3, 100, -5, 2000));
+    frame_on();
+    CHECK(op1f_more_set(&card, 0, 4, 2, 1000) == 0);                              // depth at its low
+    op1f_more_lfo_move(4, 0, &lfo_a, 2, 32767);                                   // full scale on a span of 65535: +65533
+    CHECK(hand(4, 0, &tick, 6) == 3 && out[2] == 66533);
+    CHECK(op1f_more_heard(&card, 0, 4, 2, &v) == 0 && v == 66533);              // heard with the LFO's move
+    op1f_more_lfo_move(4, 0, &lfo_a, 2, 40000);                                   // past 16 bits: held to 32767
+    CHECK(hand(4, 0, &tick, 6) == 3 && out[2] == 66533);
+    CHECK(op1f_more_set(&card, 0, 4, 2, 66535) == 0);                             // at its high
+    op1f_more_lfo_move(4, 0, &lfo_a, 2, -32768);                                  // -65535
+    CHECK(hand(4, 0, &tick, 7) == 3 && out[2] == 1000);
+    op1f_more_lfo_move(4, 0, &lfo_a, 2, -32768);
+    op1f_more_lfo_move(4, 0, &lfo_b, 2, -32768);                                  // two: held to the low
+    CHECK(hand(4, 0, &tick, 7) == 3 && out[2] == 1000);
+    op1f_more_lfo_move(4, 0, &lfo_a, 64, 32767);                                  // no such value, place, part: nothing
+    op1f_more_lfo_move(16, 1, &lfo_a, 0, 32767);
+    op1f_more_lfo_move(4, 2, &lfo_a, 0, 32767);
+    CHECK(hand(4, 0, &tick, 8) == 3 && values_are(3, 10, 0, 66535));
+    // After a wave's move, on the effect's part alone.
+    op1f_more_ride(4, 1, &crush, OP1F_MORE_PICKED);
+    CHECK(op1f_more_wave_in(4, 1, 9, handed, low, high) == 2);
+    handed[1] = 900;
+    op1f_more_wave_out(4, 1, handed);
+    op1f_more_lfo_move(4, 1, &lfo_a, 1, -16384);                                  // -500 from the wave's 900
+    op1f_more_lfo_move(4, 0, &lfo_b, 0, 16384);                                   // the engine's: +50
+    CHECK(hand(4, 1, &crush, 9) == 2 && values_are(2, 8, 400));
+    CHECK(hand(4, 0, &tick, 9) == 3 && values_are(1, 60));
+    op1f_more_lfo_move(4, 1, &lfo_a, 1, 32767);
+    CHECK(hand(4, 1, &tick, 9) == 0 && hand(4, 1, &crush, 9) == 2 && values_are(2, 8, 900));   // a hand of another table clears them too
+
+    // The frame calls the LFO page's frame first, when it is there: a choice it drops is handed in the same frame.
+    CHECK(op1f_more_lfo_set(2, OP1F_LFO_MORE_EFFECT) == 0);
+    op1f_more_frame();
+    CHECK(lfo_frames == 0);                                                       // away: not called
+    mock_lfo_more_frame = lfo_frame;
+    op1f_more_frame();
+    CHECK(lfo_frames == 1 && op1f_more_lfo_get(2) == OP1F_LFO_MORE_EFFECT);
+    lfo_drop_place = 2;
+    before = keeps_calls;
+    op1f_more_frame();
+    CHECK(lfo_frames == 2 && op1f_more_lfo_get(2) == 0 && keeps_calls == before + 1 && keeps_place == 2 && strstr(keeps_text, "lfo") == 0);
+    mock_lfo_more_frame = 0;
+    lfo_drop_place = -1;
+
+    // A drop is a compare and clear under the mask: a choice set since the caller read the word is kept, and owes nothing.
+    CHECK(op1f_more_lfo_set(2, OP1F_LFO_MORE_EFFECT + 1) == 0);
+    op1f_more_frame();
+    before = keeps_calls;
+    CHECK(op1f_more_lfo_drop(2, OP1F_LFO_MORE_EFFECT) == 0 && op1f_more_lfo_get(2) == OP1F_LFO_MORE_EFFECT + 1);   // a newer choice: kept
+    op1f_more_frame();
+    CHECK(keeps_calls == before);
+    CHECK(op1f_more_lfo_drop(2, OP1F_LFO_MORE_EFFECT + 1) == 1 && op1f_more_lfo_get(2) == 0);
+    op1f_more_frame();
+    CHECK(keeps_calls == before + 1 && keeps_place == 2 && strstr(keeps_text, "lfo") == 0);
+    CHECK(op1f_more_lfo_drop(2, 0) == 0 && op1f_more_lfo_drop(16, OP1F_LFO_MORE_EFFECT) == 0 && op1f_more_lfo_drop(99, 1) == 0);
+    // A ride that drops its part's choice does so under the mask too: the key thread's choice set between is kept.
+    op1f_more_ride(2, 0, &tick, OP1F_MORE_PICKED);
+    CHECK(op1f_more_lfo_set(2, OP1F_LFO_MORE_ENGINE + 2) == 0);
+    unsigned masks_before = masks_taken;
+    key_place = 2;
+    key_choice = OP1F_LFO_MORE_ENGINE;                                            // tock's one more value
+    op1f_more_ride(2, 0, &tock, OP1F_MORE_LOADED);                                // another table: drops tick's choice
+    CHECK(key_place == -1 && op1f_more_lfo_get(2) == OP1F_LFO_MORE_ENGINE && masks_taken > masks_before);
+    masks_before = masks_taken;
+    op1f_more_ride(2, 0, &tick, OP1F_MORE_LOADED);                                // no key between: dropped, under one mask
+    CHECK(op1f_more_lfo_get(2) == 0 && masks_taken == masks_before + 1 && masks_open == 0);
+    op1f_more_frame();
+
+    // The pack's helpers: the card and the thread held as op1f_more_get's and op1f_more_set's.
+    unsigned choice = 99;
+    frame_on();
+    CHECK(op1f_lfo_more_set(&card, 2, OP1F_LFO_MORE_EFFECT + 1) == 0 && op1f_lfo_more_get(&card, 2, &choice) == 0 && choice == 66);
+    input_on();
+    CHECK(op1f_lfo_more_get(&card, 2, &choice) == 0 && choice == 66 && op1f_lfo_more_set(&card, 2, 0) == 0 && op1f_more_lfo_get(2) == 0);
+    neither();
+    CHECK(op1f_lfo_more_get(&card, 2, &choice) == OP1F_NOT_NOW && op1f_lfo_more_set(&card, 2, 66) == OP1F_NOT_NOW && op1f_more_lfo_get(2) == 0);
+    frame_on();
+    CHECK(op1f_lfo_more_get(&stranger, 2, &choice) == OP1F_BAD_NAME && op1f_lfo_more_set(&refused, 2, 66) == OP1F_BAD_NAME &&
+          op1f_lfo_more_get(0, 2, &choice) == OP1F_BAD_NAME);
+    CHECK(op1f_lfo_more_get(&card, 16, &choice) == OP1F_BAD_NAME && op1f_lfo_more_set(&card, 16, 0) == OP1F_BAD_NAME &&
+          op1f_lfo_more_get(&card, 2, 0) == OP1F_BAD_NAME);
+    CHECK(op1f_lfo_more_set(&card, 2, OP1F_LFO_MORE_EFFECT + 2) == OP1F_BAD_VALUE && op1f_lfo_more_set(&card, 3, OP1F_LFO_MORE_ENGINE) == OP1F_BAD_VALUE);
+    // With the LFO page's side there, a choice that does not fit the place's LFO now is refused; 0 is not asked.
+    mock_lfo_more_fits_now = lfo_fits;
+    fits_place = 2;
+    fits_choice = OP1F_LFO_MORE_EFFECT;
+    CHECK(op1f_lfo_more_set(&card, 2, OP1F_LFO_MORE_EFFECT + 1) == OP1F_BAD_VALUE && op1f_more_lfo_get(2) == 0);
+    CHECK(op1f_lfo_more_set(&card, 2, OP1F_LFO_MORE_EFFECT) == 0 && op1f_more_lfo_get(2) == OP1F_LFO_MORE_EFFECT);
+    before = fits_calls;
+    CHECK(op1f_lfo_more_set(&card, 2, 0) == 0 && op1f_more_lfo_get(2) == 0 && fits_calls == before);
+    CHECK(op1f_more_lfo_set(2, OP1F_LFO_MORE_EFFECT + 1) == 0 && op1f_more_lfo_set(2, 0) == 0 && fits_calls == before);   // the base's own set: not asked
+    mock_lfo_more_fits_now = 0;
+    op1f_more_frame();
     CHECK(masks_open == 0);
 
     if (failures == 0) printf("more host test: ok\n");
