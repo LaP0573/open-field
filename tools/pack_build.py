@@ -487,12 +487,12 @@ DRUM_VOICES_MARK = "op1f_drum_voices_1"
 WAVE_MARK, LFO_WAVE_BYTES, WAVE_CYCLES_MOST = "op1f_wave_1", 36, 8000      # the mark, OP1F_LFO_WAVE_BYTES, OP1F_WAVE_CYCLES_MOST
 ASK_KEYS_6[LFO] = ASK_KEYS_6[LFO] + ("wave", "cycles")
 ASK_ADDRESSES_6[LFO] = ASK_ADDRESSES_6[LFO] + (("wave", 28),)   # only in a table of 36 bytes
-# since base 64 (module/build_r6e_card.h, "Base 64: more values"): an effect, an engine or a drum engine that sounds may
+# since base 65 (module/build_r6e_card.h, "Base 65: more values"): an effect, an engine or a drum engine that sounds may
 # list up to MORE_MOST more values beside its knob values ({..., "more": [{"name", "low", "high", "start"}, ...]}; an
 # empty list or no key: the table as before). Its table is then its level's (an effect's with base 44's two words, the
 # wagon's picture and the declaration of wagons, 0 when not asked), then a tail of 8 bytes (the count, the address of
 # the values, Op1fParam each), the head's bytes the whole: 292 an engine, 196 an effect, 56 a drum engine. A card with
-# such a table names the mark op1f_more_1 in a word behind its other marks', so that a base before 64 leaves the pack
+# such a table names the mark op1f_more_1 in a word behind its other marks', so that a base before 65 leaves the pack
 # out. An effect layer and a drum engine of a page only have none.
 MORE_MARK, MORE_MOST = "op1f_more_1", 64                         # the mark, OP1F_MORE_MOST
 ENGINE_MORE_BYTES, EFFECT_MORE_BYTES, DRUM_VOICES_MORE_BYTES = 292, 196, 56
@@ -1714,7 +1714,7 @@ def effect_of_card(number, ask, earlier):
         raise ValueError("%s: its wagons is true or false, not %r" % (said, ask["wagons"]))
     if flags & EFFECT_LAYER and ask.get("wagons"):
         raise ValueError("%s: a layer runs on no wagon: its wagons is false or left out" % said)
-    if flags & EFFECT_LAYER and ask.get("more", []) != []:  # since base 64: more values are an effect's beside its knob values
+    if flags & EFFECT_LAYER and ask.get("more", []) != []:  # since base 65: more values are an effect's beside its knob values
         raise ValueError("%s: it is a layer, and a layer has no values of its own: its more is left out or []" % said)
     if flags & EFFECT_LAYER:                                # since R11 (base 35): the rest of a layer's check
         return layer_of_card(said, aside, ask, name, flags, state, align, earlier)
@@ -1739,7 +1739,7 @@ def effect_of_card(number, ask, earlier):
         if not low <= start <= high:
             raise ValueError("%s: its value %d, %r, starts at %d, outside %d to %d: %s" % (said, place, param["name"], start, low, high, order))
         held.append((param["name"], low, high, start))
-    more = more_of_card(said, ask, held)                    # since base 64: wagons and more values may go together
+    more = more_of_card(said, ask, held)                    # since base 65: wagons and more values may go together
     effect_name_taken(said, aside, name, earlier)
     rides = ask.get("rides")
     if rides not in EFFECTS_RIDDEN:
@@ -1757,7 +1757,7 @@ def effect_of_card(number, ask, earlier):
         extra["wagon"] = ask["wagon"]
     if ask.get("wagons"):                                   # base 44: wagons declared, behind the picture's word (0 for none)
         extra["wagons"] = True
-    if more:                                                # since base 64: the tail behind base 44's 188 bytes
+    if more:                                                # since base 65: the tail behind base 44's 188 bytes
         extra["more"] = more
     return 7, name, flags, functions, extra
 
@@ -1799,8 +1799,8 @@ def layer_of_card(said, aside, ask, name, flags, state, align, earlier):
 
 
 def more_of_card(said, ask, params):
-    """Since base 64: an effect's, an engine's or a drum engine's more values, held to the rules of the header's "Base
-    64: more values": a list of none to MORE_MOST, each {"name", "low", "high", "start"}, a name of 1 to 15 characters
+    """Since base 65: an effect's, an engine's or a drum engine's more values, held to the rules of the header's "Base
+    65: more values": a list of none to MORE_MOST, each {"name", "low", "high", "start"}, a name of 1 to 15 characters
     of a-z, 0-9, ' ', '-' and '_' that no other value of the table has (`params`, the knob values as held, counted), low
     below high and at most 65535 apart, the start inside. Answers [(name, low, high, start)], none for no key."""
     more = ask.get("more", [])
@@ -1833,32 +1833,32 @@ def more_of_card(said, ask, params):
 
 
 def more_said(extra):
-    """Since base 64: a table's more values as `check` and `card` print them, ", 2 more value(s): env 0..100 from 50; ..."."""
+    """Since base 65: a table's more values as `check` and `card` print them, ", 2 more value(s): env 0..100 from 50; ..."."""
     more = extra.get("more") if extra else None
     return ", %d more value(s): %s" % (len(more), "; ".join("%s %d..%d from %d" % m for m in more)) if more else ""
 
 
 def has_more(asks):
-    """Since base 64: whether a card's asks hold a table with more values, for which the card names op1f_more_1."""
+    """Since base 65: whether a card's asks hold a table with more values, for which the card names op1f_more_1."""
     return any(ask is not None and ask[0] in MORE_AT and len(ask) > 4 and ask[4].get("more") for ask in asks)
 
 
 def more_table(table, more):
-    """Since base 64: the assembly of a table's more values, Op1fParam each (28 bytes), under <table>_more."""
+    """Since base 65: the assembly of a table's more values, Op1fParam each (28 bytes), under <table>_more."""
     rows = "".join("%s\n    .long %d\n    .long %d\n    .long %d\n" % (padded_text(n, 16), low, high, start) for n, low, high, start in more)
     return DATA_OBJECT.format(table + "_more", rows, "OBJECT")
 
 
 def more_words(extra, address):
-    """Since base 64: a table's tail, [count, the values' address], or none for a table without more values."""
+    """Since base 65: a table's tail, [count, the values' address], or none for a table without more values."""
     return [len(extra["more"]), address(extra.get("more_symbol"))] if extra.get("more") else []
 
 
 def more_in(fields, body, what, size, kind, knobs):
-    """Since base 64: a table's tail read from a pack file as linked, as base 64 holds it (`knobs`: the knob values'
+    """Since base 65: a table's tail read from a pack file as linked, as base 65 holds it (`knobs`: the knob values'
     names). Answers ({"more": [(name, low, high, start)], "more_address": its address} or less, what is not in order with
     the tail or None); a table too short for its kind's tail, or a count of 0, has none. A tail not in order leaves the
-    rest of the table as it is: base 64 uses it without its more values."""
+    rest of the table as it is: base 65 uses it without its more values."""
     first, span = linked_at(fields, 0), fields["body_bytes"] + fields["bss_bytes"]
     at = MORE_AT[kind]
     if size < at + 8 or what + at + 8 > first + span:
@@ -1881,7 +1881,7 @@ def more_in(fields, body, what, size, kind, knobs):
 
 
 def read_more(fields, body, what, size, ask):
-    """Since base 64: puts a read table's tail into its ask's extra (its fault as "more_fault")."""
+    """Since base 65: puts a read table's tail into its ask's extra (its fault as "more_fault")."""
     tail, why = more_in(fields, body, what, size, ask[0], [p[0] for p in ask[4].get("params", [])])
     ask[4].update(tail)
     if why:
@@ -1889,7 +1889,7 @@ def read_more(fields, body, what, size, ask):
 
 
 def table_addresses(ask):
-    """The (key, offset) of each address in an ask's table that moves with the pack. Since base 64, in a table with more
+    """The (key, offset) of each address in an ask's table that moves with the pack. Since base 65, in a table with more
     values: those of its level's part (an effect's wagon's picture at +180 among them), then the values' address in the
     tail."""
     addresses = ASK_ADDRESSES_6[ask[0]]
@@ -1955,7 +1955,7 @@ def drum_page_of_card(number, ask, earlier):
     if not a_symbol(ask.get("shown")):
         raise ValueError("%s: its shown is the symbol of a function of the pack, or null: %r" % (said, ask["shown"]))
     voiced = sorted(set(ask) & {"stereo", "cycles", "voice_bytes", "voice_align", "render", "reset"})
-    if not voiced and ask.get("more", []) != []:            # since base 64: only a drum engine that sounds has more values
+    if not voiced and ask.get("more", []) != []:            # since base 65: only a drum engine that sounds has more values
         raise ValueError("%s: it has more values, which only a drum engine that sounds has (one with a render); a drum engine of a page only "
                          "has none: its more is left out or []" % said)
     if not voiced:
@@ -1977,7 +1977,7 @@ def drum_page_of_card(number, ask, earlier):
         raise ValueError("%s: its stereo is true or false, %r" % (said, ask.get("stereo")))
     flags = DRUM_ENGINE_VOICES | (ENGINE_STEREO if ask.get("stereo", False) else 0)
     extra = {"cycles": ask["cycles"], "voice_bytes": voice, "voice_align": align}
-    more = more_of_card(said, ask, [])                      # since base 64: a drum engine has no knob values of its own
+    more = more_of_card(said, ask, [])                      # since base 65: a drum engine has no knob values of its own
     if more:
         extra["more"] = more
     return DRUM_PAGE, name, flags, {"shown": ask.get("shown"), "render": ask["render"], "reset": ask.get("reset")}, extra
@@ -2113,7 +2113,7 @@ def engine_of_card(number, ask, earlier):
         if not low <= start <= high:
             raise ValueError("%s: its value %d, %r, starts at %d, outside %d to %d: %s" % (said, place, param["name"], start, low, high, order))
         held.append((param["name"], low, high, start))
-    more = more_of_card(said, ask, held)                    # since base 64
+    more = more_of_card(said, ask, held)                    # since base 65
     sounds = ask.get("sounds", [])
     if not isinstance(sounds, list) or len(sounds) > ENGINE_SOUNDS_MOST:
         raise ValueError('%s: its sounds are a list of none to %d sounds, each {"name", "file"}: its table is not in order (%d, %d), and %s'
@@ -2151,7 +2151,7 @@ def engine_of_card(number, ask, earlier):
             raise ValueError("%s writes no sounds: its sound '%s' is not one the base can write: %s" % (said, sound_name, fault))
     functions = {"render": ask["render"], "reset": ask.get("reset"), "shown": ask.get("shown")}
     extra = {"cycles": cycles, "voice_bytes": voice, "voice_align": align, "params": held, "sounds": texts}
-    if more:                                                # since base 64: the tail behind the 284 bytes
+    if more:                                                # since base 65: the tail behind the 284 bytes
         extra["more"] = more
     return 8, name, flags, functions, extra
 
@@ -2287,7 +2287,7 @@ def ask_table_words(ask, address_of=None):
         if not extra:
             return []
         return ([extra["cycles"], extra["voice_bytes"], extra["voice_align"], address(functions["render"]), address(functions.get("reset"))]     # base 63
-                + more_words(extra, address))               # since base 64: the tail at +48
+                + more_words(extra, address))               # since base 65: the tail at +48
     if what == LFO:                                         # since R11 (base 35): an LFO layer's table is its head alone
         return [address(functions["wave"]), extra["cycles"]] if "cycles" in extra else []     # since Base 47: or its wave and cost behind
     if what == 3:
@@ -2317,14 +2317,14 @@ def ask_table_words(ask, address_of=None):
         left = ENGINE_VALUES_MOST - len(extra["params"])
         words += [bytes(left * PARAM.size)] if left else []
         return (words + [len(extra["sounds"]), address(extra.get("sounds_symbol")) if extra["sounds"] else (0 if address_of is not None else "0")]
-                + more_words(extra, address))               # since base 64: the tail at +284
+                + more_words(extra, address))               # since base 65: the tail at +284
     if what == 7:                                           # since R5: an effect, its values as signed words
         words = [extra["rides"].encode("ascii").ljust(16, b"\0"), extra["cycles"], extra["state_bytes"], extra["state_align"],
                  address(functions["process"]), address(functions["reset"]), len(extra["params"])]
         for value_name, low, high, start in extra["params"]:
             words += [value_name.encode("ascii").ljust(16, b"\0"), low, high, start]
         left = EFFECT_VALUES_MOST - len(extra["params"])
-        if extra.get("more"):                               # since base 64: base 44's two words (0 when not asked), then the tail at +188
+        if extra.get("more"):                               # since base 65: base 44's two words (0 when not asked), then the tail at +188
             return (words + ([bytes(left * PARAM.size)] if left else []) + [address(extra.get("wagon") or None), HOSTED_WAGONS if extra.get("wagons") else 0]
                     + more_words(extra, address))
         if extra.get("wagons"):                           # base 44: the picture's word (0 for none), then OP1F_HOSTED_WAGONS
@@ -2345,7 +2345,7 @@ def ask_table_source_6(label, number, ask):
         extra = dict(extra, names_symbol=table + "_names")
     if what == 8:                                           # since R6
         extra = dict(extra, sounds_symbol=table + "_sounds")
-    if extra.get("more"):                                   # since base 64: the more values behind the table
+    if extra.get("more"):                                   # since base 65: the more values behind the table
         extra = dict(extra, more_symbol=table + "_more")
     lines =["    .long %d" % table_bytes_of(ask), padded_text(name, 16), "    .long %d" % flags, "    .long %s" % (_functions.get("shown") or "0")]
     for word in ask_table_words((what, name, flags, _functions, extra)):
@@ -2359,7 +2359,7 @@ def ask_table_source_6(label, number, ask):
         else:
             lines.append("    .long %s" % word)
     text = DATA_OBJECT.format(table, "\n".join(lines) + "\n", "OBJECT")
-    if extra.get("more"):                                   # since base 64: 28 bytes a value, so what follows stays on a word
+    if extra.get("more"):                                   # since base 65: 28 bytes a value, so what follows stays on a word
         text += more_table(table, extra["more"])
     if what == 5:
         text += DATA_OBJECT.format(table + "_names", "".join(padded_text(n, PLACE_NAME) + "\n" for n in extra["names"]), "OBJECT")
@@ -2387,7 +2387,7 @@ def table_bytes_of(ask):
     effect that names a wagon's picture (hasis), 184."""
     if ask[0] == OPTIONS and ask[3].get("open"):
         return OPTIONS_OPEN_BYTES
-    if ask[0] in MORE_AT and ask[4].get("more"):            # since base 64: the level's table and the tail
+    if ask[0] in MORE_AT and ask[4].get("more"):            # since base 65: the level's table and the tail
         return {8: ENGINE_MORE_BYTES, 7: EFFECT_MORE_BYTES, DRUM_PAGE: DRUM_VOICES_MORE_BYTES}[ask[0]]
     if ask[0] == 7 and ask[4].get("wagons"):                # base 44: wagons declared, 188
         return EFFECT_HOSTED_BYTES
@@ -2553,9 +2553,9 @@ def render_card(recipe, recipe_name):
                                 % WAVE_MARK, 1)
             layer_end = ".size %s_layer, .-%s_layer\n" % (label, label)
             text = text.replace(layer_end, layer_end + DATA_OBJECT.format(label + "_wave", "    .long %s\n" % WAVE_MARK, "OBJECT"), 1)
-        if has_more(asks):                                  # since base 64: a word behind the card's last mark word names op1f_more_1
-            text = text.replace(" */\n.section", " * Base 64 (module/build_r6e_card.h, \"Base 64: more values\"): a table has more values, so a word\n"
-                                " * behind the other marks' names the mark %s, and a base before 64 leaves the pack out. Nothing reads it.\n */\n.section"
+        if has_more(asks):                                  # since base 65: a word behind the card's last mark word names op1f_more_1
+            text = text.replace(" */\n.section", " * Base 65 (module/build_r6e_card.h, \"Base 65: more values\"): a table has more values, so a word\n"
+                                " * behind the other marks' names the mark %s, and a base before 65 leaves the pack out. Nothing reads it.\n */\n.section"
                                 % MORE_MARK, 1)
             last = [word for word, there in (("wave", has_wave(asks)), ("layer", has_layer(asks)), ("drum_voices", has_drum_voices(asks)),
                                              ("drum_engine", has_drum_page(asks)), ("level", True)) if there][0]
@@ -2839,7 +2839,7 @@ def drum_page_table(fields, body, size, what, earlier):
         raw = bytes(body[what - first:what - first + DRUM_VOICES_BYTES]).ljust(DRUM_VOICES_BYTES, b"\0")
         cycles, voice, align, render, reset = struct.unpack_from("<5I", raw, table)
         ask = (DRUM_PAGE, ask[1], flags, {"shown": shown, "render": render, "reset": reset}, {"cycles": cycles, "voice_bytes": voice, "voice_align": align})
-        if size >= DRUM_VOICES_MORE_BYTES:                   # since base 64: the tail behind the 48 bytes
+        if size >= DRUM_VOICES_MORE_BYTES:                   # since base 65: the tail behind the 48 bytes
             read_more(fields, body, what, size, ask)
         if head_bytes != size:
             wrong = "its table is not a drum engine's that sounds"
@@ -2958,7 +2958,7 @@ def effect_table(fields, body, size, what, earlier, layered=False):
         word = struct.unpack_from("<I", bytes(body[what - first + EFFECT_WAGON_BYTES:what - first + EFFECT_HOSTED_BYTES]).ljust(4, b"\0"))[0]
         if word == HOSTED_WAGONS:
             ask[4]["wagons"] = True
-    if size >= EFFECT_MORE_BYTES:                            # since base 64: the tail behind base 44's two words
+    if size >= EFFECT_MORE_BYTES:                            # since base 65: the tail behind base 44's two words
         read_more(fields, body, what, size, ask)
     wrong = None
     known = EFFECT_MONO | EFFECT_TAILS | (EFFECT_LAYER if layered else 0)     # since R11: and a layer, in a pack for base 35
@@ -3033,7 +3033,7 @@ def engine_table(fields, body, size, what, earlier):
     ask = (8, name if name is not None else name_raw.split(b"\0")[0].decode("latin-1"), flags, {"shown": shown, "render": render, "reset": reset},
            {"cycles": cycles, "voice_bytes": voice, "voice_align": align, "sounds_address": sounds_at,
             "params": [(p[0].split(b"\0")[0].decode("latin-1"), p[1], p[2], p[3]) for p in params], "sounds": [(n, t) for n, t, _r, _a, _b in sounds]})
-    if size >= ENGINE_MORE_BYTES:                            # since base 64: the tail behind the 284 bytes
+    if size >= ENGINE_MORE_BYTES:                            # since base 65: the tail behind the 284 bytes
         read_more(fields, body, what, size, ask)
     wrong = None
     if name is None:
@@ -3148,8 +3148,8 @@ def card_faults(data):
             if (DRUM_VOICES_MARK, True) not in lists["imports"] and any(
                     t[0] == DRUM_PAGE and t[3] and t[3][2] & DRUM_ENGINE_VOICES for t in ask_tables_6(data, card["level"], True)):     # since base 63
                 faults.append("it asks for a drum engine that sounds and the pack does not need %s, so a base before 63 would not leave it out" % DRUM_VOICES_MARK)
-            if (MORE_MARK, True) not in lists["imports"] and has_more([t[3] for t in tables if not t[4]]):     # since base 64
-                faults.append("it has more values and the pack does not need %s, so a base before 64 would not leave it out" % MORE_MARK)
+            if (MORE_MARK, True) not in lists["imports"] and has_more([t[3] for t in tables if not t[4]]):     # since base 65
+                faults.append("it has more values and the pack does not need %s, so a base before 65 would not leave it out" % MORE_MARK)
             # since Base 47: a table base 47 would take with a wave, in a pack that does not need op1f_wave_1; and
             # an LFO table base 47 would leave aside (one of 36 bytes or more whose wave word is not 0, read with its wave)
             if (WAVE_MARK, True) not in lists["imports"] and card["level"] >= LFO_LEVEL_LEAST:
@@ -3171,7 +3171,7 @@ def card_faults(data):
                         if address and (what - linked_at(fields, 0) + offset, KIND_WORD, None, address) not in lists["places"]:
                             faults.append("its ask %d's %s is no address of the pack's own, which would move with the pack"
                                           % (number, "list of names" if key == "names" else "list of sounds" if key == "sounds" else key))
-                    if ask[0] in MORE_AT and ask[4].get("more_fault"):     # since base 64: base 64 would use the table without them
+                    if ask[0] in MORE_AT and ask[4].get("more_fault"):     # since base 65: base 65 would use the table without them
                         faults.append("its ask %d's more values are not in order: %s" % (number, ask[4]["more_fault"]))
                     elif ask[0] in MORE_AT and ask[4].get("more") and (
                             what - linked_at(fields, 0) + MORE_AT[ask[0]] + 4, KIND_WORD, None, ask[4]["more_address"]) not in lists["places"]:
@@ -3316,7 +3316,7 @@ def linked_ask_6(number, ask, label, has, values, body, origin, code_end, places
             if bytes(body[values[label_k] - origin:values[label_k] - origin + len(text)]) != text.encode("ascii"):
                 raise ValueError(stale)
         extra = dict(extra, sounds_symbol=sounds)
-    if extra.get("more"):                                   # since base 64: the more values as linked, on a word
+    if extra.get("more"):                                   # since base 65: the more values as linked, on a word
         more = table + "_more"
         if not has(more) or values[more] % 4:
             raise ValueError(stale)
@@ -3330,7 +3330,7 @@ def linked_ask_6(number, ask, label, has, values, body, origin, code_end, places
         w if isinstance(w, bytes) else struct.pack("<i" if w < 0 else "<I", w) for w in words)
     if len(expected) != size or bytes(body[at - origin:at - origin + size]) != expected:
         raise ValueError(stale)
-    for key, offset in table_addresses(ask):                # since base 64: and a tail's values
+    for key, offset in table_addresses(ask):                # since base 65: and a tail's values
         if offset + 4 > size:                               # since R8's design: `open` only in an options table of 712 bytes; an effect's wagon only at 184
             continue
         address = struct.unpack_from("<I", expected, offset)[0]
@@ -3474,10 +3474,10 @@ def build3(recipe, target_os, out_dir=None, objects=None, log=print, serve=None)
                 raise ValueError("The card's word for the mark %s in the sources is not the recipe's: write it again with `card`" % WAVE_MARK)
             if has_wave(asks) and (WAVE_MARK not in needed or (values[label + "_wave"] - origin, KIND_WORD, needed.index(WAVE_MARK), 0) not in places):
                 raise ValueError("The card asks for a wave and the pack does not need %s: a base before 47 would not leave it out" % WAVE_MARK)
-            if has_more(asks) != has(label + "_more"):      # since base 64: the word that names op1f_more_1
+            if has_more(asks) != has(label + "_more"):      # since base 65: the word that names op1f_more_1
                 raise ValueError("The card's word for the mark %s in the sources is not the recipe's: write it again with `card`" % MORE_MARK)
             if has_more(asks) and (MORE_MARK not in needed or (values[label + "_more"] - origin, KIND_WORD, needed.index(MORE_MARK), 0) not in places):
-                raise ValueError("The card has more values and the pack does not need %s: a base before 64 would not leave it out" % MORE_MARK)
+                raise ValueError("The card has more values and the pack does not need %s: a base before 65 would not leave it out" % MORE_MARK)
         if bytes(body[card_place:card_place + len(linked)]) != linked or level_place not in places:
             raise ValueError("The card in the sources is not the recipe's: write it again with `card`")
         if not card_place:

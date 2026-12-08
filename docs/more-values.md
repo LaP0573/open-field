@@ -1,19 +1,18 @@
-# More values (base 64)
+# More values (base 65)
 
 A pack engine has eight values on the knobs ([level 9](level-9.md)), a pack effect four ([level 8](level-8.md)), and a drum engine that sounds none of its own ([base 63](drum-engine.md#a-drum-engine-that-sounds-base-63)). A pack that needed more (a filter's envelope, a second oscillator's shape, a mode) used to keep them in its own memory and in [level 7](level-7.md) values, where no LFO could reach them.
 
-From base 64, an engine, an effect or a drum engine that sounds may declare up to 64 **more values** beside its knob values. The base treats them like the knob values:
+From base 65, an engine, an effect or a drum engine that sounds may declare up to 64 **more values** beside its knob values. The base treats them like the knob values:
 
 - they start at their `start` when the owner picks the engine or the effect on a sound;
 - they are saved with the sound (below) and kept for the sound across a restart; the master's effect's are kept in the base's own store;
 - they are handed to `render` and `process` every block, in your own units;
-- an [LFO layer's wave](layers.md#an-lfo-layers-wave-base-47) may move them, as it moves the knob values.
+- an [LFO layer's wave](layers.md#an-lfo-layers-wave-base-47) may move them, as it moves the knob values;
+- the sound's own LFO on the LFO page (T4) may move one of them ([below](#moved-by-the-units-own-lfo)).
 
 No knob of the unit turns them. Your pack shows them and changes them on its own page, with the helpers below.
 
-**On base 64, the unit's own LFO on T4 does not reach more values.** Only the waves of LFO layers move them. A later base will let the unit's LFO reach them too.
-
-The declarations are in `module/build_r6e_card.h`, section "Base 64: more values". Where this page and the header disagree, the header is right.
+The declarations are in `module/build_r6e_card.h`, sections "Base 65: more values" and "Base 65: the unit's LFO reaches more values". Where this page and the header disagree, the header is right.
 
 ## The recipe
 
@@ -73,9 +72,46 @@ A table without more values is handed the block of its level, as on base 63.
 
 ## Moved by an LFO layer's wave
 
-From base 64 every wave is handed `Op1fWaveBlockMore`, 216 bytes: base 47's `Op1fWaveBlock`, then the more values of the slot's effect (`effect_more_count`, `effect_more`, `effect_more_low`, `effect_more_high`) and of the pack engine the slot plays, a synth slot's engine or a drum slot's drum engine that sounds (`engine_more_count`, `engine_more`, `engine_more_low`, `engine_more_high`). A count is 0 where there are none, and for the unit's own effects and engines. `op1f_more_of_wave(now)` answers the longer block, or 0 for a shorter one. A wave built for base 47 reads only what it knows.
+From base 65 every wave is handed `Op1fWaveBlockMore`, 216 bytes: base 47's `Op1fWaveBlock`, then the more values of the slot's effect (`effect_more_count`, `effect_more`, `effect_more_low`, `effect_more_high`) and of the pack engine the slot plays, a synth slot's engine or a drum slot's drum engine that sounds (`engine_more_count`, `engine_more`, `engine_more_low`, `engine_more_high`). A count is 0 where there are none, and for the unit's own effects and engines. `op1f_more_of_wave(now)` answers the longer block, or 0 for a shorter one. A wave built for base 47 reads only what it knows.
 
 The rules are the knob values': write the values inside the call; a value written lasts one block and is held to its range; an effect's move plays in the same block, an engine's at its next render, about 1.45 ms later; only a value written other than as handed counts as a move.
+
+## Moved by the unit's own LFO
+
+The LFO page (T4) of a synth or drum sound reaches the more values of the sound's pack engine (a synth sound's engine, a drum sound's drum engine that sounds) and of its pack effect, when the LFO's destination is that engine or effect. Nothing in your pack changes for it: the base does it for every table with more values.
+
+- **Value, element and velocity.** Turning the red knob up past the last parameter steps on into the more values, one at a time, and stops at the last; turning it down steps back, and from the first more value back to the last parameter. A red tap from the last parameter goes to the first more value, then to the next; after the last more value it goes on as the unit does (back to the first parameter).
+- **Random.** The red tap alone chooses: after the last single parameter it goes through the more values, then on to "all".
+- **Midi and tremolo** are as they were.
+
+The page shows the more value's name (your `more` entry's `name`) where the parameter's name is. While a more value is chosen, the LFO's move goes to it instead of the last parameter, which stays still:
+
+```
+offset = move * (high - low) >> 15        (move: the LFO's output, -32768 to 32767)
+```
+
+The offset is added to the value as set (and to any LFO layer wave's move), held to `[low, high]`, for that one block: each voice's `render`, or the effect's `process`, is handed the moved value, and `op1f_more_heard` answers it.
+
+A sound has one such choice at a time (a more value of its engine or of its effect). It holds while it fits: the sound's LFO is of the value, element, velocity or random kind, its destination is that engine or effect, and its parameter sits at the target's last one. It is dropped when it stops fitting: another engine or effect picked on the sound, a sound loaded without it, the LFO's kind, destination or parameter changed. It is saved with the sound (`"lfo"`, [below](#kept-with-the-sound)).
+
+**A pack that reads or sets the choice** uses the two helpers below. A choice is a number:
+
+| Choice | Means |
+| --- | --- |
+| 0 | none: the LFO moves the unit's parameters as before |
+| `OP1F_LFO_MORE_ENGINE + index` (1 to 64) | more value `index` of the place's engine |
+| `OP1F_LFO_MORE_EFFECT + index` (65 to 128, `OP1F_LFO_MORE_LAST`) | more value `index` of the place's effect |
+
+| Helper | What it does | Called from |
+| --- | --- | --- |
+| `op1f_lfo_more_get(card, place, &choice)` | The choice of the place's own LFO (synth slots 0 to 7, drum slots `OP1F_PLACE_DRUM` + slot) | Frame and input functions |
+| `op1f_lfo_more_set(card, place, choice)` | Sets it (0 drops it), as the owner would on the page; saved with the sound | Frame and input functions |
+
+Each answers 0, `OP1F_BAD_NAME` (no such place: the master has no LFO page of its own), `OP1F_NOT_NOW` (called from elsewhere), and `op1f_lfo_more_set` also `OP1F_BAD_VALUE` (the choice is not one of the place's engine's or effect's more values now, or it does not fit the place's LFO now, as above: a set that does not fit is refused, a choice that stops fitting is dropped). A pack that swaps LFOs of its own in and out of the sound's LFO reads the choice of the LFO leaving and sets the arriving one's once its LFO is in place.
+
+**A pack that runs an LFO itself** (the value, element, velocity or random kind) calls `op1f_lfo_more_call(place, block, choice)` on the audio thread right before it, so that the base moves the place's more value for that call: `block` the LFO's, `choice` the more value it moves. With `OP1F_LFO_MORE_NOT_THE_PLACES` the base leaves the call to the unit. The call takes the mark, and the next mark replaces it.
+
+A pack that should still run on a base before 65 imports these names weakly and tests them (`&op1f_lfo_more_call != 0`), or tests the mark `op1f_more_2`.
 
 ## The helpers
 
@@ -94,16 +130,18 @@ Each answers 0, `OP1F_NOT_HERE` (that place does not ride this engine or effect 
 The base writes its own member `op1f_more` at the top of a synth or drum sound's file, beside `op1f_engine` and `op1f_effect`:
 
 ```json
-"op1f_more": {"engine": {"name": "bloom", "values": [50, 0]}, "effect": {"name": "smear", "values": [12]}}
+"op1f_more": {"engine": {"name": "bloom", "values": [50, 0], "lfo": 1}, "effect": {"name": "smear", "values": [12]}}
 ```
 
-Each part is there only while the slot's engine or effect has more values. On load, a part is taken back when its name is the engine or effect the sound rides: each whole number is held to its value's range, and a value the list does not hold (a shorter list, a member that is not a whole number) takes its start. A part whose pack is not installed is kept as loaded and written back unchanged, so the values return with the pack. Picking another engine or effect puts its more values at their starts.
+`"lfo"` is in the part whose more value the sound's own LFO moves (its number), in one part at most; a sound whose LFO moves none has no `"lfo"`. On load it is taken with the part's values when it is a whole number below the table's count; otherwise the sound has no such choice.
+
+Each part is there only while the slot's engine or effect has more values. On load, a part is taken back when its name is the engine or effect the sound rides: each whole number is held to its value's range, and a value the list does not hold (a shorter list, a member that is not a whole number) takes its start. A part whose pack is not installed is kept as loaded and written back unchanged, its `"lfo"` too, so the values and the choice return with the pack. Picking another engine or effect puts its more values at their starts.
 
 The unit itself, and a unit without open-field, leave the member as it is; the sound plays without the values.
 
 ## The mark
 
-A card with any table that has more values references `op1f_more_1` in a word behind its other marks; `tools/pack_build.py card` writes it. A base before 64 would read the table its level knows and never the tail, so under those bases the loader skips the pack. On base 64, a table whose tail breaks a rule above is used without its more values, with a line in the log at the start; the rest of the card is used.
+A card with any table that has more values references `op1f_more_1` in a word behind its other marks; `tools/pack_build.py card` writes it. A base before 65 would read the table its level knows and never the tail, so under those bases the loader skips the pack. On base 65, a table whose tail breaks a rule above is used without its more values, with a line in the log at the start; the rest of the card is used.
 
 ## Limits, in one place
 
@@ -115,5 +153,5 @@ A card with any table that has more values references `op1f_more_1` in a word be
 | Range | Whole numbers, `low` < `high`, span at most 65,535, `start` within |
 | Table bytes | 292 an engine, 196 an effect, 56 a drum engine that sounds |
 | Block bytes | 60 an engine's voice, 64 a drum voice, 52 an effect, 216 a wave |
-| Moved by | LFO layers' waves; not the unit's own LFO on base 64 |
-| Mark | `op1f_more_1` |
+| Moved by | LFO layers' waves; the sound's own LFO (T4), one more value a sound |
+| Marks | `op1f_more_1`; `op1f_more_2` (the LFO page reaches them) |

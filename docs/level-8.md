@@ -84,7 +84,7 @@ Each effect defines 1 to 4 parameters. Parameter 1 maps to the **blue** knob, 2 
 
 **Extra state beyond four parameters** (modes, patterns, toggles) can be stored using [level 7](level-7.md) key-value persistence attached to the patch. For the master bus, cards at level 8 or later can also store level 7 values by including `"master"` in the key's `files` (`OP1F_KEEP_MASTER`). Because the firmware does not provide a writable master file for packs, the base keeps these values in its own store.
 
-From base 64 an effect may declare up to 64 values beside its four knob values, kept with the sound, handed to `process` every block and moved by LFO layers' waves: [more values](more-values.md) tells their recipe and their limits.
+From base 65 an effect may declare up to 64 values beside its four knob values, kept with the sound, handed to `process` every block and moved by LFO layers' waves: [more values](more-values.md) tells their recipe and their limits.
 
 ## What `process` is handed
 

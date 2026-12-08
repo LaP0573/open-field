@@ -1,8 +1,10 @@
-"""Base 64, more values (module/build_b64_more.cpp): tools/tests/host/more_test.cpp built once for a 32-bit target and
+"""Base 65, more values (module/build_b64_more.cpp): tools/tests/host/more_test.cpp built once for a 32-bit target and
 run once, every case inside: a pick's starts, a loaded member's parts (by name, held, short, not whole, away and
 written back), op1f_more_set and the member handed to the values unit, a wave's move for one block (an effect's in
 its block, an engine's at the next render), the heard values, every answer of the three helpers, a broken tail's one
-line, the master's effect alone. Built with emscripten and node where both are at hand, else with Visual Studio's
+line, the master's effect alone; the unit's own LFO on a more value: the choice of a place (set, got, counted,
+dropped), its "lfo" in the member and back through a load, the LFO's moves at the next hand, the LFO page's frame
+called first, op1f_lfo_more_get and op1f_lfo_more_set. Built with emscripten and node where both are at hand, else with Visual Studio's
 compiler for x86 (found by vswhere, or OP1F_VCVARSALL); skipped where neither is. Also the recipe's side: the unit
 listed after base 63's drum voices, the mark and the three helpers exported."""
 import json

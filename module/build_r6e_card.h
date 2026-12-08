@@ -2899,13 +2899,13 @@ static_assert(sizeof(Op1fDrumVoices) == 48 && sizeof(Op1fDrumVoiceBlock) == 56, 
 // The mark of a base that lets a drum engine sound (a constant 1).
 extern "C" const unsigned op1f_drum_voices_1 OP1F_NAMED("op1f_drum_voices_1");
 
-// Base 64: more values (2026-12-08). Up to here every word is the earlier bases' (base 63's drum engine that sounds
+// Base 65: more values (2026-12-08). Up to here every word is the earlier bases' (base 63's drum engine that sounds
 // last); this part only adds behind it, and a pack whose tables have no more values runs as on base 63.
 //
 // An engine has eight values on the knobs, an effect four, a drum engine that sounds none of its own: what the unit
 // keeps of each is its own engine's or effect's knob words. A pack that needs more (a filter's envelope, a second
 // oscillator's shape, a mode) kept them in its own memory and its own level 7 values, where no LFO could reach them.
-// From base 64 an engine (level 9), an effect (level 8) or a drum engine that sounds (base 63) may declare up to
+// From base 65 an engine (level 9), an effect (level 8) or a drum engine that sounds (base 63) may declare up to
 // OP1F_MORE_MOST more values beside its knob values. The base keeps them for each place as it keeps the knob values:
 //   - their starts when the owner picks the engine or the effect at a place;
 //   - their values written with the sound (the base's own member "op1f_more", below) and kept for the place across a
@@ -2931,7 +2931,7 @@ extern "C" const unsigned op1f_drum_voices_1 OP1F_NAMED("op1f_drum_voices_1");
 //   values  `count` Op1fParam (level 8's: name, low, high, start), as the knob values have them: a name of 1 to 15
 //           characters of a-z, 0-9, ' ', '-' and '_', no two of the table alike (the knob values' names counted); low <
 //           high, high - low at most 65535; start inside the range. Not 0 when `count` is not
-// A base before 64 reads the table its level knows and never the tail: a card with more values names op1f_more_1 (the
+// A base before 65 reads the table its level knows and never the tail: a card with more values names op1f_more_1 (the
 // pack tool writes the word), so that such a base leaves the pack out. A table whose tail breaks a rule above is
 // used without its more values, with a line at the start; the rest of the card is used.
 //
@@ -2969,7 +2969,7 @@ extern "C" const unsigned op1f_drum_voices_1 OP1F_NAMED("op1f_drum_voices_1");
 //   engine_more_count  0 to OP1F_MORE_MOST: the more values of the pack's engine the place plays, a synth slot's
 //                      engine or a drum slot's drum engine that sounds; 0 for every other
 //   engine_more        in and out; engine_more_low, engine_more_high their ranges
-// The base hands this block to every wave on base 64, whatever its pack was built for: a wave built for base 47 reads
+// The base hands this block to every wave on base 65, whatever its pack was built for: a wave built for base 47 reads
 // what it knows. The pointers lead to the base's own copy for the call: write the values there, inside the call. As
 // with the knob values, a value written lasts one block and is held to its range; an effect's move plays in the same
 // block, an engine's (synth or drum) at its next render, about 1.45 ms later; only a value written other than as
@@ -2994,7 +2994,7 @@ struct Op1fVoiceBlockMore { Op1fVoiceBlock block; const int* more; unsigned more
 struct Op1fDrumVoiceBlockMore { Op1fDrumVoiceBlock block; const int* more; unsigned more_count; };    // 64 bytes
 struct Op1fEffectBlockMore { Op1fEffectBlock block; const int* more; unsigned more_count; };          // 52 bytes
 
-// What a wave is handed from base 64: base 47's block, then the more values.
+// What a wave is handed from base 65: base 47's block, then the more values.
 struct Op1fWaveBlockMore {
     Op1fWaveBlock wave;                                                            // +0, 184 bytes
     unsigned effect_more_count;                                                    // +184
@@ -3007,7 +3007,7 @@ struct Op1fWaveBlockMore {
     const int* engine_more_high;                                                   // +212
 };
 
-// The more values of a block, or 0 and a count of 0 when the block is shorter (a base before 64, or a table with none).
+// The more values of a block, or 0 and a count of 0 when the block is shorter (a base before 65, or a table with none).
 // For `render` and `process`: op1f_more_of_voice(now, &count), and the same for a drum voice, an effect, a wave.
 static inline const int* op1f_more_of_voice(const Op1fVoiceBlock* now, unsigned* count) {
     if (now->bytes < (unsigned)OP1F_VOICE_MORE_BYTES) { *count = 0; return 0; }
@@ -3045,7 +3045,7 @@ static_assert(sizeof(Op1fVoiceBlockMore) == OP1F_VOICE_MORE_BYTES && OP1F_PLACE_
               "the blocks with more values: the level's block, then two words");
 static_assert(sizeof(Op1fWaveBlockMore) == OP1F_WAVE_MORE_BYTES && OP1F_PLACE_IN(Op1fWaveBlockMore, effect_more_count) == 184 &&
               OP1F_PLACE_IN(Op1fWaveBlockMore, engine_more_count) == 200 && OP1F_PLACE_IN(Op1fWaveBlockMore, engine_more_high) == 212,
-              "what a wave is handed is 216 bytes from base 64");
+              "what a wave is handed is 216 bytes from base 65");
 
 // The helpers. `ask` is the number of the pack's ask whose table has more values (an engine, an effect or a drum engine
 // that sounds), `place` where it plays: a synth sound's slot 0 to 7, a drum sound's OP1F_PLACE_DRUM + slot, the master
@@ -3069,7 +3069,51 @@ extern "C" int op1f_more_set(const Op1fCard* card, unsigned ask, unsigned place,
 extern "C" int op1f_more_heard(const Op1fCard* card, unsigned ask, unsigned place, unsigned index, int* out) OP1F_NAMED("op1f_more_heard");
 
 // The mark of a base that keeps and hands more values (a constant 1). A card with a table that has more values names
-// it (the pack tool writes the word), so that a base before 64 leaves the pack out.
+// it (the pack tool writes the word), so that a base before 65 leaves the pack out.
 extern "C" const unsigned op1f_more_1 OP1F_NAMED("op1f_more_1");
+
+// Base 65: the unit's LFO reaches more values (2026-12-08). Up to here every word is the earlier sections'; this part only
+// adds behind them.
+//
+// The LFO page (T4) of a synth or drum sound reaches the more values of the sound's pack engine (a synth slot's engine,
+// a drum slot's drum engine that sounds) and of its pack effect, for the LFO kinds that pick one parameter to move:
+// value, element and velocity (the red knob walks on past the last parameter into the more values, and back; a red tap
+// steps through them after the last parameter) and random (the red tap alone). The page shows the more value's name.
+// The LFO's move then goes to that value: offset = move * (high - low) >> 15, `move` the LFO's output from -32768 to
+// 32767, added to the value as set and to any LFO layer wave's move (base 47), held to [low, high], for that one block's
+// `render` or `process`; op1f_more_heard answers it too. The unit's parameter under the LFO's last lane stays still
+// while a more value is chosen. The midi and tremolo kinds are as they were.
+//
+// The choice, one per place 0 to 15 (the master has no LFO page of its own):
+//   0                                  none: the LFO moves the unit's parameters as before
+//   OP1F_LFO_MORE_ENGINE + index       more value `index` of the place's engine (OP1F_LFO_MORE_ENGINE 1: 1 to 64)
+//   OP1F_LFO_MORE_EFFECT + index       more value `index` of the place's effect (65 to 128, OP1F_LFO_MORE_LAST)
+// It holds while it fits: the place's LFO of the value, element, velocity or random kind, its destination the choice's
+// part (the engine or the effect), its parameter at the target's last one (random: the last alone, not "all"), and the
+// part riding a table with more than `index` more values. A set that does not fit answers OP1F_BAD_VALUE; a choice that
+// stops fitting (the LFO's kind, destination or parameter changed elsewhere, a sound loaded) is dropped; picking another
+// engine or effect drops its part's choice. Kept with the sound: the part of the base's member "op1f_more" (section "Base 65: more values") holds
+// "lfo": index while its choice is set, at most one part of a sound:
+//   {"engine": {"name": "<engine>", "values": [v0, v1, ...], "lfo": 1}}
+// and a loaded part's "lfo" is taken with its values (a whole number below the table's count; else no choice). A part
+// of a pack that is away keeps its "lfo" and writes it back as loaded. A base before 65 skips the key.
+enum { OP1F_LFO_MORE_ENGINE = 1, OP1F_LFO_MORE_EFFECT = 65, OP1F_LFO_MORE_LAST = 128, OP1F_LFO_MORE_NOT_THE_PLACES = 255 };
+
+// The choice of the place's own LFO (the one the LFO page shows) into *choice: 0, or OP1F_BAD_NAME (place not 0..15),
+// OP1F_NOT_NOW (not from the pack's frame or input function).
+extern "C" int op1f_lfo_more_get(const Op1fCard* card, unsigned place, unsigned* choice) OP1F_NAMED("op1f_lfo_more_get");
+// The choice set (0 drops it), as the owner would on the page: 0, OP1F_BAD_NAME, OP1F_BAD_VALUE (not one of the place's
+// ride now, or not fitting the place's LFO now: above), OP1F_NOT_NOW (not from the frame or input function). Kept with
+// the sound. A pack that swaps LFOs of its own in and out of the place's own (the lfo pack's lamp) gets the choice of
+// the LFO leaving and sets the arriving one's, after its words are in place.
+extern "C" int op1f_lfo_more_set(const Op1fCard* card, unsigned place, unsigned choice) OP1F_NAMED("op1f_lfo_more_set");
+// The audio thread, right before a pack calls the apply of an LFO object of the value, element, velocity or random kind
+// itself: the next such call with `block` is place's, with `choice` (its stock word at the last single lane for the
+// choice to play, as for the place's own); OP1F_LFO_MORE_NOT_THE_PLACES: the call's words are not the place's own
+// (another effect's words swapped in): the base leaves the call to stock. Taken by that call; the next mark replaces it.
+extern "C" void op1f_lfo_more_call(unsigned place, const void* block, unsigned choice) OP1F_NAMED("op1f_lfo_more_call");
+// The mark of a base whose LFO page reaches more values (a constant 1). A pack that should run on older bases names
+// these weakly (`&op1f_lfo_more_call != 0`).
+extern "C" const unsigned op1f_more_2 OP1F_NAMED("op1f_more_2");
 
 #endif

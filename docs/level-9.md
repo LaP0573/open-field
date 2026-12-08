@@ -53,7 +53,7 @@ The tool generates an `Op1fEngine` struct:
 | `params` | `count`, `params` | 1 to 8 parameters, in the same format as [level 8](level-8.md) effects |
 | `sounds` | `sounds`, `sound` | 0 to 32 bundled presets, each a JSON file next to the recipe (see below) |
 
-From base 64 an engine may declare up to 64 values beside its eight parameters (`more`), kept with the sound, handed to `render` every block and moved by LFO layers' waves: [more values](more-values.md) tells their recipe and their limits.
+From base 65 an engine may declare up to 64 values beside its eight parameters (`more`), kept with the sound, handed to `render` every block and moved by LFO layers' waves: [more values](more-values.md) tells their recipe and their limits.
 
 **Name constraints.** The name cannot match any built-in engine (`amp`, `cluster`, `digital`, `dimension`, `dna`, `dr.wave`, `drwave`, `dsynth`, `fm`, `phase`, `pulse`, `string`, `vocoder`, `voltage`), nor `sampler` or `fazer`. **If two packs register the same name, the pack whose filename sorts earlier keeps it**, and the later ask is ignored with a log message. Up to 128 pack engines can be registered in total; the 129th and beyond are ignored. (Prior to base 46, the limit was 8.)
 

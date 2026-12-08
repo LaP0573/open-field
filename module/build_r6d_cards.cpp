@@ -756,6 +756,22 @@ extern "C" int __attribute__((weak)) op1f_options_down(unsigned key) OP1F_NAMED(
 enum { OP1F_ASK_OPTIONS = 10 };
 #endif
 
+// Base 65: the LFO page's red knob and red tap into a pack's more values (module/build_b65_lfo_walk.cpp), asked after
+// the base's top page and after the packs (none took the event, or none takes input), before the hosted page: not 0
+// when taken, and a taken down's up is taken too. Weak: away, the firmware has them.
+#if defined(OP1F_HOST)
+static int (*const b65_none_lfo_more_turn)(int knob, int turn) = 0;
+#define op1f_lfo_more_turn (*b65_none_lfo_more_turn)
+static int (*const b65_none_lfo_more_down)(const unsigned* record, int shifted) = 0;
+#define op1f_lfo_more_down (*b65_none_lfo_more_down)
+static int (*const b65_none_lfo_more_up)(int key) = 0;
+#define op1f_lfo_more_up (*b65_none_lfo_more_up)
+#else
+extern "C" int op1f_lfo_more_turn(int knob, int turn) OP1F_NAMED("op1f_lfo_more_turn") __attribute__((weak));
+extern "C" int op1f_lfo_more_down(const unsigned* record, int shifted) OP1F_NAMED("op1f_lfo_more_down") __attribute__((weak));
+extern "C" int op1f_lfo_more_up(int key) OP1F_NAMED("op1f_lfo_more_up") __attribute__((weak));
+#endif
+
 // R5: the effects unit's (base 28's effects unit): its frame work, once a frame on the display thread behind the
 // values' unit's and before the frame functions; and whether an effect's page stands in for a screen now. Weak: away,
 // nothing of level 8 is done here.
@@ -3472,11 +3488,13 @@ extern "C" int op1f_input_down(const u32* record, int shifted) {
     count(&input.down);                                                             // M3: masked for the instant
     if (top_input(shifted ? (u32)OP1F_DOWN_SHIFT : (u32)OP1F_DOWN, key, 0, record)) return 1;   // S1: the base's top page
     if (&op1f_options_down != 0 && op1f_options_down(key)) return 1;               // R8 (base 32): T1 back to the list of packs
-    if (!checked() || !op1f_slot_any(&state.inputs)) return 0;
+    if (!checked() || !op1f_slot_any(&state.inputs))
+        return &op1f_lfo_more_down != 0 && op1f_lfo_more_down(record, shifted) ? 1 : 0;   // base 65: the LFO page's red tap
     Op1fInput e;
     event_of(&e, shifted ? (u32)OP1F_DOWN_SHIFT : (u32)OP1F_DOWN, key, 0, record);
     u32 who = offer(&e);
     if (who == 0) {
+        if (&op1f_lfo_more_down != 0 && op1f_lfo_more_down(record, shifted)) return 1;   // base 65: the LFO page's red tap, its up taken there too
         if (key >= (u32)HELD_KEYS || !hosted_takes(&e)) return 0;                  // R22 (base 44): a knob's click or press under the hosted page
         input.held[key] = (u8)HOSTED_HELD;                                          // its up taken too
         return 1;
@@ -3494,10 +3512,11 @@ extern "C" int op1f_input_up(int key) {
     input.last_up_ms = state.ms;
     count(&input.up);                                                               // M3: masked for the instant
     if (top_input(OP1F_UP, (u32)key, 0, 0)) return 1;                               // S1: the base's top page took its down
-    if ((u32)key >= (u32)HELD_KEYS || !checked()) return 0;
+    if ((u32)key >= (u32)HELD_KEYS || !checked())
+        return &op1f_lfo_more_up != 0 && op1f_lfo_more_up(key) ? 1 : 0;           // base 65: the LFO page's red tap took its down
     u32 who = input.held[key];
     tell_watchers((u32)key, who);                                                   // R1: those that watched its down first
-    if (who == 0) return 0;                                                         // the firmware had the down
+    if (who == 0) return &op1f_lfo_more_up != 0 && op1f_lfo_more_up(key) ? 1 : 0;   // the firmware had the down, or base 65's red tap
     input.held[key] = 0;
     if (who == (u32)HOSTED_HELD) return 1;                                          // R22 (base 44): the hosted page took the down
     if (who <= state.seen && op1f_slot_test(&state.inputs, (who - 1))) {
@@ -3516,11 +3535,15 @@ extern "C" int op1f_input_turn(int knob, int turn) OP1F_NAMED("op1f_input_turn")
 extern "C" int op1f_input_turn(int knob, int turn) {
     count(&input.turns);                                                            // M3: masked for the instant
     if (top_input(OP1F_TURN, (u32)knob, turn, 0)) return 1;                         // S1: the base's top page
-    if (!checked() || !op1f_slot_any(&state.inputs)) return 0;
+    if (!checked() || !op1f_slot_any(&state.inputs))
+        return &op1f_lfo_more_turn != 0 && op1f_lfo_more_turn(knob, turn) ? 1 : 0; // base 65: the LFO page's red knob
     Op1fInput e;
     event_of(&e, OP1F_TURN, (u32)knob, turn, 0);
     u32 who = offer(&e);
-    if (who == 0) return hosted_takes(&e);                                          // R22 (base 44): a knob's turn under the hosted page
+    if (who == 0) {
+        if (&op1f_lfo_more_turn != 0 && op1f_lfo_more_turn(knob, turn)) return 1;  // base 65: the LFO page's red knob
+        return hosted_takes(&e);                                                    // R22 (base 44): a knob's turn under the hosted page
+    }
     count(&input.took_turn[who - 1]);
     count(&input.taken);
     return 1;

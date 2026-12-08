@@ -1,5 +1,6 @@
-// Base 64: the more values unit's names for the base's other units (module/build_b64_more.cpp). Nothing here is a
-// pack's to call: the pack's side is the card header's last section ("Base 64: more values", module/build_r6e_card.h).
+// Base 65: the more values unit's names for the base's other units (module/build_b64_more.cpp; the unit came with base
+// 65, its files keep the name build_b64_more). Nothing here is a pack's to call: the pack's side is the card header's
+// sections "Base 65: more values" and "Base 65: the unit's LFO reaches more values" (module/build_r6e_card.h).
 //
 // A place: 0 to 7 a synth sound's slot, 8 to 15 a drum sound's (OP1F_PLACE_DRUM + slot), 16 the master
 // (OP1F_PLACE_MASTER). `which`: OP1F_MORE_ENGINE (0) the place's engine (a synth slot's pack engine, a drum slot's drum
@@ -74,20 +75,22 @@ extern "C" unsigned op1f_more_hand(unsigned place, unsigned which, const void* t
 extern "C" unsigned op1f_more_wave_in(unsigned place, unsigned which, unsigned tick, int* values, int* low, int* high) OP1F_NAMED("op1f_more_wave_in") OP1F_MORE_WEAK;
 extern "C" void op1f_more_wave_out(unsigned place, unsigned which, const int* values) OP1F_NAMED("op1f_more_wave_out") OP1F_MORE_WEAK;
 
-// The display thread: the JSON text of the base's member "op1f_more" for the place now, zero ended, at most about 1,770
-// bytes: {"engine": {"name": "...", "values": [...]}, "effect": {...}}, each part there only while present (the ride's
-// values, or a kept part of a pack that is away or of a member taken whose ride is not told yet, written back as it was
-// loaded; a member of it that was not a whole
-// number is written as null, which is taken at its start as the member was). Answers its bytes (the zero not counted),
-// 0 when there is no part, OP1F_TOO_LARGE when `room` is short.
+// The display thread: the JSON text of the base's member "op1f_more" for the place now, zero ended, at most about 1,790
+// bytes: {"engine": {"name": "...", "values": [...], "lfo": n}, "effect": {...}}, each part there only while present
+// (the ride's values, or a kept part of a pack that is away or of a member taken whose ride is not told yet, written
+// back as it was loaded; a member of it that was not a whole number is written as null, which is taken at its start as
+// the member was). "lfo" (base 65) only in the part the place's own LFO moves (op1f_more_lfo_set below: n the more
+// value's number), or in a kept part that had it. Answers its bytes (the zero not counted), 0 when there is no part,
+// OP1F_TOO_LARGE when `room` is short.
 extern "C" int op1f_more_member_text(unsigned place, char* out, unsigned room) OP1F_NAMED("op1f_more_member_text") OP1F_MORE_WEAK;
 
 // The display thread: a loaded member's text (0 when the sound's file holds none) taken as the place's kept parts
-// (name, and at most OP1F_MORE_MOST values each; the master's engine part left out). A part whose ride has the kept
-// part's name takes its values at once; any other part waits for its unit's next op1f_more_ride (its LOADED for the
-// load), its member text the kept part's until then (or none), never the values of the ride before the load. A member
-// write owed for the place (op1f_more_set, OP1F_NOT_NOW) is dropped. A text that is not in order is taken as no part,
-// with a line.
+// (name, at most OP1F_MORE_MOST values and an "lfo" each; the master's engine part left out). A part whose ride has the
+// kept part's name takes its values at once; any other part waits for its unit's next op1f_more_ride (its LOADED for
+// the load), its member text the kept part's until then (or none), never the values of the ride before the load. A
+// member write owed for the place (op1f_more_set, OP1F_NOT_NOW) is dropped. Base 65: the place's LFO choice is dropped,
+// and a part's "lfo" (a whole number below the ride's count) becomes the choice when its values are taken. A text that
+// is not in order is taken as no part, with a line.
 extern "C" void op1f_more_member_taken(unsigned place, const char* text) OP1F_NAMED("op1f_more_member_taken") OP1F_MORE_WEAK;
 
 // The display thread, once a frame, after the frame's op1f_more_member_taken (the values unit calls it at the end of
@@ -102,5 +105,40 @@ extern "C" void op1f_more_frame() OP1F_NAMED("op1f_more_frame") OP1F_MORE_WEAK;
 // at the next frame), OP1F_BAD_NAME. This unit calls it at a pick, and from op1f_more_frame for a place whose values
 // op1f_more_set changed; away, it is not called.
 extern "C" int op1f_keeps_more_set(unsigned place, const char* text) OP1F_NAMED("op1f_keeps_more_set") OP1F_MORE_WEAK;
+
+// Base 65: the unit's own LFO (the LFO page, T4) on a more value. The choice of places 0 to 15 (the master has no such
+// LFO): 0 none; OP1F_LFO_MORE_ENGINE + index a more value of the place's engine (a synth slot's pack engine, a drum
+// slot's drum engine that sounds), OP1F_LFO_MORE_EFFECT + index one of its effect. The constants are the card header's
+// (section "Base 65: the unit's LFO reaches more values"): OP1F_LFO_MORE_ENGINE 1, OP1F_LFO_MORE_EFFECT 65,
+// OP1F_LFO_MORE_LAST 128, OP1F_LFO_MORE_NOT_THE_PLACES 255. One part of a place at a time. Kept with the sound as the
+// part's "lfo" (op1f_more_member_text); dropped when its part's ride changes (a pick, a ride of another table, a load).
+//
+// Any thread: the place's choice (0 none). One word read.
+extern "C" unsigned op1f_more_lfo_get(unsigned place);
+// Key or display thread: the place's choice set (0 drops it): answers 0, or OP1F_BAD_VALUE when the choice is not one of
+// the place's ride now (the part rides no table, or index >= its count) or the place is not 0..15. Setting one part's
+// choice clears the other part's. The member is owed (handed to the values unit at the next frame, as op1f_more_set's
+// changes are): the owed bit is set under the mask, since the key thread may call it.
+extern "C" int op1f_more_lfo_set(unsigned place, unsigned choice);
+// Any thread: the count of more values the place's part rides now (which: OP1F_MORE_ENGINE/EFFECT), 0 when none, and
+// their declarations (name, low, high, start) into *values when not 0.
+extern "C" unsigned op1f_more_lfo_count(unsigned place, unsigned which, const Op1fParam** values);
+// Audio thread: one LFO's move of a more value, from the apply wrapper: `source` the LFO's block (stock's slot block, or
+// a pack's own LFO's), `move16` the apply's output. Kept per part, up to 4 sources (a source's newer move replaces its
+// older; a fifth source replaces the oldest), and taken whole by the part's next op1f_more_hand, which adds each
+// source's offset move16 * (high - low) >> 15 to its index's value (after the wave's move), holds the value to range,
+// and clears the part's LFO moves. Each voice's apply comes right before that voice's render, and the effect's apply right
+// before the effect's process, so the next hand is the one the move is for. No tick is used: the effects
+// unit's tick counts only while an LFO layer is registered.
+extern "C" void op1f_more_lfo_move(unsigned place, unsigned which, const void* source, unsigned index, int move16);
+// Key or display thread: the place's choice dropped only while it still holds `choice` (one set since the caller read
+// it is kept), compared and cleared under the mask; the member owed. Answers 1 when dropped, else 0.
+extern "C" int op1f_more_lfo_drop(unsigned place, unsigned choice);
+// Weak, from build_b65_lfo_more.cpp: called at the start of op1f_more_frame (display thread).
+extern "C" void op1f_lfo_more_frame() OP1F_MORE_WEAK;
+// Weak, from build_b65_lfo_walk.cpp, any thread (op1f_lfo_more_set, from a pack's frame or input function): 1 when
+// `choice` (not 0) fits the place's own LFO now (op1f_lfo_fits on the slot's kind and words, module/build_b65_lfo_more.h),
+// else 0. It reads words alone and says no line.
+extern "C" int op1f_lfo_more_fits_now(unsigned place, unsigned choice) OP1F_MORE_WEAK;
 
 #endif

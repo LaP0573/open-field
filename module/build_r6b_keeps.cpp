@@ -1,5 +1,5 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
-// Base 64: more values (module/build_r6e_card.h, "Base 64: more values"; the more unit, module/build_b64_more.h). A fourth
+// Base 65: more values (module/build_r6e_card.h, "Base 65: more values"; the more unit, module/build_b64_more.h). A fourth
 // name of the base's own, op1f_more (BASE_MORE), kept as the other three are: never a pack's key, taken from a synth or
 // drum sound's file and written into it, kept in the store for each slot and the master's in the store alone, listed
 // there only while a slot holds it. The more unit sets it (op1f_keeps_more_set, as op1f_keeps_engine_set, its places 0
@@ -331,7 +331,7 @@ static void (*const r18_none_drum_changed)(unsigned where, unsigned which, unsig
 extern "C" void op1f_drum_changed(unsigned where, unsigned which, unsigned how) OP1F_NAMED("op1f_drum_changed") __attribute__((weak));
 #endif
 
-// Base 64: the more unit's (module/build_b64_more.h): the member op1f_more of a sound loaded or of the start handed to
+// Base 65: the more unit's (module/build_b64_more.h): the member op1f_more of a sound loaded or of the start handed to
 // it, and its frame. Weak: away, nothing is called. And its call of this unit, op1f_keeps_more_set, below.
 #if defined(OP1F_HOST)
 static void (*const b64_none_more_taken)(unsigned place, const char* text) = 0;
@@ -371,7 +371,7 @@ enum {
     HOLDER_BYTES = 4096, VALUE_MOST = OP1F_VALUE_MOST, DEPTH_MOST = 4, NAMES_MOST = 64, NAME = OP1F_KEY_BYTES,
     // R5: the base's own name first in the list, beside the sixty-four the packs may keep; its owner, which no card's
     // slot + 1 is; the places a key of a card of level 8 may name; a holder's bits of the names, one for each
-    NAMES_ROOM = NAMES_MOST + 4, BASE_NAME = 0, BASE_ENGINE = 1, BASE_LFO = 2, BASE_MORE = 3, OWNER_BASE = OP1F_SLOTS_MOST + 1,   // R6: two names of the base's own; base 64: four
+    NAMES_ROOM = NAMES_MOST + 4, BASE_NAME = 0, BASE_ENGINE = 1, BASE_LFO = 2, BASE_MORE = 3, OWNER_BASE = OP1F_SLOTS_MOST + 1,   // R6: two names of the base's own; base 65: four
     KEEP_PLACES = OP1F_KEEP_SYNTH | OP1F_KEEP_DRUM | OP1F_KEEP_TAPE,
     KEEP_ALL = KEEP_PLACES | OP1F_KEEP_MASTER, BITS = (NAMES_ROOM + 31) >> 5,
     KEYS = OP1F_KEYS_MOST, TABLE_BYTES = 324, CARD_4_BYTES = OP1F_CARD_LEVEL_4_BYTES, CARDS = OP1F_SLOTS_MOST,
@@ -406,7 +406,7 @@ static const char NAMES_OF_THE_UNIT[][24] = {
 static const char BASE_KEY[] = "op1f_effect";
 static const char ENGINE_KEY[] = "op1f_engine";        // R6: the base's second own member
 static const char LFO_KEY[] = "op1f_lfo";              // R11: the third, the layer an LFO of a sound rides ({"name": "<layer>"})
-static const char MORE_KEY[] = "op1f_more";            // base 64: the fourth, the more values of a place's engine and effect (the more unit's text)
+static const char MORE_KEY[] = "op1f_more";            // base 65: the fourth, the more values of a place's engine and effect (the more unit's text)
 
 // ---------------------------------------------------------------- what is kept
 
@@ -1227,7 +1227,7 @@ static void enrol() {
     copy_text(lfo->name, LFO_KEY, NAME);
     lfo->files = OP1F_KEEP_SYNTH | OP1F_KEEP_DRUM;                                 // never the master
     lfo->owner = OWNER_BASE;
-    Name* more = &names[BASE_MORE];                                                // base 64: the more values of a place
+    Name* more = &names[BASE_MORE];                                                // base 65: the more values of a place
     copy_text(more->name, MORE_KEY, NAME);
     more->files = OP1F_KEEP_SYNTH | OP1F_KEEP_DRUM | OP1F_KEEP_MASTER;            // the master's effect's in the store alone
     more->owner = OWNER_BASE;
@@ -1277,7 +1277,7 @@ static void enrol() {
                 if (!plain_key(key->name) || places == 0 || (places & ~(u32)KEEP_ALL) != 0 || twice) why = "is not a name a file can hold";
                 else if (name_of_the_unit(key->name)) why = "is a name of the unit's own files";
                 else if (same(key->name, BASE_KEY) || same(key->name, ENGINE_KEY) || same(key->name, LFO_KEY) || same(key->name, MORE_KEY))
-                    why = "is a name of the base's own";                            // R6: the second too; R11: the third; base 64: the fourth
+                    why = "is a name of the base's own";                            // R6: the second too; R11: the third; base 65: the fourth
                 else if (name_index(key->name) >= 0) why = "an earlier pack keeps";
                 else if (names_count >= (u32)NAMES_ROOM) why = "would be the sixty-fifth name";
                 if (why) {
@@ -1841,7 +1841,7 @@ static int store_compose(u32* slots_kept, u32* bytes) {
     int base_listed = a_slot_holds(BASE_NAME);
     int engine_listed = a_slot_holds(BASE_ENGINE);                                 // R6
     int lfo_listed = a_slot_holds(BASE_LFO);                                       // R11
-    int more_listed = a_slot_holds(BASE_MORE);                                     // base 64
+    int more_listed = a_slot_holds(BASE_MORE);                                     // base 65
     for (u32 i = 0, listed = 0; i < names_count; ++i) {
         u32 places = names[i].files & (u32)KEEP_PLACES;
         if (places == 0 || (i == (u32)BASE_NAME && !base_listed) || (i == (u32)BASE_ENGINE && !engine_listed) || (i == (u32)BASE_LFO && !lfo_listed) ||
@@ -2203,7 +2203,7 @@ static void say_queue() {
     }
 }
 
-// Base 64: the member op1f_more of holder `index` (a slot, or the master) handed to the more unit, its text or 0 when the
+// Base 65: the member op1f_more of holder `index` (a slot, or the master) handed to the more unit, its text or 0 when the
 // holder has none (the display thread). The place is the holder's number, the master's 16.
 static char more_text[(u32)VALUE_MOST + 1u];                                       // the display thread's
 static int value_get_at(u32 index, u32 name, char* out, unsigned room);
@@ -2215,7 +2215,7 @@ static void more_taken(u32 index) {
 
 // The cards told what changed, each whose ask keeps a value there, in the cards' order. R5: the effects unit first, of
 // its member at the slots and the master (op1f_effects_changed, the base's own code: no record of a pack's call).
-// Base 64: a sound loaded onto a slot hands the more unit its member op1f_more first.
+// Base 65: a sound loaded onto a slot hands the more unit its member op1f_more first.
 static void tell_cards(u32 index, u32 how) {
     u32 where = files_of_holder(index);
     u32 which = which_of_holder(index);
@@ -2297,7 +2297,7 @@ extern "C" void op1f_keeps_frame() {
     if (!unit.started) {
         unit.started = 1;
         first_frame();
-        for (u32 index = 0; index < (u32)TAPE; ++index) more_taken(index);       // base 64: the start's member of each slot,
+        for (u32 index = 0; index < (u32)TAPE; ++index) more_taken(index);       // base 65: the start's member of each slot,
         more_taken(MASTER);                                                         // and of the master
     }
     say_queue();
@@ -2328,7 +2328,7 @@ extern "C" void op1f_keeps_frame() {
         }
     }
     remarks_frame();                                                                // R6b (M4)
-    if (&op1f_more_frame != 0) op1f_more_frame();                                   // base 64: the more unit's, the loads told
+    if (&op1f_more_frame != 0) op1f_more_frame();                                   // base 65: the more unit's, the loads told
     if (unit.store_due && cycles_now() - unit.store_since >= HALF_SECOND) store_write();
 }
 
@@ -2558,7 +2558,7 @@ extern "C" int op1f_keeps_lfo_set(unsigned where, unsigned which, const char* te
     return value_set_at(index, BASE_LFO, text, SET_BASE);
 }
 
-// Base 64: the base's fourth own member, op1f_more, at a place of the more unit's (module/build_b64_more.h): 0 to 7 a
+// Base 65: the base's fourth own member, op1f_more, at a place of the more unit's (module/build_b64_more.h): 0 to 7 a
 // synth slot, 8 to 15 a drum slot, 16 the master (in the store alone), from the display thread: set, or taken away
 // (`text` 0), as op1f_keeps_engine_set, with its answers.
 extern "C" int op1f_keeps_more_set(unsigned place, const char* text) {
