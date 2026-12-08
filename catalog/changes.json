@@ -1,6 +1,17 @@
 {
   "changes": [
     {
+      "version": 63,
+      "release": "0.42",
+      "date": "2026-12-08",
+      "items": [
+        "Changing tapes with tape recall, or any pack loading a sound onto a slot you're not playing, no longer stops the unit at your next note.",
+        "maestro and other packs that play on other sounds drop fewer notes, so a melody gets through beside heavy chords more often.",
+        "For pack makers: a pack can play notes on up to four more synth or drum sounds at once (two before), and each costs about half as much processor time.",
+        "For pack makers: a drum engine can play the drum sound's eight voices itself, in place of the drum sampler."
+      ]
+    },
+    {
       "version": 62,
       "release": "0.41",
       "date": "2026-12-07",
