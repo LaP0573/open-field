@@ -35,15 +35,38 @@
 //    `<formerly>.pack`) is shown as that old name, and while the new pack is on the unit after the change it comes off,
 //    before the new file goes on, in the same change: the two never run together, and it is not offered to keep then.
 //    A file of the old pack picked on the computer while the new one is on the unit after the change is a problem.
+// 14. The door takes so many files and so many removals in one change (hello's maxWaiting and maxRemovals, 32 when it
+//    says none; 32 up to base 63, 128 from CAPS_BASE). A plan over them is never refused: it goes in two goes or more.
+//    When the removals do not all fit, the first go takes removals only, up to maxRemovals (an old name rule 13 takes off
+//    before the others), and no base and no pack file: it never needs more room than the unit holds now. Otherwise it
+//    takes them all, base.pack whenever it comes, then the pack files with their own folder files, at most maxWaiting
+//    files counting the folder files: rule 3's moves first, then the files picked on the computer (their bytes live only
+//    in this page), then the rest in the list's order. A pack never goes apart from its folder files, nor before a pack
+//    it needs, nor before its old name comes off; the pack files after the first go are never more than the loader's
+//    most. What does not fit is the rest, `plan.next`: shown on the rows and in the bar as going on right after the
+//    restart, kept in the change's record by its ids (pending until a later go's record takes its place), ticked again
+//    once the page has read the unit after the restart, and sent by itself (the unit asks for T1 again); a rest that
+//    does not fit either makes a rest of its own, go after go. The goes are counted with the first go's caps from hello,
+//    then the page's own base's caps when it comes in a go (128 from CAPS_BASE, 32 before), else the unit's same caps.
+//    The rest is no problem; rule 6 still counts the packs after every go.
 
 import { checkName, N1_LOADER, pathWords } from "./door.mjs";
 import { fileName, withNeeds, neededBy, entryForFile, filesOf, changesSince } from "./catalog.mjs";
 
 export const MOST_PACKS = N1_LOADER.packsMost;     // the most pack files when the door does not say (the loader N1's 32)
+export const MOST_WAITING = 32;                    // rule 14: the most files of one change when the door does not say (hello's byte 56)
+export const MOST_REMOVALS = 32;                   // rule 14: the most removals of one change when the door does not say (hello's byte 60)
 export const BASE = "base.pack";
 // The first base whose door places files in a pack's folder: the release that brings the door's build 9 (rule 11).
 // Change it with that release if it is another.
 export const PLACE_BASE = 52;
+// Rule 14: the first base whose door takes 128 files and 128 removals in one change (32 before it). Change it with that
+// release if it is another.
+export const CAPS_BASE = 64;
+export function baseCaps(base) {
+  const n = base && Number.isInteger(base.version) && base.version >= CAPS_BASE ? 128 : 32;
+  return { maxWaiting: n, maxRemovals: n };
+}
 export const STATE = Object.freeze({ on: "on", update: "update", different: "different", absent: "absent", notListed: "not listed", leftOut: "left out" });
 export const ACTION = Object.freeze({ keep: "keep", add: "add", update: "update", remove: "remove", none: "none", picked: "picked" });
 
@@ -153,9 +176,11 @@ export function readRows({ listing, base, unit, known = new Map() }) {
       formerOf: renamed ? renamed.id : null, formerId: renamed ? renamed.formerly : null });
   }
   // rule 6's count: the most pack files the unit's door says its loader takes
-  const most = unit.hello && Number.isInteger(unit.hello.packsMost) && unit.hello.packsMost > 0 ? unit.hello.packsMost : MOST_PACKS;
-  // rules 9 to 11: whether the door places files of packs' folders (hello 05's 84 bytes)
-  return { base: baseRow, listed, others, packsMost: most, canPlace: !!(unit.hello && unit.hello.canPlace) };
+  const said = (field, none) => (unit.hello && Number.isInteger(unit.hello[field]) && unit.hello[field] > 0 ? unit.hello[field] : none);
+  const most = said("packsMost", MOST_PACKS);
+  // rule 14: what the door takes in one change; rules 9 to 11: whether it places files of packs' folders (hello 05's 84 bytes)
+  return { base: baseRow, listed, others, packsMost: most, maxWaiting: said("maxWaiting", MOST_WAITING), maxRemovals: said("maxRemovals", MOST_REMOVALS),
+    canPlace: !!(unit.hello && unit.hello.canPlace) };
 }
 
 // The line for a unit whose loader has less room than the one the page offers: its door says generation 1, or its base
@@ -256,7 +281,9 @@ function placePicked(rows, picked) {
 // plan.place = [{ key, to, path, id, entry, bytes, sha256, replaces, repair }]: the files of packs' folders to send (rules 9
 // and 10); plan.later = [{ id, files: [paths] }]: those that go on right after the restart (rule 11). baseFor: the ids
 // whose files bring the page's base (rule 11). stuck = [{ id, files: [paths] }]: the files no base can place in this
-// change, each a problem (rule 11).
+// change, each a problem (rule 11). Rule 14: send, remove and place are the first go; plan.next = { send, remove, place,
+// ids, counts: { added, updated, removed, files } } the rest, right after the restart (empty lists when it all fits), and
+// a view of a row in the rest has `next` true. counts are those of the whole change, both goes.
 export function resolve(rows, choices, listing, base, picked = []) {
   const first = resolveWith(rows, choices, listing, base, picked, false);
   // rule 11: a pack with files comes while the door can't place them: the page's own base comes too, as rule 3 brings it,
@@ -360,13 +387,15 @@ function resolveWith(rows, choices, listing, base, picked, forceBase) {
   const baseFor = forceBase ? later.map((l) => l.id) : [];
   view.set(BASE, { ticked: true, locked: true, why: baseFor.length ? "the files of " + baseFor.join(", ") + " need it" : "every pack runs on it", action: baseComes ? ACTION.update : ACTION.keep });
   // the plan
-  const send = [], remove = [], placed = new Map();
+  const send = [], remove = [], placed = new Map(), pickedOf = new Map();
   // a picked file keeps the unit's own name for the file it takes the place of, as an update does
   const sendPicked = (p, r) => {
     const replaces = r && r.unit ? r.unit.name : null;
     placed.set(p, { replaces, same: !!r && same(r) });
     if (r && same(r)) return;
-    send.push({ key: key(replaces ?? p.file), name: replaces ?? p.file, id: p.name, version: p.version, kind: ACTION.picked, entry: null, bytes: p.size, sha256: p.sha256, from: r && r.unit ? r.unitVersion : null, replaces, data: p.data });
+    const s = { key: key(replaces ?? p.file), name: replaces ?? p.file, id: p.name, version: p.version, kind: ACTION.picked, entry: null, bytes: p.size, sha256: p.sha256, from: r && r.unit ? r.unitVersion : null, replaces, data: p.data };
+    pickedOf.set(s, p);
+    send.push(s);
   };
   for (const r of rows.listed) {
     const v = view.get(r.key);
@@ -414,7 +443,183 @@ function resolveWith(rows, choices, listing, base, picked, forceBase) {
     bytes: send.reduce((n, s) => n + (s.bytes || 0), 0) + place.reduce((n, f) => n + (f.bytes || 0), 0),
     packsAfter: after.size,
   };
-  return { view, plan: { send, remove, place, later }, problems, counts, baseComes, placed, baseFor, filesNeedBase, stuck };
+  // rule 14: the change in the goes the door takes; rule 13's old names, each tied to the pack that takes its place
+  const tied = new Map();
+  for (const r of rows.others) {
+    const v = view.get(r.key);
+    if (r.formerOf && v.action === ACTION.remove && v.locked && !v.picked) tied.set(key(r.formerOf), [...(tied.get(key(r.formerOf)) ?? []), r.unit.name]);
+  }
+  const goes = splitGoes({ rows, listing, send, remove, place, forced, tied, pickedOf, most });
+  for (const s of goes.next.send) {
+    if (view.has(s.key)) view.get(s.key).next = true;
+    if (pickedOf.has(s)) placed.get(pickedOf.get(s)).next = true;
+  }
+  for (const n of goes.next.remove) if (view.has(key(n))) view.get(key(n)).next = true;
+  for (const p of goes.next.place) { const r = rows.listed.find((x) => x.entry.id === p.id); if (r) view.get(r.key).next = true; }
+  return { view, plan: { send: goes.first.send, remove: goes.first.remove, place: goes.first.place, later, next: goes.next }, problems, counts, baseComes, placed, baseFor, filesNeedBase, stuck,
+    goes: countGoes(rows, goes.first, goes.next, base) };
+}
+
+// Rule 14: { first: { send, remove, place }, next: { send, remove, place, ids, counts } }, each list in the plan's own
+// order (base.pack last). Removals that do not all fit make a first go of removals alone, the base and every file in the
+// rest. Otherwise a group is a pack file with its own folder files, or a listed pack's repairs alone; it goes in the
+// first go only whole, after the packs it needs that come in the same change, and after its old name's removal.
+function splitGoes({ rows, listing, send, remove, place, forced, tied, pickedOf, most }) {
+  const maxWaiting = rows.maxWaiting ?? MOST_WAITING, maxRemovals = rows.maxRemovals ?? MOST_REMOVALS;
+  // the removals: rule 13's old names first (their new pack waits for them), then the others
+  const tiedNames = new Set([...tied.values()].flat().map(key));
+  const byTie = [...remove.filter((n) => tiedNames.has(key(n))), ...remove.filter((n) => !tiedNames.has(key(n)))];
+  const removeFirst = new Set(byTie.slice(0, maxRemovals).map(key));
+  const removalsOnly = remove.length > maxRemovals;
+  // the groups: rule 3's moves, then the picked files, then the listed packs' other files and repairs in the list's order
+  const groups = [];
+  const needsOf = (s) => (s.entry ? s.entry.needs ?? [] : (pickedOf.get(s) || {}).needs ?? []).filter((n) => n !== "base").map(key);
+  for (const r of rows.listed) {
+    const s = send.find((x) => x.key === r.key && (x.kind === ACTION.add || x.kind === ACTION.update));
+    const own = place.filter((p) => p.id === r.entry.id);
+    if (s) groups.push({ id: key(s.id), send: [s], place: own.filter((p) => !p.repair), needs: needsOf(s), tier: s.kind === ACTION.update && forced.has(r.key) ? 1 : 3 });
+    const repairs = own.filter((p) => p.repair);
+    if (repairs.length) groups.push({ id: null, send: [], place: repairs, needs: [], tier: 3 });
+  }
+  for (const s of send) if (s.kind === ACTION.picked) groups.push({ id: key(s.id), send: [s], place: [], needs: needsOf(s), tier: 2 });
+  const ranked = groups.map((g, i) => ({ g, i })).sort((a, b) => a.g.tier - b.g.tier || a.i - b.i).map((x) => x.g);
+  // a pack another needs goes before it, wherever its rank
+  const byId = new Map(ranked.filter((g) => g.id).map((g) => [g.id, g]));
+  const order = [], seen = new Set();
+  const visit = (g) => { if (seen.has(g)) return; seen.add(g); for (const n of g.needs) if (byId.has(n)) visit(byId.get(n)); order.push(g); };
+  for (const g of ranked) visit(g);
+  // the first go: the base whenever it comes, then each group that fits, the packs after it never above the loader's most;
+  // or the removals alone
+  const base = removalsOnly ? null : send.find((s) => s.kind === "base");
+  let files = base ? 1 : 0;
+  const packs = new Set([rows.base, ...rows.listed, ...rows.others].filter((r) => r.unit && r.unit.isPack).map((r) => key(r.unit.name)).filter((n) => !removeFirst.has(n)));
+  if (base) packs.add(key(base.name));
+  const taken = new Set(), takenIds = new Set();
+  const fits = (g) => {
+    if ((tied.get(g.id) ?? []).some((n) => !removeFirst.has(key(n)))) return false;
+    if (g.needs.some((n) => byId.has(n) && !takenIds.has(n))) return false;
+    if (files + g.send.length + g.place.length > maxWaiting) return false;
+    const grow = new Set(g.send.map((s) => key(s.name)).filter((n) => !packs.has(n))).size;
+    return !grow || packs.size + grow <= most;
+  };
+  const take = (g) => { taken.add(g); if (g.id) takenIds.add(g.id); files += g.send.length + g.place.length; for (const s of g.send) packs.add(key(s.name)); };
+  if (!removalsOnly) for (const g of order) if (fits(g)) take(g);
+  // nothing fits at all (a door that says fewer files than one pack has): the first group goes, for the door to refuse
+  if (!taken.size && !base && !removeFirst.size && order.length) take(order[0]);
+  const sendFirst = new Set([...taken].flatMap((g) => g.send)), placeFirst = new Set([...taken].flatMap((g) => g.place));
+  const baseFirst = (s) => s.kind === "base" && !removalsOnly;
+  const first = { send: send.filter((s) => baseFirst(s) || sendFirst.has(s)), remove: remove.filter((n) => removeFirst.has(key(n))), place: place.filter((p) => placeFirst.has(p)) };
+  const rest = { send: send.filter((s) => !baseFirst(s) && !sendFirst.has(s)), remove: remove.filter((n) => !removeFirst.has(key(n))), place: place.filter((p) => !placeFirst.has(p)) };
+  const ids = [...new Set([...rest.send.map((s) => s.id), ...rest.place.map((p) => p.id), ...rest.remove])];
+  const isNew = (s) => s.kind === ACTION.add || (s.kind === ACTION.picked && !s.replaces);
+  rest.ids = ids;
+  rest.counts = { added: rest.send.filter(isNew).length, updated: rest.send.filter((s) => !isNew(s)).length, removed: rest.remove.length, files: rest.place.length };
+  return { first, next: rest };
+}
+
+// Rule 14: how many goes the whole change takes. The first as split; after it the caps of the door then on the unit: the
+// page's own base's once it has come in a go (baseCaps), else the unit's own; a go of removals alone while they don't all
+// fit, else the removals left, the base if it waits and the files up to the caps. A count for the words: a pack whose
+// folder files don't fit what is left of a go can make one more.
+function countGoes(rows, first, rest, base) {
+  if (!nextWaits(rest)) return 1;
+  let caps = first.send.some((s) => s.kind === "base") ? baseCaps(base) : { maxWaiting: rows.maxWaiting ?? MOST_WAITING, maxRemovals: rows.maxRemovals ?? MOST_REMOVALS };
+  let baseWaits = rest.send.some((s) => s.kind === "base");
+  let files = rest.send.length + rest.place.length - (baseWaits ? 1 : 0), off = rest.remove.length, goes = 1;
+  while (files > 0 || off > 0 || baseWaits) {
+    goes++;
+    if (off > caps.maxRemovals) { off -= caps.maxRemovals; continue; }
+    off = 0;
+    const room = caps.maxWaiting - (baseWaits ? 1 : 0);
+    files -= Math.min(files, Math.max(0, room));
+    if (baseWaits) { baseWaits = false; caps = baseCaps(base); }
+  }
+  return goes;
+}
+
+// Rule 14: "two goes", "three goes", "12 goes".
+export function goesName(n) {
+  const words = ["one go", "two goes", "three goes", "four goes", "five goes", "six goes", "seven goes", "eight goes", "nine goes", "ten goes"];
+  return n >= 1 && n <= 10 ? words[n - 1] : n + " goes";
+}
+
+// Rule 14: whether a plan's rest (plan.next, or a record's next) holds anything.
+export function nextWaits(next) {
+  if (!next || typeof next !== "object") return false;
+  return ["send", "remove", "place", "add", "update", "picked", "repair"].some((k) => Array.isArray(next[k]) && next[k].length > 0);
+}
+
+// Rule 14: the rest as the change's record keeps it, by ids: { add: [ids], update: [ids, "base" for the page's base],
+// picked: [pack names], remove: [file names], repair: [ids] }, or null when it all goes in one.
+export function nextRecord(resolved) {
+  const n = resolved && resolved.plan && resolved.plan.next;
+  if (!nextWaits(n)) return null;
+  const ids = (kind) => n.send.filter((s) => s.kind === kind).map((s) => s.id);
+  const sentIds = new Set(n.send.map((s) => s.id));
+  return { add: ids(ACTION.add), update: [...ids(ACTION.update), ...(n.send.some((s) => s.kind === "base") ? ["base"] : [])], picked: ids(ACTION.picked), remove: n.remove.slice(),
+    repair: [...new Set(n.place.filter((p) => p.repair && !sentIds.has(p.id)).map((p) => p.id))] };
+}
+
+// Rule 14: the ticks after the restart, the unit read again: as the page starts (initialChoices), with the rest of the
+// record ticked again (its adds ticked, its updates asked, the base's too, its removals unticked). A repair needs no tick
+// (rule 10), and a picked file comes from the page's own memory.
+export function nextChoices(rows, next) {
+  const c = initialChoices(rows);
+  if (!next) return c;
+  const rowOf = (id) => rows.listed.find((r) => r.entry.id === id);
+  for (const id of Array.isArray(next.add) ? next.add : []) { const r = rowOf(id); if (r) c.ticked.add(r.key); }
+  for (const id of Array.isArray(next.update) ? next.update : []) {
+    if (id === "base") { c.updates.add(BASE); continue; }
+    const r = rowOf(id);
+    if (r) { c.ticked.add(r.key); c.updates.add(r.key); }
+  }
+  for (const n of Array.isArray(next.remove) ? next.remove : []) c.ticked.delete(key(n));
+  return c;
+}
+
+// Rule 14: the whole change, both goes, as one plan { send, remove, place } (the room after it, for one).
+export function wholePlan(plan) {
+  const n = (plan && plan.next) || {};
+  return Object.assign({}, plan, { send: [...plan.send, ...(n.send || [])], remove: [...plan.remove, ...(n.remove || [])], place: [...(plan.place || []), ...(n.place || [])] });
+}
+
+// Rule 14: the line under a row whose part of the change goes in a later go, or "".
+export function nextWords(row, resolved) {
+  const v = row && resolved ? resolved.view.get(row.key) : null;
+  if (!v || !v.next) return "";
+  const when = (resolved.goes ?? 2) > 2 ? " in a later go, right after a restart" : " in a second go, right after the restart";
+  if (v.action === ACTION.remove) return "comes off" + when;
+  if (v.action === ACTION.add) return "goes on" + when;
+  if (v.action === ACTION.update) return "its update goes on" + when;
+  if (v.action === ACTION.picked) return "your file goes on" + when;
+  return "its files go on" + when;
+}
+
+// Rule 14: the words before a change that goes in two goes or more, or "" for one go.
+export function goesWords(rows, resolved) {
+  const plan = resolved && resolved.plan;
+  if (!plan || !nextWaits(plan.next)) return "";
+  const n = plan.next, goes = Math.max(2, resolved.goes ?? 2);
+  const part = (files, off, withBase) => {
+    const f = withBase ? files - 1 : files;
+    const bits = [];
+    if (withBase) bits.push("the base");
+    if (f) bits.push(f + (f === 1 ? " file" : " files"));
+    if (off) bits.push(off + (off === 1 ? " pack taken off" : " packs taken off"));
+    return bits.length > 1 ? bits.slice(0, -1).join(", ") + " and " + bits[bits.length - 1] : bits[0];
+  };
+  const rest = part(n.send.length + n.place.length, n.remove.length, n.send.some((s) => s.kind === "base"));
+  return "Your OP-1 takes " + rows.maxWaiting + " files and " + rows.maxRemovals + " removals in one change, so this goes in " + goesName(goes) + ": " +
+    part(plan.send.length + plan.place.length, plan.remove.length, plan.send.some((s) => s.kind === "base")) + " now, then " +
+    (goes === 2 ? rest + " right after it restarts" : rest + " over the next " + goesName(goes - 1) + ", each right after a restart") + ". It asks for T1 each time.";
+}
+
+// Rule 14: the words of a later go, sent by itself after the restart: go is its number (the record before it said
+// go - 1), and resolved its own plan, whose goes count on from it.
+export function restGoWords(go, resolved) {
+  const done = Math.max(1, go - 1), total = done + Math.max(1, (resolved && resolved.goes) || 1);
+  return (done === 1 ? "The first go is on your OP-1." : "The first " + goesName(done).replace(/ goes?$/, "") + " goes are on your OP-1.") +
+    (total === done + 1 ? " Now the rest" : " Now go " + (done + 1) + " of " + total) + ": nothing changes until you press T1 on your OP-1 again.";
 }
 
 // Whether a plan changes anything: files to send, packs to take off, or files of packs' folders to place.
@@ -448,17 +653,31 @@ export function filesWords(row, resolved) {
 export function changeLines(rows, resolved) {
   const out = [];
   const name = (s) => s.replace(/\.pack$/i, "");
-  for (const s of resolved.plan.send) {
-    if (s.kind === "add") out.push({ sign: "+", text: s.id });
-    else if (s.kind === ACTION.picked) out.push({ sign: s.replaces ? "↑" : "+", text: s.id + " (your file)" });
-    else if (s.kind === "base") out.push({ sign: "↑", text: "base " + (s.from ?? "?") + " → " + s.version });
-    else out.push({ sign: "↑", text: s.id + (s.from !== null && s.from !== undefined ? " " + s.from + " → " + s.version : " → v" + s.version) });
-  }
+  const after = ", right after the restart";
+  const sends = (list, tail) => {
+    for (const s of list) {
+      if (s.kind === "add") out.push({ sign: "+", text: s.id + tail });
+      else if (s.kind === ACTION.picked) out.push({ sign: s.replaces ? "↑" : "+", text: s.id + " (your file)" + tail });
+      else if (s.kind === "base") out.push({ sign: "↑", text: "base " + (s.from ?? "?") + " → " + s.version + tail });
+      else out.push({ sign: "↑", text: s.id + (s.from !== null && s.from !== undefined ? " " + s.from + " → " + s.version : " → v" + s.version) + tail });
+    }
+  };
+  const removals = (list, sentList, tail) => {
+    const sent = new Set(sentList.map((s) => s.name.toLowerCase()));
+    for (const r of list) if (!sent.has(r.toLowerCase())) out.push({ sign: "−", text: name(r) + tail });
+  };
+  sends(resolved.plan.send, "");
   // rules 9 to 11: each file of a pack's folder with its folder, and those that go on after the restart
   for (const p of resolved.plan.place || []) out.push({ sign: p.replaces ? "↑" : "+", text: pathWords(p.to) });
-  for (const l of resolved.plan.later || []) for (const to of l.files) out.push({ sign: "+", text: pathWords(to) + ", right after the restart" });
-  const sent = new Set(resolved.plan.send.map((s) => s.name.toLowerCase()));
-  for (const r of resolved.plan.remove) if (!sent.has(r.toLowerCase())) out.push({ sign: "−", text: name(r) });
+  for (const l of resolved.plan.later || []) for (const to of l.files) out.push({ sign: "+", text: pathWords(to) + after });
+  removals(resolved.plan.remove, resolved.plan.send, "");
+  // rule 14: the rest, in a second go right after the restart
+  const n = resolved.plan.next;
+  if (nextWaits(n)) {
+    sends(n.send, after);
+    for (const p of n.place) out.push({ sign: p.replaces ? "↑" : "+", text: pathWords(p.to) + after });
+    removals(n.remove, n.send, after);
+  }
   return out;
 }
 

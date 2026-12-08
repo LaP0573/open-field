@@ -1453,7 +1453,8 @@ export class DoorClient {
   // The whole change: what the unit holds read, files that waited from before taken away, the removals marked, the
   // files sent (base.pack last), both lists read back and held to the plan, the record kept, commit 01 and the watch.
   // plan = { files: [{ name, data: Uint8Array, sha256: Uint8Array(32), id?, version? }], remove: [names],
-  //   place: [{ path, data, sha256: Uint8Array(32), id? }] (files of packs' folders, a door of build 9) }.
+  //   place: [{ path, data, sha256: Uint8Array(32), id? }] (files of packs' folders, a door of build 9), later, next
+  //   (both kept in the record only: what goes on after the restart, makeRecord's) }.
   // hooks = { onStep(stage, words), onFile(name, step), onTape(moving), wantsStop(), saveRecord(record) -> bool, onAsked(counts), onState(fields), wantsCancel(), firmware }.
   // { stage, words, files, placed, record, recordKept, apply }: stage "applied" when the unit restarts (or asks to be switched off and on), else where it stopped.
   // A file of a pack's folder is asked first with hash 02: the same size and SHA-256 already there is not sent again.
@@ -1489,10 +1490,11 @@ export class DoorClient {
       if (names.includes(name)) return stop("refused", name + " can't come off and go on in the same change.");
     }
     if (!files.length && !remove.length && !place.length) return stop("refused", "Nothing to change.");
+    // the door's caps for one change: the most removals (hello's byte 60) and the most files its waiting folder takes
+    // (hello's byte 56; 32 in every door so far), the files of packs' folders counted with the pack files. The page's plan
+    // never reaches these (packs-live.mjs rule 14 sends the rest in a second go): a last guard, as the door would stop such
+    // a change halfway
     if (remove.length > (this.limits.maxRemovals ?? 32)) return stop("refused", "At most " + (this.limits.maxRemovals ?? 32) + " packs can come off in one go.");
-    // the door's waiting folder takes so many files for one change (hello's byte 56, 32 in every door so far), the
-    // files of packs' folders counted with the pack files: with a loader of 128 files a change can now want more, and
-    // the door would stop it halfway
     if (files.length + place.length > (this.limits.maxWaiting ?? 32)) return stop("refused", "At most " + (this.limits.maxWaiting ?? 32) + (place.length ? " files" : " packs") + " can go on in one go. Untick a few, send, and then send the rest.");
     // 2. what the unit holds now
     say("read", "Reading what's on your OP-1");
@@ -1576,6 +1578,7 @@ export class DoorClient {
       removed: remove.map((name) => ({ name, size: (pk.entries.find((e) => e.name === name) || {}).size ?? null })),
       placed: toPlace.map((f) => ({ path: f.path, size: f.data.length, sha256: chosen.get(f.path), replaces: f.replaces, id: f.id ?? null })),
       later: plan.later ?? [],
+      next: plan.next ?? null, go: plan.go ?? 1,
     });
     out.record = record;
     out.recordKept = hooks.saveRecord ? !!hooks.saveRecord(record) : false;
@@ -1810,14 +1813,19 @@ export function recordKey(firmware) { return RECORD_KEY + String(firmware); }
 
 // placed: the files of packs' folders sent in the change ({ path, size, sha256, replaces, id }); later: the packs whose
 // files go on in the change after the restart, the door on the unit not placing them yet ({ id, files: [paths] }).
-export function makeRecord({ firmware = null, hello = null, sent = [], removed = [], placed = [], later = [], at = null } = {}) {
+// next: the rest of a change over the door's caps, sent by the page right after the restart (packs-live.mjs rule 14's
+// nextRecord: { add, update, picked, remove, repair }, each a list of ids or file names), or null. go: which go of such a
+// change this one is (1 for a change of its own).
+export const NEXT_FIELDS = Object.freeze(["add", "update", "picked", "remove", "repair"]);
+export function makeRecord({ firmware = null, hello = null, sent = [], removed = [], placed = [], later = [], next = null, go = 1, at = null } = {}) {
   return {
-    version: 1, firmware, madeAt: at ?? new Date().toISOString(), phase: "before commit",
+    version: 1, firmware, madeAt: at ?? new Date().toISOString(), phase: "before commit", go: Number.isInteger(go) && go > 0 ? go : 1,
     unit: hello ? { osId: hello.osId, baseVersion: hello.baseVersion, release: hello.release, build: hello.build ?? null } : null,
     sent: sent.map((f) => ({ name: f.name, size: f.size, sha256: String(f.sha256).toLowerCase(), replaces: !!f.replaces, id: f.id ?? null, version: f.version ?? null })),
     removed: removed.map((r) => ({ name: r.name, size: r.size ?? null })),
     placed: placed.map((f) => ({ path: f.path, size: f.size, sha256: String(f.sha256).toLowerCase(), replaces: !!f.replaces, id: f.id ?? null })),
     later: later.map((l) => ({ id: l.id, files: (l.files ?? []).slice() })),
+    next: next ? Object.fromEntries(NEXT_FIELDS.map((k) => [k, (Array.isArray(next[k]) ? next[k] : []).map(String)])) : null,
     counts: null, outcome: null, words: "", checked: null,
   };
 }
@@ -1836,7 +1844,14 @@ export function forgetRecord(storage, firmware) {
   try { storage.removeItem(recordKey(firmware)); return true; } catch (e) { return false; }
 }
 // A record whose change may have reached the unit and was not checked yet: the page checks the unit when it opens again.
-export function recordPending(record) { return !!record && PENDING_PHASES.includes(record.phase); }
+// And a checked one whose rest still waits (packs-live.mjs rule 14): the page sends that rest when it finds the unit. It
+// stays pending until the next go's own record takes its place in the browser's storage, or until the page finds nothing
+// of it left to send (restTaken).
+export function recordPending(record) { return !!record && (PENDING_PHASES.includes(record.phase) || recordRestWaits(record)); }
+export function recordRestWaits(record) {
+  return !!record && record.phase === "checked" && !record.restTaken && !!record.next && typeof record.next === "object" &&
+    NEXT_FIELDS.some((k) => Array.isArray(record.next[k]) && record.next[k].length > 0);
+}
 
 // The unit as it is after the restart, held to the record: "installed" when the name, the size and the SHA-256 agree.
 // A file of a pack's folder (the record's placed) is held to its hash 02 the same way (placedHashes: hashPlaced's answers).
