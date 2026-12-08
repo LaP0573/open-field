@@ -5,13 +5,13 @@
   "categories": [
     "tape"
   ],
-  "description": "Shows clip waveforms on the selected Tape track, with cut markers, a red active clip, and a live recording waveform.",
+  "description": "Clip waveforms, cut markers, and live recording with Normal or Tall zoom for the selected Tape track.",
   "repository": "https://github.com/ha1dcre/waveforms",
-  "commit": "fec8e78b893dcbb655b83d8493e039e284b51bc7",
+  "commit": "a0980cf79ab1b193feac3d2e814c7da94a5458f9",
   "path": "waveforms.pack",
-  "sha256": "5e1dcdf30fb57f44ca22376556549dbd53857486c2b6389e1acf411d5efd9356",
-  "bytes": 18192,
-  "version": 2,
+  "sha256": "3d6caca2a2c42db957366962f6cf25576f784c2e96bc21cdcbaedd92333fa01f",
+  "bytes": 20636,
+  "version": 3,
   "firmware": "1.7.3",
   "places": 0,
   "needs": [],
