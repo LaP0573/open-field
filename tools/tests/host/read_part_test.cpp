@@ -41,8 +41,8 @@ extern "C" u32 op1f_cards_calling() { return calling; }
 extern "C" unsigned op1f_ms() { return now_ms; }
 extern "C" int op1f_path(const Op1fCard*, unsigned folder, const char* name, char* out, unsigned room) {
     if (folder != 0) return OP1F_NO_FOLDER;
-    if (!name || !*name || strchr(name, '/')) return OP1F_BAD_NAME;
-    int n = snprintf(out, room, "user/pf/kits/%s", name);
+    if (name && (!*name || strchr(name, '/'))) return OP1F_BAD_NAME;
+    int n = name ? snprintf(out, room, "user/pf/kits/%s", name) : snprintf(out, room, "user/pf/kits");   // no name: the folder's own path, as the base's does
     return n < (int)room ? n : OP1F_TOO_LARGE;
 }
 
@@ -79,6 +79,7 @@ int main() {
     CHECK(op1f_read_part(&card_a, 0, "bank.p00", 0, 0, 16) == OP1F_TOO_LARGE);
     CHECK(op1f_read_part(&card_a, 0, "none.p00", 0, buf, 16) == OP1F_NO_FILE);
     CHECK(op1f_read_part(&card_a, 0, "a/b", 0, buf, 16) == OP1F_BAD_NAME);
+    CHECK(op1f_read_part(&card_a, 0, 0, 0, buf, 16) == OP1F_BAD_NAME);            // no name: never the folder itself
     CHECK(op1f_read_part(&card_a, 3, "bank.p00", 0, buf, 16) == OP1F_NO_FOLDER);
     CHECK(op1f_read_part(0, 0, "bank.p00", 0, buf, 16) == OP1F_NO_FOLDER);
     calling = 2;

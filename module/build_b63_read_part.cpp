@@ -59,6 +59,7 @@ static struct {
 extern "C" int op1f_read_part(const Op1fCard* card, unsigned folder, const char* name, unsigned offset, void* buffer, unsigned bytes) {
     int slot = card ? op1f_cards_slot(card) : -1;
     if (slot < 0 || slot >= (int)SLOTS) return OP1F_NO_FOLDER;
+    if (!name) return OP1F_BAD_NAME;                                          // op1f_path answers the folder itself for no name
     char path[PATH];
     int n = op1f_path(card, folder, name, path, sizeof path);                 // the folder and the name, held as op1f_read holds them
     if (n < 0) return n;
