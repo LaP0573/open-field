@@ -49,9 +49,33 @@
 //    does not fit either makes a rest of its own, go after go. The goes are counted with the first go's caps from hello,
 //    then the page's own base's caps when it comes in a go (128 from CAPS_BASE, 32 before), else the unit's same caps.
 //    The rest is no problem; rule 6 still counts the packs after every go.
+// 15. A pack still being worked on (its entry's `stage`, catalog.mjs) is a listed pack like any other here: a row, its
+//    ticks, its updates, its files. Only the page's tabs set it apart (catalog.mjs's betaTab).
+// 16. A stable pack with a beta line (its entry's `beta`, taken when the page opened): a file on the unit is on the beta
+//    line when its SHA-256 is the beta file's, or its version (known by its SHA-256, else its own header's, naming the
+//    pack) is above the stable version; on the stable line otherwise. Its row is held to the file of its line: on the
+//    beta line below the beta's version an update is out, and it sends the newest beta file. Once the stable version
+//    has caught up the line is gone (catalog.mjs drops it), and the unit sees a plain update to stable.
+// 17. Only the owner moves a pack from one line to the other: a press on the other side of the tile's switch
+//    (`choices.lines`, pressLine) queues the other line's newest file, and a second press undoes it. A new base
+//    (rule 3) moves a pack to the newest file of the line it is on. A pack not on the unit is added on the stable line,
+//    or on the beta line when the beta side is pressed (the press adds it). The packs a pack needs are its line's. A
+//    pack in the rest of a change over the door's caps (rule 14) goes on its line in the later go: the record keeps the
+//    line by the pack's id (nextRecord's lines), and the ticks after the restart press its switch again (nextChoices).
+// 18. The files for a pack's folders are those of the line it is on after the change (a beta line's, read from its
+//    branch with it), held as rules 9 to 12 hold them, and counted with the pack in a go (rule 14).
+// 19. What's new for a unit on the beta line: the beta's notes after the unit's version up to the beta's, the row
+//    marked beta; a pack still being worked on is marked beta there too.
+// 20. The bar of waiting changes names a beta that goes "grain v4" with the mark "beta", and adds one line when any
+//    beta goes (betaBarWords).
+// 21. A pack whose beta line isn't offered this time (catalog.mjs marks it `betaOff`: its newest build refused, late, or
+//    not ahead of the stable version): a file on the unit above the stable version (by its SHA-256 known, else its own
+//    header) is on that beta line, kept as it is: no update, no move by a new base nor by a later go (rule 14), its
+//    folder's files not repaired from the stable's. Only the owner's press on the stable side moves it, as rule 17 does
+//    (the stable file and its files).
 
 import { checkName, N1_LOADER, pathWords } from "./door.mjs";
-import { fileName, withNeeds, neededBy, entryForFile, filesOf, changesSince } from "./catalog.mjs";
+import { fileName, withNeeds, neededBy, entryForFile, filesOf, changesSince, betaDay, buildDayWords } from "./catalog.mjs";
 
 export const MOST_PACKS = N1_LOADER.packsMost;     // the most pack files when the door does not say (the loader N1's 32)
 export const MOST_WAITING = 32;                    // rule 14: the most files of one change when the door does not say (hello's byte 56)
@@ -67,7 +91,7 @@ export function baseCaps(base) {
   const n = base && Number.isInteger(base.version) && base.version >= CAPS_BASE ? 128 : 32;
   return { maxWaiting: n, maxRemovals: n };
 }
-export const STATE = Object.freeze({ on: "on", update: "update", different: "different", absent: "absent", notListed: "not listed", leftOut: "left out" });
+export const STATE = Object.freeze({ on: "on", update: "update", different: "different", absent: "absent", notListed: "not listed", leftOut: "left out", betaOff: "beta not offered" });
 export const ACTION = Object.freeze({ keep: "keep", add: "add", update: "update", remove: "remove", none: "none", picked: "picked" });
 
 const key = (name) => String(name).toLowerCase();
@@ -112,6 +136,10 @@ function filesState(entry, placed) {
 // The rows: { base, listed: [...], others: [...], canPlace }. Each row: { key, kind, name, entry, unit, state, unitVersion, offerVersion }; a
 // listed row also its `files` (filesState's); an other row its knownId and knownStatus, and with rule 13 the listed pack
 // whose old name it is (`formerOf`, its id) and that old name (`formerId`), else null.
+// Rules 15 and 16: the listed rows are the listing's categories' entries, then its stage entries (`staged`). A listed
+// row also says `stage` (a pack still being worked on), `line` ("beta" or "stable" for a file on the unit of a pack with
+// a beta line, else null), `stableVersion` and `betaVersion` (null with no beta line), and `lineFiles` {stable, beta}
+// (filesState's of each line, beta null with none); its state, offerVersion and files are its line's.
 // listing: catalog.mjs's readListing() for the page's firmware. base: the page's own base.pack { sha256, size, version, release }.
 // unit: { hello: { baseVersion, release, canPlace }, files: unitFiles(...), placed: hashPlaced's answers }. known: catalog.mjs's knownVersions() (with the page's own records added).
 export function readRows({ listing, base, unit, known = new Map() }) {
@@ -131,27 +159,38 @@ export function readRows({ listing, base, unit, known = new Map() }) {
   }
   const baseRow = { key: BASE, kind: "base", name: baseFile ? baseFile.name : BASE, entry: listing ? listing.base : null, unit: baseFile, state: baseState,
     unitVersion: unit.hello ? unit.hello.baseVersion : null, unitRelease: unit.hello ? unit.hello.release : null, offerVersion: base ? base.version : null, offerRelease: base ? base.release : null };
-  // the listed packs, in the listing's order (its categories)
+  // the listed packs, in the listing's order (its categories), then the packs still being worked on (rule 15)
   const listed = [];
-  for (const category of listing ? listing.categories : []) {
-    for (const entry of category.entries) {
-      const k = key(fileName(entry));
-      const f = files.get(k) ?? null;
-      if (f) used.add(k);
-      let state = STATE.absent, unitVersion = null;
-      if (f) {
-        const knownAs = f.sha256 ? known.get(f.sha256) : null;
-        if (knownAs && knownAs.id === entry.id) unitVersion = knownAs.version;
-        // a file the page does not know by its fingerprint: the version its own header says, when it says the same pack
-        else if (f.headerVersion !== null && f.headerVersion !== undefined && f.headerName === entry.id && !otherFirmware(f)) unitVersion = f.headerVersion;
-        if (f.sha256 && f.sha256 === entry.sha256 && f.size === entry.bytes) { state = STATE.on; unitVersion = entry.version; }
-        else if (unitVersion !== null && unitVersion < entry.version) state = STATE.update;
-        else state = STATE.different;
-      }
-      listed.push({ key: k, kind: "listed", name: f ? f.name : fileName(entry), entry, category: category.key, unit: f, state, unitVersion, offerVersion: entry.version,
-        nameProblem: checkName(fileName(entry)), otherFirmware: otherFirmware(f), files: filesState(entry, unit.placed) });
+  const listRow = (entry, category) => {
+    const k = key(fileName(entry));
+    const f = files.get(k) ?? null;
+    if (f) used.add(k);
+    const line = betaLine(entry);
+    let state = STATE.absent, unitVersion = null;
+    if (f) {
+      const knownAs = f.sha256 ? known.get(f.sha256) : null;
+      if (knownAs && knownAs.id === entry.id) unitVersion = knownAs.version;
+      // a file the page does not know by its fingerprint: the version its own header says, when it says the same pack
+      else if (f.headerVersion !== null && f.headerVersion !== undefined && f.headerName === entry.id && !otherFirmware(f)) unitVersion = f.headerVersion;
     }
-  }
+    // rule 16: the line the unit's file is on, and the file of that line it is held to
+    const onBeta = !!(f && line && ((f.sha256 && f.sha256 === line.sha256) || (unitVersion !== null && unitVersion > entry.version)));
+    // rule 21: a file above the stable version of a pack whose beta line isn't offered this time
+    const away = !!(f && !line && typeof entry.betaOff === "string" && unitVersion !== null && unitVersion > entry.version);
+    const offer = onBeta ? line : entry;
+    if (f) {
+      if (away) state = STATE.betaOff;
+      else if (f.sha256 && f.sha256 === offer.sha256 && f.size === offer.bytes) { state = STATE.on; unitVersion = offer.version; }
+      else if (unitVersion !== null && unitVersion < offer.version) state = STATE.update;
+      else state = STATE.different;
+    }
+    const lineFiles = { stable: filesState(entry, unit.placed), beta: line ? filesState(line, unit.placed) : null };
+    listed.push({ key: k, kind: "listed", name: f ? f.name : fileName(entry), entry, category, unit: f, state, unitVersion, offerVersion: offer.version,
+      nameProblem: checkName(fileName(entry)), otherFirmware: otherFirmware(f), files: onBeta ? lineFiles.beta : lineFiles.stable,
+      stage: entry.stage === "beta", line: line && f ? (onBeta ? "beta" : "stable") : away ? "beta" : null, stableVersion: entry.version, betaVersion: line ? line.version : null, lineFiles });
+  };
+  for (const category of listing ? listing.categories : []) for (const entry of category.entries) listRow(entry, category.key);
+  for (const entry of listing && listing.staged ? listing.staged : []) listRow(entry, entry.categories[0]);
   // rule 13: the listed packs with a new name, by their former id in small letters (formerFor). A file is the old pack
   // by the pack its own header names, as rule 8 reads it; with no header read, by the pack its SHA-256 is known as;
   // and with neither, by its file's name alone.
@@ -235,12 +274,32 @@ export function formerFor(listing, name) {
   return null;
 }
 
-// The ticks as the page starts: every file on the unit ticked, no update asked.
+// The ticks as the page starts: every file on the unit ticked, no update asked, no line moved (rule 17).
 export function initialChoices(rows) {
   const ticked = new Set();
   for (const r of rows.listed) if (r.unit) ticked.add(r.key);
   for (const r of rows.others) if (r.state === STATE.notListed) ticked.add(r.key);
-  return { ticked, updates: new Set() };
+  return { ticked, updates: new Set(), lines: new Set() };
+}
+
+// Rule 16: a listed entry's beta line, as catalog.mjs took it when the page opened, or null.
+function betaLine(entry) {
+  return entry && entry.beta && entry.beta.kept instanceof Uint8Array ? entry.beta : null;
+}
+
+// Rule 17: the press on the other side of a row's switch, or its undoing by a second press. Nothing for a row with no
+// beta line.
+export function pressLine(choices, row) {
+  if (!switched(row)) return;
+  if (!choices.lines) choices.lines = new Set();
+  if (choices.lines.has(row.key)) choices.lines.delete(row.key); else choices.lines.add(row.key);
+}
+
+// A listed row unticked by the owner (its "on your OP-1 ✓" or "added ✓"): no tick, no update asked, no line pressed.
+export function untick(choices, key) {
+  choices.ticked.delete(key);
+  choices.updates.delete(key);
+  if (choices.lines) choices.lines.delete(key);
 }
 
 // Whether a row's update button is offered: an update out, or a file that is not the listing's (the listing's file in its place).
@@ -311,20 +370,37 @@ function resolveWith(rows, choices, listing, base, picked, forceBase) {
   // a listed pack not on the unit that a picked file already is (one found on the unit by its header): never added beside it
   const pickedIsIt = (r) => !r.unit && !taken.has(r.key) && pickedNames.has(key(r.entry.id));
   const same = (r) => !!(r.unit && r.unit.sha256 && r.unit.sha256 === taken.get(r.key).sha256);
-  // rule 3: a new base brings every listed pack on the unit to the listing's file
+  // rules 16 and 17: the line each listed pack is on after the change (null with no beta line): the one its file is on
+  // (the stable one for a pack not on the unit), the other where the owner pressed it; the entry of that line's file;
+  // and whether the press moves a file on the unit to the other line
+  const pressed = choices.lines instanceof Set ? choices.lines : new Set();
+  const away = (r) => r.state === STATE.betaOff;          // rule 21
+  const lineAfter = (r) => {
+    if (away(r)) return pressed.has(r.key) ? "stable" : "beta";
+    if (!betaLine(r.entry) || r.betaVersion === null || r.betaVersion === undefined) return null;
+    const now = r.line ?? "stable";
+    return pressed.has(r.key) ? (now === "beta" ? "stable" : "beta") : now;
+  };
+  const offerOf = (r) => (lineAfter(r) === "beta" && betaLine(r.entry) ? betaLine(r.entry) : r.entry);
+  const moving = (r) => !!r.unit && lineAfter(r) !== null && lineAfter(r) !== r.line;
+  // the packs a pack on the beta line needs are its beta file's (rule 17)
+  const use = new Map(rows.listed.filter((r) => lineAfter(r) === "beta" && betaLine(r.entry)).map((r) => [r.entry.id, betaLine(r.entry)]));
+  // rule 3: a new base brings every listed pack on the unit to the listing's file (rule 21: a beta not offered stays)
   const forced = new Set();
-  if (baseComes) for (const r of rows.listed) if (r.unit) forced.add(r.key);
+  if (baseComes) for (const r of rows.listed) if (r.unit && !away(r)) forced.add(r.key);
   // the ids the owner ticked (rule 1), the forced ones, and what they need (rule 5)
   const blocked = new Map();
   for (const r of rows.listed) {
     if (r.nameProblem) { blocked.set(r.key, "its name won't do on your OP-1"); continue; }
-    const missing = (r.entry.needs ?? []).filter((n) => n !== "base" && !listing.offered.has(n));
+    const missing = (offerOf(r).needs ?? []).filter((n) => n !== "base" && !listing.offered.has(n));
     if (missing.length) blocked.set(r.key, "it needs " + missing.join(", ") + ", which the listing doesn't offer");
   }
-  const own = rows.listed.filter((r) => !blocked.has(r.key) && !taken.has(r.key) && !pickedIsIt(r) && (choices.ticked.has(r.key) || forced.has(r.key))).map((r) => r.entry.id);
+  // rule 17: the beta side pressed on a pack not on the unit adds it on that line
+  const asked = (r) => choices.ticked.has(r.key) || forced.has(r.key) || (!r.unit && pressed.has(r.key) && lineAfter(r) === "beta");
+  const own = rows.listed.filter((r) => !blocked.has(r.key) && !taken.has(r.key) && !pickedIsIt(r) && asked(r)).map((r) => r.entry.id);
   // rule 8: what a picked file needs from the listing comes with it, unless a picked file is that pack
   const pickedNeeds = picked.flatMap((p) => (p.needs ?? []).filter((n) => n !== "base" && !pickedNames.has(key(n)) && listing.offered.has(n)));
-  const wanted = withNeeds(listing, [...own, ...pickedNeeds]).ids;
+  const wanted = withNeeds(listing, [...own, ...pickedNeeds], use).ids;
   const pickedTaken = (r) => (same(r) ? { ticked: true, locked: true, picked: true, why: "the file you picked is this very one", action: ACTION.keep }
     : { ticked: true, locked: true, picked: true, why: "a file you picked on your computer takes its place", action: ACTION.picked });
   for (const r of rows.listed) {
@@ -333,14 +409,17 @@ function resolveWith(rows, choices, listing, base, picked, forceBase) {
     if (pickedIsIt(r)) { view.set(r.key, { ticked: false, locked: true, why: "a file you picked is this pack, under another name on your OP-1", action: ACTION.none }); continue; }
     if (blocked.has(r.key) && !r.unit) { view.set(r.key, { ticked: false, locked: true, why: blocked.get(r.key), action: ACTION.none }); continue; }
     const ticked = wanted.has(id) || (blocked.has(r.key) && choices.ticked.has(r.key));
-    const needers = [...neededBy(listing, own, id), ...picked.filter((p) => (p.needs ?? []).includes(id)).map((p) => p.name)];
+    const needers = [...neededBy(listing, own, id, use), ...picked.filter((p) => (p.needs ?? []).includes(id)).map((p) => p.name)];
+    const move = moving(r);
     let locked = false, why = "";
-    if (forced.has(r.key)) { locked = true; why = r.state === STATE.on ? "already the one that goes with the new base" : "comes with the new base"; }
+    if (forced.has(r.key)) { locked = true; why = r.state === STATE.on && !move ? "already the one that goes with the new base" : "comes with the new base"; }
     else if (needers.length && ticked) { locked = true; why = needers.join(", ") + " needs it"; }
     let action;
-    if (r.unit) action = !ticked ? ACTION.remove : (forced.has(r.key) && r.state !== STATE.on) || (choices.updates.has(r.key) && updateOffered(r)) ? ACTION.update : ACTION.keep;
+    if (r.unit) action = !ticked ? ACTION.remove : (forced.has(r.key) && r.state !== STATE.on) || move || (choices.updates.has(r.key) && updateOffered(r)) ? ACTION.update : ACTION.keep;
     else action = ticked ? ACTION.add : ACTION.none;
-    view.set(r.key, { ticked, locked, why, action });
+    // line: the line on the unit after the change (null when none or when it isn't on the unit then); moving: rule 17's move
+    const stays = [ACTION.keep, ACTION.add, ACTION.update].includes(action);
+    view.set(r.key, { ticked, locked, why, action, line: stays ? lineAfter(r) : null, moving: move && action === ACTION.update });
   }
   // rule 13: whether the listed pack `id` is on the unit after the change (kept, added, updated, or a picked file of it)
   const comesOn = (id) => pickedNames.has(key(id)) || rows.listed.some((r) => r.entry.id === id && (view.get(r.key).picked || [ACTION.keep, ACTION.add, ACTION.update].includes(view.get(r.key).action)));
@@ -363,15 +442,20 @@ function resolveWith(rows, choices, listing, base, picked, forceBase) {
   let filesNeedBase = false;
   for (const r of rows.listed) {
     const v = view.get(r.key);
-    if (!r.files || !r.files.length || v.picked || ![ACTION.keep, ACTION.add, ACTION.update].includes(v.action)) continue;
+    if (v.picked || ![ACTION.keep, ACTION.add, ACTION.update].includes(v.action)) continue;
+    // rule 21: a beta not offered keeps its folder's files as they are, unless the owner moves it to the stable line
+    if (away(r) && v.line !== "stable") continue;
+    // rule 18: the files of the line the pack is on after the change
+    const list = v.line && r.lineFiles && r.lineFiles[v.line] ? r.lineFiles[v.line] : r.files;
+    if (!list || !list.length) continue;
     const coming = v.action !== ACTION.keep;
     // a pack that stays: its files known missing or different (a door that can read them); one that comes: each not known
     // the same by its SHA-256 (one found by its size alone goes on the list, and the change reads its SHA-256 before it
     // sends it: the same file is not sent again)
-    const need = r.files.filter((f) => (f.state !== "on" || (coming && f.checked === false)) && (coming || rows.canPlace));
+    const need = list.filter((f) => (f.state !== "on" || (coming && f.checked === false)) && (coming || rows.canPlace));
     if (!need.length) continue;
     if (rows.canPlace) {
-      for (const f of need) place.push({ key: key(f.to), to: f.to, path: f.path, id: r.entry.id, entry: r.entry, bytes: f.bytes, sha256: f.sha256, replaces: f.state === "different", repair: !coming });
+      for (const f of need) place.push({ key: key(f.to), to: f.to, path: f.path, id: r.entry.id, entry: offerOf(r), bytes: f.bytes, sha256: f.sha256, replaces: f.state === "different", repair: !coming });
     } else {
       filesNeedBase = true;
       later.push({ id: r.entry.id, files: need.map((f) => f.to) });
@@ -400,9 +484,12 @@ function resolveWith(rows, choices, listing, base, picked, forceBase) {
   for (const r of rows.listed) {
     const v = view.get(r.key);
     if (v.action === ACTION.remove) remove.push(r.unit.name);
-    // an update keeps the unit's own name for the file, whatever its capitals, so that it takes the old file's place
+    // an update keeps the unit's own name for the file, whatever its capitals, so that it takes the old file's place; the
+    // file is that of the line the pack is on after the change (rules 16 and 17: the beta line's is its own entry)
     if (v.action === ACTION.add || v.action === ACTION.update) {
-      send.push({ key: r.key, name: r.unit ? r.unit.name : fileName(r.entry), id: r.entry.id, version: r.entry.version, kind: v.action, entry: r.entry, bytes: r.entry.bytes, sha256: r.entry.sha256, from: r.unitVersion });
+      const offer = offerOf(r), beta = lineAfter(r) === "beta" || r.entry.stage === "beta";
+      send.push({ key: r.key, name: r.unit ? r.unit.name : fileName(r.entry), id: r.entry.id, version: offer.version, kind: v.action, entry: offer, bytes: offer.bytes, sha256: offer.sha256, from: r.unitVersion,
+        ...(beta ? { beta: true } : {}) });
     }
     if (taken.has(r.key)) sendPicked(taken.get(r.key), r);
   }
@@ -442,6 +529,7 @@ function resolveWith(rows, choices, listing, base, picked, forceBase) {
     later: later.reduce((n, l) => n + l.files.length, 0),
     bytes: send.reduce((n, s) => n + (s.bytes || 0), 0) + place.reduce((n, f) => n + (f.bytes || 0), 0),
     packsAfter: after.size,
+    betas: send.filter((s) => s.beta).length,
   };
   // rule 14: the change in the goes the door takes; rule 13's old names, each tied to the pack that takes its place
   const tied = new Map();
@@ -550,19 +638,30 @@ export function nextWaits(next) {
 }
 
 // Rule 14: the rest as the change's record keeps it, by ids: { add: [ids], update: [ids, "base" for the page's base],
-// picked: [pack names], remove: [file names], repair: [ids] }, or null when it all goes in one.
+// picked: [pack names], remove: [file names], repair: [ids] }, or null when it all goes in one. Rules 17 and 21: with
+// lines { id: "beta" | "stable" } when the rest holds a pack with a beta line, the line each such pack goes on (a press
+// on its switch, the beta side's press that adds it, or the line it stays on), for the later go to hold. door.mjs's
+// makeRecord keeps the five lists only: the page puts `lines` in the record itself (index.html, its saveRecord).
 export function nextRecord(resolved) {
   const n = resolved && resolved.plan && resolved.plan.next;
   if (!nextWaits(n)) return null;
   const ids = (kind) => n.send.filter((s) => s.kind === kind).map((s) => s.id);
   const sentIds = new Set(n.send.map((s) => s.id));
+  const lines = {};
+  for (const s of n.send) {
+    const v = (s.kind === ACTION.add || s.kind === ACTION.update) && resolved.view ? resolved.view.get(s.key) : null;
+    if (v && v.line) lines[s.id] = v.line;
+  }
   return { add: ids(ACTION.add), update: [...ids(ACTION.update), ...(n.send.some((s) => s.kind === "base") ? ["base"] : [])], picked: ids(ACTION.picked), remove: n.remove.slice(),
-    repair: [...new Set(n.place.filter((p) => p.repair && !sentIds.has(p.id)).map((p) => p.id))] };
+    repair: [...new Set(n.place.filter((p) => p.repair && !sentIds.has(p.id)).map((p) => p.id))], ...(Object.keys(lines).length ? { lines } : {}) };
 }
 
 // Rule 14: the ticks after the restart, the unit read again: as the page starts (initialChoices), with the rest of the
 // record ticked again (its adds ticked, its updates asked, the base's too, its removals unticked). A repair needs no tick
-// (rule 10), and a picked file comes from the page's own memory.
+// (rule 10), and a picked file comes from the page's own memory. Rules 17 and 21: each pack of the record's `lines` goes
+// on that line: its switch pressed again where the unit's file is on the other line (or the pack is not on the unit and
+// goes on the beta line); where that line isn't offered now, it is neither added nor updated (no other line instead).
+// A beta not offered (rule 21) is moved by nothing but such a press.
 export function nextChoices(rows, next) {
   const c = initialChoices(rows);
   if (!next) return c;
@@ -574,6 +673,15 @@ export function nextChoices(rows, next) {
     if (r) { c.ticked.add(r.key); c.updates.add(r.key); }
   }
   for (const n of Array.isArray(next.remove) ? next.remove : []) c.ticked.delete(key(n));
+  const lines = next.lines && typeof next.lines === "object" && !Array.isArray(next.lines) ? next.lines : {};
+  for (const [id, line] of Object.entries(lines)) {
+    const r = rowOf(id);
+    if (!r || (line !== "beta" && line !== "stable")) continue;
+    const now = r.state === STATE.betaOff ? "beta" : r.line ?? "stable";
+    if (now === line) continue;
+    if (switched(r)) c.lines.add(r.key);
+    else { if (!r.unit) c.ticked.delete(r.key); c.updates.delete(r.key); }
+  }
   return c;
 }
 
@@ -649,14 +757,18 @@ export function filesWords(row, resolved) {
   return parts.length ? parts.join(", and ") + ": your next send puts " + (mine.length === 1 ? "it" : "them") + " there" : "";
 }
 
-// The changes waiting, as short lines for the bar: [{ sign: "+" | "↑" | "−", text }].
+// The changes waiting, as short lines for the bar: [{ sign: "+" | "↑" | "−", text }], a beta's (rule 20) also with
+// mark: "beta", said after its text ("grain v4" and the mark: "grain v4 beta"), and in the rest of a change over the
+// door's caps (rule 14) with after: ", right after the restart", said after its mark.
 export function changeLines(rows, resolved) {
   const out = [];
   const name = (s) => s.replace(/\.pack$/i, "");
   const after = ", right after the restart";
   const sends = (list, tail) => {
     for (const s of list) {
-      if (s.kind === "add") out.push({ sign: "+", text: s.id + tail });
+      // a beta's (rule 20): its words, its mark, then a later go's words apart (`after`), so the mark stays by its name
+      if (s.beta && (s.kind === "add" || s.kind === "update")) out.push({ sign: s.kind === "add" ? "+" : "↑", text: s.id + " v" + s.version, mark: "beta", ...(tail ? { after: tail } : {}) });
+      else if (s.kind === "add") out.push({ sign: "+", text: s.id + tail });
       else if (s.kind === ACTION.picked) out.push({ sign: s.replaces ? "↑" : "+", text: s.id + " (your file)" + tail });
       else if (s.kind === "base") out.push({ sign: "↑", text: "base " + (s.from ?? "?") + " → " + s.version + tail });
       else out.push({ sign: "↑", text: s.id + (s.from !== null && s.from !== undefined ? " " + s.from + " → " + s.version : " → v" + s.version) + tail });
@@ -681,15 +793,35 @@ export function changeLines(rows, resolved) {
   return out;
 }
 
+// Rule 20: the bar's one line when betas go, "2 betas · if your OP-1 won't start, hold help while switching on"; "" for
+// none. Those of every go (rule 14).
+export function betaBarWords(resolved) {
+  const n = resolved ? wholePlan(resolved.plan).send.filter((s) => s.beta).length : 0;
+  return n ? n + (n === 1 ? " beta" : " betas") + " · if your OP-1 won't start, hold help while switching on" : "";
+}
+
 // About how long a change takes over USB, in whole seconds: the files at about 250 kB a second, their check on the unit,
 // the asking, and a second for each file of a pack's folder (its hash 02 before it goes).
 export function secondsFor(bytes, files = 0) { return Math.max(3, Math.round(bytes / 250000 + bytes / 2000000 + 2 + files)); }
 
-// The short words of a row's state, for its tile.
+// The short words of a row's state, for its tile. Rules 16 and 17: a file on the beta line is said as the beta's, and
+// a move to the other line as queued.
 export function stateWords(row, v) {
   if (v && v.action === ACTION.remove) return "coming off";
   if (v && v.action === ACTION.picked) return "your file goes in its place";
   if (row.otherFirmware) return "made for another OS version, so your OP-1 leaves it out";
+  const has = row.unitVersion !== null && row.unitVersion !== undefined;
+  if (v && v.moving) {
+    return v.line === "beta" ? (has ? "v" + row.unitVersion : "a different file") + " on your OP-1 · beta v" + row.betaVersion + " queued"
+      : "beta v" + row.unitVersion + " on your OP-1 · stable v" + row.stableVersion + " queued";
+  }
+  if (row.state === STATE.betaOff) return "beta v" + row.unitVersion + " on your OP-1";   // betaWhy says why there's no update
+  if (row.line === "beta") {
+    if (row.state === STATE.on) return "beta v" + row.unitVersion + " on your OP-1";
+    if (row.state === STATE.update) return "beta v" + row.unitVersion + " on your OP-1 · v" + row.offerVersion + " is out";
+    if (row.unitVersion > row.offerVersion) return "v" + row.unitVersion + " on your OP-1 · the list has an older beta v" + row.offerVersion;
+    return "beta v" + row.unitVersion + " on your OP-1, not the list's file";
+  }
   switch (row.state) {
     case STATE.on: return "on your OP-1";
     case STATE.update: return (row.unitVersion !== null ? "v" + row.unitVersion + " on your OP-1 · " : "") + "v" + row.offerVersion + " is out";
@@ -704,6 +836,69 @@ export function stateWords(row, v) {
     case STATE.leftOut: return "left out at the start";
     default: return "";
   }
+}
+
+// A listed row's update button (its tile's, what's new's), by what it does: { label, queued }, the words before and once
+// pressed. Up to a newer version ("update to v9 ↑"), back to an older one ("go back to v8 ↓"), or the list's own file of
+// the same version ("use the list's v9"); on the beta line the same of the beta's file ("update to beta v14 ↑").
+export function updateWords(row) {
+  const v = (row.line === "beta" ? "beta v" : "v") + row.offerVersion;
+  const known = row.unitVersion !== null && row.unitVersion !== undefined;
+  const back = known && row.unitVersion > row.offerVersion, same = !known || row.unitVersion === row.offerVersion;
+  const arrow = back ? " ↓" : same ? "" : " ↑";
+  return { label: back ? "go back to " + v + arrow : same ? "use the list's " + v : "update to " + v + arrow, queued: v + " queued" + arrow };
+}
+
+// Rules 16 and 17: the switch of a pack with a beta line, for its tile; null for a pack with none. entry: the offered
+// entry; row, v and choices when a unit is read (none: the switch only says both lines exist). { stable: "stable v12",
+// beta: "beta v13", here: the side the unit has ("stable", "beta", or null), press: the side that is the button (null
+// with no unit), label ("beta v13 ↑" or "stable v12 ↓"), queued (pressed, until a second press), disabled (the pack is
+// coming off, or a picked file takes its place), title (the button's tooltip), tip (the switch's) }.
+export function betaSwitch({ entry, row = null, v = null, choices = null, today = new Date() }) {
+  const line = betaLine(entry);
+  if (!line && row && row.state === STATE.betaOff) return awaySwitch(entry, row, v, choices);
+  if (!line) return null;
+  const day = buildDayWords(betaDay(entry), today);
+  const out = { stable: "stable v" + entry.version, beta: "beta v" + line.version, here: null, press: null, label: "", queued: false, disabled: false, title: "",
+    tip: "The beta comes straight from " + entry.author + "'s branch " + line.follow + (day ? ", last build " + day : "") + ": its builds reach this page without a review." };
+  if (!row) return out;
+  out.here = row.line;
+  out.press = row.line === "beta" ? "stable" : "beta";
+  out.label = out.press === "beta" ? out.beta + " ↑" : out.stable + " ↓";
+  out.queued = !!(choices && choices.lines && choices.lines.has(row.key));
+  out.disabled = !!(v && (v.picked || v.action === ACTION.remove));
+  const has = row.unitVersion !== null && row.unitVersion !== undefined;
+  if (out.press === "beta") {
+    out.title = !out.queued ? "put " + entry.author + "'s beta v" + line.version + " on your OP-1 (" + (day ? "last build " + day + ", " : "") + "not reviewed)"
+      : row.unit ? "press again to stay on " + (has ? "v" + row.unitVersion : "the stable line") : "press again to undo";
+  } else out.title = !out.queued ? "go back to the listed v" + entry.version : "press again to stay on beta v" + row.unitVersion;
+  return out;
+}
+
+// Rule 21: the switch of a pack whose beta line isn't offered this time, its file on that line: the dot on the beta side
+// (the unit's version), the stable side the button; the same fields as betaSwitch's.
+function awaySwitch(entry, row, v, choices) {
+  const queued = !!(choices && choices.lines && choices.lines.has(row.key)), beta = "beta v" + row.unitVersion, stable = "stable v" + entry.version;
+  return { stable, beta, here: "beta", press: "stable", label: stable + " ↓", queued, disabled: !!(v && (v.picked || v.action === ACTION.remove)),
+    title: queued ? "press again to stay on " + beta : "go back to the listed v" + entry.version,
+    tip: entry.author + "'s beta" + (entry.betaOff ? " (branch " + entry.betaOff + ")" : "") + " isn't offered today: your OP-1 keeps " + beta + " until you go back to v" + entry.version + "." };
+}
+
+// Whether a row has a switch to press (rule 17, rule 21).
+function switched(row) {
+  return !!row && ((row.betaVersion !== null && row.betaVersion !== undefined) || row.state === STATE.betaOff);
+}
+
+// The "why" line a beta gives its tile, or "": a pack still being worked on, or a beta file, waiting to go on (rules 15
+// and 17); a beta on the unit whose beta isn't offered this visit, why it has no update (rule 21); a beta on the unit
+// with the stable side offered, what going back can cost (rule 16).
+export function betaWhy(row, v) {
+  if (!row || (v && (v.action === ACTION.remove || v.picked))) return "";
+  const goes = v && (v.action === ACTION.add || v.moving);
+  if (goes && (row.stage || v.line === "beta")) return "Still being worked on: it may misbehave.";
+  if (row.state === STATE.betaOff && !(v && v.moving)) return "Its beta isn't offered today.";
+  if (row.line === "beta") return "v" + row.stableVersion + " may not read what the beta saved.";
+  return "";
 }
 
 // What an other row's file is, for its line among the files also on the unit: a name the loader leaves out; the old
@@ -726,10 +921,11 @@ export function otherSource(row, v) {
   return "source unknown to this page";
 }
 
-// The colour of a row's dot, by the four knobs: blue on the unit, ochre an update, grey not on it, red coming off.
+// The colour of a row's dot, by the four knobs: blue on the unit, ochre an update (or a move to the other line, rule
+// 17), grey not on it, red coming off.
 export function stateColour(row, v) {
   if (v && v.action === ACTION.remove) return "red";
-  if (row.state === STATE.update || (v && v.action === ACTION.picked)) return "ochre";
+  if (row.state === STATE.update || (v && (v.action === ACTION.picked || v.moving))) return "ochre";
   if (row.state === STATE.absent || row.state === STATE.leftOut || row.otherFirmware) return "grey";
   return "blue";
 }
@@ -748,15 +944,19 @@ export function baseWords(rows) {
 // update is offered and whose version on the unit is a number below the listing's. notes: Map row key -> that row's
 // clean notes (catalog.mjs's changesOf or downloadChanges), absent where they are not known; changes are those after
 // the unit's version up to the one offered (catalog.mjs's changesSince).
+// Rule 19: a row on the beta line takes the beta's notes (read from its branch when the page opened, its beta line's
+// `notes`), a pack still being worked on its own when `notes` has none; both carry beta: true.
 export function newsRows(rows, notes = new Map()) {
   const out = [];
-  const one = (r, kind, id, fromWords, toWords) => ({ key: r.key, kind, id, from: r.unitVersion, to: r.offerVersion, fromWords, toWords,
-    changes: changesSince(notes.get(r.key) || [], r.unitVersion, r.offerVersion) });
+  const one = (r, kind, id, fromWords, toWords, list = notes.get(r.key) || [], beta = false) => ({ key: r.key, kind, id, from: r.unitVersion, to: r.offerVersion, fromWords, toWords,
+    changes: changesSince(list, r.unitVersion, r.offerVersion), ...(beta ? { beta: true } : {}) });
   const b = rows && rows.base;
   if (b && b.state === STATE.update) out.push(one(b, "base", "open-field", b.unitRelease || "?", b.offerRelease));
   for (const r of (rows && rows.listed) || []) {
     if (!updateOffered(r) || typeof r.unitVersion !== "number" || typeof r.offerVersion !== "number" || !(r.unitVersion < r.offerVersion)) continue;
-    out.push(one(r, "listed", r.entry.id, "v" + r.unitVersion, "v" + r.offerVersion));
+    const line = r.line === "beta" ? betaLine(r.entry) : null;
+    const list = line ? (Array.isArray(line.notes) ? line.notes : []) : notes.get(r.key) || (r.stage && Array.isArray(r.entry.notes) ? r.entry.notes : null) || [];
+    out.push(one(r, "listed", r.entry.id, "v" + r.unitVersion, "v" + r.offerVersion, list, !!line || !!r.stage));
   }
   return out;
 }

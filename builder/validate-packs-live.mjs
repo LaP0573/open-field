@@ -785,5 +785,297 @@ const row = (rows, key) => [rows.base, ...rows.listed, ...rows.others].find((r) 
   check("rule 14: three packs fewer (27 and felt's 5 files): felt and its files in the one go", !P.nextWaits(rf2.plan.next) && rf2.plan.send.length === 28 && rf2.plan.place.length === 4);
 }
 
+// ---------- 10. rules 15 to 21: betas (made-up entries, their beta lines as catalog.mjs takes them at load, made-up units) ----------
+
+{
+  const sha = (c) => c.repeat(32), kept = new Uint8Array(1), today = new Date(2026, 11, 8);
+  const MSB_S = sha("a1"), MSB_B = sha("b1"), OS_ID = 0x1AEB34D1;
+  const note = (version, date = null) => ({ version, date, release: null, items: ["Build " + version + "."] });
+  const folder = [{ name: "drift", place: "drift" }];
+  const lineOf = (more = {}) => Object.assign({ id: "drift", author: "tidewater", status: "listed", categories: ["modulation"], description: "a slow wander", repository: "https://github.com/tidewater/drift",
+    firmware: OS, needs: ["base"], folders: folder, follow: "next", path: "drift.pack", version: 13, sha256: sha("d3"), bytes: 14500, places: 1,
+    files: [{ path: "drift.msb", to: "drift/drift.msb", sha256: MSB_B, bytes: 2000, kept }], followed: true, kept, notes: [note(13, "2026-12-06"), note(12)] }, more);
+  const drift = (line = lineOf(), more = {}) => Object.assign({ id: "drift", author: "tidewater", status: "listed", categories: ["modulation"], description: "a slow wander", repository: "https://github.com/tidewater/drift",
+    commit: LATER, path: "drift.pack", sha256: sha("d2"), bytes: 14336, version: 12, firmware: OS, places: 1, needs: ["base"], folders: folder,
+    files: [{ path: "drift.msb", sha256: MSB_S, bytes: 1000, to: "drift/drift.msb" }] }, line ? { beta: line } : {}, more);
+  const grain = { id: "grain", author: "hollowpine", status: "listed", stage: "beta", categories: ["synths"], description: "granular", repository: "https://github.com/hollowpine/grain",
+    follow: "beta", path: "grain.pack", sha256: sha("e4"), bytes: 38000, version: 4, firmware: OS, places: 1, needs: ["base"], folders: [], followed: true, kept, notes: [note(4, "2026-12-05"), note(3)] };
+  const file = (name, size, digest, header = null) => Object.assign({ name, size, sha256: digest, isPack: true, sizeUnknown: false, nameCut: false },
+    header ? { headerVersion: header, headerName: name.replace(/\.pack$/, ""), headerOsId: OS_ID } : {});
+  const stableOn = file("drift.pack", 14336, sha("d2")), betaOn = file("drift.pack", 14500, sha("d3"));
+  const bankS = [{ path: "drift/drift.msb", size: 1000, sha256: MSB_S }], bankB = [{ path: "drift/drift.msb", size: 2000, sha256: MSB_B }];
+  const place9 = { baseVersion: 17, release: "0.3", canPlace: true };
+  const rowsOf = (extra, more, placed = [], base = pageBase(N1)) => {
+    const data = listingOf(N1, FIRST, extra);
+    const listing = readListing(data, OS);
+    return { listing, rows: P.readRows({ listing, base, unit: { hello: place9, files: n1Unit().concat(more), placed }, known: knownVersions(data, OS) }) };
+  };
+  const go = (s, choices, base = pageBase(N1), picked = []) => P.resolve(s.rows, choices, s.listing, base, picked);
+  const BAR = " · if your OP-1 won't start, hold help while switching on";
+
+  // rule 16: which line a file is on, and the file it is held to
+  const absent = rowsOf([drift()], []);
+  const ra = row(absent.rows, "drift.pack");
+  check("rule 16: a pack with a beta line not on the unit: no line, held to the stable file", ra.line === null && ra.state === P.STATE.absent && ra.offerVersion === 12 &&
+    ra.stableVersion === 12 && ra.betaVersion === 13 && !ra.stage && P.stateWords(ra) === "not on it" && P.betaWhy(ra, null) === "");
+  const onS = rowsOf([drift()], [stableOn], bankS);
+  const rs = row(onS.rows, "drift.pack");
+  check("rule 16: the stable file on the unit: the stable line, on", rs.line === "stable" && rs.state === P.STATE.on && rs.unitVersion === 12 && P.stateWords(rs) === "on your OP-1" &&
+    rs.files[0].state === "on" && rs.lineFiles.beta[0].state === "different");
+  const sw = P.betaSwitch({ entry: rs.entry, row: rs, v: null, choices: P.initialChoices(onS.rows), today });
+  check("its switch: the dot on stable, the button beta v13 ↑, both tooltips", sw.stable === "stable v12" && sw.beta === "beta v13" && sw.here === "stable" && sw.press === "beta" &&
+    sw.label === "beta v13 ↑" && !sw.queued && !sw.disabled && sw.title === "put tidewater's beta v13 on your OP-1 (last build 6 Dec, not reviewed)" &&
+    sw.tip === "The beta comes straight from tidewater's branch next, last build 6 Dec: its builds reach this page without a review.", JSON.stringify(sw));
+  const noUnit = P.betaSwitch({ entry: rs.entry, today });
+  check("its switch with no unit: both lines said, no button; none for a pack with no beta line", noUnit.here === null && noUnit.press === null && noUnit.label === "" && noUnit.stable === "stable v12" &&
+    P.betaSwitch({ entry: drift(null) }) === null && P.betaSwitch({ entry: grain }) === null);
+  const onB = rowsOf([drift()], [betaOn], bankB);
+  const rb = row(onB.rows, "drift.pack");
+  check("rule 16: the beta's file on the unit (its SHA-256): the beta line, on, held to the beta's files", rb.line === "beta" && rb.state === P.STATE.on && rb.unitVersion === 13 && rb.offerVersion === 13 &&
+    rb.files[0].state === "on" && P.stateWords(rb) === "beta v13 on your OP-1" && P.betaWhy(rb, null) === "v12 may not read what the beta saved." && !P.updateOffered(rb));
+  const swb = P.betaSwitch({ entry: rb.entry, row: rb, choices: P.initialChoices(onB.rows), today });
+  check("its switch: the dot on beta, the button stable v12 ↓", swb.here === "beta" && swb.press === "stable" && swb.label === "stable v12 ↓" && swb.title === "go back to the listed v12", JSON.stringify(swb));
+  const beta14 = [drift(lineOf({ version: 14, sha256: sha("d4"), notes: [note(14, "2026-12-07"), note(13, "2026-12-06"), note(12)] }))];
+  const told = rowsOf(beta14, [file("drift.pack", 14400, sha("d9"), 13)], bankB);
+  const rt = row(told.rows, "drift.pack");
+  check("rule 16: a file whose own header says v13, above the stable v12, the beta now v14: the beta line, an update out", rt.line === "beta" && rt.state === P.STATE.update &&
+    rt.unitVersion === 13 && rt.offerVersion === 14 && P.updateOffered(rt) && P.stateWords(rt) === "beta v13 on your OP-1 · v14 is out" &&
+    JSON.stringify(P.updateWords(rt)) === JSON.stringify({ label: "update to beta v14 ↑", queued: "beta v14 queued ↑" }), P.stateWords(rt));
+  const ct = P.initialChoices(told.rows); ct.updates.add("drift.pack");
+  const rut = go(told, ct);
+  check("rule 16: that update sends the newest beta file, its own entry, marked beta", rut.plan.send.length === 1 && rut.plan.send[0].sha256 === sha("d4") && rut.plan.send[0].version === 14 &&
+    rut.plan.send[0].entry === rt.entry.beta && rut.plan.send[0].beta === true && rut.plan.send[0].kind === P.ACTION.update && rut.plan.place.length === 0 && rut.counts.betas === 1);
+  check("rule 20: the bar names it as a beta and adds its line", JSON.stringify(P.changeLines(told.rows, rut)) === JSON.stringify([{ sign: "↑", text: "drift v14", mark: "beta" }]) &&
+    P.betaBarWords(rut) === "1 beta" + BAR, JSON.stringify(P.changeLines(told.rows, rut)));
+  const tn = P.newsRows(told.rows, new Map([["drift.pack", [note(12)]]]));
+  check("rule 19: what's new on the beta line: the beta's notes after the unit's version, the row marked beta", tn.length === 1 && tn[0].beta === true && tn[0].fromWords === "v13" && tn[0].toWords === "v14" &&
+    JSON.stringify(tn[0].changes.map((c) => c.version)) === "[14]", JSON.stringify(tn));
+  const low = rowsOf([drift()], [file("drift.pack", 14000, sha("d1"), 11)], bankS);
+  const rl = row(low.rows, "drift.pack");
+  check("rule 16: a header version at or below the stable one: the stable line, its update the stable file", rl.line === "stable" && rl.state === P.STATE.update && P.stateWords(rl) === "v11 on your OP-1 · v12 is out" &&
+    P.updateWords(rl).label === "update to v12 ↑");
+  const cl = P.initialChoices(low.rows); cl.updates.add("drift.pack");
+  const rul = go(low, cl);
+  check("rule 17: an update never moves a line: the stable line's newest file, no beta mark", rul.plan.send.length === 1 && rul.plan.send[0].sha256 === sha("d2") && !rul.plan.send[0].beta &&
+    rul.plan.send[0].entry === rl.entry && P.betaBarWords(rul) === "" && !P.newsRows(low.rows)[0].beta);
+  const caught = rowsOf([drift(null, { version: 15, sha256: sha("d5") })], [file("drift.pack", 14400, sha("d9"), 14)], bankS);
+  const rc = row(caught.rows, "drift.pack");
+  check("rule 16: the stable caught up (no beta line): a plain update to stable", rc.line === null && rc.betaVersion === null && rc.state === P.STATE.update && P.stateWords(rc) === "v14 on your OP-1 · v15 is out" &&
+    P.updateWords(rc).label === "update to v15 ↑" && P.betaWhy(rc, null) === "" && P.betaSwitch({ entry: rc.entry, row: rc }) === null);
+
+  // rule 17: moving lines, by the switch alone, undone by a second press
+  const cm = P.initialChoices(onS.rows);
+  P.pressLine(cm, rs);
+  const rm = go(onS, cm), vm = rm.view.get("drift.pack");
+  check("rule 17: beta v13 ↑ pressed: the beta file queued, its files with it, the move said", cm.lines.has("drift.pack") && rm.plan.send.length === 1 && rm.plan.send[0].sha256 === sha("d3") &&
+    rm.plan.send[0].beta === true && rm.plan.send[0].entry === rs.entry.beta && vm.moving && vm.line === "beta" && vm.action === P.ACTION.update &&
+    rm.plan.place.length === 1 && rm.plan.place[0].sha256 === MSB_B && rm.plan.place[0].entry === rs.entry.beta && rm.plan.place[0].replaces && !rm.plan.place[0].repair &&
+    P.stateWords(rs, vm) === "v12 on your OP-1 · beta v13 queued" && P.stateColour(rs, vm) === "ochre" && P.betaWhy(rs, vm) === "Still being worked on: it may misbehave.", JSON.stringify(rm.plan.place));
+  const swq = P.betaSwitch({ entry: rs.entry, row: rs, v: vm, choices: cm, today });
+  check("rule 17: the pressed side queued, a second press stays", swq.queued && swq.title === "press again to stay on v12" &&
+    JSON.stringify(P.changeLines(onS.rows, rm)) === JSON.stringify([{ sign: "↑", text: "drift v13", mark: "beta" }, { sign: "↑", text: "drift.msb in the drift folder" }]), JSON.stringify(P.changeLines(onS.rows, rm)));
+  P.pressLine(cm, rs);
+  check("rule 17: a second press undoes it", !cm.lines.has("drift.pack") && !P.planWaits(go(onS, cm)) && !go(onS, cm).view.get("drift.pack").moving);
+  const cbk = P.initialChoices(onB.rows);
+  P.pressLine(cbk, rb);
+  const rbk = go(onB, cbk), vbk = rbk.view.get("drift.pack");
+  check("rule 17: stable v12 ↓ pressed on the beta: the stable file queued with the stable's files, what it can cost said", rbk.plan.send.length === 1 && rbk.plan.send[0].sha256 === sha("d2") &&
+    !rbk.plan.send[0].beta && rbk.plan.send[0].entry === rb.entry && vbk.moving && vbk.line === "stable" && rbk.plan.place.length === 1 && rbk.plan.place[0].sha256 === MSB_S &&
+    P.stateWords(rb, vbk) === "beta v13 on your OP-1 · stable v12 queued" && P.betaWhy(rb, vbk) === "v12 may not read what the beta saved." &&
+    P.betaSwitch({ entry: rb.entry, row: rb, v: vbk, choices: cbk }).title === "press again to stay on beta v13" && P.betaBarWords(rbk) === "" &&
+    P.changeLines(onB.rows, rbk)[0].text === "drift 13 → 12", P.stateWords(rb, vbk));
+  P.untick(cbk, "drift.pack");
+  const roff = go(onB, cbk);
+  check("unticking a pack whose move was pressed: it comes off, the press dropped, the switch off", roff.plan.remove.join() === "drift.pack" && roff.plan.send.length === 0 && !cbk.lines.has("drift.pack") &&
+    P.betaSwitch({ entry: rb.entry, row: rb, v: roff.view.get("drift.pack"), choices: cbk }).disabled && P.betaWhy(rb, roff.view.get("drift.pack")) === "");
+  check("a press on a row with no beta line does nothing", (() => { const c = P.initialChoices(caught.rows); P.pressLine(c, rc); return c.lines.size === 0 && !P.planWaits(go(caught, c)); })());
+  check("the ticks as the page starts: no line pressed", P.initialChoices(onS.rows).lines instanceof Set && P.initialChoices(onS.rows).lines.size === 0);
+  // rule 17: a pack not on the unit
+  const ca = P.initialChoices(absent.rows);
+  ca.ticked.add("drift.pack");
+  const radd = go(absent, ca);
+  check("rule 17: a pack not on the unit is added on the stable line, its stable files with it", radd.plan.send.length === 1 && radd.plan.send[0].sha256 === sha("d2") && !radd.plan.send[0].beta &&
+    radd.view.get("drift.pack").line === "stable" && radd.plan.place.length === 1 && radd.plan.place[0].sha256 === MSB_S && P.betaWhy(ra, radd.view.get("drift.pack")) === "");
+  P.pressLine(ca, ra);
+  const rab = go(absent, ca);
+  check("rule 17: the beta side pressed first: added on the beta line, its files with it", rab.plan.send.length === 1 && rab.plan.send[0].sha256 === sha("d3") && rab.plan.send[0].kind === P.ACTION.add &&
+    rab.plan.send[0].beta && rab.view.get("drift.pack").line === "beta" && rab.plan.place[0].sha256 === MSB_B && P.betaWhy(ra, rab.view.get("drift.pack")) === "Still being worked on: it may misbehave." &&
+    JSON.stringify(P.changeLines(absent.rows, rab)[0]) === JSON.stringify({ sign: "+", text: "drift v13", mark: "beta" }));
+  P.pressLine(ca, ra);
+  check("rule 17: pressed again, back to the stable line", go(absent, ca).plan.send[0].sha256 === sha("d2"));
+  const cp = P.initialChoices(absent.rows);
+  P.pressLine(cp, ra);
+  const rp = go(absent, cp);
+  check("rule 17: the beta side pressed on a pack not ticked adds it on the beta line; a second press leaves it out again", rp.plan.send.length === 1 && rp.plan.send[0].sha256 === sha("d3") &&
+    rp.view.get("drift.pack").ticked && P.betaSwitch({ entry: ra.entry, row: ra, v: rp.view.get("drift.pack"), choices: cp }).title === "press again to undo" &&
+    (P.pressLine(cp, ra), !P.planWaits(go(absent, cp))));
+  P.pressLine(cp, ra); P.untick(cp, "drift.pack");
+  check("unticking it after the press: nothing goes", !P.planWaits(go(absent, cp)));
+  // rule 3 with rule 17: a new base moves each pack to the newest file of its own line
+  const toldNew = rowsOf(beta14, [file("drift.pack", 14400, sha("d9"), 13)], bankB, pageBase(R2));
+  const cbase = P.initialChoices(toldNew.rows); cbase.updates.add("base.pack");
+  const rnb = go(toldNew, cbase, pageBase(R2));
+  check("rule 3: a new base moves a pack on the beta line to the newest beta file", rnb.baseComes && rnb.plan.send.some((s) => s.key === "drift.pack" && s.sha256 === sha("d4") && s.beta) &&
+    rnb.view.get("drift.pack").why === "comes with the new base" && !rnb.view.get("drift.pack").moving);
+  const lowNew = rowsOf([drift()], [file("drift.pack", 14000, sha("d1"), 11)], bankS, pageBase(R2));
+  const cbase2 = P.initialChoices(lowNew.rows); cbase2.updates.add("base.pack");
+  const rnb2 = go(lowNew, cbase2, pageBase(R2));
+  check("rule 3: and a pack on the stable line to the newest stable file, never the beta", rnb2.plan.send.some((s) => s.key === "drift.pack" && s.sha256 === sha("d2") && !s.beta));
+  const onBNew = rowsOf([drift()], [betaOn], bankB, pageBase(R2));
+  const cbase3 = P.initialChoices(onBNew.rows); cbase3.updates.add("base.pack");
+  const rnb3 = go(onBNew, cbase3, pageBase(R2));
+  check("rule 3: the beta file that is the newest stays as it is", rnb3.baseComes && rnb3.view.get("drift.pack").action === P.ACTION.keep && rnb3.view.get("drift.pack").line === "beta");
+  // rule 17: the packs a pack needs are those of its line
+  const needy = rowsOf([drift(lineOf({ needs: ["base", "sidechain"] }))], [stableOn], bankS);
+  const needyFiles = n1Unit().filter((f) => f.name !== "sidechain.pack").concat([stableOn]);
+  const needyRows = { listing: needy.listing, rows: P.readRows({ listing: needy.listing, base: pageBase(N1), unit: { hello: place9, files: needyFiles, placed: bankS }, known: knownVersions(listingOf(N1, FIRST, [drift(lineOf({ needs: ["base", "sidechain"] }))]), OS) }) };
+  const cn = P.initialChoices(needyRows.rows);
+  check("rule 17: on the stable line, the beta's needs don't count", !go(needyRows, cn).view.get("sidechain.pack").ticked);
+  P.pressLine(cn, row(needyRows.rows, "drift.pack"));
+  const rn = go(needyRows, cn);
+  check("rule 17: moved to the beta line, what the beta needs comes with it", rn.view.get("sidechain.pack").ticked && rn.view.get("sidechain.pack").locked && rn.view.get("sidechain.pack").why === "drift needs it" &&
+    rn.plan.send.some((s) => s.name === "sidechain.pack" && s.kind === P.ACTION.add));
+
+  // rule 15: a pack still being worked on, a row like any other
+  const st = rowsOf([drift(), grain], []);
+  const rg = row(st.rows, "grain.pack");
+  check("rule 15: a stage pack is a listed row, after the categories' ones, with its first category", rg && rg.kind === "listed" && rg.stage && rg.category === "synths" && rg.line === null &&
+    st.rows.listed[st.rows.listed.length - 1] === rg && !st.listing.categories.some((c) => c.entries.some((e) => e.id === "grain")));
+  const cg = P.initialChoices(st.rows); cg.ticked.add("grain.pack");
+  const rg1 = go(st, cg);
+  check("rule 15: ticked, it goes as a beta, said while it waits", rg1.plan.send.length === 1 && rg1.plan.send[0].beta && rg1.plan.send[0].entry === rg.entry &&
+    P.betaWhy(rg, rg1.view.get("grain.pack")) === "Still being worked on: it may misbehave." && P.betaWhy(rg, null) === "" &&
+    JSON.stringify(P.changeLines(st.rows, rg1)) === JSON.stringify([{ sign: "+", text: "grain v4", mark: "beta" }]) && P.betaBarWords(rg1) === "1 beta" + BAR);
+  P.pressLine(cg, row(st.rows, "drift.pack"));
+  const rg2 = go(st, cg);
+  check("rule 20: two betas going, one line for both", rg2.counts.betas === 2 && P.betaBarWords(rg2) === "2 betas" + BAR && P.betaBarWords(go(st, P.initialChoices(st.rows))) === "");
+  const gOn = rowsOf([grain], [file("grain.pack", 37000, sha("e3"), 3)]);
+  const rgo = row(gOn.rows, "grain.pack");
+  const gn = P.newsRows(gOn.rows);
+  check("rule 19: a stage pack on the unit with a new build: its update, its notes read at load, the row marked beta", rgo.state === P.STATE.update && P.stateWords(rgo) === "v3 on your OP-1 · v4 is out" &&
+    P.updateWords(rgo).label === "update to v4 ↑" && gn.length === 1 && gn[0].beta === true && JSON.stringify(gn[0].changes.map((c) => c.version)) === "[4]" &&
+    P.newsRows(gOn.rows, new Map([["grain.pack", [note(4, "2026-12-05"), note(3)]]]))[0].changes.length === 1, JSON.stringify(gn));
+  // rule 21: a beta line not offered this time (its block as resolveFollowed leaves it: dropped, marked)
+  const offDrift = drift({ follow: "next", dropped: true });
+  const off = rowsOf([offDrift, grain], [file("drift.pack", 14400, sha("d9"), 13)], bankB);
+  const ro = row(off.rows, "drift.pack");
+  check("rule 21: the listing marks the pack with its branch and names nothing", off.listing.offered.get("drift").betaOff === "next" && !("beta" in off.listing.offered.get("drift")) &&
+    !off.listing.problems.some((p) => p.startsWith("drift")), off.listing.problems.join(" | "));
+  check("rule 21: a beta v13 on the unit while no beta is offered: on that line, kept, said plainly, no update", ro.state === P.STATE.betaOff && ro.line === "beta" && ro.unitVersion === 13 &&
+    ro.betaVersion === null && !P.updateOffered(ro) && P.stateWords(ro) === "beta v13 on your OP-1" && P.stateColour(ro) === "blue" &&
+    P.betaWhy(ro, null) === "Its beta isn't offered today." && !P.newsRows(off.rows).some((n) => n.key === "drift.pack"), P.stateWords(ro));
+  const swo = P.betaSwitch({ entry: ro.entry, row: ro, choices: P.initialChoices(off.rows), today });
+  check("rule 21: its switch: the dot on its beta, the stable side the button, why said", swo && swo.here === "beta" && swo.beta === "beta v13" && swo.press === "stable" && swo.label === "stable v12 ↓" &&
+    !swo.queued && swo.title === "go back to the listed v12" && swo.tip === "tidewater's beta (branch next) isn't offered today: your OP-1 keeps beta v13 until you go back to v12." &&
+    P.betaSwitch({ entry: ro.entry }) === null, JSON.stringify(swo));
+  const cu = P.initialChoices(off.rows); cu.updates.add("drift.pack");
+  check("rule 21: an update pressed does nothing to it", !P.planWaits(go(off, cu)) && go(off, cu).view.get("drift.pack").action === P.ACTION.keep);
+  const offNew = rowsOf([offDrift], [file("drift.pack", 14400, sha("d9"), 13)], bankB, pageBase(R2));
+  const co = P.initialChoices(offNew.rows); co.updates.add("base.pack");
+  const rob = go(offNew, co, pageBase(R2));
+  check("rule 21: a new base never moves it: the base alone goes, the pack kept and free", rob.baseComes && rob.plan.send.map((s) => s.key).join() === "base.pack" &&
+    rob.view.get("drift.pack").action === P.ACTION.keep && !rob.view.get("drift.pack").locked && rob.plan.place.length === 0, JSON.stringify(rob.plan.send.map((s) => s.key)));
+  const cadd = P.initialChoices(off.rows); cadd.ticked.add("grain.pack");
+  const radd2 = go(off, cadd);
+  check("rule 21: another send never repairs its folder's files with the stable's", radd2.plan.send.map((s) => s.key).join() === "grain.pack" && radd2.plan.place.length === 0 &&
+    JSON.stringify(P.changeLines(off.rows, radd2)) === JSON.stringify([{ sign: "+", text: "grain v4", mark: "beta" }]) && P.filesWords(ro, radd2) === "", JSON.stringify(P.changeLines(off.rows, radd2)));
+  const cgo = P.initialChoices(off.rows);
+  P.pressLine(cgo, ro);
+  const rgo2 = go(off, cgo), vgo = rgo2.view.get("drift.pack");
+  check("rule 21: the owner's press on the stable side sends the stable file and its files; a second press undoes it", cgo.lines.has("drift.pack") && rgo2.plan.send.length === 1 &&
+    rgo2.plan.send[0].sha256 === sha("d2") && !rgo2.plan.send[0].beta && vgo.moving && vgo.line === "stable" && rgo2.plan.place.length === 1 && rgo2.plan.place[0].sha256 === MSB_S &&
+    P.stateWords(ro, vgo) === "beta v13 on your OP-1 · stable v12 queued" && P.stateColour(ro, vgo) === "ochre" && P.betaBarWords(rgo2) === "" &&
+    P.betaSwitch({ entry: ro.entry, row: ro, v: vgo, choices: cgo }).title === "press again to stay on beta v13" && (P.pressLine(cgo, ro), !P.planWaits(go(off, cgo))),
+    P.stateWords(ro, vgo) + " " + JSON.stringify(rgo2.plan.place));
+  const byRecord = rowsFor(listingOf(N1, FIRST, [offDrift]), [unitFile("base.pack", N1, "base"), file("drift.pack", 14400, sha("d9"))], place9, pageBase(N1), [[sha("d9"), { id: "drift", version: 13 }]]);
+  check("rule 21: known by its SHA-256 (the page's own record) as by its header", row(byRecord.rows, "drift.pack").state === P.STATE.betaOff && row(byRecord.rows, "drift.pack").line === "beta");
+  const offLow = rowsOf([offDrift], [file("drift.pack", 14000, sha("d1"), 11)], bankS);
+  const rlo = row(offLow.rows, "drift.pack");
+  check("rule 21: a file at or below the stable version is the stable pack's, as before; none on the unit, no line", rlo.state === P.STATE.update && rlo.line === null &&
+    P.betaSwitch({ entry: rlo.entry, row: rlo }) === null && row(rowsOf([offDrift], []).rows, "drift.pack").line === null &&
+    row(rowsOf([offDrift], [file("drift.pack", 14400, sha("d9"))]).rows, "drift.pack").state === P.STATE.different);
+  // the update button's words, the same as before for a stable row
+  const words = (unitVersion, offerVersion, line = null) => JSON.stringify(P.updateWords({ unitVersion, offerVersion, line }));
+  check("the update button's words: up, back, the list's own; on the beta line, the beta's", words(8, 9) === '{"label":"update to v9 ↑","queued":"v9 queued ↑"}' &&
+    words(9, 8) === '{"label":"go back to v8 ↓","queued":"v8 queued ↓"}' && words(null, 9) === '{"label":"use the list\'s v9","queued":"v9 queued"}' &&
+    words(9, 9) === '{"label":"use the list\'s v9","queued":"v9 queued"}' && words(15, 13, "beta") === '{"label":"go back to beta v13 ↓","queued":"beta v13 queued ↓"}');
+
+  // rule 14 with rules 17, 18, 20 and 21: a change over the door's caps with betas in it (a door of 3 files and 1 removal)
+  const capped = Object.assign({}, place9, { maxWaiting: 3, maxRemovals: 1 });
+  const rowsAt = (extra, files, placed = [], base = pageBase(N1)) => {
+    const data = listingOf(N1, FIRST, extra);
+    const listing = readListing(data, OS);
+    return { listing, rows: P.readRows({ listing, base, unit: { hello: capped, files, placed }, known: knownVersions(data, OS) }) };
+  };
+  // the unit after a go: its files less those taken off, with those sent
+  const afterGo = (files, plan) => files.filter((f) => !plan.remove.includes(f.name) && !plan.send.some((s) => s.name === f.name))
+    .concat(plan.send.map((s) => file(s.name, s.bytes, s.sha256)));
+  const twoOff = (c) => { c.ticked.delete("wink.pack"); c.ticked.delete("yoyo.pack"); return c; };
+  const AFTER = ", right after the restart";
+  // pressed onto the beta line, landing in the rest (two removals on a door of one: the first go removals only)
+  const capS = rowsAt([drift()], n1Unit().concat([stableOn]), bankS);
+  const cps = twoOff(P.initialChoices(capS.rows));
+  P.pressLine(cps, row(capS.rows, "drift.pack"));
+  const rps = go(capS, cps), recS = JSON.parse(JSON.stringify(P.nextRecord(rps)));
+  check("rules 14 and 17: drift pressed onto its beta, in the rest: the beta file and its files there, its line in the record, its bar line marked beta",
+    rps.problems.length === 0 && rps.plan.send.length === 0 && rps.plan.remove.length === 1 && rps.goes === 2 && rps.view.get("drift.pack").next &&
+    rps.plan.next.send.length === 1 && rps.plan.next.send[0].sha256 === sha("d3") && rps.plan.next.send[0].beta && rps.plan.next.place.length === 1 && rps.plan.next.place[0].sha256 === MSB_B &&
+    JSON.stringify(recS.lines) === JSON.stringify({ drift: "beta" }) && recS.update.join() === "drift" &&
+    JSON.stringify(P.changeLines(capS.rows, rps).find((l) => l.mark)) === JSON.stringify({ sign: "↑", text: "drift v13", mark: "beta", after: AFTER }) && P.betaBarWords(rps) === "1 beta" + BAR,
+    JSON.stringify(recS) + " " + JSON.stringify(P.changeLines(capS.rows, rps)));
+  const backS = rowsAt([drift()], afterGo(n1Unit().concat([stableOn]), rps.plan), bankS);
+  const cbS = P.nextChoices(backS.rows, recS), rbS = go(backS, cbS);
+  check("rules 14 and 17: the later go presses its switch again and sends the beta file with its files, the other removal with it",
+    row(backS.rows, "drift.pack").line === "stable" && cbS.lines.has("drift.pack") && rbS.problems.length === 0 && !P.nextWaits(rbS.plan.next) &&
+    rbS.plan.send.length === 1 && rbS.plan.send[0].sha256 === sha("d3") && rbS.plan.send[0].beta && rbS.plan.send[0].kind === P.ACTION.update &&
+    rbS.plan.place.length === 1 && rbS.plan.place[0].sha256 === MSB_B && rbS.plan.remove.join() === recS.remove.join(), JSON.stringify(rbS.plan.send.map((s) => s.sha256)));
+  const bare = Object.assign({}, recS);
+  delete bare.lines;
+  check("rule 17: without the record's lines the press would be lost (the stable file is on: nothing for drift)", !go(backS, P.nextChoices(backS.rows, bare)).plan.send.some((s) => s.key === "drift.pack"));
+  // added on the beta line by the beta side's press, landing in the rest
+  const capA = rowsAt([drift()], n1Unit());
+  const cpa = twoOff(P.initialChoices(capA.rows));
+  P.pressLine(cpa, row(capA.rows, "drift.pack"));
+  const rpa = go(capA, cpa), recA = JSON.parse(JSON.stringify(P.nextRecord(rpa)));
+  check("rules 14 and 17: drift added on its beta line, in the rest: the record names it added, on the beta line",
+    rpa.plan.send.length === 0 && rpa.plan.next.send.length === 1 && rpa.plan.next.send[0].kind === P.ACTION.add && rpa.plan.next.send[0].sha256 === sha("d3") &&
+    recA.add.join() === "drift" && JSON.stringify(recA.lines) === JSON.stringify({ drift: "beta" }) &&
+    JSON.stringify(P.changeLines(capA.rows, rpa).find((l) => l.mark)) === JSON.stringify({ sign: "+", text: "drift v13", mark: "beta", after: AFTER }), JSON.stringify(recA));
+  const backA = rowsAt([drift()], afterGo(n1Unit(), rpa.plan));
+  const rbA = go(backA, P.nextChoices(backA.rows, recA));
+  check("rules 14 and 17: the later go adds it on the beta line, the beta's files with it", rbA.problems.length === 0 && rbA.plan.send.length === 1 &&
+    rbA.plan.send[0].kind === P.ACTION.add && rbA.plan.send[0].sha256 === sha("d3") && rbA.plan.send[0].beta && rbA.view.get("drift.pack").line === "beta" &&
+    rbA.plan.place.length === 1 && rbA.plan.place[0].sha256 === MSB_B, JSON.stringify(rbA.plan.send.map((s) => s.sha256)));
+  // the line it stays on: a stable add in the rest stays stable; a line not offered after the restart: not added at all
+  const cpst = twoOff(P.initialChoices(capA.rows)); cpst.ticked.add("drift.pack");
+  const rst = go(capA, cpst), recSt = P.nextRecord(rst);
+  const backNone = rowsAt([drift(null)], afterGo(n1Unit(), rpa.plan));
+  check("rule 17: added on the stable line in the rest, the later go adds the stable file; a beta line gone by then adds nothing in its place",
+    JSON.stringify(recSt.lines) === JSON.stringify({ drift: "stable" }) && go(backA, P.nextChoices(backA.rows, recSt)).plan.send[0].sha256 === sha("d2") &&
+    !go(backNone, P.nextChoices(backNone.rows, recA)).plan.send.some((s) => s.key === "drift.pack"));
+  // rule 21: a beta not offered, untouched by every go (a new base and a stage pack in the rest)
+  const offFiles = n1Unit().concat([file("drift.pack", 14400, sha("d9"), 13)]);
+  const capO = rowsAt([offDrift, grain], offFiles, bankB, pageBase(R2));
+  const cpo = twoOff(P.initialChoices(capO.rows)); cpo.ticked.add("grain.pack"); cpo.updates.add("base.pack");
+  const rpo = go(capO, cpo, pageBase(R2)), recO = JSON.parse(JSON.stringify(P.nextRecord(rpo)));
+  const touches = (r) => [...r.plan.send, ...r.plan.next.send].some((s) => s.key === "drift.pack") || [...r.plan.remove, ...r.plan.next.remove].includes("drift.pack") ||
+    [...r.plan.place, ...r.plan.next.place].some((p) => p.id === "drift");
+  const backO = rowsAt([offDrift, grain], afterGo(offFiles, rpo.plan), bankB, pageBase(R2));
+  const rbO = go(backO, P.nextChoices(backO.rows, recO), pageBase(R2));
+  check("rule 21: a beta not offered is moved by no go: the base and grain in the rest, drift kept in both goes and still its beta after the restart",
+    row(capO.rows, "drift.pack").state === P.STATE.betaOff && rpo.goes === 2 && rpo.plan.next.send.some((s) => s.kind === "base") && !touches(rpo) && rpo.view.get("drift.pack").action === P.ACTION.keep &&
+    !("lines" in recO) && row(backO.rows, "drift.pack").state === P.STATE.betaOff && rbO.baseComes && rbO.plan.send.some((s) => s.key === "grain.pack") && !touches(rbO) &&
+    rbO.view.get("drift.pack").action === P.ACTION.keep, JSON.stringify(recO));
+  // rule 18 with rule 14: a beta line's files count with the pack in a go
+  const two = lineOf({ files: [{ path: "drift.msb", to: "drift/drift.msb", sha256: MSB_B, bytes: 2000, kept }, { path: "more.msb", to: "drift/more.msb", sha256: sha("b2"), bytes: 10, kept }] });
+  const capF = rowsAt([drift(two), grain], n1Unit().concat([stableOn]), bankS);
+  const cpf = P.initialChoices(capF.rows); cpf.ticked.add("grain.pack");
+  P.pressLine(cpf, row(capF.rows, "drift.pack"));
+  const rpf = go(capF, cpf);
+  check("rules 14 and 18: drift's beta and its beta line's two files fill a door of 3, grain waits for the next go",
+    rpf.plan.send.map((s) => s.key).join() === "drift.pack" && rpf.plan.place.length === 2 && rpf.plan.place.every((p) => p.id === "drift" && p.entry === row(capF.rows, "drift.pack").entry.beta) &&
+    rpf.plan.next.send.map((s) => s.key).join() === "grain.pack" && P.betaBarWords(rpf) === "2 betas" + BAR, JSON.stringify(rpf.plan.next.send.map((s) => s.key)));
+}
+
 console.log((failed ? "FAILED: " : "OK: ") + passed + " passed, " + failed + " failed");
 process.exitCode = failed ? 1 : 0;

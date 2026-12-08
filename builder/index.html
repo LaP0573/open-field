@@ -149,7 +149,7 @@
   .news > h4 .act { margin-left: auto; }
   .news .row { display: grid; grid-template-columns: 190px minmax(0, 1fr) auto; gap: 0 28px; padding: 14px 20px; border-top: 1px solid var(--line); align-items: start; }
   .news .row:first-of-type { border-top: 0; }
-  .news .who b { display: block; font-size: 22px; font-weight: 400; letter-spacing: -.025em; line-height: 1.1; }
+  .news .who b { display: flex; align-items: center; gap: 9px; font-size: 22px; font-weight: 400; letter-spacing: -.025em; line-height: 1.1; }
   .news .who .ver { display: inline-flex; align-items: center; font: 11px var(--mono); color: var(--ink); margin-top: 6px; }
   .news .row > .act { margin-top: 2px; }
   .news .none { font-size: 12px; color: var(--mid); padding-top: 5px; }
@@ -275,10 +275,15 @@
   .src { font: 11px var(--mono); color: var(--ink); text-decoration: underline; text-decoration-color: var(--soft); text-underline-offset: 3px; white-space: nowrap; }
   .src:hover { text-decoration-color: var(--ink); }
   .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-left: 1px solid var(--ink); border-top: 1px solid var(--ink); }
-  .tile { border-right: 1px solid var(--ink); border-bottom: 1px solid var(--ink); padding: 14px 18px 14px; display: flex; flex-direction: column; min-height: 348px; position: relative; }
+  /* a tile: one skeleton for every tile, betas or not, each row at a fixed height and kept when empty, so that neighbours
+     line up row for row: head · picture · name · description (3 lines) · state · why · version row · beta row · by and
+     like · buttons. No line wraps: what doesn't fit ends in "…" and is whole in its title */
+  .tile { border-right: 1px solid var(--ink); border-bottom: 1px solid var(--ink); padding: 14px 18px 14px; display: flex; flex-direction: column; min-width: 0; position: relative; }
+  .tile > * { flex: none; }
   .tile:hover { background: var(--white); }
   .tile:hover .pic .fp { fill: var(--white); }
-  .tile .hd { display: flex; justify-content: space-between; align-items: center; font: 11px var(--mono); color: var(--mid); }
+  .tile .hd { display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 16px; font: 11px var(--mono); color: var(--mid); white-space: nowrap; }
+  .tile .hd > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .tile .hd .fresh { margin-left: 8px; font-weight: 400; color: var(--ochre); }
   .grid .none { grid-column: 1 / -1; margin: 0; padding: 14px 18px; border-right: 1px solid var(--ink); border-bottom: 1px solid var(--ink); font-size: 13px; color: var(--mid); }
   .tile svg.pic, .tile img.pic { width: 150px; height: 120px; margin: 12px auto 10px; display: block; }
@@ -289,15 +294,49 @@
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) img.pic { filter: invert(1) hue-rotate(180deg); }
   }
-  .tile h3 { margin: 0; font-size: 26px; font-weight: 400; letter-spacing: -.03em; line-height: 1.1; }
-  .tile p { margin: 6px 0 0; font-size: 13px; color: var(--mid); line-height: 1.4; }
-  .tile .meta { display: flex; justify-content: space-between; gap: 8px; font: 11px var(--mono); color: var(--mid); margin-top: auto; padding-top: 12px; }
-  .tile .st { margin-top: 8px; }
-  .tile .why { font-size: 11.5px; color: var(--mid); margin-top: 6px; }
-  .tile .ft { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 10px;
-    border-top: 1px solid var(--line); font-size: 12px; color: var(--mid); min-height: 41px; flex-wrap: wrap; }
-  .tile .ft .who { color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tile .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .tile h3 { margin: 0; height: 29px; font-size: 26px; font-weight: 400; letter-spacing: -.03em; line-height: 29px; white-space: nowrap; display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .tile h3 > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tile h3 .chip { flex: none; }
+  .tile p { margin: 6px 0 0; height: 54px; font-size: 13px; color: var(--mid); line-height: 18px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+  .tile .st { display: flex; height: 16px; margin-top: 10px; white-space: nowrap; overflow: hidden; }
+  .tile .st .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tile .why { height: 16px; margin-top: 4px; font-size: 11.5px; line-height: 16px; color: var(--mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 22px; margin-top: 10px; font: 11px var(--mono); color: var(--mid); white-space: nowrap; }
+  .tile .meta > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tile .meta > :last-child { flex: none; }
+  .tile .from { display: flex; justify-content: space-between; align-items: center; gap: 10px; height: 22px; margin-top: 8px; font: 11px var(--mono); color: var(--mid); white-space: nowrap; }
+  .tile .from .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tile .from > .src { flex: none; margin-left: auto; }
+  .tile .ft { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .tile .by { display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 30px; font-size: 12px; color: var(--ink); white-space: nowrap; }
+  .tile .by .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tile .acts { display: flex; justify-content: flex-end; gap: 6px; height: 30px; margin-top: 8px; white-space: nowrap; }
+  /* no unit connected: no state, no why and no buttons on any tile (a file picked on the computer keeps its button) */
+  .grid.nounit .st, .grid.nounit .why, .grid.nounit .acts:empty { display: none; }
+  /* a beta quiet for 90 days: dimmed */
+  .tile.quiet h3 > span:first-child, .tile.quiet .pic { opacity: .5; }
+  /* the beta mark, and the two-way row of a pack that has a stable and a beta line: the dot on the side the unit has,
+     the other side the button (ochre once pressed) */
+  .chip { display: inline-block; padding: 0 7px; border: 1px solid var(--ochre); border-radius: 9px; font: 10.5px/16px var(--mono); color: var(--ochre); letter-spacing: .04em; font-weight: 400; }
+  .sw { display: inline-flex; height: 22px; border: 1px solid var(--soft); border-radius: 11px; overflow: hidden; font: 11px var(--mono); flex: none; }
+  .sw > * { display: inline-flex; align-items: center; padding: 0 9px; margin: 0; border: 0; background: none; font: inherit; color: var(--mid); white-space: nowrap; }
+  .sw > * + * { border-left: 1px solid var(--soft); }
+  .sw .here { color: var(--ink); }
+  .sw button { cursor: pointer; color: var(--ink2); }
+  .sw button:hover, .sw button:focus-visible { background: var(--ink); color: var(--on-ink); }
+  .sw button.queued { background: var(--ochre); color: var(--on-accent); }
+  .sw button:disabled { cursor: default; opacity: .55; background: none; color: var(--mid); }
+  .sw .dot { margin-right: 5px; }
+  /* the beta tab: its tab set apart in ochre, the strip on top of its tiles; a stable tab's search that also finds betas */
+  .filters .sep { width: 1px; height: 14px; margin: 0 -8px; background: var(--soft); align-self: center; }
+  .filters button.beta { color: var(--ochre); }
+  .filters button.beta.on { border-bottom-color: var(--ochre); }
+  .betahead { border: 1px solid var(--ink); border-bottom: 0; background: var(--panel); padding: 12px 20px; display: flex; gap: 28px; align-items: center; justify-content: space-between; }
+  .betahead p { margin: 0; font-size: 13px; color: var(--ink2); max-width: 92ch; }
+  .betahead p b { color: var(--ink); font-weight: 600; }
+  .betahead .side { font: 11px var(--mono); color: var(--mid); white-space: nowrap; }
+  .also-beta { margin: -8px 0 16px; font-size: 13px; color: var(--mid); }
+  .also-beta .linkish { color: var(--ochre); }
   /* a pack's like (the like counter, catalog.mjs's LIKES): a round button the size of the footer's others, its heart large,
      grey until hovered, in ink with a full heart once this browser liked it */
   .tile .like { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 15px;
@@ -319,6 +358,9 @@
     padding: 0; background: transparent; color: inherit; cursor: pointer; }
   .tile.yours:hover .plus, .tile.yours .plus:focus-visible { border-color: var(--ink); color: var(--ink); }
   .tile.yours b { color: var(--ink); font-weight: 500; font-size: 15px; }
+  .tile.yours.ask { cursor: default; }
+  .tile.yours a.plus { display: block; text-align: center; text-decoration: none; }
+  .tile.yours.ask > span { font-size: 13px; }
   .also { margin-top: 28px; }
   .also h4 { margin: 0 0 8px; font: 500 12px var(--mono); color: var(--mid); }
   .also .r { display: grid; grid-template-columns: 180px 80px 160px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 9px 0;
@@ -359,7 +401,12 @@
   .bar .in { max-width: 1296px; margin: 0 auto; padding: 12px 32px; display: flex; align-items: center; gap: 22px; font-size: 13px; }
   .bar .chg { display: flex; flex-wrap: wrap; gap: 6px 18px; font: 12px var(--mono); }
   .bar .chg i { font-style: normal; margin-right: 6px; }
+  /* a beta among the changes: its mark, and the bar's one line for betas, in the dark theme's ochre (the bar is dark in both) */
+  .bar .chg .chip { margin-left: 7px; color: #C9A271; border-color: #C9A271; }
+  .bar .betas { margin-left: auto; color: #C9A271; font-size: 12px; }
+  .bar .betas:empty { display: none; }
   .bar .problem { margin-left: auto; color: var(--red); font-size: 12px; }
+  .bar .betas:not(:empty) ~ .problem { margin-left: 0; }
   .bar .btn { background: var(--red); border-color: var(--red); color: var(--on-accent); height: 40px; }
   .bar .btn.line { background: transparent; border-color: var(--bar-mid); color: var(--bar-ink); }
   body[data-moment="packs"] { padding-bottom: 70px; }
@@ -810,6 +857,7 @@
           <span class="aside" data-m="ours update loader packs"><span><span class="dot" style="--c:var(--blue)"></span>on your OP-1</span><span><span class="dot" style="--c:var(--ochre)"></span>update out</span><span><span class="dot" style="--c:var(--grey)"></span>not on it</span><span><span class="dot" style="--c:var(--red)"></span>coming off</span></span>
         </div>
         <div class="filters" id="filters"><span class="find hidden" id="packFind"><input type="search" id="packFindText" placeholder="search" aria-label="search the packs" autocomplete="off" spellcheck="false"><button type="button" class="hidden" id="packFindClear" aria-label="clear the search" title="clear the search">×</button></span></div>
+        <p class="also-beta hidden" id="alsoBeta"></p>
         <div class="room hidden" id="roomBox" data-m="ours update loader packs"></div>
 
         <div class="base" id="baseRow">
@@ -818,7 +866,10 @@
             <div class="by">by open-field · <a class="src" href="https://github.com/LaP0573/open-field" target="_blank" rel="noopener">docs + source ↗</a></div></div>
           <div class="side"><span class="st" id="baseState"><span class="dot" style="--c:var(--grey)"></span>comes with the install</span><button type="button" class="linkish hidden" id="baseNew">what's new</button><span id="baseAct"></span></div>
         </div>
+        <div class="betahead hidden" id="betaHead"><p><b>Packs still being worked on.</b> Try them early and tell their makers what breaks. A beta updates whenever its maker pushes a build, and nobody reviews those builds. If your OP-1 won't start, hold the help key while you switch it on.</p><span class="side" id="betaCount"></span></div>
         <div class="grid" id="grid"></div>
+        <!-- the last tile of the beta tab -->
+        <template id="betaYours"><article class="tile yours ask"><a class="plus" href="https://github.com/LaP0573/open-field/blob/main/docs/catalog.md#a-beta" target="_blank" rel="noopener" aria-label="how to list a beta">+</a><b>your beta here</b><span>A pack that isn't ready? List it as a beta, then every push to your branch reaches your testers. <a class="src" href="https://github.com/LaP0573/open-field/blob/main/docs/catalog.md#a-beta" target="_blank" rel="noopener">how ↗</a></span></article></template>
         <input type="file" id="pickPacks" class="hidden" accept=".pack" multiple>
         <p class="say warn" id="pickSay"></p>
         <p class="note" id="listingNote"></p>
@@ -851,6 +902,7 @@
   <div class="in">
     <b id="barCount">no changes</b>
     <span class="chg" id="barLines"></span>
+    <span class="betas" id="barBeta"></span>
     <span class="problem" id="barProblem"></span>
     <button type="button" class="btn line small" id="undoAll">cancel</button>
     <button type="button" class="btn" id="send">send to your OP-1</button>
@@ -1533,7 +1585,8 @@
   import { readListing, listingNote, knownVersions, fileName, download, downloadFile, filesOf, pictureOf, pictureLink, downloadPicture, checkPickedFile,
     listedWords, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince, changesOf, changesPath, downloadChanges, changesSince, changeDate,
     manualPath, downloadManual, downloadManualPicture,
-    LIKES_NOTE, likesAddress, likeCounts, sendLike, readLiked, likeAfter, likeWords, topLiked, likeKey } from "./catalog.mjs";
+    LIKES_NOTE, likesAddress, likeCounts, sendLike, readLiked, likeAfter, likeWords, topLiked, likeKey,
+    isStage, betaTab, betaFrom, betaCountWords, betaMatches, betaMatchWords, betaFromHash, reportLink, entryForSha } from "./catalog.mjs";
 
   const $ = (id) => document.getElementById(id);
   const FW = window.openFieldFirmware;               // the firmware this page is for, from the install's own script
@@ -1547,6 +1600,7 @@
   // the packs section's browsing: the "new" tab (a key no category can have), the search as typed, and the marks of
   // this visit (catalog.mjs's marksSince: id -> "new" or "updated"), against what the last visit kept (read once a load)
   const NEW_TAB = Symbol("new");
+  const BETA_TAB = Symbol("beta");      // the packs still being worked on and the stable packs' beta lines (catalog.mjs's betaTab)
   const SEEN_KEY = "open-field-seen-" + FW;          // with its firmware, as the page's other keys
   let query = "", visitMarks = new Map(), visitBefore;
   // likes: the like counter the page asks (catalog.mjs's likesAddress, "" for none); its counts once they came (null:
@@ -1993,7 +2047,22 @@
     const rec = D.loadRecord(store(), FW);
     for (const s of (rec && rec.sent) || []) if (s.id && Number.isInteger(s.version) && !known.has(s.sha256)) known.set(s.sha256, { id: s.id, version: s.version });
     render();
+    showBetaFromHash();
   }
+
+  // A link to the beta tab, "#beta" or "#beta/<id>" (catalog.mjs's betaHash): the tab opened, at that pack's tile, the
+  // search cleared so that it shows. Any other address is left alone.
+  function showBetaFromHash() {
+    const id = listing ? betaFromHash(location.hash, listing) : null;
+    if (id === null) return;
+    filter = BETA_TAB;
+    if (id) { onlyMine = false; query = ""; $("packFindText").value = ""; $("packFindClear").classList.add("hidden"); }
+    render();
+    if (filter !== BETA_TAB) return;
+    const tile = id ? [...$("grid").children].find((t) => t.dataset.id === id) : null;
+    (tile || $("sec-packs")).scrollIntoView({ block: tile ? "center" : "start" });
+  }
+  window.addEventListener("hashchange", showBetaFromHash);
 
   // ---------- reading the unit ----------
 
@@ -2226,8 +2295,8 @@
 
   function render() {
     if (seen) seen.disconnect();   // the tiles are drawn again below: stop watching the old slots
-    // the listing's own numbers
-    const offered = listing ? listing.offered.size : 0;
+    // the listing's own numbers: its stable packs (a pack still being worked on is in the beta tab alone)
+    const offered = listing ? listing.stable.length : 0;
     $("offerCount").textContent = offered ? offered + " to pick from" : "none listed yet";
     const live = liveNow();
     if (live && !resolved) resolved = P.resolve(rowsNow, choices, listing, base, picked);
@@ -2253,25 +2322,30 @@
 
   function liveNow() { return !!(unit && rowsNow && client.protocol >= 3); }
 
-  // the filters: all, the newest, the most liked, each category, and what is on your OP-1, then the search at the row's
-  // end (kept as it is, so that typing in it goes on); each tab counts the listing's packs, whatever the search
+  // the filters: all, the newest, the most liked, each category, and what is on your OP-1, then the beta tab after a
+  // divider, then the search at the row's end (kept as it is, so that typing in it goes on); each tab counts the
+  // listing's packs, whatever the search. The stable tabs count the stable packs alone (listing.stable).
   function renderFilters(live) {
     const fl = $("filters"), find = $("packFind");
     for (const c of [...fl.children]) if (c !== find) c.remove();
     find.classList.toggle("hidden", !listing);
     if (!listing) return;
-    const button = (on, label, count, press) => { const b = el("button", on ? "on" : "", label); b.type = "button"; b.append(el("sup", "", String(count))); b.addEventListener("click", press); fl.insertBefore(b, find); };
-    const add = (key, label, count) => button(key === filter, label, count, () => { filter = key; render(); });
-    const latest = newest(listing.offered.values());
-    const top = likesNow ? topLiked(listing.offered.values(), likesNow) : [];
+    const button = (on, label, count, press, cls) => { const b = el("button", [on ? "on" : "", cls || ""].filter(Boolean).join(" "), label); b.type = "button"; b.append(el("sup", "", String(count))); b.addEventListener("click", press); fl.insertBefore(b, find); };
+    const add = (key, label, count, cls) => button(key === filter, label, count, () => { filter = key; render(); }, cls);
+    const stable = listing.stable;
+    const latest = newest(stable);
+    const top = likesNow ? topLiked(stable, likesNow) : [];
+    const betas = betaTab(listing);
     if (filter === NEW_TAB && !latest.length) filter = "all";
     if (filter === TOP_TAB && !top.length) filter = "all";
-    add("all", "all", listing.offered.size);
+    if (filter === BETA_TAB && !betas.length) filter = "all";
+    add("all", "all", stable.length);
     if (latest.length) add(NEW_TAB, "new", latest.length);
     if (top.length) add(TOP_TAB, "top", top.length);
     // a tab counts every pack it shows: a pack is drawn under its first category, but found under each it names
-    for (const c of listing.categories) add(c.key, c.label, [...listing.offered.values()].filter((e) => e.categories.includes(c.key)).length);
+    for (const c of listing.categories) add(c.key, c.label, stable.filter((e) => e.categories.includes(c.key)).length);
     if (live) button(onlyMine, "on my OP-1", rowsNow.listed.filter((r) => r.unit).length, () => { onlyMine = !onlyMine; render(); });
+    if (betas.length) { fl.insertBefore(el("span", "sep"), find); add(BETA_TAB, "beta", betas.length, "beta"); }
   }
 
   function renderBase(live) {
@@ -2300,9 +2374,10 @@
     const on = choices.updates.has(P.BASE);
     return { queued: on, disabled: false, title: "", press: () => choose(() => { if (on) choices.updates.delete(P.BASE); else choices.updates.add(P.BASE); }) };
   }
-  // A listed pack's update on the unit (r its row, v its view): the same, or null.
+  // A listed pack's update on the unit (r its row, v its view): the same, or null. None while a press of its switch
+  // moves it to its other line (packs-live.mjs rule 17): the switch's button is the one to press.
   function packUpdate(r, v) {
-    if (!r || !v || v.picked || !r.unit || !P.updateOffered(r) || v.action === P.ACTION.remove) return null;
+    if (!r || !v || v.picked || !r.unit || !P.updateOffered(r) || v.action === P.ACTION.remove || v.moving) return null;
     const queued = v.action === P.ACTION.update;
     return { queued, disabled: v.locked && queued, title: v.locked ? v.why : "", press: () => choose(() => { if (choices.updates.has(r.key)) choices.updates.delete(r.key); else choices.updates.add(r.key); }) };
   }
@@ -2392,11 +2467,12 @@
     box.append(h);
     if (newsShut) return;
     for (const n of newsNow) {
-      const row = el("div", "row"), who = el("div", "who"), ver = el("span", "ver");
+      const row = el("div", "row"), who = el("div", "who"), ver = el("span", "ver"), name = el("b", "", n.id);
       ver.append(Object.assign(el("span", "dot"), { style: "--c:var(--ochre)" }), document.createTextNode(n.fromWords + " → " + n.toWords));
-      who.append(el("b", "", n.id), ver);
+      if (n.beta) name.append(el("span", "chip", "beta"));      // a beta's row: its notes are the beta's, read when the page opened
+      who.append(name, ver);
       let body;
-      if (notesOf(n.key) === null) body = el("div", "none", "reading its notes…");
+      if (notesOf(n.key) === null && !n.changes.length) body = el("div", "none", "reading its notes…");
       else if (!n.changes.length) body = el("div", "none", n.kind === "base" ? "No notes for this release." : "No notes from its author for this version.");
       else {
         body = el("ul", "log");
@@ -2410,9 +2486,16 @@
         }
       }
       const u = updateOf(n.key);
-      row.append(who, body, u ? updateAct(u, "update ↑", "queued ↑") : el("span"));
+      row.append(who, body, u ? updateAct(u, ...updateLabels(n.key)) : el("span"));
       box.append(row);
     }
+  }
+  // The words of a row's update button: the base's "update ↑", a listed pack's by what it does (packs-live.mjs updateWords).
+  function updateLabels(key) {
+    const r = key === P.BASE || !rowsNow ? null : rowsNow.listed.find((x) => x.key === key);
+    if (!r) return ["update ↑", "queued ↑"];
+    const w = P.updateWords(r);
+    return [w.label, w.queued];
   }
 
   // A row's panel: every version's notes up to the one offered, where the unit is among them, and its update.
@@ -2433,10 +2516,16 @@
     const hd = el("header");
     hd.append(el("h3", "", isBase ? "open-field" : entry.id), el("span", "", isBase ? "every release" : "by " + entry.author + " · every version"), linkish("close", () => d.close()));
     const parts = [hd];
-    const list = notesOf(key);
-    const upTo = isBase ? (base ? base.version : null) : entry.version;
+    // a pack on the beta line: the beta's notes, read from its branch when the page opened, up to the beta's version; a
+    // pack still being worked on: its notes read when the page opened stand in while its notes file comes
+    const onBeta = !isBase && !!r && r.line === "beta" && !!entry.beta;
+    let list = onBeta ? entry.beta.notes : notesOf(key);
+    if (!onBeta && !Array.isArray(list) && isStage(entry) && Array.isArray(entry.notes) && entry.notes.length) list = entry.notes;
+    const upTo = isBase ? (base ? base.version : null) : onBeta ? r.betaVersion : entry.version;
     const notes = Array.isArray(list) ? changesSince(list, null, upTo) : [];
-    if (list === null || list === undefined) parts.push(el("p", "none", "reading its notes…"));
+    // a beta line's notes are read once, when the page opens: late then, they don't come later
+    if (onBeta && list === null) parts.push(el("p", "none", "Its notes didn't come in time. Open the page again to read them."));
+    else if (list === null || list === undefined) parts.push(el("p", "none", "reading its notes…"));
     else if (!notes.length) parts.push(el("p", "none", "No notes from its author yet."));
     else {
       const ul = el("ul", "log");
@@ -2459,7 +2548,7 @@
     const u = r ? updateOf(key) : null;
     if (u) {
       const ft = el("footer");
-      ft.append(document.createTextNode(isBase ? P.baseWords(rowsNow) : P.stateWords(r, resolved.view.get(key))), updateAct(u, "update ↑", "queued ↑"));
+      ft.append(document.createTextNode(isBase ? P.baseWords(rowsNow) : P.stateWords(r, resolved.view.get(key))), updateAct(u, ...updateLabels(key)));
       parts.push(ft);
     }
     d.replaceChildren(...parts);
@@ -2662,100 +2751,57 @@
   function renderTiles(live) {
     const g = $("grid");
     g.replaceChildren();
+    const onBeta = !!listing && filter === BETA_TAB;
+    g.classList.toggle("nounit", !live);
+    $("betaHead").classList.toggle("hidden", !onBeta);
+    $("baseRow").classList.toggle("hidden", onBeta);
+    const more = $("alsoBeta");
+    more.replaceChildren();
+    more.classList.add("hidden");
     if (!listing) return;
     const rowsByKey = new Map(live ? rowsNow.listed.map((r) => [r.key, r]) : []);
-    // each pack keeps its number in the listing's order, whichever tab shows it; the "new" tab shows the newest first,
-    // the "top" tab the most liked first
-    const all = listing.categories.flatMap((category) => category.entries.map((entry) => ({ entry, category })));
-    all.forEach((x, i) => { x.n = i + 1; });
+    // each pack keeps its number in the listing's order, whichever stable tab shows it; the "new" tab shows the newest
+    // first, the "top" tab the most liked first. The beta tab numbers its own, b1 onwards, newest build first, the quiet
+    // ones last (catalog.mjs's betaTab)
+    const all = listing.categories.flatMap((category) => category.entries.map((entry) => ({ entry, label: category.label })));
+    all.forEach((x, i) => { x.n = String(i + 1).padStart(2, "0"); });
     const onNew = filter === NEW_TAB, onTop = filter === TOP_TAB && !!likesNow;
     const of = (entries) => entries.map((e) => all.find((x) => x.entry === e));
-    const tab = onNew ? of(newest(all.map((x) => x.entry))) : onTop ? of(topLiked(all.map((x) => x.entry), likesNow))
+    const betas = betaTab(listing).map((b, i) => ({ entry: b.entry, label: listing.labels.get(b.entry.categories[0]) || "", n: "b" + (i + 1), quiet: b.quiet }));
+    const mine = live && onlyMine;
+    let tab;
+    if (onBeta) {
+      $("betaCount").textContent = betaCountWords(betas.length);
+      tab = betas;
+    } else tab = onNew ? of(newest(all.map((x) => x.entry))) : onTop ? of(topLiked(all.map((x) => x.entry), likesNow))
       : all.filter((x) => filter === "all" || x.entry.categories.includes(filter));
+    // "on my OP-1" is what is on the unit: on "all" and on a category's tab, a pack still being worked on that is on it
+    // shows too, after the stable ones, with its beta number, mark and row (its count is every pack on the unit)
+    if (mine && !onBeta && !onNew && !onTop) tab = [...tab, ...betas.filter((x) => isStage(x.entry) && (filter === "all" || x.entry.categories.includes(filter)))];
     const words = searchWords(query);
+    // a stable tab's search: the packs still being worked on that answer it too, in one line that opens the beta tab
+    // (not while "on my OP-1" shows the unit's own, those among them)
+    const elsewhere = onBeta || mine ? "" : betaMatchWords(betaMatches(listing, words));
+    if (elsewhere) {
+      const at = elsewhere.indexOf(": ");
+      more.append(document.createTextNode(elsewhere.slice(0, at + 2)), linkish(elsewhere.slice(at + 2), () => { filter = BETA_TAB; render(); }));
+      more.classList.remove("hidden");
+    }
     let shown = 0;
-    for (const { entry, category, n } of tab) {
-      if (!matchesSearch(entry, words, listing.labels)) continue;
-      const key = fileName(entry).toLowerCase();
+    for (const x of tab) {
+      if (!matchesSearch(x.entry, words, listing.labels)) continue;
+      const key = fileName(x.entry).toLowerCase();
       const r = rowsByKey.get(key), v = live && resolved ? resolved.view.get(key) : null;
       if (live && onlyMine && !(r && r.unit)) continue;
       shown++;
-      const t = el("article", "tile");
-      const hd = el("div", "hd");
-      const num = el("span", "", String(n).padStart(2, "0"));
-      const since = visitMarks.get(entry.id);       // "new" or "updated" since the last visit, in the page's colour for news
-      if (since) { const m = el("b", "fresh", since); m.title = since === "new" ? "new since your last visit" : "a new version since your last visit"; num.append(m); }
-      hd.append(num, onTop ? likesLabel(likeKey(entry)) : el("span", "", onNew ? listedWords(entry.listed) : category.label));
-      const h3 = el("h3", "", entry.id), p = el("p", "", entry.description);
-      const meta = el("div", "meta");
-      const ver = "v" + entry.version;   // the listing's file; the version on the unit is in the state line above
-      // a pack with a manual: the button that opens it, then its repository; one without: its repository for both
-      const manHere = manualPath(entry) !== null;
-      const src = Object.assign(el("a", "src", manHere ? "source ↗" : "docs + source ↗"), { href: entry.repository, target: "_blank", rel: "noopener" });
-      // its size with the files for its folder (packs-live.mjs rule 9), which go on with it
-      const extra = filesOf(entry).reduce((n, f) => n + (f.bytes || 0), 0);
-      const size = " · " + kb(entry.bytes + extra) + (extra ? " with " + (filesOf(entry).length === 1 ? "its file" : "its " + filesOf(entry).length + " files") : "");
-      const notesHere = hasNotes(entry);
-      const left = el("span", "", notesHere ? undefined : ver + size);
-      // a pack with notes: its version opens its panel, every version's notes
-      if (notesHere) { const chg = linkish(ver, () => openSheet(key), "what changed in each version"); chg.classList.add("chg"); left.append(chg, document.createTextNode(size)); }
-      if (manHere) {
-        const side = el("span", "side"), man = el("button", "man", "manual");
-        man.type = "button";
-        man.title = "how to use " + entry.id;
-        man.addEventListener("click", () => openManual(key));
-        side.append(man, src);
-        meta.classList.add("has-man");
-        meta.append(left, side);
-      } else meta.append(left, src);
-      const ft = el("div", "ft");
-      const who = el("span", "who", "by " + entry.author);
-      const acts = el("span", "acts");
-      if (likesNow) acts.append(likeButton(entry));
-      if (live && r && v) {
-        const lockWhy = v.locked ? v.why : "";
-        if (v.picked) acts.append(pickedAct(v));
-        else if (r.unit) {
-          if (v.action === P.ACTION.remove) acts.append(act("coming off −", "rm", () => choose(() => choices.ticked.add(key)), v.locked, lockWhy));
-          else acts.append(act("on your OP-1 ✓", "on", () => choose(() => { choices.ticked.delete(key); choices.updates.delete(key); }), v.locked, lockWhy || "untick to take it off"));
-          const u = packUpdate(r, v);
-          if (u) {
-            // named by what it does: up to a newer version, back to an older one, or the list's own file of the same version
-            const back = r.unitVersion !== null && r.unitVersion !== undefined && r.unitVersion > entry.version;
-            const same = r.unitVersion === null || r.unitVersion === undefined || r.unitVersion === entry.version;
-            const arrow = back ? " ↓" : same ? "" : " ↑";
-            acts.append(updateAct(u, back ? "go back to v" + entry.version + arrow : same ? "use the list's v" + entry.version : "update to v" + entry.version + arrow, "v" + entry.version + " queued" + arrow));
-          }
-        } else {
-          acts.append(v.ticked ? act("added ✓", "q", () => choose(() => choices.ticked.delete(key)), v.locked, lockWhy) : act("add +", "", () => choose(() => choices.ticked.add(key)), v.locked, lockWhy));
-        }
-      }
-      ft.append(who, acts);
-      t.append(hd, picFor(entry), h3, p);
-      if (live && r) {
-        const st = el("span", "st");
-        st.append(Object.assign(el("span", "dot"), { style: "--c:var(--" + P.stateColour(r, v) + ")" }), document.createTextNode(P.stateWords(r, v)));
-        t.append(st);
-        // an update out with notes for what it brings, or a notes file not read yet: what's new since the unit's version, in its panel
-        const news = newsNow.find((n) => n.key === key), known = notesOf(key);
-        if (news && hasNotes(entry) && (!Array.isArray(known) || news.changes.length)) { const w = el("div", "why"); w.append(linkish("what's new since v" + news.from, () => openSheet(key))); t.append(w); }
-        if (r.state === P.STATE.different) t.append(el("div", "why", r.unit && r.unit.hashError ? "Your OP-1 couldn't read it back." : "Not the listing's v" + entry.version + ". A test build or a friend's, maybe."));
-        if (v && v.locked && v.why) t.append(el("div", "why", v.why));
-        const filesLine = P.filesWords(r, resolved);   // rules 10 to 12: a file missing, different, after the restart, or staying
-        if (filesLine) t.append(el("div", "why", filesLine));
-        const nextLine = P.nextWords(r, resolved);     // rule 14: its part of the change goes in a second go, right after the restart
-        if (nextLine) t.append(el("div", "why", nextLine));
-      }
-      t.append(meta);
-      if (entry.followed) {   // a file taken from its author's branch when the page opened: every author's alike
-        const mark = el("div", "why", "latest from " + entry.author + "'s " + entry.follow);
-        mark.title = "This file comes straight from " + entry.author + "'s branch " + entry.follow + " as it stands today: its new versions reach this page without a review.";
-        t.append(mark);
-      }
-      t.append(ft);
-      g.append(t);
+      g.append(packTile(x, { live, key, r, v, head: onTop ? likesLabel(likeKey(x.entry)) : el("span", "", onNew ? listedWords(x.entry.listed) : x.label) }));
     }
     if (words.length && !shown) g.append(el("p", "none", "no pack matches"));
+    if (onBeta) {
+      // after the betas, the tile that tells a maker how to list one
+      g.append($("betaYours").content.firstElementChild.cloneNode(true));
+      return;
+    }
     for (const p of picked) g.append(pickedTile(p, live));
     // the + tile: the computer's own file picker, for pack files the list doesn't have
     const yours = el("article", "tile yours");
@@ -2765,6 +2811,146 @@
     yours.append(plus, el("b", "", "add your own"), el("span", "", "A .pack that isn't in the list, your own build or a friend's. Pick one or more on your computer and they go on with your next send."));
     yours.addEventListener("click", () => $("pickPacks").click());
     g.append(yours);
+  }
+
+  // A listed pack's tile, every row in its place whether it has something to say or not: its head (its number and
+  // `head`), picture, name (with the beta mark for a pack still being worked on), description, state, its one "why"
+  // line, version row, beta row, author and like, buttons. live: a unit is read; r its row, v its view.
+  function packTile({ entry, n, quiet }, { live, key, r, v, head }) {
+    const t = el("article", "tile" + (quiet ? " quiet" : ""));
+    t.dataset.id = entry.id;
+    const hd = el("div", "hd");
+    const num = el("span", "", n);
+    const since = visitMarks.get(entry.id);       // "new" or "updated" since the last visit, in the page's colour for news
+    if (since) { const m = el("b", "fresh", since); m.title = since === "new" ? "new since your last visit" : "a new version since your last visit"; num.append(m); }
+    hd.append(num, head);
+    const h3 = el("h3");
+    h3.append(el("span", "", entry.id));
+    if (isStage(entry)) h3.append(el("span", "chip", "beta"));
+    const p = el("p", "", entry.description);
+    p.title = entry.description;
+    // the state line and the one "why" line, there whether or not they say anything
+    const st = el("div", "st"), why = el("div", "why");
+    if (live && r) {
+      const words = P.stateWords(r, v);
+      st.append(Object.assign(el("span", "dot"), { style: "--c:var(--" + P.stateColour(r, v) + ")" }), el("span", "t", words));
+      st.title = words;
+      const w = whyOf(entry, key, r, v);
+      if (typeof w === "string") { why.textContent = w; why.title = w; } else if (w) why.append(w);
+    }
+    const meta = el("div", "meta");
+    const ver = "v" + entry.version;   // the listing's file; the version on the unit is in the state line above
+    // a pack with a manual: the button that opens it, then its repository; one without: its repository for both
+    const manHere = manualPath(entry) !== null;
+    const src = Object.assign(el("a", "src", manHere ? "source ↗" : "docs + source ↗"), { href: entry.repository, target: "_blank", rel: "noopener" });
+    // its size with the files for its folder (packs-live.mjs rule 9), which go on with it
+    const extra = filesOf(entry).reduce((n, f) => n + (f.bytes || 0), 0);
+    const size = " · " + kb(entry.bytes + extra) + (extra ? " with " + (filesOf(entry).length === 1 ? "its file" : "its " + filesOf(entry).length + " files") : "");
+    const notesHere = hasNotes(entry);
+    const left = el("span", "", notesHere ? undefined : ver + size);
+    left.title = ver + size;
+    // a pack with notes: its version opens its panel, every version's notes
+    if (notesHere) { const chg = linkish(ver, () => openSheet(key), "what changed in each version"); chg.classList.add("chg"); left.append(chg, document.createTextNode(size)); }
+    if (manHere) {
+      const side = el("span", "side"), man = el("button", "man", "manual");
+      man.type = "button";
+      man.title = "how to use " + entry.id;
+      man.addEventListener("click", () => openManual(key));
+      side.append(man, src);
+      meta.classList.add("has-man");
+      meta.append(left, side);
+    } else meta.append(left, src);
+    const ft = el("div", "ft"), by = el("div", "by"), acts = el("div", "acts"), who = el("span", "who", "by " + entry.author);
+    who.title = who.textContent;
+    by.append(who);
+    if (likesNow) by.append(likeButton(entry));
+    if (live && r && v) {
+      const lockWhy = v.locked ? v.why : "";
+      if (v.picked) acts.append(pickedAct(v));
+      else if (r.unit) {
+        if (v.action === P.ACTION.remove) acts.append(act("coming off −", "rm", () => choose(() => choices.ticked.add(key)), v.locked, lockWhy));
+        else acts.append(act("on your OP-1 ✓", "on", () => choose(() => P.untick(choices, key)), v.locked, lockWhy || "untick to take it off"));
+        const u = packUpdate(r, v);
+        // named by what it does: up to a newer version, back to an older one, or the list's own file of the same version
+        if (u) { const w = P.updateWords(r); acts.append(updateAct(u, w.label, w.queued)); }
+      } else {
+        acts.append(v.ticked ? act("added ✓", "q", () => choose(() => P.untick(choices, key)), v.locked, lockWhy) : act("add +", "", () => choose(() => choices.ticked.add(key)), v.locked, lockWhy));
+      }
+    }
+    ft.append(by, acts);
+    t.append(hd, picFor(entry), h3, p, st, why, meta, betaRow(entry, live, r, v), ft);
+    return t;
+  }
+
+  // A tile's one "why" line, the first of these that has something to say: why its buttons can't be pressed; a beta
+  // waiting to go on, or what going back from one can cost while the stable side is pressed; its files for its folder;
+  // its part of the change going in a later go (packs-live.mjs rule 14); a file on the unit that isn't the list's; what's new in the update out (a link to its notes); what going back from the
+  // beta on the unit can cost. A string, a link, or "".
+  function whyOf(entry, key, r, v) {
+    if (v && v.locked && v.why) return v.why;
+    const beta = P.betaWhy(r, v);
+    if (beta && v && (v.action === P.ACTION.add || v.moving)) return beta;
+    const filesLine = P.filesWords(r, resolved);   // rules 10 to 12: a file missing, different, after the restart, or staying
+    if (filesLine) return filesLine;
+    const nextLine = P.nextWords(r, resolved);     // rule 14: its part of the change goes in a second go, right after the restart
+    if (nextLine) return nextLine;
+    if (r.state === P.STATE.different) return r.unit && r.unit.hashError ? "Your OP-1 couldn't read it back." : "Not the listing's " + (r.line === "beta" && Number.isInteger(r.betaVersion) ? "beta v" + r.betaVersion : "v" + r.offerVersion) + ". A test build or a friend's, maybe.";
+    // an update out with notes for what it brings, or a notes file not read yet: what's new since the unit's version, in
+    // its panel (a beta's notes were read when the page opened)
+    const news = newsNow.find((x) => x.key === key), known = notesOf(key);
+    if (news && (news.beta ? news.changes.length > 0 : hasNotes(entry) && (!Array.isArray(known) || news.changes.length > 0))) return linkish("what's new since v" + news.from, () => openSheet(key));
+    return beta;
+  }
+
+  // A tile's beta row: a stable pack's two lines as a switch (packs-live.mjs betaSwitch: the dot on the side the unit
+  // has, the other side the button that moves it there, the whole switch's title saying where the beta comes from),
+  // with where to tell its maker what breaks; a pack still being worked on, whose branch and last build day (catalog.mjs
+  // betaFrom), and where to tell; a stable pack taken from its author's branch, that branch. Empty for any other.
+  function betaRow(entry, live, r, v) {
+    const row = el("div", "from");
+    const report = () => { const at = reportLink(entry); return at ? Object.assign(el("a", "src", "report ↗"), { href: at, target: "_blank", rel: "noopener" }) : null; };
+    const latest = "This file comes straight from " + entry.author + "'s branch " + entry.follow + " as it stands today: its new versions reach this page without a review.";
+    const sw = P.betaSwitch({ entry, row: live && r ? r : null, v, choices: live && r ? choices : null });
+    if (sw) {
+      const box = el("span", "sw");
+      box.title = sw.tip;
+      for (const side of ["stable", "beta"]) {
+        if (side === sw.press) {
+          const b = el("button", sw.queued ? "queued" : "", sw.label);
+          b.type = "button";
+          b.title = sw.title;
+          if (sw.disabled) b.disabled = true;
+          else b.addEventListener("click", () => choose(() => P.pressLine(choices, r)));
+          box.append(b);
+        } else {
+          const s = el("span", side === sw.here ? "here" : "");
+          if (side === sw.here) s.append(Object.assign(el("span", "dot"), { style: "--c:var(--blue)" }));
+          s.append(document.createTextNode(sw[side]));
+          if (side === "stable" && entry.followed) s.title = latest;
+          box.append(s);
+        }
+      }
+      row.append(box);
+      const link = report();
+      if (link) row.append(link);
+      return row;
+    }
+    if (isStage(entry)) {
+      const from = betaFrom(entry);
+      const t = el("span", "t", from.text);
+      t.title = from.text + "\n" + from.tip;
+      row.title = from.tip;
+      row.append(t);
+      const link = report();
+      if (link) row.append(link);
+      return row;
+    }
+    if (entry.followed) {   // a file taken from its author's branch when the page opened: every author's alike
+      const t = el("span", "t", "latest from " + entry.author + "'s " + entry.follow);
+      t.title = latest;
+      row.append(t);
+    }
+    return row;
   }
 
   // The one button of a row whose place a picked file takes: nothing to press there, the picked file's own tile has it.
@@ -2838,19 +3024,23 @@
     const place = live && resolved ? resolved.placed.get(p) : null;
     const target = place && place.replaces ? place.replaces : p.file;     // the unit's file it takes the place of keeps its name
     const goesAs = (place && place.same) || p.from.toLowerCase() === target.toLowerCase() ? "" : " It goes on your OP-1 as " + target + ".";
-    t.append(hd, parcel(), el("h3", "", p.name), el("p", "", "Picked on your computer, the file " + p.from + "." + goesAs));
+    // the listed tiles' rows, the same heights: a picked file has no "why" line and no beta row, kept empty
+    const h3 = el("h3"), desc = "Picked on your computer, the file " + p.from + "." + goesAs;
+    h3.append(el("span", "", p.name));
+    t.append(hd, parcel(), h3, Object.assign(el("p", "", desc), { title: desc }));
+    const st = el("div", "st");
     if (place) {
-      const st = el("span", "st");
       const words = place.same ? "already on your OP-1, the very same file" : place.replaces ? "takes the place of " + place.replaces + " on your OP-1" : "goes on with your next send";
-      st.append(Object.assign(el("span", "dot"), { style: "--c:var(--" + (place.same ? "blue" : "ochre") + ")" }), document.createTextNode(words));
-      t.append(st);
+      st.append(Object.assign(el("span", "dot"), { style: "--c:var(--" + (place.same ? "blue" : "ochre") + ")" }), el("span", "t", words));
+      st.title = words;
     }
     const meta = el("div", "meta");
     meta.append(el("span", "", "v" + p.version + " · " + kb(p.size)), el("span", "", "not in the list"));
-    const ft = el("div", "ft"), acts = el("span", "acts");
+    const ft = el("div", "ft"), by = el("div", "by"), acts = el("div", "acts");
     acts.append(act("added ✓", "q", () => choose(() => { picked = picked.filter((x) => x !== p); $("pickSay").textContent = ""; }), false, "click to leave it out"));
-    ft.append(el("span", "who", "picked by you"), acts);
-    t.append(meta, ft);
+    by.append(el("span", "who", "picked by you"));
+    ft.append(by, acts);
+    t.append(st, el("div", "why"), meta, el("div", "from"), ft);
     return t;
   }
 
@@ -2898,7 +3088,10 @@
 
   function renderBar(live, fig) {
     const lines = live ? P.changeLines(rowsNow, resolved) : [];
-    $("barLines").replaceChildren(...lines.map((l) => { const s = el("span"); s.append(el("i", "", l.sign), document.createTextNode(l.text)); return s; }));
+    // a beta's line carries its mark after its words ("grain v4" and "beta"), then, in the rest of a change over the door's
+    // caps, when it goes (packs-live.mjs rule 14); and when any beta goes the bar says one line more
+    $("barLines").replaceChildren(...lines.map((l) => { const s = el("span"); s.append(el("i", "", l.sign), document.createTextNode(l.text)); if (l.mark) s.append(el("span", "chip", l.mark)); if (l.after) s.append(document.createTextNode(l.after)); return s; }));
+    $("barBeta").textContent = live ? P.betaBarWords(resolved) : "";
     // packs-live.mjs rule 14: a change over the door's caps is said to go in two goes or more before it is sent
     $("barCount").textContent = (lines.length === 1 ? "1 change" : lines.length + " changes") + (live && P.nextWaits(resolved.plan.next) ? ", in " + P.goesName(resolved.goes) : "");
     // too big for the room: said, not refused, as the unit itself refuses it and changes nothing
@@ -2917,7 +3110,7 @@
     if (!listing || leaving) return;
     for (const sha of shas) {
       if (!sha || feet.has(sha) || feetAsked.has(sha)) continue;
-      const entry = [...listing.offered.values()].find((e) => e.sha256 === sha);
+      const entry = entryForSha(listing, sha);        // an offered entry's file, or a beta line's
       if (!entry) continue;
       feetAsked.add(sha);
       feetComing = feetComing.then(() => download(entry)).then((got) => {
@@ -3219,11 +3412,13 @@
         sent.push({ name: s.name, data: bytes, sha256: D.hexBytes(s.sha256), id: s.kind === P.ACTION.picked ? null : s.id, version: s.version });
       }
     } catch (e) { $("asksSay").textContent = ""; setMoment(momentFor()); $("barProblem").textContent = (e.message || e) + ". Nothing was sent."; return; }
-    // the record keeps the rest by its ids (rule 14): a page reloaded across the restart still sends it
+    // the record keeps the rest by its ids (rule 14): a page reloaded across the restart still sends it; and the line each
+    // pack of the rest goes on (rule 17: nextRecord's lines, which door.mjs's record doesn't keep, so the page puts them in)
+    const restLines = (P.nextRecord(now) || {}).lines || null;
     const out = await client.changePacks({ files: sent, remove: plan.remove, place: placeFiles, later, next: P.nextRecord(now), go }, {
       firmware: FW,
       // the way the change went is kept with it: a page reloaded before the check asks for Bluetooth again, not USB
-      saveRecord: (r) => { if (ble) r.way = "bluetooth"; else delete r.way; return D.saveRecord(store(), FW, r); },
+      saveRecord: (r) => { if (ble) r.way = "bluetooth"; else delete r.way; if (r.next && restLines) r.next.lines = restLines; return D.saveRecord(store(), FW, r); },
       onStep: (stage, words) => { $("asksSay").textContent = words + "…"; if (stage === "commit") strip(3); },
       onFile: (name, x) => { $("asksSay").textContent = (x.phase === "check" ? "Your OP-1 checks " : "Sending ") + name + ", " + Math.floor((100 * (x.phase === "check" ? x.checked : x.received)) / Math.max(1, x.size)) + "%"; },
       onTape: (moving) => { if (moving) $("asksSay").textContent = "The tape is moving. Stop it on your OP-1 and the page goes on."; },
@@ -3258,7 +3453,9 @@
     // read the unit again and go back to the list, the owner's ticks kept for another go
     const kept = choices;
     try { await readUnit("asksSay"); } catch (e) { $("asksSay").textContent = ""; /* the list stays as it was */ }
+    // every choice kept, the switches pressed among them (packs-live.mjs rule 17)
     if (kept && choices) choices = { ticked: new Set(kept.ticked), updates: new Set(kept.updates) };
+    if (kept && choices) choices.lines = new Set(kept.lines instanceof Set ? kept.lines : []);
     resolved = null;
     setMoment("ours");
     render();

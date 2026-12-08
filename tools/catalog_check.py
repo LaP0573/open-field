@@ -87,6 +87,18 @@ A listed entry may also name `files`, none to eight: extra files of its reposito
 pack's own folders (`to`, under user/pf/, its first part one of the entry's folders' places). A pinned entry names each
 one's SHA-256 and size, held like the pack's wherever the pack is downloaded; a followed entry's names a path and a `to`.
 
+A listed entry may be a beta, which owners try before it is stable, in one of two forms. A pack still being worked on
+names its `stage`, "beta", its one value: it follows a branch, names its changes and has no beta block. A stable
+entry, pinned or followed, may name a `beta`, its next version in test: {"follow": a branch, another than the one the
+entry follows}, and a `path` when its file lies elsewhere on that branch; it names its changes too. With `--fetch`, the
+file at the head of the beta's branch is held as a followed entry's file is, against the entry, and its version is
+above the stable one (the entry's version, or its followed file's): a file that is not is not offered, which is no
+fault, and the check says it is not ahead. Its files (the entry's `files`) and its notes (the entry's changes file)
+are read from the same branch and held as a followed entry's. Either form may name its `report`, where its testers tell
+its maker: one https:// address of at most 300 characters with no spaces. With `--before`, an entry that was listed
+with no stage never gains one: a beta goes one way, to stable, dropping its stage (and maybe pinning a commit) in one
+change. The date of listing of a beta is the day it went stable.
+
 With `--files`, an author whose file lies in one of the folders is held whole: every entry of theirs that names a file
 is held to it, and one whose file is not there is refused. So the entries whose files a build of this repository
 makes are all held when the folders of that build are given, and an author's own are when their file is. An entry of
@@ -115,7 +127,7 @@ top that a listing no longer holds is passed over. One new file
 may keep its version: the same pack built for another firmware, when the entry's `firmware` changed too and this
 repository has a profile for the new one. A pinned entry may come to follow a branch, and back: that is a change like
 any other. With `--fetch`, only the entries that are new or name another file or another branch are downloaded then,
-and a followed entry whose version, firmware, needs or folders changed.
+a followed entry whose version, firmware, needs or folders changed, and an entry whose beta changed.
 
 What it does not hold, and the review does: that the source at the commit is what the author says, and that the
 pack does what its description says on a unit. Nobody holds a followed entry's later versions so: each new commit on
@@ -174,7 +186,15 @@ CHANGES = "changes"                                             # a listed or bu
 MANUAL = "manual"                                               # a listed entry's manual, a Markdown file in its own repository
 FORMERLY = "formerly"                                           # a renamed pack's entry: the id of the retired entry it replaces
 FORMERLY_HOLDERS = ("listed", "retired")                        # the statuses whose entries may name one
-KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE, FILES, CHANGES, MANUAL, FORMERLY))
+STAGE = "stage"                                                 # a listed pack still being worked on, a beta of its own
+STAGES = ("beta",)                                              # its values: one
+BETA = "beta"                                                   # a stable entry's next version in test: a branch of its own
+BETA_KEYS = (FOLLOW, "path")                                    # its keys, follow always, path when its file lies elsewhere
+REPORT = "report"                                               # where a beta's testers tell its maker: one https address
+REPORT_LONGEST = 300                                            # its characters at most, as a manual's link (builder/manual.mjs)
+REPORT_FORM = re.compile(r"https://[^\s\x00-\x1f\x7f]+")        # no space and no control character
+OFFERED = ("listed", "retired")                                 # the statuses of an entry owners have had: none gains a stage
+KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE, FILES, CHANGES, MANUAL, FORMERLY, STAGE, BETA, REPORT))
 MANUAL_LARGEST = 64 * 1024                                      # a manual file at most this many bytes
 MANUAL_PICTURES_MOST = 12                                       # pictures a manual names at most
 FENCE = re.compile(r"[ \t]*```")                                # a fenced block's first or last line: no picture inside one
@@ -627,6 +647,69 @@ def folder_faults(folders):
     return faults
 
 
+def stage_faults(entry, status):
+    """The form of an entry's stage, a pack still being worked on (docs/catalog.md, "A beta"): "beta", its one value,
+    on a listed entry that follows a branch and names its changes, with no beta block beside it."""
+    faults = [] if status == "listed" else ["only a listed entry has a stage: a beta that is retired drops it in the same change"]
+    if entry[STAGE] not in STAGES:
+        faults.append("its stage is not %s, its one value" % json.dumps(STAGES[0]))
+    if FOLLOW not in entry:
+        faults.append("its stage is beta and it follows no branch: a beta's file is the one at the head of a branch, never "
+                      "pinned (it may pin a commit in the change that drops its stage)")
+    if CHANGES not in entry:
+        faults.append("its stage is beta and it names no changes: a beta's testers read what each build brings")
+    if BETA in entry:
+        faults.append("its stage is beta and it has a beta: a pack still being worked on has no stable version for a beta "
+                      "to stand beside")
+    return faults
+
+
+def beta_faults(entry, status):
+    """The form of an entry's beta, a stable pack's next version in test (docs/catalog.md, "A beta"): {follow} and
+    {path} when its file lies elsewhere on that branch, on a listed entry, pinned or followed, that names its changes.
+    A beta on an entry with a stage is stage_faults' to say."""
+    beta = entry[BETA]
+    faults = [] if status == "listed" else ["only a listed entry has a beta"]
+    if CHANGES not in entry:
+        faults.append("it has a beta and names no changes: a beta's testers read what each build brings, from the entry's "
+                      "notes file on the beta's branch")
+    if not isinstance(beta, dict):
+        return faults + ["its beta is not an object: the branch it follows, and maybe its path there"]
+    other = sorted(set(beta) - set(BETA_KEYS))
+    if other:
+        faults.append("its beta has keys a beta does not know: %s (a beta has follow, the branch, and maybe path, when its "
+                      "file lies elsewhere on that branch)" % ", ".join(other))
+    if FOLLOW not in beta:
+        faults.append("its beta names no branch to follow")
+    elif not branch_in_form(beta[FOLLOW]):
+        faults.append("its beta's follow is not a branch's name: one to a hundred of A-Z a-z 0-9 _ . -, not beginning with "
+                      ". or -, no .., not ending in . or .lock, no slash")
+    elif beta[FOLLOW] == entry.get(FOLLOW):
+        faults.append("its beta follows %s, the branch the entry itself follows: a beta's builds lie on another branch"
+                      % json.dumps(beta[FOLLOW]))
+    if "path" in beta:
+        if beta["path"] == entry.get("path"):
+            faults.append("its beta's path is the entry's own: a beta names a path only when its file lies elsewhere on its branch")
+        else:
+            faults += ["its beta's %s" % fault[len("its "):] for fault in path_faults(beta["path"])]
+    return faults
+
+
+def report_in_form(text):
+    """A report's address, as the install page takes a link (builder/manual.mjs's hrefOk): https://, no space and no
+    control character, at most REPORT_LONGEST characters."""
+    return isinstance(text, str) and len(text) <= REPORT_LONGEST and REPORT_FORM.fullmatch(text) is not None
+
+
+def report_faults(entry):
+    """The form of an entry's report, where a beta's testers tell its maker: on an entry with a stage or a beta alone."""
+    faults = [] if STAGE in entry or BETA in entry else ["it has a report and no stage or beta: a report is where a "
+                                                          "beta's testers tell its maker"]
+    if not report_in_form(entry[REPORT]):
+        faults.append("its report is not one https:// address of at most %d characters with no spaces" % REPORT_LONGEST)
+    return faults
+
+
 def entry_faults(entry, categories, known_firmwares):
     """What is not in order with one entry's form, as texts."""
     if not isinstance(entry, dict):
@@ -716,6 +799,12 @@ def entry_faults(entry, categories, known_firmwares):
         faults += changes_faults(entry, status, followed)       # a followed entry's: its path alone, as its picture's
     if MANUAL in entry:
         faults += manual_faults(entry, status)                  # a path alone, pinned or followed, read as the changes file is
+    if STAGE in entry:
+        faults += stage_faults(entry, status)                   # a pack still being worked on: followed, with notes
+    if BETA in entry:
+        faults += beta_faults(entry, status)                    # a stable pack's next version, on a branch of its own
+    if REPORT in entry:
+        faults += report_faults(entry)
     return faults
 
 
@@ -751,14 +840,19 @@ def date_in_form(text):
 
 def listed_faults(dates, packs):
     """What is not in order with a joined listing's dates of listing (`listed`), as texts: an object whose keys are ids
-    of its listed entries, each with the date YYYY-MM-DD that entry was first listed. A listed entry may have none."""
+    of its listed entries, each with the date YYYY-MM-DD that entry was first listed. A listed entry may have none, and
+    one with a stage, a beta, has none: it is in no tab of the stable packs, "new" included."""
     if not isinstance(dates, dict):
         return ["its %s is not an object of ids and dates" % LISTED]
-    listed = {entry["id"] for entry in packs if isinstance(entry, dict) and entry.get("status") == "listed" and isinstance(entry.get("id"), str)}
+    listed = {entry["id"]: STAGE in entry for entry in packs
+              if isinstance(entry, dict) and entry.get("status") == "listed" and isinstance(entry.get("id"), str)}
     faults = []
     for name, date in dates.items():
         if name not in listed:
             faults.append("its %s names %s, which is no listed entry's id" % (LISTED, json.dumps(name, ensure_ascii=False)))
+        elif listed[name]:
+            faults.append("its %s names %s, a beta (its stage): a beta has no date of listing until it drops its stage"
+                          % (LISTED, json.dumps(name, ensure_ascii=False)))
         if not date_in_form(date):
             faults.append("its %s gives %s a date that is not a day YYYY-MM-DD" % (LISTED, json.dumps(name, ensure_ascii=False)))
     return faults
@@ -1010,6 +1104,11 @@ def before_faults(listing, before, known_firmwares=None):
                           "id comes with an entry's first listing")
         if new.get("status") in STATUSES and old.get("status") in STATUSES and STATUSES.index(new["status"]) < STATUSES.index(old["status"]):
             faults.append("its status moved back, from %s to %s" % (old["status"], new["status"]))
+        # a beta goes one way, to stable: an entry owners had without a stage never gains one (a reserved entry's first
+        # listing may be a beta's, as a new entry's may); dropping it is going stable
+        if STAGE in new and STAGE not in old and old.get("status") in OFFERED:
+            faults.append("it gained a stage, and it was %s without one: a beta goes one way, to stable, never back; a stable "
+                          "pack's next version is tested under a beta of its entry" % old["status"])
         if (old.get("sha256") and new.get("sha256") and new["sha256"] != old["sha256"]
                 and not (is_int(new.get("version")) and is_int(old.get("version")) and new["version"] > old["version"])
                 and not moved_firmware(new, old, known_firmwares)):
@@ -1038,11 +1137,12 @@ def before_faults(listing, before, known_firmwares=None):
 
 def changed(entry, before):
     """Whether an entry is new, or names another file or another branch than it did before. A followed entry is also
-    held to its file again when what the file is held to changed: its version, its firmware, its needs or its folders."""
+    held to its file again when what the file is held to changed: its version, its firmware, its needs or its folders.
+    An entry whose beta is new or changed is downloaded too, its beta's file with it."""
     keys = LOCATION + (FOLLOW, "sha256") + (FOLLOWED[3:] if FOLLOW in entry else ())
     for old in before.get("packs", []):
         if isinstance(old, dict) and old.get("id") == entry["id"]:
-            return any(old.get(key) != entry.get(key) for key in keys + (PICTURE, FILES, CHANGES, MANUAL))
+            return any(old.get(key) != entry.get(key) for key in keys + (PICTURE, FILES, CHANGES, MANUAL, BETA))
     return True
 
 
@@ -1068,6 +1168,75 @@ def manual_link(entry):
     owner, name = REPOSITORY_FORM.fullmatch(entry["repository"]).groups()
     at = BRANCH_HEAD + entry[FOLLOW] if FOLLOW in entry else DEFAULT_HEAD
     return RAW % (owner, name, at, urllib.parse.quote(entry[MANUAL]["path"]))
+
+
+def beta_line(entry):
+    """An entry's beta line as a followed entry: the branch its beta follows, the path there (the entry's own when its
+    beta names none), and nothing of a pinned file, which the install page reads from the beta's file."""
+    beta = entry[BETA]
+    line = {key: value for key, value in entry.items() if key not in PINNED + (BETA,)}
+    line.update({FOLLOW: beta[FOLLOW], "path": beta.get("path", entry["path"])})
+    return line
+
+
+def header_version(data):
+    """The version a pack file's header names, or None when the file cannot be read as a pack of format 3 (what
+    followed_faults says why of). A name that would cost the reading dear is looked for first, as there."""
+    if len(data) > LARGEST or long_name(data):
+        return None
+    try:
+        fields, _body = pack_build.parse(data)
+    except UNREADABLE:
+        return None
+    return fields["version"] if fields["format"] == pack_build.FORMAT_LINKED else None
+
+
+def beta_held(entry, data, followed, known_firmwares, offered, base, get):
+    """A stable entry's beta line downloaded from the head of its beta's branch and held (docs/catalog.md, "A beta"):
+    (faults, what the entry's ok line adds). Its file is held as a followed entry's file is (followed_faults, against
+    the entry's needs and folders), and its version is above the stable version: the entry's own for a pinned entry,
+    its file's (`data`) for a followed one. A file not above it is not offered, and is no fault: its maker's branch
+    between two rounds. An offered line's files, the entry's `files` at the same paths, and its notes, the entry's
+    changes file, are read from the same branch head, held as a followed entry's."""
+    line = beta_line(entry)
+    stable = entry["version"]
+    if followed and data is not None and header_version(data) is not None:     # else its file's faults say why
+        stable = header_version(data)
+    link = raw_link(line)
+    try:
+        found = get(link)
+    except Exception as problem:                                # a link that does not answer is the entry's fault
+        return ["its beta's file could not be downloaded from %s: %s" % (link, problem)], ""
+    version = header_version(found)
+    if version is not None and version <= stable:
+        return [], ", its beta not ahead: version %d on %s, the stable %d" % (version, line[FOLLOW], stable)
+    faults = ["its beta: %s" % fault for fault in followed_faults(line, found, known_firmwares, offered, base)]
+    held = ", its beta held: version %s from %s" % (version, line[FOLLOW])
+    if FILES in entry:
+        get_file = (lambda link: fetch(link, FILES_LARGEST)) if get is fetch else get
+        shown = 0
+        for item in entry[FILES]:
+            link = raw_link(line, item["path"])
+            try:
+                found_file = get_file(link)
+            except Exception as problem:
+                faults.append("its beta's file could not be downloaded from %s: %s" % (link, problem))
+                continue
+            shown += 1
+            faults += ["its beta: %s" % fault for fault in file_item_faults({"path": item["path"], "to": item["to"]}, found_file)]
+        if shown:
+            held += ", %d of its beta's files held" % shown
+    if CHANGES in entry:
+        link = changes_link(line)
+        get_notes = (lambda link: fetch(link, CHANGES_LARGEST)) if get is fetch else get
+        try:
+            notes = get_notes(link)
+        except Exception as problem:
+            faults.append("its beta's changes could not be downloaded from %s: %s" % (link, problem))
+        else:
+            faults += ["its beta: %s" % fault for fault in changes_file_faults(line, notes, version)]
+            held += ", its beta's changes held"
+    return faults, held
 
 
 def fetch(url, largest=LARGEST):
@@ -1203,8 +1372,15 @@ def check(listing, known_firmwares, before=None, folders=(), download=False, get
                     faults += file_item_faults(item, found_file)
                 if shown:
                     held += ", %d of its files held" % shown
+            if BETA in entry and where is not None and where.startswith("https://"):   # downloaded: its beta line too, from its branch
+                found_faults, said = beta_held(entry, data, followed, known_firmwares, base_offers(packs, each, entry["firmware"]),
+                                               base, get)
+                faults += found_faults
+                held += said
         if followed:
             held = ", follows %s%s" % (entry[FOLLOW], held)
+        if followed and STAGE in entry:                         # held as any followed entry: its stage asks nothing more of the file
+            held = ", a beta%s" % held
         if faults:
             refused = True
             lines += ["REFUSED: %s: %s" % (label, fault) for fault in faults]
@@ -1375,9 +1551,9 @@ def git_says(git, where, words, given=None):
 
 
 def listed_ids(data, old_form):
-    """The ids of the entries with the status listed in a file of the listing's folder as it stood at a commit: the
-    listing as one file of before 2026-11-25 (`old_form`; its packs a list of entries, or a map of them) or one pack's
-    file. A file that cannot be read gives none."""
+    """The ids of the entries with the status listed and no stage (a beta is listed as stable when it drops it) in a
+    file of the listing's folder as it stood at a commit: the listing as one file of before 2026-11-25 (`old_form`; its
+    packs a list of entries, or a map of them) or one pack's file. A file that cannot be read gives none."""
     try:
         value = json.loads(data.decode("utf-8"))
     except (AttributeError, ValueError):                        # no file (None), or not JSON in UTF-8
@@ -1390,14 +1566,15 @@ def listed_ids(data, old_form):
     else:
         entries = [(None, value)]
     named = [(entry.get("id", key), entry) for key, entry in entries if isinstance(entry, dict)]
-    return [name for name, entry in named if isinstance(name, str) and entry.get("status") == "listed"]
+    return [name for name, entry in named if isinstance(name, str) and entry.get("status") == "listed" and STAGE not in entry]
 
 
 def listed_dates(folder, git="git"):
     """The date each pack was first listed, read from the history of the git repository the listing's folder lies in:
     ({id: "YYYY-MM-DD"}, None), or (None, why there are none). An id's date is the committer's date, in UTC, of the
-    first commit of HEAD's first-parent history in which an entry of that id has the status listed, in the listing of
-    either form: packs.json before 2026-11-25, packs/<id>.json since. Only the commits that changed the folder are
+    first commit of HEAD's first-parent history in which an entry of that id has the status listed and no stage, in the
+    listing of either form: packs.json before 2026-11-25, packs/<id>.json since. A beta (`stage`) is dated by the
+    first commit that lists it without one, the day it went stable. Only the commits that changed the folder are
     walked, and only the files each changed are read, all in one go. A shallow history, a folder no commit holds, or
     git failing or missing gives none."""
     try:
@@ -1452,9 +1629,10 @@ def listed_dates(folder, git="git"):
 
 def with_dates(listing, dates):
     """The listing with its dates of listing (`listed`): its listed entries' ids, in its order, each with the date that
-    `dates` gives it; an entry the history does not list has none."""
+    `dates` gives it; an entry the history does not list has none, and one with a stage, a beta, none either."""
     packs = listing.get("packs") if isinstance(listing.get("packs"), list) else []
-    named = [entry["id"] for entry in packs if isinstance(entry, dict) and entry.get("status") == "listed" and isinstance(entry.get("id"), str)]
+    named = [entry["id"] for entry in packs if isinstance(entry, dict) and entry.get("status") == "listed"
+             and STAGE not in entry and isinstance(entry.get("id"), str)]
     return dict(listing, **{LISTED: {name: dates[name] for name in named if name in dates}})
 
 
@@ -1486,7 +1664,8 @@ def main(argv=None):
                 print("the dates of first listing are left out: %s" % why)
             else:
                 listing = with_dates(listing, dates)
-                listed = sum(1 for entry in listing["packs"] if isinstance(entry, dict) and entry.get("status") == "listed")
+                listed = sum(1 for entry in listing["packs"]                   # a beta (its stage) is dated when it goes stable
+                             if isinstance(entry, dict) and entry.get("status") == "listed" and STAGE not in entry)
                 dated = ", %d of its %d listed dated from git's history" % (len(listing[LISTED]), listed)
         try:
             with open(args.join, "w", encoding="utf-8", newline="\n") as f:

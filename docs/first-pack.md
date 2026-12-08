@@ -195,6 +195,8 @@ For custom artwork instructions, `tools/picture_make.py` tests building an SVG l
 
 Before contributing changes, read [CONTRIBUTING.md](../CONTRIBUTING.md)—especially the rules against including firmware bytes or assets. To publish your pack on the install page, add a catalog entry ([docs/catalog.md](catalog.md)). Keep a `changes.json` in your repository that says what each version brings, and name it in your catalog entry: the install page shows it to everyone whose OP-1 has an older one, and you change it without a pull request here ([What's new](catalog.md#whats-new)). A `manual.md` beside it, named in the entry the same way, gives owners a manual on the install page ([A manual](catalog.md#a-manual)).
 
+To let owners try your pack before it is stable, a new pack or your next version, list it as a beta ([A beta](catalog.md#a-beta)).
+
 ## 7. A pack that changes the firmware
 
 Some features need hooks that the base API doesn't expose and must patch stock firmware directly (for example, [`8 tracks`](https://github.com/LaP0573/open-field-packs/tree/main/8%20tracks)). Direct-patching packs include a **patch table** mapping firmware addresses to pack routines. At boot, the loader verifies a CRC-32 checksum at each patch site before applying any write.
