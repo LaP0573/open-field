@@ -1,6 +1,17 @@
 {
   "changes": [
     {
+      "version": 64,
+      "release": "0.43",
+      "date": "2026-12-08",
+      "items": [
+        "Up to 128 packs can now go on or come off in one go (32 before).",
+        "A bigger change still takes one send: the page splits it into goes and sends each next one after your OP-1 restarts. Press T1 for each go.",
+        "For pack makers: finding a named part of a pack's picture is now answered from a table, so a page with many parts opens much faster.",
+        "For pack makers: the build now refuses a pack that needs a name the loader can't give it (memset and the like), instead of the unit leaving it out at start."
+      ]
+    },
+    {
       "version": 63,
       "release": "0.42",
       "date": "2026-12-08",
