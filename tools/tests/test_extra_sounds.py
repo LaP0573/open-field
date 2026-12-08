@@ -94,17 +94,181 @@ def build_and_run(out):
     return subprocess.run([os.path.join(out, "extra_sounds_test.exe")], capture_output=True, text=True, errors="replace")
 
 
+_RUN = []
+
+
+def harness_run():
+    """The harness built and run once for the whole file (None when no compiler is at hand)."""
+    if not _RUN:
+        with tempfile.TemporaryDirectory() as out:
+            _RUN.append(build_and_run(out))
+    return _RUN[0]
+
+
 class ExtraSounds(unittest.TestCase):
     def test_a_ring_that_overflowed_ends_the_packs_notes_on_the_pc(self):
         """More than 16 lost records unread and a note still held: the read answers OP1F_EXTRA_MISSED, and the pack's
         held, waiting and queued notes are let go as op1f_extra_stop lets them go (the same marks, the same counts);
         16 unread is no MISSED and no stop; another pack's notes stay."""
-        with tempfile.TemporaryDirectory() as out:
-            done = build_and_run(out)
+        done = harness_run()
         if done is None:
             self.skipTest("needs em++ and node, or Visual Studio's compiler")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("extra sounds host test: ok", done.stdout)
+
+    def test_the_pool_is_swapped_by_parts(self):
+        """The engines' pool by parts, in the same run: for every engine type and the four ways of effect and LFO, the
+        words swapped are the engine's part (its objects at its factory's stride and what it keeps past them), the
+        effect's part only with an effect, the LFO's only with an LFO, the master's never; the whole pool for a type
+        not in the table or a pack's engine. With no effect and no LFO: 36, 48 and 108 words of 791 for types 7, 8, 12
+        (the whole pool's 791 fails it)."""
+        done = harness_run()
+        if done is None:
+            self.skipTest("needs em++ and node, or Visual Studio's compiler")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("pool words a block, no effect, no LFO: type 7 36, type 8 48, type 12 108 of 791", done.stdout)
+        unit = load("module", "build_b59_extra.cpp")
+        table = re.search(r"ENGINE_BYTES\[16\] = \{(.*?)\};", unit, re.S).group(1)
+        sizes = [int(n) for n in re.findall(r"^\s*(\d+),", table, re.M)]
+        self.assertEqual(len(sizes), 16)
+        for size in sizes:
+            self.assertTrue(size % 4 == 0 and size <= 1600, size)   # whole words, inside the engines' part
+
+    def test_the_swap_lives_in_fast_memory(self):
+        """The swap's hot words, each extra's store and list of sounding notes and the live sound's, are one record at
+        0x08030000, the start of the part of L2 the firmware leaves alone: its parts end to end, 27,640 bytes for the
+        four extras, under its 32 KiB limit. In the same run: the first busy block's emptying writes
+        every word of an extra's store over a start's garbage and no other extra's, and the pool exchanged through the
+        record moves the same words as through the PC's own arrays. The unit and docs/base.md tell packs to keep out."""
+        done = harness_run()
+        if done is None:
+            self.skipTest("needs em++ and node, or Visual Studio's compiler")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("hot record at 0x08030000: store_live 0 (4504), list_live 4504 (2560), extra i at 7064 + i x 5144 "
+                      "(store 4504, list 640); 27640 bytes for 4 extras, 27640 for 4, limit 32768", done.stdout)
+        unit = load("module", "build_b59_extra.cpp")
+        self.assertIn("static const u32 HOT_AT = 0x08030000u;", unit)
+        self.assertIn("static const u32 HOT_PART_END = 0x0803f000u;", unit)
+        self.assertIn("HOT_LIMIT = 32768,", unit)
+        self.assertIn("#define HOT ((Hot*)HOT_AT)", unit)
+        self.assertIn("Packs must not touch it", unit)
+        self.assertNotRegex(unit, r"static u32 (store_live|list_live)\[")   # no second copy outside the record
+        page = section()
+        self.assertIn("from `0x08030000`, 32 KiB at most (27,640 bytes with four extras)", page)
+        self.assertIn("a pack must not read or write it", page)
+
+    def test_the_room_of_a_note_on(self):
+        """The guard's room for a note on, in the same run: an extra that rendered in the last block, sounds and is not
+        fading asks its render's cost a voice sounding (dsynth's six voice bytes at 132,000 cycles: about 22,000, which
+        his block of 421,000 still takes under the budget of 464,000, where the flat 60,000 did not; phase's one voice at
+        60,000: 60,000; two at 87,500: 43,750), held at 8,000 at least and the guard's room at most; an idle extra, a
+        ring, a fading extra and one that did not render ask the guard's room whole, a build a build's room
+        (test_a_build_asks_what_setting_its_sound_up_cost). The reciprocals are 4096 /
+        voices rounded up, never under the quotient. In the unit: the render call alone is timed (render_last), read
+        and cleared at the start of the extra's block, its voices counted from the active bytes at the swap back, the
+        note loop asks room_of, and the extra's line in the log shows the last room."""
+        done = harness_run()
+        if done is None:
+            self.skipTest("needs em++ and node, or Visual Studio's compiler")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        found = re.search(r"room of a note on: dsynth six voices 132000 -> (\d+), phase one voice 60000 -> 60000, two "
+                          r"87500 -> 43750, one at 200000 -> 60000, six at 30000 -> 8000, idle -> 60000; over the quotient "
+                          r"at most (\d+)", done.stdout)
+        self.assertIsNotNone(found, done.stdout)
+        self.assertTrue(22000 <= int(found.group(1)) <= 22033, found.group(1))
+        self.assertLessEqual(int(found.group(2)), 245)
+        unit = load("module", "build_b59_extra.cpp")
+        table = re.search(r"ROOM_RECIPROCAL\[ROOM_VOICES \+ 1\] = \{([^}]*)\};", unit).group(1)
+        self.assertEqual([int(v) for v in table.split(",")], [0] + [-(-4096 // v) for v in range(1, 9)])
+        run = between(unit, "static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {", "\n}\n")
+        self.assertLess(run.index("u32 render_before = x->render_last;"), run.index("x->render_last = 0;"))
+        self.assertIn("room = room_of(x, render_before, build);", run)
+        timed = run.index("u32 tr = cycles_now();")
+        self.assertLess(timed, run.index("RENDER(r0, r1, r2);"))
+        self.assertLess(run.index("DRUM_RENDER(r0, r1, r2);"), run.index("x->render_last = cycles_now() - tr;"))
+        self.assertLess(run.index("x->render_last = cycles_now() - tr;"), run.index("swap_out(i, kind, slot);"))
+        swap_out = between(unit, "static void swap_out(u32 xi, u32 kind, u32 slot) {", "\n}\n")
+        self.assertIn("x->voices = bytes_set(a0) + bytes_set(a1);", swap_out)
+        self.assertRegex(unit, r'"extra sounds: extra %u: [^"]*, last room %u"')
+        self.assertNotRegex(between(unit, "static u32 room_for(", "\n}\n"), r"[^/]/[^/*]")   # no division
+
+    def test_a_build_asks_what_setting_its_sound_up_cost(self):
+        """A build (an extra set up for its sound: factory, layers, swap and render in one block) runs only for a note on
+        the guard takes, one a block, in the same run through the gate and the note loop itself (may_build,
+        build_takes, take_notes with stand-ins): under a load of 350,000 a build's 150,000 does not fit, nothing is
+        built, its note on is refused and told to its pack (WHY_BUDGET) and its note off dropped; a note taken back and
+        a note off waiting build nothing and tell nothing, and ahead of a note on they leave the note on to decide; a
+        sound never built asks 150,000 for its first note and 60,000 for the next; a second build in the block waits,
+        its note on and off kept and not refused, and plays in the next block, on then off; a synth sound whose last
+        build took 150,000 asks 150,000, a drum sound's 90,000 is asked too; after an engine change on the slot (or
+        another effect, LFO, ride or dry word) the kept cost is not asked: 150,000; 400,000 is held at half the budget
+        (232,000); a note on an extra that sounds keeps its voice's share. In the unit: build_cost by sound with what
+        the build set up, written word by word from the block that built it and left alone by the emptying; build_now
+        cleared at each busy block and taken only once the line pool lets the build go on; the build decided before
+        anything is built."""
+        done = harness_run()
+        if done is None:
+            self.skipTest("needs em++ and node, or Visual Studio's compiler")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        found = re.search(r"a build: refused under a load of 350000 -> 0 built, told why 9; unknown cost -> 210000 for two "
+                          r"notes, a second build in the block -> 0 \(waits\), the next block -> built; known 150000 -> "
+                          r"270000 for three notes, a drum's 90000 -> 90000, another engine -> 150000; 400000 -> 232000; a "
+                          r"sounding extra's note -> (\d+)", done.stdout)
+        self.assertIsNotNone(found, done.stdout)
+        self.assertTrue(22000 <= int(found.group(1)) <= 22033, found.group(1))
+        self.assertEqual(why_numbers(load("module", "build_r6e_card.h"))["OP1F_EXTRA_WHY_LOAD"], 9)
+        n = limits()
+        self.assertEqual(n["OP1F_EXTRA_BUILD_ROOM"], 150000)
+        self.assertTrue(n["OP1F_EXTRA_ROOM"] <= n["OP1F_EXTRA_BUILD_ROOM"] <= n["OP1F_EXTRA_BUDGET"] >> 1)
+        self.assertIn("80,000, 180,000 and 199,000", load("module", "build_b59_extra_limits.h"))
+        unit = load("module", "build_b59_extra.cpp")
+        self.assertIn("struct BuildKey { u32 type, ride, fx_word, lfo_word, dry; };", unit)
+        self.assertIn("static struct BuildCost { u32 cost; BuildKey key; } build_cost[16];", unit)
+        run = between(unit, "static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {", "\n}\n")
+        self.assertIn("BuildKey key = { type, ride, fx_word, lfo_word, dry };", run)
+        self.assertIn("(x->type != type || x->ride != ride || x->fx_word != fx_word || x->lfo_word != lfo_word || "
+                      "x->dry != dry)", run)                # the five words a build sets up, the key's five
+        gate = run.index("if (!may_build(x, sound, key)) return 0;")
+        self.assertLess(run.index("if (waiting(x) == 0) return 0;"), gate)
+        self.assertLess(gate, run.index("build = 1;"))
+        taken = run.index("if (build) build_now = 1;")
+        self.assertLess(run.index("lines[clean].state = LINE_USED;"), taken)   # after the line pool lets it go on
+        self.assertLess(run.index("if (stale) return 0;"), taken)
+        self.assertLess(taken, run.index("swap_in(i, kind, slot);"))
+        self.assertLess(gate, run.index("FACTORY(type, SIX_WORDS, slot);"))
+        self.assertEqual(run.count("build = 1;"), 1)
+        self.assertEqual(unit.count("build_now = 1;"), 1)
+        self.assertIn("u32 room = room_of(x, render_before, build);\n        take_notes(x, sound, kind, slot, room, build);", run)
+        self.assertNotIn("NOTE_ON(", run)                   # the note ons are take_notes' alone
+        kept = between(run, "    x->cost_last = cost;\n    if (build) {", "    }\n")
+        for word in ("cost", "key.type", "key.ride", "key.fx_word", "key.lfo_word", "key.dry"):
+            self.assertIn("c->%s = %s;" % (word, word), kept)
+        self.assertIn("room_taken = 0;\n    build_now = 0;", between(unit, "static void guard_block() {", "\n}\n"))
+        may = between(unit, "static u32 may_build(", "\n}\n")
+        self.assertLess(may.index("if (build_now != 0) return 0;"), may.index("build_takes(x, sound, build_room(sound, key))"))
+        self.assertNotIn("build_now = 1;", may)
+        room = between(unit, "static u32 build_room(", "\n}\n")
+        self.assertIn("c->key.type == key.type && c->key.ride == key.ride && c->key.fx_word == key.fx_word &&", room)
+        self.assertIn("c->key.lfo_word == key.lfo_word && c->key.dry == key.dry", room)
+        loop = between(unit, "static void take_notes(", "\n}\n")
+        self.assertRegex(loop, r"room_taken = need;\n\s*room = room_next\(room, first\);[^\n]*\n\s*first = 0;")
+        self.assertIn("BuildKey key = { x->type, x->ride, x->fx_word, x->lfo_word, x->dry };\n        return build_room(x->sound, key);",
+                      between(unit, "static u32 room_of(", "\n}\n"))
+        for name in ("static void empty_extra(", "static void guard_rest("):
+            self.assertNotIn("build_cost", between(unit, name, "\n}\n"), name)
+        for name in ("static u32 build_room(", "static u32 build_takes(", "static u32 may_build(", "static u32 room_next(",
+                     "static void take_notes("):
+            self.assertNotRegex(between(unit, name, "\n}\n"), r"[^/]/[^/*]", name)   # no division
+        self.assertIn("A note that has to set up its sound (a build: the factory, the layers, the swap and the render in "
+                      "one\n// block) asks what setting that sound up cost the last time (build_cost), "
+                      "OP1F_EXTRA_BUILD_ROOM the first time, and\n// one build runs a block at most (build_now).", unit)
+        page = section()
+        self.assertIn("A note that has to set up its sound on an extra asks for what setting that sound up cost the last "
+                      "time (150,000 cycles the first time), and one sound is set up a block at most: another waits for "
+                      "the next block, its notes kept.", page)
+        self.assertIn("`room` is not 0 while one more note on an extra already set up has room under the load guard; a "
+                      "note that needs its sound set up asks more (what setting it up cost) and may be refused while "
+                      "`room` reads 1.", page)
 
     def test_the_base_exports_the_part_and_nothing_inner(self):
         """base.json exports the part's nine names and no other op1f_extra name, lists the unit's two sources, and keeps
@@ -184,17 +348,23 @@ class ExtraSounds(unittest.TestCase):
         self.assertIn("`bytes` is the record's size, %d in base 59" % size, section())
 
     def test_the_limits(self):
-        """Two extras (the header, the page and the state record's `most`); the room under the budget under the cut
-        under the block; 8 packs may join; the longest echo tail the pages give is what the longest ring makes."""
+        """Four extras (the header, the page, the state record's `most`, duet's page), no page left saying two; the
+        room's floor under its most under the budget under the cut under the block; 8 packs may join; the longest echo
+        tail the pages give is what the longest ring makes."""
         n = limits()
-        self.assertEqual(n["OP1F_EXTRAS"], 2)
+        self.assertEqual(n["OP1F_EXTRAS"], 4)
         text, page = block(), section()
-        self.assertIn("up to two such", text)
-        self.assertIn("up to two at once", page)
-        self.assertIn("Two extras at once", text)
-        self.assertIn("Two extras at once", page)
+        self.assertIn("up to four such", text)
+        self.assertIn("up to four at once", page)
+        self.assertIn("Four extras at once. A note on for a fifth sound", text)
+        self.assertIn("Four extras at once. A note on for a fifth sound", page)
         self.assertIn("how many extras sound at once (%d)" % n["OP1F_EXTRAS"], text)
         self.assertIn("`most` is how many extras sound at once, %d" % n["OP1F_EXTRAS"], page)
+        self.assertIn("Four extras at once, and duet uses two of them", load("examples", "duet", "README.md"))
+        whole = load("docs", "base.md")
+        for said in (text, whole, load("examples", "duet", "README.md")):
+            self.assertNotRegex(said, r"(?i)\b(two|both) extras\b|up to two\b|the other extra\b|a third sound")
+        self.assertLess(n["OP1F_EXTRA_ROOM_LEAST"], n["OP1F_EXTRA_ROOM"])
         self.assertLess(n["OP1F_EXTRA_ROOM"], n["OP1F_EXTRA_BUDGET"])
         self.assertLess(n["OP1F_EXTRA_BUDGET"], n["OP1F_EXTRA_CUT"])
         self.assertLess(n["OP1F_EXTRA_CUT"], n["OP1F_EXTRA_BLOCK"])

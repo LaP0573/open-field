@@ -2480,7 +2480,7 @@ extern "C" const volatile int* op1f_tape_gain(void) OP1F_NAMED("op1f_tape_gain")
 // Base 59: extra sounds (module/build_b59_extra.cpp). Up to here every word is the earlier parts' (the tape gain
 // last); this part only adds behind it. No new level or kind of ask.
 //
-// A pack plays notes on synth or drum sounds other than the one the unit is on: up to two such "extras" at once,
+// A pack plays notes on synth or drum sounds other than the one the unit is on: up to four such "extras" at once,
 // rendered beside the unit's own sound in the same audio block and added to it. What the unit itself plays is never
 // touched: when the sound block grows too costly, the extras lose first.
 //
@@ -2523,11 +2523,13 @@ extern "C" const volatile int* op1f_tape_gain(void) OP1F_NAMED("op1f_tape_gain")
 //      the card has not joined or out is 0. A ring that overflowed drops its oldest records, and the next read answers
 //      one record with how OP1F_EXTRA_MISSED (sound, note and why 0) and ends every note you put on the list before
 //      it, as op1f_extra_stop does: take every note of yours as ended.
-//   5. Two extras at once. A note on for a third sound takes the extra idle longest, else ends one that only rings,
+//   5. Four extras at once. A note on for a fifth sound takes the extra idle longest, else ends one that only rings,
 //      else is refused (OP1F_EXTRA_WHY_TAKEN). A sound's long release or echo holds its extra meanwhile; an extra's
 //      echo tail is 11.9 s at most. The extra is let go when the unit goes onto its sound.
 //   6. The load guard: when the whole sound block takes too long, notes go missing, oldest first: an echo tail first,
-//      then a new note does not start and the note held longest is let go, then one extra is faded out.
+//      then a new note does not start and the note held longest is let go, then one extra is faded out. A new note on
+//      an extra that already sounds needs room for what one of its voices cost in its last block; a note that starts
+//      an extra needs more.
 //   7. An extra plays its sound's own stock effect and stock LFO. A pack's effect on an extra's sound plays dry, and a
 //      pack's parts that run inside the render or the note functions step aside while op1f_extra_now is not 0. A sound
 //      that rides a pack's effect layer plays, as an extra, the stock effect under the layer. A sound whose effect or
@@ -2543,7 +2545,7 @@ extern "C" const volatile int* op1f_tape_gain(void) OP1F_NAMED("op1f_tape_gain")
 //      in one block and its notes are told (OP1F_EXTRA_LET_GO), every note waiting or put on the list meanwhile is
 //      refused (OP1F_EXTRA_WHY_INSTALL), and op1f_extra_state()->room reads 0.
 //  11. A sound on a pack's synth engine plays as an extra beside another sound on the same engine (the unit's own, or
-//      the other extra) only once its pack has said, by op1f_extra_engine_twice(card, name), that the engine keeps a
+//      another extra) only once its pack has said, by op1f_extra_engine_twice(card, name), that the engine keeps a
 //      note's whole state in the voice memory `render` is handed: without it such a note is refused, or the extra let
 //      go (OP1F_EXTRA_WHY_TWICE). Alone on its engine, an extra plays on any pack's engine.
 //  12. op1f_extra_engine_twice(card, name), from the pack's frame function only: the engine `name` of this card keeps
@@ -2579,7 +2581,7 @@ struct Op1fExtraLost { unsigned char sound, note, how, why; };      // 4 bytes
 // What is free. Written by the base, read by anyone as single words on any thread.
 struct Op1fExtraState {
     unsigned bytes;       // this record's size, 60 in base 59; a later base may add words behind
-    unsigned most;        // how many extras sound at once (2)
+    unsigned most;        // how many extras sound at once (4)
     unsigned ready;       // 1 once every ask for the extras' memory is answered, given or refused (rule 1)
     int live;             // the sound the unit is on, 0 to 15: never an extra
     int sound[4];         // each extra's sound, 0 to 15; -1 while that extra is free (only the first `most` are used)
