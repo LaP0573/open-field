@@ -3365,11 +3365,12 @@
         resolved = null;
         render();
         const lost = (Array.isArray(rec.next.picked) ? rec.next.picked : []).filter((n) => !picked.some((p) => p.name === n));
-        if (!allGood) { $("changeSay").textContent = "Not all of the last go is on your OP-1 as the page sent it, so the rest didn't go by itself. It's still ticked: look at the list, then hit send."; return; }
-        if (resolved && resolved.problems.length) { $("changeSay").textContent = "The rest is still ticked, but it can't go as it is: the bar says why."; return; }
+        // the rest held back here, or nothing of it left: no longer pending (the ticks stay on this page), with its words
+        const settle = (words) => { rec.restTaken = true; D.saveRecord(store(), FW, rec); $("changeSay").textContent = words; };
+        if (!allGood) { settle("Not all of the last go is on your OP-1 as the page sent it, so the rest didn't go by itself. It's still ticked: look at the list, then hit send."); return; }
+        if (resolved && resolved.problems.length) { settle("The rest is still ticked, but it can't go as it is: the bar says why."); return; }
         if (resolved && P.planWaits(resolved)) { await sendChange({ rest: true, lost, go: (rec.go || 1) + 1 }); return; }
-        rec.restTaken = true;                           // nothing of it left to send: no longer pending
-        D.saveRecord(store(), FW, rec);
+        settle(lost.length ? lost.join(", ") + " from your computer isn't in this page any more: pick " + (lost.length === 1 ? "it" : "them") + " again and send." : "");
       }
       // packs-live.mjs rule 11: the files that waited for the new base, offered at once (the plan has them as repairs)
       const waited = (rec.later || []).map((l) => l.id);
