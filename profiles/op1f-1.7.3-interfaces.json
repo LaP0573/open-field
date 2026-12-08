@@ -693,6 +693,48 @@
    "what": "The same for the drum sound in place: the type from the word at `0x119035c0` + 4 x slot, right after `drum_engine_factory`.",
    "thread": "As `engine_factory`."
   },
+  "0x8f008dbc": {
+   "name": "effect_clear",
+   "group": "sounds",
+   "what": "Sets the pointer of the effect object of an index, 0 or 1, to 0; the playing sound then runs dry until the effect is built again. The call a synth or drum sound's effect apply makes at `0x8d4f6372` and `0x8d4f4e42` with index 0, whose places the base takes (`op1f_sounds_synth_effect_clear`, `op1f_sounds_drum_effect_clear`): our code hands the index as it came, or makes no call under the same condition as `synth_lfo_clear`.",
+   "thread": "Ours: in place of the firmware's own call, the key thread's (a sound's apply)."
+  },
+  "0x8f008e94": {
+   "name": "synth_lfo_clear",
+   "group": "sounds",
+   "what": "Sets the synth's lane LFO pointer and its six voice LFO pointers (`0x84a03c90`) to 0. The call a synth sound's LFO apply makes at `0x8d4f64d6`, whose place the base takes (`op1f_sounds_synth_lfo_clear`): our code makes it as it came, with nothing handed over, or not at all while the base applies a slot that is not the built slot of the instrument that plays.",
+   "thread": "Ours: in place of the firmware's own call, the key thread's (a sound's apply)."
+  },
+  "0x8f008ea8": {
+   "name": "synth_lfo_set",
+   "group": "sounds",
+   "what": "Builds the synth's lane LFO and six voice LFOs for an LFO kind, as `synth_lfo_build` does. The call at `0x8d4f65d8`, whose place the base takes (`op1f_sounds_synth_lfo_set`): our code hands the kind as it came, or makes no call under the same condition as `synth_lfo_clear`.",
+   "thread": "Ours: in place of the firmware's own call, the key thread's (a sound's apply)."
+  },
+  "0x8f008ebc": {
+   "name": "drum_lfo_clear",
+   "group": "sounds",
+   "what": "The same as `synth_lfo_clear` for the drum: its lane LFO pointer and its eight voice LFO pointers (`0x84a03ca8`). The call at `0x8d4f4fa6` (`op1f_sounds_drum_lfo_clear`).",
+   "thread": "Ours: in place of the firmware's own call, the key thread's (a sound's apply)."
+  },
+  "0x8f008ed0": {
+   "name": "drum_lfo_set",
+   "group": "sounds",
+   "what": "The same as `synth_lfo_set` for the drum, as `drum_lfo_build` does. The call at `0x8d4f50a8` (`op1f_sounds_drum_lfo_set`).",
+   "thread": "Ours: in place of the firmware's own call, the key thread's (a sound's apply)."
+  },
+  "0x8d505344": {
+   "name": "synth_engine_set",
+   "group": "sounds",
+   "what": "Builds the synth's engine objects for an engine type, for the synth's built slot (the word `0x84a01524`), as `engine_factory` does. The call at the end of a synth sound's apply, `0x8f008ca4`, whose place the base takes (`op1f_sounds_synth_engine_set`): our code hands the type as it came, or makes no call under the same condition as `synth_lfo_clear`.",
+   "thread": "Ours: in place of the firmware's own call, the key thread's (a sound's apply)."
+  },
+  "0x8d505368": {
+   "name": "drum_engine_set",
+   "group": "sounds",
+   "what": "The same for the drum, for its built slot (the word `0x84a01528`), as `drum_engine_factory` does. The call at `0x8f008d6c` (`op1f_sounds_drum_engine_set`).",
+   "thread": "Ours: in place of the firmware's own call, the key thread's (a sound's apply)."
+  },
   "0x8d4fee88": {
    "name": "user_sounds",
    "group": "sounds",
