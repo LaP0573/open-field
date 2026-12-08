@@ -2338,14 +2338,15 @@
     const betas = betaTab(listing);
     if (filter === NEW_TAB && !latest.length) filter = "all";
     if (filter === TOP_TAB && !top.length) filter = "all";
-    if (filter === BETA_TAB && !betas.length) filter = "all";
     add("all", "all", stable.length);
     if (latest.length) add(NEW_TAB, "new", latest.length);
     if (top.length) add(TOP_TAB, "top", top.length);
     // a tab counts every pack it shows: a pack is drawn under its first category, but found under each it names
     for (const c of listing.categories) add(c.key, c.label, stable.filter((e) => e.categories.includes(c.key)).length);
     if (live) button(onlyMine, "on my OP-1", rowsNow.listed.filter((r) => r.unit).length, () => { onlyMine = !onlyMine; render(); });
-    if (betas.length) { fl.insertBefore(el("span", "sep"), find); add(BETA_TAB, "beta", betas.length, "beta"); }
+    // the beta tab is always there, empty too: its strip says what a beta is, its last tile how a maker lists one
+    fl.insertBefore(el("span", "sep"), find);
+    add(BETA_TAB, "beta", betas.length, "beta");
   }
 
   function renderBase(live) {
