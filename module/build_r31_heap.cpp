@@ -321,6 +321,20 @@ extern "C" void op1f_heap_line() {
               CUT_WORDS[w.cut < (u32)CUTS ? w.cut : (u32)CUT_PLACE]);
 }
 
+// Base 64: the heap's real free memory and its largest free piece, as the `os heap:` line reads them, for a unit that
+// asks the heap for a block of its own and holds back when the block would leave too little (the cards unit's tables
+// of a pack picture's named parts): a request the heap cannot meet is topped up from the reserve or stops the unit.
+// 0 and 0 before the heap is made. Display thread (or any task that holds no heap lock).
+extern "C" unsigned op1f_heap_room(unsigned* largest) OP1F_NAMED("op1f_heap_room");
+extern "C" unsigned op1f_heap_room(unsigned* largest) {
+    *largest = 0;
+    if (!OS_HEAP_MADE) return 0;
+    Walk w;
+    walk(OS_HEAP_STATE, &w);
+    *largest = w.largest;
+    return w.free;
+}
+
 // A box of the canvas, held inside it, painted as the paint unit's fill does (module/build_r6b_paint.cpp): 480 columns of
 // 256 pixels, the column of x = 479 first.
 static void fill(u16* canvas, int x, int y, int w, int h, u16 colour) {

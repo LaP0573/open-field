@@ -442,6 +442,8 @@ Calling any base helper adds an imported symbol to the pack, which the loader re
 
 **Call `op1f_picture` once per picture and cache the result**, even if it returns `0`. Every call reads the `.pack` file, allocates memory, and logs an error on failure. The base tracks up to 8 documents per card for page display and `op1f_text`.
 
+On a document from `op1f_picture`, `op1f_node` is fast after its first call on that document from the card's frame function: the first call walks the document once and keeps a table of its `id`s (base 64), and later calls answer from it, with the same answers. A name the table does not hold is looked up by the firmware as before. One case is outside what the table sees: an element that a pack adds with its own firmware calls, before an element of the same `id` that `op1f_node` already found, is not returned; the earlier-found element is.
+
 Log lines are truncated around 260 characters (including the logger prefix). Avoid logging every frame; log only when state changes.
 
 ## Level 2: a page with keys and knobs

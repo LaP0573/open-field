@@ -124,6 +124,7 @@ RELEASE_STEP = "python -I tools/build_all.py --out <a new folder> --update --bas
 REFUSED = "a release is the maintainer's own pull request, so leave it as the branch it merges into has it"
 CHECKS_RUN = re.compile(r"^(\.github/|hooks/|tools/|builder/[^/]*\.mjs$)")      # code the host's checks run, which a pull request runs as its own
 HTTP_STATUS = re.compile(rb"^HTTP/[0-9.]+ ([0-9]{3})\b")                   # the first line `gh api --include` prints
+LIBRARY_NAME = re.compile(r"^(_(mem|str)[a-z]*|_abort|___[A-Za-z0-9_]+)$")  # a name of the C library or of libgcc, which nobody offers a pack
 
 
 def from_root(path):
@@ -202,6 +203,15 @@ def tool_module(name):
         spec.loader.exec_module(module)
         _TOOLS[name] = module
     return _TOOLS[name]
+
+
+def library_wants(data):
+    """The names of the C library or of libgcc a pack file wants (its imports): no unit links them and the loader offers
+    none, so a pack that wants one is left out at the start, and for the base every pack after it. The compiler can make
+    such a call by itself: an array set with an initialiser (memset), a division by a variable (libgcc)."""
+    fields, _body = tool_module("pack_build").parse(data)
+    imports = (fields.get("lists") or {}).get("imports", ())
+    return [name for name, _needed in imports if LIBRARY_NAME.match(name)]
 
 
 def base_facts(data):
@@ -743,6 +753,14 @@ def hold(argv, taken):
     except RuntimeError as problem:
         print("error: %s" % problem)
         print("the build's log: %s" % log_path)
+        return 2
+    built = [os.path.join(packs, name) for name in sorted(os.listdir(packs)) if name.endswith(".pack")] + list(made.values())
+    wanting = [(path, library_wants(read(path))) for path in built]
+    wanting = [(path, names) for path, names in wanting if names]
+    for path, names in wanting:
+        print("error: %s wants %s, which nobody offers a pack: the loader leaves it out (the compiler made a library call; write that code without one)"
+              % (os.path.relpath(path, out), ", ".join(names)))
+    if wanting:
         return 2
 
     def is_kept(name):
