@@ -1578,7 +1578,7 @@ export class DoorClient {
       removed: remove.map((name) => ({ name, size: (pk.entries.find((e) => e.name === name) || {}).size ?? null })),
       placed: toPlace.map((f) => ({ path: f.path, size: f.data.length, sha256: chosen.get(f.path), replaces: f.replaces, id: f.id ?? null })),
       later: plan.later ?? [],
-      next: plan.next ?? null,
+      next: plan.next ?? null, go: plan.go ?? 1,
     });
     out.record = record;
     out.recordKept = hooks.saveRecord ? !!hooks.saveRecord(record) : false;
@@ -1814,11 +1814,12 @@ export function recordKey(firmware) { return RECORD_KEY + String(firmware); }
 // placed: the files of packs' folders sent in the change ({ path, size, sha256, replaces, id }); later: the packs whose
 // files go on in the change after the restart, the door on the unit not placing them yet ({ id, files: [paths] }).
 // next: the rest of a change over the door's caps, sent by the page right after the restart (packs-live.mjs rule 14's
-// nextRecord: { add, update, picked, remove, repair }, each a list of ids or file names), or null.
+// nextRecord: { add, update, picked, remove, repair }, each a list of ids or file names), or null. go: which go of such a
+// change this one is (1 for a change of its own).
 export const NEXT_FIELDS = Object.freeze(["add", "update", "picked", "remove", "repair"]);
-export function makeRecord({ firmware = null, hello = null, sent = [], removed = [], placed = [], later = [], next = null, at = null } = {}) {
+export function makeRecord({ firmware = null, hello = null, sent = [], removed = [], placed = [], later = [], next = null, go = 1, at = null } = {}) {
   return {
-    version: 1, firmware, madeAt: at ?? new Date().toISOString(), phase: "before commit",
+    version: 1, firmware, madeAt: at ?? new Date().toISOString(), phase: "before commit", go: Number.isInteger(go) && go > 0 ? go : 1,
     unit: hello ? { osId: hello.osId, baseVersion: hello.baseVersion, release: hello.release, build: hello.build ?? null } : null,
     sent: sent.map((f) => ({ name: f.name, size: f.size, sha256: String(f.sha256).toLowerCase(), replaces: !!f.replaces, id: f.id ?? null, version: f.version ?? null })),
     removed: removed.map((r) => ({ name: r.name, size: r.size ?? null })),
@@ -1843,7 +1844,14 @@ export function forgetRecord(storage, firmware) {
   try { storage.removeItem(recordKey(firmware)); return true; } catch (e) { return false; }
 }
 // A record whose change may have reached the unit and was not checked yet: the page checks the unit when it opens again.
-export function recordPending(record) { return !!record && PENDING_PHASES.includes(record.phase); }
+// And a checked one whose rest still waits (packs-live.mjs rule 14): the page sends that rest when it finds the unit. It
+// stays pending until the next go's own record takes its place in the browser's storage, or until the page finds nothing
+// of it left to send (restTaken).
+export function recordPending(record) { return !!record && (PENDING_PHASES.includes(record.phase) || recordRestWaits(record)); }
+export function recordRestWaits(record) {
+  return !!record && record.phase === "checked" && !record.restTaken && !!record.next && typeof record.next === "object" &&
+    NEXT_FIELDS.some((k) => Array.isArray(record.next[k]) && record.next[k].length > 0);
+}
 
 // The unit as it is after the restart, held to the record: "installed" when the name, the size and the SHA-256 agree.
 // A file of a pack's folder (the record's placed) is held to its hash 02 the same way (placedHashes: hashPlaced's answers).

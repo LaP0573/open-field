@@ -925,11 +925,15 @@ function pack3(name, size, seed) {
   // back after the first go: the rest of the record ticked again on the unit just read, then sent by itself through the
   // send button's own path (sendChange), or left ticked with words when the first go didn't check out.
   const backSrc = part(live, "  async function backCheck(rec, opts = {}) {");
-  check("the page's backCheck is found, and sends the rest through the send button's path", backSrc.length > 0 && backSrc.includes("await sendChange({ rest: true, lost });") &&
+  check("the page's backCheck is found, and sends the rest through the send button's path", backSrc.length > 0 && backSrc.includes("await sendChange({ rest: true, lost, go: (rec.go || 1) + 1 });") &&
     backSrc.indexOf('await readUnit("backSay");') < backSrc.indexOf("P.nextChoices(rowsNow, rec.next)"));
   check("the second go cancelled or out of time: the rest stays ticked and words say so",
     send.includes("if (kept && choices) choices = { ticked: new Set(kept.ticked), updates: new Set(kept.updates) };") && send.includes('(opts.rest ? " The rest is still ticked: hit send when you\'re ready, and your OP-1 asks for T1 again." : "")'));
-  check("the words before a send say a change goes in two goes, and the bar says it too", send.includes("const goes = P.goesWords(rowsNow, now);") && live.includes('(live && P.nextWaits(resolved.plan.next) ? ", in two goes" : "")'));
+  check("the words before a send count the goes, a later go says which it is, and the bar counts them too", send.includes('const goes = opts.rest ? "" : P.goesWords(rowsNow, now);') &&
+    send.includes('(opts.rest ? P.restGoWords(go, now) : "Nothing changes until you press T1 on your OP-1.")') && send.includes("next: P.nextRecord(now), go }") &&
+    live.includes('(live && P.nextWaits(resolved.plan.next) ? ", in " + P.goesName(resolved.goes) : "")'));
+  check("a rest still waiting comes ticked again whenever the page reads the unit (a connect after the unit went away during its go)",
+    part(live, "  async function readUnit(sayTo = \"connectSay\") {").includes("choices = rowsNow ? (resting ? P.nextChoices(rowsNow, rest.next) : P.initialChoices(rowsNow)) : null;"));
   const shaOf = (s) => createHash("sha256").update("made up " + s).digest("hex");
   const made = (id) => ({ id, author: "someone", status: "listed", categories: ["tools"], description: id, repository: "https://github.com/someone/made-up", commit: "0123456789abcdef0123456789abcdef01234567",
     path: id + ".pack", sha256: shaOf(id), bytes: 1000, version: 1, firmware: "1.7.3", places: 0, needs: ["base"], folders: [] });
@@ -944,19 +948,20 @@ function pack3(name, size, seed) {
     "function render() { if (!resolved && rowsNow) resolved = P.resolve(rowsNow, choices, env.listing, env.base, picked); }\n" +
     backSrc + "\n  }\n return { backCheck, state: () => ({ resolved, choices }) }; }");
   const secondGo = async (rec, allGood, pickedNow = []) => {
-    const els = new Map(), sends = [];
+    const els = new Map(), sends = [], saved = [];
+    let checks = 0, verdicts = 0;
     const env = {
       P, picked: pickedNow, listing, base: pageBase, rowsAfter: backRows, ble: null, FW: "1.7.3", known: new Map(), window: {}, USB_BACK_SLOW_MS: 40000, BLE_WORDS: {}, USB_WORDS: {},
       $: (id) => { if (!els.has(id)) els.set(id, { textContent: "" }); return els.get(id); },
-      setMoment() {}, card() {}, say() {}, showVerdict() {}, showStart() {}, momentFor: () => "packs", store: () => null, connectNow: async () => {}, refusedMidi: () => false,
+      setMoment() {}, card() {}, say() {}, showVerdict: () => { verdicts++; }, showStart() {}, momentFor: () => "packs", store: () => null, connectNow: async () => {}, refusedMidi: () => false,
       guarded: async (fn) => { await fn(); },
-      D: { reachDoorAgain: async () => ({ kind: "door", hello: {} }), saveRecord: () => true, QUIT_BROWSER_WORDS: "" },
-      client: { checkAfterRestart: async () => ({ verdict: { allGood, files: [], removed: [] } }), canPlace: () => true },
+      D: { ...D, reachDoorAgain: async () => ({ kind: "door", hello: {} }), saveRecord: (s, fw, r) => { saved.push(JSON.parse(JSON.stringify(r))); return true; } },
+      client: { checkAfterRestart: async () => { checks++; return { verdict: { allGood, files: [], removed: [] } }; }, canPlace: () => true },
       sendChange: async (o) => { sends.push({ o, at: glue.state() }); },
     };
     const glue = lift(env);
     await glue.backCheck(rec);
-    return { sends, say: els.get("changeSay") ? els.get("changeSay").textContent : "", after: glue.state() };
+    return { sends, saved, checks, verdicts, say: els.get("changeSay") ? els.get("changeSay").textContent : "", after: glue.state() };
   };
   try {
     const rec = D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["c"], remove: ["old.pack"] } });
@@ -972,7 +977,35 @@ function pack3(name, size, seed) {
     check("a record with no rest: nothing sent, the ticks as the page starts", none.sends.length === 0 && !none.after.choices.ticked.has("c.pack") && none.after.choices.ticked.has("old.pack"));
     const lostOne = await secondGo(Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["c"], picked: ["mine"] } }), { phase: "restarting" }), true);
     check("a picked file of the rest the page no longer holds (a reload): the rest still goes, the file named", lostOne.sends.length === 1 && lostOne.sends[0].o.lost.join() === "mine");
+    check("the first go's record saved as checked with its rest still pending, the next go numbered 2", go.saved.length === 1 && go.saved[0].phase === "checked" && D.recordPending(go.saved[0]) && sent.o.go === 2);
+    // a record checked before whose rest still waits (a reload during the next go): not checked again, no verdict shown, the rest sent
+    const resting = Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["c"] }, go: 2 }), { phase: "checked", checked: { at: "x", allGood: true } });
+    const again = await secondGo(resting, false);
+    check("a checked record whose rest waits: the unit not checked again, no verdict shown, the rest sent as go 3",
+      again.checks === 0 && again.verdicts === 0 && again.sends.length === 1 && again.sends[0].o.rest && again.sends[0].o.go === 3 && again.sends[0].at.resolved.plan.send.map((s) => s.id).join() === "c", JSON.stringify(again.sends.map((s) => s.o)));
+    const badBefore = await secondGo(Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["c"] } }), { phase: "checked", checked: { at: "x", allGood: false } }), true);
+    check("a checked record whose go before wasn't as sent: its rest ticked, not sent, said", badBefore.checks === 0 && badBefore.sends.length === 0 && badBefore.after.choices.ticked.has("c.pack") && /didn't go by itself/.test(badBefore.say));
+    const gone = Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["a"] } }), { phase: "checked", checked: { at: "x", allGood: true } });
+    const nothing = await secondGo(gone, true);
+    check("a checked record whose rest is already on the unit: nothing sent, the rest taken up, no longer pending", nothing.sends.length === 0 && nothing.saved.length === 1 && nothing.saved[0].restTaken === true &&
+      !D.recordPending(nothing.saved[0]), JSON.stringify(nothing.saved));
   } catch (e) { check("the page's backCheck runs against the model", false, e.stack); }
+  // pending: a checked record whose rest waits until the next go's own record takes its place (one record a firmware)
+  {
+    const store = new Map();
+    const storage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+    const first = Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["c"] } }), { phase: "checked" });
+    D.saveRecord(storage, "1.7.3", first);
+    const kept = D.loadRecord(storage, "1.7.3");
+    check("a checked record with a rest waiting is pending, and reads back so", D.recordRestWaits(kept) && D.recordPending(kept));
+    check("a checked record with no rest, or whose rest was taken up, is not pending",
+      !D.recordPending(Object.assign(D.makeRecord({ firmware: "1.7.3" }), { phase: "checked" })) && !D.recordPending(Object.assign({}, kept, { restTaken: true })) &&
+      !D.recordPending(Object.assign({}, kept, { next: { add: [], update: [], picked: [], remove: [], repair: [] } })));
+    const second = Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [{ name: "c.pack", size: 1, sha256: "ab".repeat(32) }], go: 2 }), { phase: "ended" });
+    D.saveRecord(storage, "1.7.3", second);
+    const now = D.loadRecord(storage, "1.7.3");
+    check("the next go's own record takes its place: its rest no longer pending once that go ended", now.go === 2 && now.next === null && !D.recordPending(now) && D.makeRecord({}).go === 1);
+  }
 }
 
 // ---------- 11. save logs: the unit's log files of its last three starts, in one .zip (a door of build 6) ----------

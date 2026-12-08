@@ -693,7 +693,7 @@ const row = (rows, key) => [rows.base, ...rows.listed, ...rows.others].find((r) 
   check("rule 14: the same on a door of 128: one go of 41, no rest, no words, no record of a rest", one.problems.length === 0 && one.plan.send.length === 41 && !P.nextWaits(one.plan.next) &&
     one.plan.next.send.length === 0 && P.goesWords(at128.rows, one) === "" && P.nextRecord(one) === null && !one.view.get("p39.pack").next && P.changeLines(at128.rows, one).length === 41);
 
-  // forty removals on a door of 32 (and an old name, rule 13, among them), twenty adds, the loader taking 25 at most
+  // forty removals on a door of 32 (and an old name, rule 13, among them): a first go of removals alone
   const OLD = shaOf("old name"), NEWN = shaOf("new name");
   const old = made("old name", { status: "retired", sha256: OLD, repository: undefined, commit: undefined }), renamed = made("new name", { formerly: "old name", sha256: NEWN });
   const offData = listingOf(N1, FIRST, [...ids(20).map((id) => made(id)), old, renamed]);
@@ -705,23 +705,65 @@ const row = (rows, key) => [rows.base, ...rows.listed, ...rows.others].find((r) 
   const ro = P.resolve(off.rows, co, off.listing, pageBase(N1));
   check("rule 14: 40 removals on a door of 32: no problem, 32 now and 8 right after the restart", ro.problems.length === 0 && ro.plan.remove.length === 32 && ro.plan.next.remove.length === 8 &&
     ro.plan.next.counts.removed === 8 && P.changeLines(off.rows, ro).filter((l) => l.sign === "−" && l.text.endsWith(", right after the restart")).length === 8, JSON.stringify(ro.problems) + " " + ro.plan.remove.length);
-  check("rule 14: the old name comes off in the first go, with its new pack", ro.plan.remove.includes("old name.pack") && ro.plan.send.some((s) => s.id === "new name"), JSON.stringify(ro.plan.next.remove));
+  check("rule 14: the removals over the cap: the first go takes them alone, the old name first; its new pack in the rest", ro.plan.remove.includes("old name.pack") && ro.plan.send.length === 0 &&
+    ro.plan.place.length === 0 && ro.plan.next.send.map((s) => s.id).join() === "new name" && ro.goes === 2, JSON.stringify(ro.plan.next.remove));
   check("rule 14: a removal of the rest is said on its row", ro.view.get("x38.pack").next === true && P.nextWords(row(off.rows, "x38.pack"), ro) === "comes off in a second go, right after the restart");
   const roRec = P.nextRecord(ro);
   const left = crowded.filter((f) => !ro.plan.remove.includes(f.name));
   const offBack = rowsFor(offData, [...left, ...ro.plan.send.map((s) => onUnit(s.name, s.sha256, s.bytes))], door(32), pageBase(N1));
   const ro2 = P.resolve(offBack.rows, P.nextChoices(offBack.rows, roRec), offBack.listing, pageBase(N1));
-  check("rule 14: after the restart the 8 removals are the second go", ro2.problems.length === 0 && ro2.plan.remove.slice().sort().join() === roRec.remove.slice().sort().join() && ro2.plan.send.length === 0, JSON.stringify(ro2.plan.remove));
-  // the same with twenty adds and a loader of 28 at most: the first go leaves 16 on the unit, so 12 adds at most go with it
+  check("rule 14: after the restart the 8 removals and the new pack are the second go, and the last", ro2.problems.length === 0 && ro2.plan.remove.slice().sort().join() === roRec.remove.slice().sort().join() &&
+    ro2.plan.send.map((s) => s.id).join() === "new name" && !P.nextWaits(ro2.plan.next) && ro2.goes === 1, JSON.stringify(ro2.plan.remove));
+  // forty removals and five adds on a door of 32: the first go is the 32 removals alone, never more room than the unit holds now
   const ca = P.initialChoices(off.rows);
   for (let i = 0; i < 39; i++) ca.ticked.delete("x" + String(i).padStart(2, "0") + ".pack");
   ca.ticked.delete("old name.pack");
-  for (const id of ids(20)) ca.ticked.add(id + ".pack");
-  const small = rowsFor(offData, crowded, door(32, { packsMost: 28 }), pageBase(N1));
-  const rs = P.resolve(small.rows, ca, small.listing, pageBase(N1));
-  const firstPacks = 48 - rs.plan.remove.length + rs.plan.send.length;
-  check("rule 14: the packs after the first go never above the loader's most (28), the rest no problem", rs.problems.length === 0 && rs.counts.packsAfter === 28 &&
-    rs.plan.remove.length === 32 && firstPacks === 28 && rs.plan.send.length === 12 && rs.plan.next.send.length === 8 && rs.plan.next.remove.length === 8, firstPacks + " " + rs.plan.send.length + " " + JSON.stringify(rs.problems));
+  for (const id of ids(5)) ca.ticked.add(id + ".pack");
+  const rs = P.resolve(off.rows, ca, off.listing, pageBase(N1));
+  check("rule 14: 40 removals and 5 adds on a door of 32: the first go 32 removals only, the rest 8 removals and the 5 adds, two goes", rs.problems.length === 0 &&
+    rs.plan.remove.length === 32 && rs.plan.send.length === 0 && rs.plan.place.length === 0 && rs.plan.next.remove.length === 8 && rs.plan.next.send.length === 5 && rs.goes === 2 &&
+    P.goesWords(off.rows, rs) === "Your OP-1 takes 32 files and 32 removals in one change, so this goes in two goes: 32 packs taken off now, then 5 files and 8 packs taken off right after it restarts. It asks for T1 each time.",
+    rs.goes + " " + P.goesWords(off.rows, rs));
+  // the same with the page's base asked for: it waits in the rest, and the record names it to come after the restart
+  const withBase = rowsFor(offData, crowded, door(32), pageBase(R2));
+  const cb = P.initialChoices(withBase.rows);
+  for (let i = 0; i < 39; i++) cb.ticked.delete("x" + String(i).padStart(2, "0") + ".pack");
+  cb.updates.add("base.pack");
+  const rbs = P.resolve(withBase.rows, cb, withBase.listing, pageBase(R2));
+  const rbsRec = P.nextRecord(rbs);
+  check("rule 14: removals over the cap with the base: the base in the rest, kept last, named in the record and asked again after the restart",
+    rbs.baseComes && rbs.plan.send.length === 0 && rbs.plan.next.send[rbs.plan.next.send.length - 1].name === "base.pack" && rbsRec.update.includes("base") &&
+    P.nextChoices(withBase.rows, rbsRec).updates.has("base.pack") && P.changeLines(withBase.rows, rbs).some((l) => l.text === "base 17 → 21, right after the restart"), JSON.stringify(rbsRec));
+
+  // the goes counted: 70 adds on a door of 32, the base's update not pressed: the door stays at 32, three goes
+  const seventy = ids(70).map((id) => made(id));
+  const data70 = listingOf(N1, FIRST, seventy);
+  const r70rows = rowsFor(data70, n1Unit(), door(32), pageBase(N1));
+  const c70 = P.initialChoices(r70rows.rows);
+  for (const id of ids(70)) c70.ticked.add(id + ".pack");
+  const r70 = P.resolve(r70rows.rows, c70, r70rows.listing, pageBase(N1));
+  check("rule 14: 70 adds on a door of 32 with no base update: three goes, said so", r70.problems.length === 0 && r70.goes === 3 && r70.plan.send.length === 32 && r70.plan.next.send.length === 38 &&
+    P.goesWords(r70rows.rows, r70) === "Your OP-1 takes 32 files and 32 removals in one change, so this goes in three goes: 32 files now, then 38 files over the next two goes, each right after a restart. It asks for T1 each time." &&
+    P.nextWords(row(r70rows.rows, "p69.pack"), r70) === "goes on in a later go, right after a restart", P.goesWords(r70rows.rows, r70));
+  // after the first go: its record's rest is 38, the door still at 32: this go makes a rest of its own, go 2 of 3
+  const after70 = rowsFor(data70, [...n1Unit(), ...r70.plan.send.map((s) => onUnit(s.name, s.sha256, s.bytes))], door(32), pageBase(N1));
+  const r70b = P.resolve(after70.rows, P.nextChoices(after70.rows, P.nextRecord(r70)), after70.listing, pageBase(N1));
+  check("rule 14: the second of three goes: 32 now, 6 after, its words go 2 of 3; the last one's 'the rest'", r70b.goes === 2 && r70b.plan.send.length === 32 && r70b.plan.next.send.length === 6 &&
+    P.restGoWords(2, r70b) === "The first go is on your OP-1. Now go 2 of 3: nothing changes until you press T1 on your OP-1 again." &&
+    P.restGoWords(3, { goes: 1 }) === "The first two goes are on your OP-1. Now the rest: nothing changes until you press T1 on your OP-1 again." &&
+    P.restGoWords(2, { goes: 1 }) === "The first go is on your OP-1. Now the rest: nothing changes until you press T1 on your OP-1 again.", P.restGoWords(2, r70b));
+  // with the base's update, a page base whose door takes 128 (CAPS_BASE): the base and 31 now, the 39 others in one go after it
+  const big = Object.assign(pageBase(R2), { version: P.CAPS_BASE });
+  const r70u = rowsFor(data70, n1Unit(), door(32), big);
+  const c70u = P.initialChoices(r70u.rows);
+  for (const id of ids(70)) c70u.ticked.add(id + ".pack");
+  c70u.updates.add("base.pack");
+  const r70x = P.resolve(r70u.rows, c70u, r70u.listing, big);
+  check("rule 14: the same with the base update to a base of CAPS_BASE: two goes", P.CAPS_BASE === 64 && r70x.goes === 2 && r70x.plan.send.length === 32 && r70x.plan.next.send.filter((s) => s.kind === P.ACTION.add).length === 39 &&
+    /so this goes in two goes: the base and 31 files now, then /.test(P.goesWords(r70u.rows, r70x)), r70x.goes + " " + P.goesWords(r70u.rows, r70x));
+  const r70y = P.resolve(rowsFor(data70, n1Unit(), door(32), pageBase(R2)).rows, c70u, r70u.listing, pageBase(R2));
+  check("rule 14: a page base before CAPS_BASE keeps 32 after it: three goes", r70y.goes === 3 && P.baseCaps(pageBase(R2)).maxWaiting === 32 && P.baseCaps(big).maxRemovals === 128, String(r70y.goes));
+  check("rule 14: the goes named", P.goesName(2) === "two goes" && P.goesName(3) === "three goes" && P.goesName(12) === "12 goes");
 
   // a pack with its folder files never goes apart from them: 28 packs, felt with 4 files, then 2 packs, on a door of 32
   const MSB = "ab".repeat(32);

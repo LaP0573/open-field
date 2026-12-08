@@ -2019,7 +2019,12 @@
     }
     unit = { hello: client.hello, files: onUnit, placed };
     rowsNow = listing ? P.readRows({ listing, base, unit, known }) : null;
-    choices = rowsNow ? P.initialChoices(rowsNow) : null;
+    // packs-live.mjs rule 14: the rest of the last change, while it still waits (the unit went away during its go, say,
+    // and the page connected again), comes ticked again, and is said
+    const rest = D.loadRecord(store(), FW);
+    const resting = !!rowsNow && D.recordRestWaits(rest);
+    choices = rowsNow ? (resting ? P.nextChoices(rowsNow, rest.next) : P.initialChoices(rowsNow)) : null;
+    if (resting) $("changeSay").textContent = "The rest of your last change didn't go yet. It's ticked again: hit send, and your OP-1 asks for T1.";
     $("connectSay").textContent = "";
   }
 
@@ -2894,8 +2899,8 @@
   function renderBar(live, fig) {
     const lines = live ? P.changeLines(rowsNow, resolved) : [];
     $("barLines").replaceChildren(...lines.map((l) => { const s = el("span"); s.append(el("i", "", l.sign), document.createTextNode(l.text)); return s; }));
-    // packs-live.mjs rule 14: a change over the door's caps is said to go in two goes before it is sent
-    $("barCount").textContent = (lines.length === 1 ? "1 change" : lines.length + " changes") + (live && P.nextWaits(resolved.plan.next) ? ", in two goes" : "");
+    // packs-live.mjs rule 14: a change over the door's caps is said to go in two goes or more before it is sent
+    $("barCount").textContent = (lines.length === 1 ? "1 change" : lines.length + " changes") + (live && P.nextWaits(resolved.plan.next) ? ", in " + P.goesName(resolved.goes) : "");
     // too big for the room: said, not refused, as the unit itself refuses it and changes nothing
     const tooBig = fig && fig.after && fig.after.bytes > fig.room.bytes ? "Those packs together need " + (fig.after.unknown.length ? "at least " : "") + kb(fig.after.bytes) +
       " of the " + kb(fig.room.bytes) + " room your OP-1 keeps for packs, so it would refuse the change. Untick one or two." : "";
@@ -3157,8 +3162,8 @@
   function strip(at) { for (let i = 1; i <= 5; i++) { $("cs" + i).classList.toggle("done", i < at); $("cs" + i).classList.toggle("now", i === at); } }
 
   // The change: from the send button, or by itself for the rest of a change over the door's caps once the page is back
-  // after the restart (packs-live.mjs rule 14, opts.rest; opts.lost: the picked files of the rest this page no longer
-  // holds). One path, inside a guarded talk either way.
+  // after the restart (packs-live.mjs rule 14, opts.rest; opts.go: which go it is; opts.lost: the picked files of the
+  // rest this page no longer holds). One path, inside a guarded talk either way.
   async function sendChange(opts = {}) {
     if (!resolved || resolved.problems.length) return;
     endWatch();
@@ -3176,14 +3181,15 @@
     strip(1);
     $("asksHead").textContent = opts.rest ? "sending the rest to your OP-1" : "sending to your OP-1";
     // packs-live.mjs rule 11: files that wait for the new base are said before anything goes; rule 14: so is a change
-    // that goes in two goes, the unit asking for T1 each time
+    // that goes in two goes or more, the unit asking for T1 each time, and a later go says which it is of how many
     const later = plan.later || [];
-    const goes = P.goesWords(rowsNow, now);
+    const go = opts.rest ? Math.max(2, opts.go || 2) : 1;
+    const goes = opts.rest ? "" : P.goesWords(rowsNow, now);
     const lost = opts.lost || [];
-    $("asksWords").textContent = (opts.rest ? "The first go is on your OP-1. Now the rest: nothing changes until you press T1 on your OP-1 again." : "Nothing changes until you press T1 on your OP-1.") +
+    $("asksWords").textContent = (opts.rest ? P.restGoWords(go, now) : "Nothing changes until you press T1 on your OP-1.") +
       (goes ? " " + goes : "") +
       (later.length ? " The files of " + later.map((l) => l.id).join(", ") + " go on right after the restart, once the new base is on: " +
-        (goes ? "with the rest, by themselves." : "the page offers that change as soon as your OP-1 is back.") : "") +
+        (P.nextWaits(plan.next) ? "with the rest, by themselves." : "the page offers that change as soon as your OP-1 is back.") : "") +
       (lost.length ? " " + lost.join(", ") + " from your computer isn't in this page any more: pick " + (lost.length === 1 ? "it" : "them") + " again afterwards and send." : "");
     card("change the packs?", "", "", 0, 0);
     const sent = [], placeFiles = [];
@@ -3214,7 +3220,7 @@
       }
     } catch (e) { $("asksSay").textContent = ""; setMoment(momentFor()); $("barProblem").textContent = (e.message || e) + ". Nothing was sent."; return; }
     // the record keeps the rest by its ids (rule 14): a page reloaded across the restart still sends it
-    const out = await client.changePacks({ files: sent, remove: plan.remove, place: placeFiles, later, next: P.nextRecord(now) }, {
+    const out = await client.changePacks({ files: sent, remove: plan.remove, place: placeFiles, later, next: P.nextRecord(now), go }, {
       firmware: FW,
       // the way the change went is kept with it: a page reloaded before the check asks for Bluetooth again, not USB
       saveRecord: (r) => { if (ble) r.way = "bluetooth"; else delete r.way; return D.saveRecord(store(), FW, r); },
@@ -3289,7 +3295,8 @@
   async function backCheck(rec, opts = {}) {
     const viaBle = ble;
     setMoment("back", true);
-    $("backWords").textContent = rec && rec.phase === "not finished" ? "Your OP-1 couldn't finish and asked to be switched off and on. It finishes the change as it starts. The page is looking for it." :
+    $("backWords").textContent = rec && D.recordRestWaits(rec) ? "The page is looking for your OP-1. It connects by itself once it's there, then sends the rest of your last change." :
+      rec && rec.phase === "not finished" ? "Your OP-1 couldn't finish and asked to be switched off and on. It finishes the change as it starts. The page is looking for it." :
       viaBle ? (rec ? BLE_WORDS.waiting : BLE_WORDS.waitingNoRecord) :
       opts.following ? (rec ? USB_WORDS.restarting : USB_WORDS.restartingNoRecord) : (rec ? USB_WORDS.looking : USB_WORDS.lookingNoRecord);
     $("backSay").textContent = "";
@@ -3321,21 +3328,28 @@
         return;
       }
       if (!rec) { await connectNow(); return; }       // nothing of this page's to check: connect as usual
-      $("backSay").textContent = "Your OP-1 is back. Checking what's on it…";
-      const c = await client.checkAfterRestart(rec, { onHash: (name) => { $("backSay").textContent = "Reading " + name + " on your OP-1…"; } });
-      if (c.restarting || leaving) return;
-      if (c.applying) {
-        $("backSay").textContent = "Your OP-1 finishes the last change as it starts. It restarts once more by itself, and the page follows it.";
-        const f = await client.followApply({ onState: (s) => { $("backSay").textContent = D.applyProgressWords(s) || "Your OP-1 is changing its packs."; } });
-        if (f.restarting || f.notFinished || leaving) return;
-        $("backSay").textContent = f.words;
-        return;
+      // packs-live.mjs rule 14: a record checked before whose rest still waits (a reload, a closed tab, or the unit gone
+      // during the next go before that go's own record): not checked again, its verdict not shown as new; on to the rest
+      const resting = D.recordRestWaits(rec);
+      let allGood = !!(rec.checked && rec.checked.allGood);
+      if (!resting) {
+        $("backSay").textContent = "Your OP-1 is back. Checking what's on it…";
+        const c = await client.checkAfterRestart(rec, { onHash: (name) => { $("backSay").textContent = "Reading " + name + " on your OP-1…"; } });
+        if (c.restarting || leaving) return;
+        if (c.applying) {
+          $("backSay").textContent = "Your OP-1 finishes the last change as it starts. It restarts once more by itself, and the page follows it.";
+          const f = await client.followApply({ onState: (s) => { $("backSay").textContent = D.applyProgressWords(s) || "Your OP-1 is changing its packs."; } });
+          if (f.restarting || f.notFinished || leaving) return;
+          $("backSay").textContent = f.words;
+          return;
+        }
+        showVerdict(rec, c, r);
+        rec.phase = "checked";
+        rec.checked = { at: new Date().toISOString(), allGood: c.verdict.allGood };
+        allGood = c.verdict.allGood;
+        D.saveRecord(store(), FW, rec);                  // with a rest waiting it stays pending (door.mjs recordRestWaits)
+        for (const s of rec.sent) if (s.id && Number.isInteger(s.version)) known.set(s.sha256, { id: s.id, version: s.version });
       }
-      showVerdict(rec, c, r);
-      rec.phase = "checked";
-      rec.checked = { at: new Date().toISOString(), allGood: c.verdict.allGood };
-      D.saveRecord(store(), FW, rec);
-      for (const s of rec.sent) if (s.id && Number.isInteger(s.version)) known.set(s.sha256, { id: s.id, version: s.version });
       $("changeSay").textContent = "";                 // words from before the restart: the page stayed, so they would stay too
       await readUnit("backSay");                       // the screen in front says how far the reading is
       $("backSay").textContent = "";
@@ -3344,15 +3358,18 @@
       setMoment(momentFor());
       render();
       // packs-live.mjs rule 14: the rest of a change over the door's caps, ticked again on the unit just read, and sent by
-      // itself (the same path as the send button) once the first go checks out; otherwise it stays ticked, and words say why
+      // itself (the same path as the send button) once the go before checks out; otherwise it stays ticked, and words say
+      // why. The record stays pending until the next go's own record takes its place, or nothing of the rest is left
       if (rec.next && P.nextWaits(rec.next) && rowsNow) {
         choices = P.nextChoices(rowsNow, rec.next);
         resolved = null;
         render();
         const lost = (Array.isArray(rec.next.picked) ? rec.next.picked : []).filter((n) => !picked.some((p) => p.name === n));
-        if (!c.verdict.allGood) { $("changeSay").textContent = "Not all of the first go is on your OP-1 as the page sent it, so the rest didn't go by itself. It's still ticked: look at the list, then hit send."; return; }
+        if (!allGood) { $("changeSay").textContent = "Not all of the last go is on your OP-1 as the page sent it, so the rest didn't go by itself. It's still ticked: look at the list, then hit send."; return; }
         if (resolved && resolved.problems.length) { $("changeSay").textContent = "The rest is still ticked, but it can't go as it is: the bar says why."; return; }
-        if (resolved && P.planWaits(resolved)) { await sendChange({ rest: true, lost }); return; }
+        if (resolved && P.planWaits(resolved)) { await sendChange({ rest: true, lost, go: (rec.go || 1) + 1 }); return; }
+        rec.restTaken = true;                           // nothing of it left to send: no longer pending
+        D.saveRecord(store(), FW, rec);
       }
       // packs-live.mjs rule 11: the files that waited for the new base, offered at once (the plan has them as repairs)
       const waited = (rec.later || []).map((l) => l.id);

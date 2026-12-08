@@ -147,6 +147,7 @@
 #include "build_q_quiet.h"
 
 typedef unsigned int u32;
+typedef unsigned short u16;
 typedef unsigned char u8;
 
 typedef void (*LogFn)(int level, const char* file, int line, const char* format, ...);
@@ -2641,6 +2642,12 @@ static u8 move_new[WAITING_MOST];                       // 1: no file of user/pk
 static char move_pack[WAITING_MOST][17];
 static u32 set_order[KEPT_MOST + WAITING_MOST];         // kept and moves together, in the order of their names
 static u8 set_placed[KEPT_MOST + WAITING_MOST];
+// The entries of set_order by their pack's name (e_pack), made once by commit (set_groups) for room_needed: each
+// entry's group, and each group's entries as their places in set_order, in that order, group_list[group_at[g]] to
+// group_list[group_at[g + 1] - 1]. Two entries are of one group exactly when same_name(e_pack(a), e_pack(b)).
+static u16 set_group[KEPT_MOST + WAITING_MOST];
+static u16 group_at[KEPT_MOST + WAITING_MOST + 1];
+static u16 group_list[KEPT_MOST + WAITING_MOST];
 
 static const char* e_name(u32 e) { return e < kept_count ? kept[e].name : apply.moves[e - kept_count].name; }
 static int e_there(u32 e, u32 s) {                     // in user/pk after the first s changes
@@ -2659,6 +2666,10 @@ static u32 e_head(u32 e, u32 field) {
 // order of the files' names, of the files holding one pack the highest version (the first of equal ones), each at the
 // next address that is a multiple of 32 from where it was linked for, the next behind its foot rounded to a word. The
 // bytes from the room's first to the end of the last, the room taken as large as it needs to be: what the set needs.
+// The entries of one pack's name are walked through its group (set_groups), never by comparing names: each of the
+// three looks below takes the same entries in the same order as a walk of all of set_order holding same_name(e_pack)
+// would (best's pack is i's), so the result is that walk's. With that walk, commit 01 of 120 replacements on a unit of
+// 128 packs took some 200 million cycles (an emulated unit's count, 2026-12-08).
 static u32 room_needed(u32 s) {
     u32 n = kept_count + apply.moves_n;
     for (u32 i = 0; i < n; ++i) set_placed[i] = 0;
@@ -2666,10 +2677,12 @@ static u32 room_needed(u32 s) {
     for (u32 oi = 0; oi < n; ++oi) {
         u32 i = set_order[oi];
         if (set_placed[i] || !e_there(i, s) || !e_takes(i)) continue;
+        u32 first = group_at[set_group[i]], stop = group_at[set_group[i] + 1];
         u32 best = i;
-        for (u32 ok = oi + 1; ok < n; ++ok) {
-            u32 k = set_order[ok];
-            if (!set_placed[k] && e_there(k, s) && e_takes(k) && same_name(e_pack(k), e_pack(i)) && e_head(k, H_VERSION) > e_head(best, H_VERSION)) best = k;
+        for (u32 g = first; g < stop; ++g) {            // i's pack after i, in the order of the names
+            if (group_list[g] <= oi) continue;
+            u32 k = set_order[group_list[g]];
+            if (!set_placed[k] && e_there(k, s) && e_takes(k) && e_head(k, H_VERSION) > e_head(best, H_VERSION)) best = k;
         }
         u32 place = next + ((e_head(best, H_LINK) - next) & (u32)(PACK_ALIGN - 1));
         u32 foot = e_head(best, 0);
@@ -2677,9 +2690,10 @@ static u32 room_needed(u32 s) {
         if (best < kept_count) {
             // The review's N-3: a kept file's sum is not read here, and where it fails the loader takes the next version
             // of that pack; each of them counted, the largest end kept.
-            for (u32 ok = oi; ok < n; ++ok) {
-                u32 k = set_order[ok];
-                if (k == best || !e_there(k, s) || !e_takes(k) || !same_name(e_pack(k), e_pack(i))) continue;
+            for (u32 g = first; g < stop; ++g) {        // i's pack from i on
+                if (group_list[g] < oi) continue;
+                u32 k = set_order[group_list[g]];
+                if (k == best || !e_there(k, s) || !e_takes(k)) continue;
                 u32 at = next + ((e_head(k, H_LINK) - next) & (u32)(PACK_ALIGN - 1)), f2 = e_head(k, 0);
                 if (at + f2 > last) last = at + f2;
                 if (at + ((f2 + 3) & ~3u) > after) after = at + ((f2 + 3) & ~3u);
@@ -2687,12 +2701,30 @@ static u32 room_needed(u32 s) {
         }
         if (last > end) end = last;
         next = after;
-        for (u32 ok = 0; ok < n; ++ok) {
-            u32 k = set_order[ok];
-            if (e_there(k, s) && e_takes(k) && same_name(e_pack(k), e_pack(best))) set_placed[k] = 1;
+        for (u32 g = first; g < stop; ++g) {            // best's pack, which is i's
+            u32 k = set_order[group_list[g]];
+            if (e_there(k, s) && e_takes(k)) set_placed[k] = 1;
         }
     }
     return end - pack_base;
+}
+
+// The groups of set_order's n entries by their pack's name, numbered in the order of each group's first entry. Once a
+// commit, after set_order is sorted: at most n x n name compares (102,400 at 320), against as many each point before.
+static void set_groups(u32 n) {
+    u32 groups = 0;
+    for (u32 oi = 0; oi < n; ++oi) {                    // group_list holds each group's first entry for now
+        u32 e = set_order[oi], g = 0;
+        while (g < groups && !same_name(e_pack(e), e_pack(group_list[g]))) ++g;
+        if (g == groups) group_list[groups++] = (u16)e;
+        set_group[e] = (u16)g;
+    }
+    for (u32 g = 0; g <= groups; ++g) group_at[g] = 0;
+    for (u32 oi = 0; oi < n; ++oi) ++group_at[set_group[set_order[oi]] + 1];
+    for (u32 g = 0; g < groups; ++g) group_at[g + 1] = (u16)(group_at[g + 1] + group_at[g]);   // each group's first place
+    for (u32 oi = 0; oi < n; ++oi) group_list[group_at[set_group[set_order[oi]]]++] = (u16)oi;  // in order; each start moves to its end
+    for (u32 g = groups; g > 0; --g) group_at[g] = group_at[g - 1];
+    group_at[0] = 0;
 }
 
 // The pack names of user/pk after the first s changes. A move that replaces a file counts nothing: move_new, set once
@@ -3151,6 +3183,7 @@ static DOOR_APART u32 commit_apply(u32 k, u32* bytes) {
         }
         set_order[at] = e;
     }
+    set_groups(total);
     u32 needed = 0, after = 0;
     for (u32 s = 1; s <= last; ++s) {
         u32 count_s = count_after(s);
