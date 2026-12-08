@@ -84,6 +84,8 @@ typedef int (*RenameFn)(const char* from, const char* to);
 typedef int (*RemoveFn)(const char* path);
 typedef int (*MakeFoldersFn)(const char* path);
 typedef void (*FileCopyFn)(const FwString* destination, const FwString* source);
+typedef void (*BuildFn)(u32 type, u32 table, u32 slot);
+typedef void (*EffectBuildFn)(u32 index, u32 type);
 
 // Base 55, the save: the base's other units (module/build_r6d_cards.cpp, module/build_r6b_keeps.cpp).
 extern "C" u32 op1f_cards_calling() OP1F_NAMED("op1f_cards_calling");
@@ -128,6 +130,13 @@ extern "C" void op1f_log(int level, const char* file, int line, const char* form
 #define STOCK_APPLY_END ((VoidFn)0x8d504134u)                  // B[0x11902dfc] = 0
 #define STOCK_VOICES_REST ((VoidFn)0x8f009260u)                // the six synth voices' envelopes to rest (the pick's)
 #define STOCK_SCREEN_OF_TYPE ((TypeAnswerFn)0x8fc274acu)       // a synth type's engine page (the screen picker's map)
+// The live instrument's three builds, as the audio block function makes them when it changes instrument (0x11a05fe8
+// synth, 0x11a05f90 drum) and the start makes them for the instrument it starts on.
+#define STOCK_SYNTH_ENGINE_BUILD ((BuildFn)0x8f0112e8u)         // (type, 0x84a03c4c, the built slot)
+#define STOCK_DRUM_ENGINE_BUILD ((BuildFn)0x8f01150cu)          // (type, 0x84a03c64, the built slot)
+#define STOCK_EFFECT_BUILD ((EffectBuildFn)0x8d505390u)                 // (0, effect type): the effect object of index 0
+#define STOCK_SYNTH_LFO_BUILD ((SlotFn)0x8d50542cu)            // (LFO kind): the synth's lane and six voice LFOs
+#define STOCK_DRUM_LFO_BUILD ((SlotFn)0x8d505478u)             // (LFO kind): the drum's lane and eight voice LFOs
 // The save (base 55).
 #define STOCK_JSON_WRITE ((JsonWriteFn)0x8c053168u)            // a document written to a file (the firmware's string of its path)
 #define STOCK_JSON_DESTROY ((JsonDestroyFn)0x8c0844e0u)
@@ -171,6 +180,10 @@ static const u32 JOB_PATH_ROOM = 0x20u, JOB_PATH_CHARS = 0xcu, JOB_PATH_SIZE = 0
 // The knob words' read (0x8d514790) and the screen picker's map of a synth type to its page (0x8fc274ac).
 static const u32 SCREEN_UP = 0x848d2540u;              // the screen the GUI shows (its own loop's checks read it)
 static const u32 TYPES_SYNTH = 0x11904714u;            // a synth slot's engine type: the read scales by it, the apply writes it
+static const u32 TYPES_DRUM = 0x11904734u;             // a drum slot's engine type (9 the drum sampler, 10 dbox)
+static const u32 FX_TYPES_SYNTH = 0x11904794u, FX_TYPES_DRUM = 0x119047b4u;      // a slot's effect type
+static const u32 LFO_KINDS_SYNTH = 0x119035a0u, LFO_KINDS_DRUM = 0x119035c0u;    // a slot's LFO kind
+static const u32 ENGINE_TABLE_SYNTH = 0x84a03c4cu, ENGINE_TABLE_DRUM = 0x84a03c64u;  // the voice objects' pointers
 static const u32 SCREEN_CASES = 0x848d2968u;           // the map's cases, one a type below 16
 static const u32 NO_SCREEN = 0x8fc274c8u;              // the map's case of a type with no page (it logs, answers another screen)
 static const u32 KNOBS_MADE = 0x84ab3d98u;             // not 0 once the read's static vector is made (its first call makes it)
@@ -1211,7 +1224,36 @@ extern "C" int op1f_sound_busy(int kind, int slot) {
     return 0;
 }
 
-// One slot applied as the consumer applies the slot of a flag (its bracket, read in 0x8c0b1ef8).
+// The engine, effect and LFO objects the audio plays live in one pool for both instruments (from 0x119062d8: the engine
+// objects, the effect object of index 0 at 0x11906918, the LFO objects from 0x11906d18). A record's apply builds its own
+// instrument's objects there for the slot it applies, whichever instrument plays: the drum's end (0x8f008d68) builds
+// the drum's engine for the drum's built slot, its LFO setter the drum's LFOs (0x8d505478) with the slot's kind; the
+// synth's builds the synth's LFOs (0x8d50542c) with the slot's kind. The unit's own applies are made only on the
+// instrument it plays and its built slot, and its start builds the instrument it starts on after applying every slot.
+// So after a slot of the other instrument, or another slot of the same one, the objects of the instrument that plays
+// are built again for its built slot, in the bracket, as the audio block function builds them when it changes
+// instrument. Without it the synth's voice and LFO pointers (0x84a03c4c, 0x84a03c90) point into the drum's objects:
+// its next note stops the unit (a voice render or an LFO start on a word that is no table, or the drum's midi LFO's
+// apply asking the drum sampler for a knob of the synth's: drum_sampler_param.cpp:72).
+static void rebuild_live() {
+    u32 instrument = RD32(ACTIVE_A);
+    if (instrument == (u32)DRUM) {
+        u32 s = RD32(LIVE_DRUM);
+        if (s >= (u32)SLOTS) return;
+        STOCK_DRUM_ENGINE_BUILD(RD32(TYPES_DRUM + 4u * s), ENGINE_TABLE_DRUM, s);
+        STOCK_EFFECT_BUILD(0, RD32(FX_TYPES_DRUM + 4u * s));
+        STOCK_DRUM_LFO_BUILD(RD32(LFO_KINDS_DRUM + 4u * s));
+    } else if (instrument == (u32)SYNTH) {
+        u32 s = RD32(LIVE_SYNTH);
+        if (s >= (u32)SLOTS) return;
+        STOCK_SYNTH_ENGINE_BUILD(RD32(TYPES_SYNTH + 4u * s), ENGINE_TABLE_SYNTH, s);
+        STOCK_EFFECT_BUILD(0, RD32(FX_TYPES_SYNTH + 4u * s));
+        STOCK_SYNTH_LFO_BUILD(RD32(LFO_KINDS_SYNTH + 4u * s));
+    }
+}
+
+// One slot applied as the consumer applies the slot of a flag (its bracket, read in 0x8c0b1ef8); then, unless it was
+// the built slot of the instrument that plays, that instrument's objects built again (rebuild_live).
 static void apply(u32 kind, u32 slot) {
     STOCK_APPLY_BEGIN();
     STOCK_APPLY_STATE(0, 2);
@@ -1226,6 +1268,7 @@ static void apply(u32 kind, u32 slot) {
         STOCK_SYNTH_VOICES_MOVE((int)(after - before));
         STOCK_SYNTH_VOICES_DONE();
     }
+    if (kind != RD32(ACTIVE_A) || slot != RD32(kind == (u32)DRUM ? LIVE_DRUM : LIVE_SYNTH)) rebuild_live();
     STOCK_APPLY_MODE(0);
     STOCK_APPLY_END();
 }
