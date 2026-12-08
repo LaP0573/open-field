@@ -1,6 +1,6 @@
 # Example pack: duet
 
-The example of the base's extra sounds (base 59 on, see [the base](../../docs/base.md)): a pack plays notes on two more sounds beside the one the unit is on. duet listens to the notes (the notes heard of [level 5](../../docs/level-5.md)) and, while the unit is on the synth, doubles each note on two other sounds. It does not patch the firmware or reference any firmware addresses.
+The example of the base's extra sounds (base 59 on, see [the base](../../docs/base.md)): a pack plays notes on up to four more sounds beside the one the unit is on. duet listens to the notes (the notes heard of [level 5](../../docs/level-5.md)) and, while the unit is on the synth, doubles each note on two other sounds. It does not patch the firmware or reference any firmware addresses.
 
 **To hear it**: with `duet.pack` and `base.pack` in `packs`, open the synth and play a key. You hear three things at once: the sound you are on, the same note an octave lower on the next synth sound (sound 3 when you are on sound 2, sound 1 after sound 8), and a hit of the drum's first sound on its first key. Let the key go and its octave ends with it, and the drum's hit too unless another key still holds it. On the drum, a key you play starts nothing and ends nothing. Change sound while you hold a key, on the synth or onto the drum, and the unit's own note ends; its extras end with it. There is no page, no key and no setting: it is on while it is installed. Remove `duet.pack` to switch it off.
 
@@ -16,7 +16,7 @@ What it shows of the interface:
 
 Limits to know before you write a pack on this:
 
-- Two extras at once, and duet uses both. A note for a third sound takes an extra that is idle or only rings out; while both extras still hold notes it is refused, and the pack is told so.
+- Four extras at once, and duet uses two of them. A note for a fifth sound takes an extra that is idle or only rings out; while all four extras still hold notes it is refused, and the pack is told so.
 - When the unit is short of time the base lets the extras' notes go first, so that the sound you play is never touched. Each such note is told back to the pack through `op1f_extra_lost`.
 - An extra plays its sound's own stock effect and LFO. A pack's effect on that sound plays dry there.
 - The extras' notes go to no other pack and do not go out over MIDI.

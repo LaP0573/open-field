@@ -3,7 +3,13 @@
 // op1f_extra_stop stops it, so that the header's "take every note of yours as ended" holds: its held notes marked to be
 // ended at their extra's next swap, its queued and waiting note ons taken back, nothing it queued after the read. The
 // render runs the firmware's own code and is never called here; the audio side's own functions (lose, held_on,
-// take_stops) stand for it. Built for a 32-bit target (the card header holds four-byte addresses), once for every case:
+// take_stops) stand for it. Also the engines' pool swapped by parts (pool_set, pool_in, pool_out on the PC's own
+// arrays): the parts by engine type and layers, each word in or out as it should be, the live words all back after. And
+// the swap's hot record (struct Hot, in L2 on the unit; a static record here): its layout, its emptying over garbage, the
+// pool exchanged through its stores. And the room the guard gives a note on (room_of, room_for): by the extra's cost a
+// voice, its floor and its most. And a build's gate and room (may_build, build_takes, build_room) with the note loop
+// itself (take_notes), its note functions and firmware words stood in for.
+// Built for a 32-bit target (the card header holds four-byte addresses), once for every case:
 //   em++ -std=c++17 -DOP1F_HOST -I module tools/tests/host/extra_sounds_test.cpp -o <out>.js && node <out>.js
 // or Visual Studio's compiler for x86. tools/tests/test_extra_sounds.py runs it. VERBOSE=1 prints the base's lines.
 #ifdef _MSC_VER
@@ -11,6 +17,7 @@
 #define __attribute__(x)                                // Visual Studio's compiler has no weak names: the harness defines them
 #endif
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -42,8 +49,34 @@ extern "C" volatile u32 op1f_door_installing;
 volatile u32 op1f_door_installing;
 extern "C" u32 mock_cycles;
 u32 mock_cycles;
+// The note loop's stand-ins (take_notes): the note functions counted, the list's count, the drum's octaves, the velocity.
+static u32 mock_ons, mock_offs;
+extern "C" void mock_note_on(u32, u32, u32, u32) { ++mock_ons; }
+extern "C" void mock_note_off(u32, u32, u32, u32) { ++mock_offs; }
+extern "C" void mock_drum_on(u32, u32, u32, u32, int) { ++mock_ons; }
+extern "C" void mock_drum_off(u32, u32, u32, u32) { ++mock_offs; }
+extern "C" u32 mock_list_count, mock_drum_octave[8];
+u32 mock_list_count, mock_drum_octave[8];
+extern "C" unsigned char mock_last_velocity;
+unsigned char mock_last_velocity;
 
 #include "../../../module/build_b59_extra.cpp"
+
+// A waiting entry put on extra `i`'s list for `pack` as the routing puts it: `velocity` 0 a note off.
+static void wait_raw(u32 i, u32 pack, u32 note, u32 velocity);
+// The build itself stood for: the factory and the layers leave extra `x` holding what `key` names.
+static void set_up(Extra* x, const BuildKey& key) {
+    x->type = key.type;
+    x->ride = key.ride;
+    x->fx_word = key.fx_word;
+    x->lfo_word = key.lfo_word;
+    x->dry = key.dry;
+}
+// What run_extra keeps after a build of `sound` that set up `key` and took `cost`.
+static void keep_build(u32 sound, u32 cost, const BuildKey& key) {
+    build_cost[sound].cost = cost;
+    build_cost[sound].key = key;
+}
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { ++failures; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
@@ -70,6 +103,11 @@ static u32 held_byte(u32 i, u32 note) {
 static void wait_on(u32 i, u32 pack, u32 note) {
     Extra* x = &extras[i];
     x->wait[x->wait_head & (WAIT - 1)] = (pack << PACK_SHIFT_W) | (note << 8) | 100u;
+    x->wait_head = x->wait_head + 1u;
+}
+static void wait_raw(u32 i, u32 pack, u32 note, u32 velocity) {
+    Extra* x = &extras[i];
+    x->wait[x->wait_head & (WAIT - 1)] = (pack << PACK_SHIFT_W) | (note << 8) | velocity;
     x->wait_head = x->wait_head + 1u;
 }
 
@@ -181,7 +219,439 @@ int main() {
     CHECK(op1f_extra_lost(&a, 0) == 0);
     CHECK(stops == all);
 
-    // 6. A drum sound that rides a drum engine that sounds (base 63) is no extra: refused as a sound whose pack engine
+    // 6. The pool by parts. The engine's part by type, worked out here from the strides the factories set (six objects a
+    // synth type, eight a drum type) and what a type keeps past them; 0: the whole pool.
+    CHECK(RANGES[POOL_RANGE].at == 0x119062d8u && RANGES[POOL_RANGE].words == (u32)POOL_WORDS);
+    {
+        u32 at = 0;
+        for (u32 r = 0; r < (u32)POOL_RANGE; ++r) at += RANGES[r].words;
+        CHECK(at == 297u);                                  // the pool's place in a store, as before
+        const u32 stride[16] = { 108, 32, 100, 36, 32, 124, 168, 24, 32, 56, 72, 32, 72, 52, 0, 108 };
+        const u32 past[16] = { 60 + 512, 0, 0, 32, 0, 0, 32 + 512, 0, 0, 0, 0, 1600 - 192, 0, 0, 0, 0 };
+        u32 fw[POOL_WORDS], live[POOL_WORDS], extra[POOL_WORDS];
+        for (u32 type = 0; type < 18u; ++type) {
+            u32 objects = type == 9u || type == 10u ? 8u : 6u;
+            u32 want = type < 16u && stride[type] != 0 ? (objects * stride[type] + past[type]) / 4u : 0u;
+            if (type < 16u) CHECK(ENGINE_BYTES[type] / 4u == want && ENGINE_BYTES[type] % 4u == 0);
+            for (u32 layers = 0; layers < 4u; ++layers) {
+                u32 fx = (layers & 1u) ? 3u : (u32)NO_LAYER, lfo = (layers & 2u) ? 2u : (u32)NO_LAYER;
+                pool_set(type, 0u, fx, lfo);
+                u32 in[POOL_WORDS];                         // the words that must be swapped
+                for (u32 i = 0; i < (u32)POOL_WORDS; ++i) {
+                    u32 part = i < (u32)POOL_FX_AT ? 0u : i < (u32)POOL_MASTER_AT ? 1u : i < (u32)POOL_LFO_AT ? 2u : 3u;
+                    in[i] = want == 0 ? 1u
+                          : part == 0 ? (i < want ? 1u : 0u)
+                          : part == 1 ? (fx != (u32)NO_LAYER ? 1u : 0u)
+                          : part == 3 ? (lfo != (u32)NO_LAYER ? 1u : 0u) : 0u;
+                    fw[i] = 0x10000u + i;
+                    live[i] = 0xdead0000u + i;
+                    extra[i] = 0x20000u + i;
+                }
+                u32 words = 0;
+                for (u32 p = 0; p < pool_parts; ++p) {
+                    words += pool_count[p];
+                    CHECK(pool_at[p] + pool_count[p] <= (u32)POOL_WORDS);
+                }
+                pool_in(fw, live, extra);
+                u32 wrong = 0, counted = 0;
+                for (u32 i = 0; i < (u32)POOL_WORDS; ++i) {
+                    counted += in[i];
+                    if (in[i] ? (fw[i] != 0x20000u + i || live[i] != 0x10000u + i)
+                              : (fw[i] != 0x10000u + i || live[i] != 0xdead0000u + i)) ++wrong;
+                    if (in[i]) fw[i] ^= 0x40000u;           // the extra's render writes its words
+                }
+                pool_out(fw, live, extra);
+                for (u32 i = 0; i < (u32)POOL_WORDS; ++i) {
+                    if (fw[i] != 0x10000u + i) ++wrong;     // the live words back, every one
+                    if (extra[i] != (in[i] ? (0x20000u + i) ^ 0x40000u : 0x20000u + i)) ++wrong;
+                }
+                CHECK(wrong == 0 && words == counted);
+                if (wrong != 0 || words != counted) printf("  type %u, layers %u: %u words wrong\n", type, layers, wrong);
+                if (want != 0) CHECK(words < (u32)POOL_WORDS); // never the master's part
+            }
+        }
+        pool_set(12u, 3u, (u32)NO_LAYER, (u32)NO_LAYER);    // a slot that rides a pack's engine: the whole pool
+        CHECK(pool_parts == 1 && pool_at[0] == 0 && pool_count[0] == (u32)POOL_WORDS);
+        pool_set((u32)NOT_BUILT, 0u, (u32)NO_LAYER, (u32)NO_LAYER);
+        CHECK(pool_parts == 1 && pool_count[0] == (u32)POOL_WORDS);
+        const u32 three[3] = { 7u, 8u, 12u };
+        u32 shown[3];                                       // the words a block for three types with no effect and no LFO
+        for (u32 k = 0; k < 3u; ++k) {
+            pool_set(three[k], 0u, (u32)NO_LAYER, (u32)NO_LAYER);
+            shown[k] = pool_parts == 1 ? pool_count[0] : 0u;
+        }
+        CHECK(shown[0] == 36u && shown[1] == 48u && shown[2] == 108u);
+        printf("pool words a block, no effect, no LFO: type 7 %u, type 8 %u, type 12 %u of %u\n", shown[0], shown[1],
+               shown[2], (u32)POOL_WORDS);
+    }
+
+    // 7. The layers of a block: at a build those build_layers builds, else those the extra was built with.
+    {
+        Extra* x = &extras[0];
+        empty_extra(0);
+        CHECK(fx_this_block(x, 1u, 11u, 0u) == (u32)NO_LAYER);     // no effect type: none built, its part not swapped
+        CHECK(fx_this_block(x, 1u, 4u, 1u) == (u32)NO_LAYER);      // dry under a pack's effect
+        CHECK(fx_this_block(x, 1u, 10u, 0u) == 10u);
+        CHECK(lfo_this_block(x, 1u, 6u) == (u32)NO_LAYER);
+        CHECK(lfo_this_block(x, 1u, 5u) == 5u);
+        CHECK(fx_this_block(x, 0u, 4u, 0u) == (u32)NO_LAYER && lfo_this_block(x, 0u, 2u) == (u32)NO_LAYER);   // built with none
+        x->fx = 7u;
+        x->lfo = 0u;
+        CHECK(fx_this_block(x, 0u, 2u, 0u) == 7u && lfo_this_block(x, 0u, 4u) == 0u);
+        empty_extra(0);
+    }
+
+    // 8. The swap's hot words: one record at 0x08030000 in L2 (here a static record stands in), its parts end to end and
+    // each extra's apart, 32 KiB at most for four extras. Its words are garbage at a start: the first busy block's
+    // emptying (empty_extra for each extra, as at begun) writes every word of each extra's store and sets its list's
+    // count to 0, and touches no other extra's words. The engines' pool exchanged through the record's stores: the same
+    // words in and out as through the PC's own arrays (6), and no word of the record outside the pool's place.
+    {
+        CHECK(HOT_AT == 0x08030000u && (HOT_AT & 31u) == 0 && HOT_AT + (u32)HOT_LIMIT <= HOT_PART_END);
+        CHECK(HOT_LIMIT == 32768 && HOT_PART_END == 0x0803f000u);
+        CHECK(offsetof(Hot, store_live) == 0 && offsetof(Hot, list_live) == 4u * STORE_WORDS);
+        CHECK(offsetof(Hot, extra) == (u32)HOT_LIVE_BYTES && offsetof(HotExtra, list) == 4u * STORE_WORDS);
+        CHECK(sizeof(HotExtra) == (u32)HOT_EXTRA_BYTES && sizeof(Hot) == (u32)HOT_LIVE_BYTES + OP1F_EXTRAS * (u32)HOT_EXTRA_BYTES);
+        const u32 four = (u32)HOT_LIVE_BYTES + 4u * (u32)HOT_EXTRA_BYTES;
+        CHECK(sizeof(Hot) <= (u32)HOT_LIMIT && four <= (u32)HOT_LIMIT);
+        for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i)
+            CHECK((const char*)&HOT->extra[i] - (const char*)HOT == (long)(HOT_LIVE_BYTES + i * HOT_EXTRA_BYTES));
+        printf("hot record at 0x%08x: store_live 0 (%u), list_live %u (%u), extra i at %u + i x %u (store %u, list %u); "
+               "%u bytes for %d extras, %u for 4, limit %u\n", HOT_AT, (u32)(4u * STORE_WORDS), (u32)offsetof(Hot, list_live),
+               (u32)sizeof(HOT->list_live), (u32)offsetof(Hot, extra), (u32)sizeof(HotExtra), (u32)sizeof(HOT->extra[0].store),
+               (u32)sizeof(HOT->extra[0].list), (u32)sizeof(Hot), (int)OP1F_EXTRAS, four, (u32)HOT_LIMIT);
+
+        u32 ranges = 0;
+        for (u32 r = 0; r < (u32)RANGE_COUNT; ++r) ranges += RANGES[r].words;
+        CHECK(ranges == (u32)STORE_WORDS);                  // a store holds every range, end to end
+
+        u32* words = (u32*)HOT;                             // the record's words as a start leaves them
+        const u32 all = (u32)(sizeof(Hot) / 4u);
+        for (u32 k = 0; k < all; ++k) words[k] = 0xa5a5a5a5u ^ k;
+        for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) extras[i].list_count = 0xa5u;
+        empty_extra(0);                                     // extra 0 alone: nobody else's words
+        u32 other = 0;
+        for (u32 k = 0; k < all; ++k) {
+            const char* at = (const char*)&words[k];
+            if (at >= (const char*)HOT->extra[0].store && at < (const char*)HOT->extra[0].list) continue;
+            if (words[k] != (0xa5a5a5a5u ^ k)) ++other;
+        }
+        CHECK(other == 0);
+        for (u32 i = 1; i < (u32)OP1F_EXTRAS; ++i) empty_extra(i);
+        u32 wrong = 0;
+        for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) {
+            const u32* s = HOT->extra[i].store;
+            for (u32 k = 0; k < (u32)STORE_WORDS; ++k) {
+                u32 record = k >= (u32)RECORDS_AT && k < (u32)RECORDS_AT + 30u && (k - (u32)RECORDS_AT) % 5u == 4u;
+                if (s[k] != (record ? 0x7fffu : 0u)) ++wrong;
+            }
+            if (extras[i].list_count != 0) ++wrong;         // the list: no entry read before swap_out writes it
+        }
+        CHECK(wrong == 0);
+
+        u32 at = 0;                                         // the pool's place in a store
+        for (u32 r = 0; r < (u32)POOL_RANGE; ++r) at += RANGES[r].words;
+        u32 fw[POOL_WORDS];
+        const u32 types[4] = { 0u, 7u, 12u, 18u };          // 18: no table entry, the whole pool
+        u32 cases = 0;
+        for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i)
+            for (u32 t = 0; t < 4u; ++t)
+                for (u32 layers = 0; layers < 4u; ++layers) {
+                    u32 fx = (layers & 1u) ? 3u : (u32)NO_LAYER, lfo = (layers & 2u) ? 2u : (u32)NO_LAYER;
+                    pool_set(types[t], 0u, fx, lfo);
+                    u32 in[POOL_WORDS] = {};
+                    for (u32 p = 0; p < pool_parts; ++p)
+                        for (u32 k = pool_at[p]; k < pool_at[p] + pool_count[p]; ++k) in[k] = 1u;
+                    for (u32 k = 0; k < all; ++k) words[k] = 0x50000000u + k;
+                    for (u32 k = 0; k < (u32)POOL_WORDS; ++k) fw[k] = 0x10000u + k;
+                    u32* live = HOT->store_live + at;
+                    u32* extra = HOT->extra[i].store + at;
+                    const u32 live_at = (u32)(live - words), extra_at = (u32)(extra - words);
+                    pool_in(fw, live, extra);
+                    u32 bad = 0;
+                    for (u32 k = 0; k < (u32)POOL_WORDS; ++k) {
+                        if (in[k] ? (fw[k] != 0x50000000u + extra_at + k || live[k] != 0x10000u + k)
+                                  : (fw[k] != 0x10000u + k || live[k] != 0x50000000u + live_at + k)) ++bad;
+                        if (in[k]) fw[k] ^= 0x40000u;       // the extra's render writes its words
+                    }
+                    pool_out(fw, live, extra);
+                    for (u32 k = 0; k < all; ++k) {         // the record: only the extra's swapped words changed
+                        u32 want = 0x50000000u + k;
+                        if (k >= extra_at && k < extra_at + (u32)POOL_WORDS && in[k - extra_at]) want ^= 0x40000u;
+                        else if (k >= live_at && k < live_at + (u32)POOL_WORDS && in[k - live_at]) want = 0x10000u + (k - live_at);
+                        if (words[k] != want) ++bad;
+                    }
+                    for (u32 k = 0; k < (u32)POOL_WORDS; ++k)
+                        if (fw[k] != 0x10000u + k) ++bad;   // the live words back, every one
+                    CHECK(bad == 0);
+                    if (bad) printf("  hot record, extra %u, type %u, layers %u: %u words wrong\n", i, types[t], layers, bad);
+                    ++cases;
+                }
+        CHECK(cases == 16u * OP1F_EXTRAS);
+        for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) empty_extra(i);
+    }
+
+    // 9. The room of a note on (room_of, room_for): an extra that rendered in the last block, sounds and is not fading
+    // asks its render's cost a voice sounding, held between OP1F_EXTRA_ROOM_LEAST and the guard's room; any other note
+    // on asks the guard's room whole. The reciprocals are 4096 / voices rounded up: never under the true quotient, at
+    // most cost / 4096 + 1 over it, and the product in 32 bits up to a cost of 1,000,000. The active bytes counted.
+    {
+        CHECK(guard_room == (u32)OP1F_EXTRA_ROOM && OP1F_EXTRA_ROOM == 60000 && OP1F_EXTRA_ROOM_LEAST == 8000);
+        Extra* x = &extras[0];
+        empty_extra(0);
+        x->sound = 1;
+        x->sounding = 1;
+        x->voices = 6;                                      // dsynth: all six voice bytes for one note
+        u32 six = room_of(x, 132000u, 0u);
+        CHECK(six >= 22000u && six <= 22000u + 132000u / 4096u + 1u);
+        u32 base = 421000u;                                 // his case: the block while the chords, the bass and the melody play
+        CHECK(base + six <= (u32)OP1F_EXTRA_BUDGET && base + guard_room > (u32)OP1F_EXTRA_BUDGET);
+        x->voices = 1;                                      // phase, one voice
+        u32 one = room_of(x, 60000u, 0u);
+        CHECK(one == 60000u);
+        x->voices = 2;                                      // phase, two voices
+        u32 two = room_of(x, 87500u, 0u);
+        CHECK(two == 43750u);
+        x->voices = 1;
+        u32 ceiling = room_of(x, 200000u, 0u);              // one costly voice: never more than the guard's room
+        CHECK(ceiling == guard_room);
+        x->voices = 6;
+        u32 least = room_of(x, 30000u, 0u);                 // 5,000 a voice: held at the floor
+        CHECK(least == (u32)OP1F_EXTRA_ROOM_LEAST);
+        CHECK(room_of(x, 132000u, 1u) == (u32)OP1F_EXTRA_BUILD_ROOM);   // built in this block: a build's room (case 10)
+        CHECK(room_of(x, 0u, 0u) == guard_room);            // did not render in the last block
+        x->fade = FADE_RING;
+        CHECK(room_of(x, 132000u, 0u) == guard_room);       // fading
+        x->fade = FADE_NONE;
+        x->voices = 0;
+        CHECK(room_of(x, 132000u, 0u) == guard_room);       // no voice sounding: a list entry alone
+        x->sounding = 0;
+        x->voices = 6;
+        u32 idle = room_of(x, 132000u, 0u);                 // idle or only ringing
+        CHECK(idle == guard_room);
+        x->sounding = 1;
+        guard_room = 5000u;                                 // a test build's room under the floor: the room is never more
+        CHECK(room_of(x, 132000u, 0u) == 5000u && room_of(x, 30000u, 0u) == 5000u);
+        guard_room = OP1F_EXTRA_ROOM;
+        x->render_last = 132000u;
+        empty_extra(0);
+        CHECK(x->render_last == 0 && x->voices == 0);       // an emptied extra's next note asks the whole room
+        x->sound = NO_SOUND;
+
+        u32 bad = 0, over_most = 0;
+        for (u32 v = 1; v <= 8u; ++v) {
+            CHECK(ROOM_RECIPROCAL[v] == (4096u + v - 1u) / v);
+            for (u32 cost = 64000u; cost <= 1000000u; cost += 997u) {   // over 8 x the floor: no floor
+                u32 q = cost / v, r = room_for(cost, v, 0xffffffffu);
+                if (r < q || r > q + cost / 4096u + 1u) ++bad;
+                if (r - q > over_most) over_most = r - q;
+            }
+            u32 top = room_for(1000000u, v, 0xffffffffu);
+            if (top < 1000000u / v || top > 1000000u / v + 245u) ++bad;   // the largest product: no overflow
+            if (room_for(4000000u, v, 0xffffffffu) != top) ++bad;           // a cost above it is taken as 1,000,000
+        }
+        CHECK(bad == 0);
+        CHECK(room_for(132000u, 0u, 777u) == 777u && room_for(132000u, 9u, 777u) == 777u);
+        CHECK(bytes_set(0u) == 0 && bytes_set(0x01000000u) == 1u && bytes_set(0x01010101u) == 4u && bytes_set(0x00ff00ffu) == 2u);
+        printf("room of a note on: dsynth six voices 132000 -> %u, phase one voice 60000 -> %u, two 87500 -> %u, "
+               "one at 200000 -> %u, six at 30000 -> %u, idle -> %u; over the quotient at most %u\n",
+               six, one, two, ceiling, least, idle, over_most);
+    }
+
+    // 10. A build, through its gate (may_build: one build a block, build_takes: its first note on must find the build's
+    // room) and the note loop itself (take_notes, with the stand-ins). build_now cleared stands for a new block (the
+    // guard's guard_block reads the firmware's time and does not run here); set_up stands for the build itself (the
+    // factory and the layers leave the extra holding what they set up), and build_now set for run_extra's taking of
+    // the block's one build once the line pool has let it go on. A build refused builds nothing and tells the pack
+    // (WHY_BUDGET); a note taken back or a note off ahead of the first note on starts no build; a known build cost is
+    // asked (a synth's or a drum's), 150,000 when unknown or when the engine changed since, at most half the budget;
+    // the notes after a build's first ask the guard's room each; a second build in a block waits a block, its notes
+    // kept (an on and its off still pair up), then plays; a note on an extra that sounds keeps its voice's share.
+    {
+        CHECK(guard_budget == (u32)OP1F_EXTRA_BUDGET && guard_room == (u32)OP1F_EXTRA_ROOM && OP1F_EXTRA_BUILD_ROOM == 150000);
+        for (u32 s = 0; s < 16u; ++s) CHECK(build_cost[s].cost == 0);   // no sound built yet
+        Extra* a = &extras[0];
+        Extra* b = &extras[1];
+        empty_extra(0);
+        empty_extra(1);
+        a->sound = 2;                                       // synth slot 3
+        b->sound = 9;                                       // drum slot 2
+        const BuildKey dsynth = { 3u, 0u, 0xffffffffu, 0xffffffffu, 0u };   // dsynth, no effect, no LFO
+        const BuildKey cluster = { 5u, 0u, 0xffffffffu, 0xffffffffu, 0u };  // another engine on the same slot
+        const BuildKey kit = { 9u, 0u, 0xffffffffu, 0xffffffffu, 0u };      // a drum kit
+        ring_cost = 0;
+        mock_list_count = 0;
+        mock_ons = mock_offs = 0;
+        const u32 PACK = 3u;                                // its lost records, read from its ring
+
+        // Refused: a load of 350,000 has no room for 150,000. Nothing built, the on refused and told, its off dropped.
+        build_now = 0;
+        room_taken = 0;
+        load = 350000u;
+        u32 refused_before = guard_refused, refused_all = refused, lost_before = lost_head[PACK];
+        wait_on(0, PACK, 60u);
+        wait_raw(0, PACK, 60u, 0u);                         // its note off
+        u32 refused_build = may_build(a, 2u, dsynth);
+        CHECK(refused_build == 0 && build_now == 0 && waiting(a) == 0 && room_taken == 0 && mock_ons == 0);
+        CHECK(guard_refused == refused_before + 1u && refused == refused_all + 1u && a->room_last == 150000u);
+        CHECK(lost_head[PACK] == lost_before + 1u);
+        u32 record = lost_ring[PACK][lost_before & (LOST - 1)];
+        u32 told_why = record >> 24;
+        CHECK((record & 0xffu) == 2u && ((record >> 8) & 0xffu) == 60u && ((record >> 16) & 0xffu) == (u32)OP1F_EXTRA_REFUSED);
+        CHECK(told_why == (u32)WHY_BUDGET && told_why == (u32)OP1F_EXTRA_WHY_LOAD);
+        // Only a note taken back and a note off waiting: no build, nothing refused, nothing told.
+        lost_before = lost_head[PACK];
+        wait_raw(0, PACK, 59u, 100u);
+        a->wait[(a->wait_head - 1u) & (WAIT - 1)] |= SKIP;   // taken back
+        wait_raw(0, PACK, 61u, 0u);
+        CHECK(may_build(a, 2u, dsynth) == 0 && build_now == 0 && waiting(a) == 0);
+        CHECK(guard_refused == refused_before + 1u && lost_head[PACK] == lost_before);
+        // A note taken back and a note off ahead of a note on: the note on decides. Under the load, it alone is refused.
+        wait_raw(0, PACK, 59u, 100u);
+        a->wait[(a->wait_head - 1u) & (WAIT - 1)] |= SKIP;
+        wait_raw(0, PACK, 61u, 0u);
+        wait_on(0, PACK, 62u);
+        CHECK(may_build(a, 2u, dsynth) == 0 && waiting(a) == 0 && guard_refused == refused_before + 2u);
+        CHECK(lost_head[PACK] == lost_before + 1u && ((lost_ring[PACK][lost_before & (LOST - 1)] >> 8) & 0xffu) == 62u);
+        // The same with room (a load of 100,000): a note taken back and a note off alone build nothing; ahead of a note
+        // on, the build goes on for the note on.
+        load = 100000u;
+        lost_before = lost_head[PACK];
+        wait_raw(0, PACK, 59u, 100u);
+        a->wait[(a->wait_head - 1u) & (WAIT - 1)] |= SKIP;
+        wait_raw(0, PACK, 61u, 0u);
+        CHECK(may_build(a, 2u, dsynth) == 0 && waiting(a) == 0 && lost_head[PACK] == lost_before);
+        wait_raw(0, PACK, 59u, 100u);
+        a->wait[(a->wait_head - 1u) & (WAIT - 1)] |= SKIP;
+        wait_raw(0, PACK, 61u, 0u);
+        wait_on(0, PACK, 62u);
+        CHECK(may_build(a, 2u, dsynth) == 1u && waiting(a) == 3u);
+        a->wait_tail = a->wait_head;                        // not built here: its notes put away
+        load = 350000u;
+
+        // Unknown cost: 150,000 for the first note, 60,000 for the next. The second extra's build in the same block
+        // waits, its on and off kept.
+        build_now = 0;
+        room_taken = 0;
+        load = 100000u;
+        wait_on(0, PACK, 60u);
+        wait_on(0, PACK, 64u);
+        u32 first = may_build(a, 2u, dsynth);
+        CHECK(first == 1u && build_now == 0 && waiting(a) == 2u);   // decided, nothing taken, the build not yet taken
+        set_up(a, dsynth);
+        build_now = 1;                                      // it goes on (run_extra, after the line pool)
+        take_notes(a, 2u, SYNTH, 2u, room_of(a, 0u, 1u), 1u);
+        u32 unknown = room_taken;
+        CHECK(unknown == 150000u + 60000u && mock_ons == 2u && a->held_count == 2u);
+        wait_on(1, PACK, 60u);
+        wait_raw(1, PACK, 60u, 0u);                         // its note off, behind it
+        refused_before = guard_refused;
+        refused_all = refused;
+        u32 second = may_build(b, 9u, kit);
+        CHECK(second == 0 && waiting(b) == 2u && guard_refused == refused_before && refused == refused_all);
+        CHECK(room_taken == unknown);
+        // The next block: it is built and plays, its on then its off.
+        build_now = 0;
+        room_taken = 0;
+        mock_ons = mock_offs = 0;
+        u32 next = may_build(b, 9u, kit);
+        CHECK(next == 1u);
+        set_up(b, kit);
+        build_now = 1;
+        take_notes(b, 9u, DRUM, 1u, room_of(b, 0u, 1u), 1u);
+        CHECK(room_taken == 150000u && mock_ons == 1u && mock_offs == 1u && b->held_count == 0 && waiting(b) == 0);
+
+        // A known cost: what the last build of that sound took, with what it set up, asked by the first note.
+        keep_build(2u, 150000u, dsynth);
+        CHECK(build_room(2u, dsynth) == 150000u);
+        build_now = 0;
+        room_taken = 0;
+        mock_ons = 0;
+        empty_extra(0);
+        for (u32 k = 0; k < 3u; ++k) wait_on(0, PACK, 60u + k);
+        CHECK(may_build(a, 2u, dsynth) == 1u);
+        set_up(a, dsynth);
+        take_notes(a, 2u, SYNTH, 2u, room_of(a, 0u, 1u), 1u);
+        u32 known = room_taken;
+        CHECK(known == 150000u + 60000u + 60000u && mock_ons == 3u);
+        // A drum sound's known cost, through the gate and the loop.
+        keep_build(9u, 90000u, kit);
+        build_now = 0;
+        room_taken = 0;
+        mock_ons = 0;
+        empty_extra(1);
+        wait_on(1, PACK, 60u);
+        CHECK(may_build(b, 9u, kit) == 1u);
+        set_up(b, kit);
+        take_notes(b, 9u, DRUM, 1u, room_of(b, 0u, 1u), 1u);
+        u32 drum = room_taken;
+        CHECK(drum == 90000u && mock_ons == 1u);
+        // Another engine on the slot since: the kept cost is not its, 150,000; the same for another effect, LFO or dry.
+        keep_build(2u, 70000u, dsynth);
+        u32 changed = build_room(2u, cluster);
+        CHECK(changed == 150000u && build_room(2u, dsynth) == 70000u);
+        BuildKey other = dsynth;
+        other.fx_word = 0u;
+        CHECK(build_room(2u, other) == 150000u);
+        other = dsynth;
+        other.lfo_word = 2u;
+        CHECK(build_room(2u, other) == 150000u);
+        other = dsynth;
+        other.dry = 1u;
+        CHECK(build_room(2u, other) == 150000u);
+        other = dsynth;
+        other.ride = 1u;
+        CHECK(build_room(2u, other) == 150000u);
+        build_now = 0;                                      // through the gate: a load of 330,000 takes 70,000, not 150,000
+        room_taken = 0;
+        load = 330000u;
+        empty_extra(0);
+        refused_before = guard_refused;
+        wait_on(0, PACK, 60u);
+        CHECK(may_build(a, 2u, cluster) == 0 && guard_refused == refused_before + 1u && a->room_last == 150000u);
+        wait_on(0, PACK, 60u);
+        CHECK(may_build(a, 2u, dsynth) == 1u);
+        a->wait_tail = a->wait_head;
+        load = 100000u;
+        // At most half the budget, never under the guard's room.
+        keep_build(2u, 400000u, dsynth);
+        u32 capped = build_room(2u, dsynth);
+        CHECK(capped == 232000u);
+        keep_build(2u, 30000u, dsynth);
+        CHECK(build_room(2u, dsynth) == guard_room);
+        guard_room = 300000u;                               // a test build's room over half the budget: never under it
+        keep_build(2u, 400000u, dsynth);
+        CHECK(build_room(2u, dsynth) == 300000u);
+        guard_room = OP1F_EXTRA_ROOM;
+        empty_extra(0);                                     // the kept cost stays when the extra is emptied
+        CHECK(build_cost[2].cost == 400000u && build_cost[2].key.type == 3u);
+
+        // A note on an extra that sounds, not built in this block: its voice's share, each note.
+        a->sounding = 1;
+        a->voices = 6;
+        room_taken = 0;
+        load = 100000u;
+        u32 share = room_of(a, 132000u, 0u);
+        wait_on(0, PACK, 70u);
+        wait_on(0, PACK, 72u);
+        take_notes(a, 2u, SYNTH, 2u, share, 0u);
+        CHECK(share >= 22000u && share <= 22000u + 132000u / 4096u + 1u && room_taken == share + share);
+
+        for (u32 i = 0; i < 2u; ++i) {
+            empty_extra(i);
+            extras[i].sound = NO_SOUND;
+        }
+        for (u32 s = 0; s < 16u; ++s) build_cost[s].cost = 0;
+        build_now = 0;
+        room_taken = 0;
+        load = 0;
+        printf("a build: refused under a load of 350000 -> %u built, told why %u; unknown cost -> %u for two notes, a "
+               "second build in the block -> %u (waits), the next block -> built; known 150000 -> %u for three notes, a "
+               "drum's 90000 -> %u, another engine -> %u; 400000 -> %u; a sounding extra's note -> %u\n",
+               refused_build, told_why, unknown, second, known, drum, changed, capped, share);
+    }
+
+    // 11. A drum sound that rides a drum engine that sounds (base 63) is no extra: refused as a sound whose pack engine
     // has no set of voices for an extra, before anything of the firmware's is read; dbox as before.
     mock_drum_rides[3] = 1;
     CHECK(drum_refusal(9u, 3u) == (u32)WHY_PACK_ENGINE);

@@ -5,18 +5,23 @@
   "categories": [
     "sequencing"
   ],
-  "description": "An eight-bar piano roll sequencer for the synth and the drum.",
+  "description": "A piano roll sequencer for the synth and the drum, with shapes, builds and automation.",
   "repository": "https://github.com/shiibe/open-field-packs",
-  "commit": "7c55ee549fbfa86eb68e63e876119144d0be2cd1",
+  "commit": "897a5acaa0d28015f0dd6207214cf777fb608915",
   "path": "site/public/packs/roll.pack",
-  "sha256": "0f22c268e38ffd57c421e1ff9077044e00e86b2defee285645198f1ef41e521c",
-  "bytes": 33748,
-  "version": 3,
+  "sha256": "8d748d24116a9b889d3c8511abb411b6c5ce3faecc4f5791fba0403e3d25d17a",
+  "bytes": 87404,
+  "version": 5,
   "firmware": "1.7.3",
   "places": 0,
   "needs": [],
   "level": 7,
-  "folders": [],
+  "folders": [
+    {
+      "name": "roll",
+      "place": "roll"
+    }
+  ],
   "picture": {
     "path": "thumbs/roll.png",
     "sha256": "2d9a848802463fad12e192e67794b048b7a18ba3d93a292e95db119db48c600c",

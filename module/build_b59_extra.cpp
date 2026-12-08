@@ -1,7 +1,7 @@
 // Base 59: extra sounds, on OS 1.7.3. The interface and its rules for packs are in module/build_r6e_card.h, "Base 59:
 // extra sounds". A unit of its own, new at base 59.
 //
-// What it does for a pack: a pack plays notes on up to OP1F_EXTRAS (2, build_b59_extra_limits.h) sounds other than the
+// What it does for a pack: a pack plays notes on up to OP1F_EXTRAS (4, build_b59_extra_limits.h) sounds other than the
 // one the unit is on, "extras", each a synth sound or a drum sound of whichever instrument the unit is on. Each extra
 // has its own state (struct Extra); inside the audio block they are rendered one after the other and their outputs
 // added to the live sound's. What the unit itself plays is never skipped, shortened or faded.
@@ -40,7 +40,9 @@
 //      extra's render (the synth's 0x11a04160 or the drum's 0x11a036a0), its output added to the block's sum, the
 //      extra's state kept and the live one put back.
 //   When any extra rendered: the live render, and the sum added to it, saturating. Every call of the live render is
-//   timed (live_last), and each extra's last block (cost_last), for the guard on the cost.
+//   timed (live_last), and each extra's last block (cost_last), for the guard on the cost. Each extra's render call
+//   alone is timed too (render_last: no swap, no notes, no build), with the voices it left sounding (voices), for the
+//   room of its next note.
 // From just before the live state is put aside until just after it is back (so around the extra's note on and off as
 // well as its render), op1f_extra_now is the extra's sound number + 1 (1 to 8 a synth sound, 9 to 16 a drum sound),
 // else 0: a word for packs. The stages unit (op1f_stages_run) returns at once while it is not 0, so the stages, the
@@ -48,11 +50,21 @@
 // past the dispatcher: no pack hears them and no MIDI goes out.
 //
 // What is swapped. Every word the render and the note functions of an instrument read or write for its sound, as
-// tables of ranges (RANGES and the smaller tables below): the voices, the engine objects and their pool, the filters
+// tables of ranges (RANGES and the smaller tables below): the voices, the engine objects and their pool (only the parts
+// the extra's engine, effect and LFO use: pool_set), the filters
 // and level ramps, the drum's dynamics stage, the effect object's pointer of index 0 (the master's, index 1, is never
 // touched), the voice and lane LFO pointers and what each LFO kind keeps outside its object, the effect's meter.
 // Held for the whole swap and put back: the LFO's mailbox byte at 1 (the extra posts nothing to the live sound's page)
 // and the dispatcher's last velocity at the extra's last note on's (the velocity LFO's lane reads it).
+//
+// Where the swap's own words lie. Each extra's store and list of sounding notes, and the live sound's (store_live,
+// list_live), are copied in part every block an extra renders: they lie in the processor's fast on-chip memory (L2), where
+// a cache line costs far less than in the main memory, as one record (struct Hot) at the fixed address 0x08030000. That
+// is the start of a part of L2, 0x08030000 to 0x0803efff, that the firmware loads nothing into and does not write while it
+// runs, between its data below and its code above. The record keeps to the part's start, its size fixed here and held
+// under HOT_LIMIT (32 KiB) for up to four extras, so that a later base may hand the rest of the part to packs. Its words
+// are not zero at a start: the first busy block empties every extra (begun), which writes each word that is read before
+// it is written. Packs must not touch it (docs/base.md).
 //
 // The extra's effect and LFO. Built inside the swap, right after the engine factory: the effect, for a slot's effect
 // type 0 to 10, by the stock factory 0x8f011068 called directly and the object's init; the LFO, for a type 0 to 5, by
@@ -71,7 +83,7 @@
 //   one STALE does a build wait, its notes kept.
 //   Spring and mother keep their memory at an address fixed in the firmware: one holder at a time (fx_holder). The
 //   extra's effect is switched off for a block whose live sound (the unit's instrument, its built slot) has the same
-//   effect type, or while the other extra holds that type; counted. An extra emptied or idle (nothing sounding,
+//   effect type, or while another extra holds that type; counted. An extra emptied or idle (nothing sounding,
 //   ringing or waiting, looked at before any extra runs in the block) gives its holding up.
 //   Otherwise the extra's effect and LFO on bytes are its slot's own (the effect's off when none was built).
 //   The vocoder (engine 15 or effect 8) keeps state at fixed addresses (the VOCODER ranges): exchanged with stores of
@@ -80,10 +92,10 @@
 //   quiet blocks, floor and longest ring in build_b59_extra_limits.h); such a ring that ends at its longest empties the
 //   extra.
 //
-// Two extras and the live sound. A sound has one extra at most (the routing). The engines unit gives each extra its own
+// Four extras and the live sound. A sound has one extra at most (the routing). The engines unit gives each extra its own
 // six objects and block of voice memory for a pack's engine (the calls carry the extra's number); a pack's engine whose
 // pack has not called op1f_extra_engine_twice plays as an extra only while no other sound on it sounds. DrWave's PAIRS
-// are exchanged while another sound of its type renders beside it, the live one or the other extra; at the first such
+// are exchanged while another sound of its type renders beside it, the live one or another extra; at the first such
 // block the extra's store is filled from the firmware's words, where it lived until then. Its six waves (1 KB a voice
 // number) are exchanged by voice: after its notes and right before its render, the waves of its voices whose active
 // byte is set go in, and after the render the wave of its chosen voice (0x84be2208) goes back into its store: what must
@@ -101,9 +113,16 @@
 // (the load) and, before the extras run, (1) fades out and drops the costliest extra after a block over the cut; (2)
 // after OP1F_EXTRA_OVER blocks in a row over the budget, and every OP1F_EXTRA_PACE after, takes one step: a ring faded
 // out, else the longest-held note let go, else an extra faded out whole; (3) a new note on starts only with room under
-// the budget. A fade: the extra renders one block more, its output times a ramp to 0, then it ends; the same for a ring
-// at its longest and a ring taken by another sound. The guard's three limits are the plain words op1f_extra_guard and
-// its load op1f_extra_load, read and written by a test build; neither is among base.pack's exports.
+// the budget. A note on an extra that rendered in the last block with voices sounding and is not fading asks its last
+// render's cost a voice sounding (room_for: a table of reciprocals by voice count, a multiply and a shift), held
+// between OP1F_EXTRA_ROOM_LEAST and the guard's room; a note on an idle or ringing extra already built asks the guard's
+// room whole. A note that has to set up its sound (a build: the factory, the layers, the swap and the render in one
+// block) asks what setting that sound up cost the last time (build_cost), OP1F_EXTRA_BUILD_ROOM the first time, and
+// one build runs a block at most (build_now). A build runs only for a note on that finds that room (build_takes); the
+// notes after it in its block ask the guard's room each. A fade: the extra renders one block more, its output times a
+// ramp to 0, then it ends; the same for a ring at its longest and a ring taken by another sound. The guard's three
+// limits are the plain words op1f_extra_guard and its load op1f_extra_load, read and written by a test build; neither
+// is among base.pack's exports.
 //
 // The rest while packs are installed: a file written by the door can hold up sound blocks, and the unit restarts after
 // an install anyway. While the door's word op1f_door_installing is set (module/build_r4c_door.cpp: from a file's begin
@@ -219,6 +238,27 @@ typedef void (*LfoBuild)(u32);
 #define FX_FACTORY ((FxFactory)0x8f011068u)            // (type 0 to 10, index): the effect object in the index's pool; a type of 11 or more stops the unit
 #define LFO_BUILD ((LfoBuild)0x8d50542cu)              // (type 0 to 5): the synth's lane and six voice LFOs, objects in the pool and their pointers
 #define DRUM_LFO_BUILD ((LfoBuild)0x8d505478u)         // (type 0 to 5): the drum's lane and eight voice LFOs
+#ifdef OP1F_HOST
+// The harness's stand-ins for what the note loop (take_notes) touches: the four note functions, the list's count, the
+// drum's octaves and the last velocity (a 32-bit target: an address is a word).
+extern "C" void mock_note_on(u32, u32, u32, u32);
+extern "C" void mock_note_off(u32, u32, u32, u32);
+extern "C" void mock_drum_on(u32, u32, u32, u32, int);
+extern "C" void mock_drum_off(u32, u32, u32, u32);
+extern "C" u32 mock_list_count, mock_drum_octave[8];
+extern "C" u8 mock_last_velocity;
+#undef NOTE_ON
+#undef NOTE_OFF
+#undef DRUM_ON
+#undef DRUM_OFF
+#define NOTE_ON mock_note_on
+#define NOTE_OFF mock_note_off
+#define DRUM_ON mock_drum_on
+#define DRUM_OFF mock_drum_off
+#define LIST_COUNT ((u32)(size_t)&mock_list_count)
+#define DRUM_OCTAVE ((u32)(size_t)mock_drum_octave)
+#define LAST_VELOCITY ((u32)(size_t)&mock_last_velocity)
+#endif
 
 // What is swapped whole between the live sound and the extra, word ranges. The synth's and the drum's own words lie
 // side by side, so most ranges hold both; `drum` marks the two that only a drum extra needs.
@@ -233,7 +273,7 @@ static const Range RANGES[] = {
     {0x84a0152cu, 4u, 0u},
     {0x84a01660u, 4u, 0u},      // the level ramps: the synth's two words, the drum's two (16)
     {0x08027768u, 46u, 1u},     // the drum's dynamics stage, whole (184)
-    {0x119062d8u, 791u, 0u},    // the engines' pool, whole (3,164): also the effect object of index 0 (0x11906918) and the LFO objects (0x11906d18)
+    {0x119062d8u, 791u, 0u},    // the engines' pool (3,164), by parts (POOL_RANGE below): also the effect object of index 0 (0x11906918) and the LFO objects (0x11906d18)
     // The effect and the LFO.
     {0x84a03c84u, 1u, 0u},      // the effect object's pointer, index 0
     {0x84a03c90u, 14u, 0u},     // the voice LFO pointers: the synth's six, the drum's eight
@@ -259,6 +299,49 @@ enum {
     NO_LAYER = 0xff                                     // no effect or no LFO built
 };
 static_assert(STORE_WORDS == 1126, "the swapped ranges are 1,126 words");
+
+// The engines' pool, RANGES' entry POOL_RANGE, is swapped by parts, chosen once a block before swap_in (pool_set; swap_out
+// swaps the same parts back): the part the extra's engine uses; the effect object of index 0 while the extra has an
+// effect built or being built; the LFO objects while it has an LFO built or being built; the master's effect object
+// (index 1) never. The store keeps every word of the pool at its place: a word outside the parts stays as it is, in the
+// store and in the firmware.
+//   The engine's part, bytes from the pool's start, by type (ENGINE_BYTES): its six objects (eight for a drum type) at
+// the stride its factory sets them, and what it keeps past them. A type with 0 there, or a slot that rides a pack's
+// engine: the whole pool, as before.
+//   Without an effect built, the effect object's pointer is 0 (build_layers clears it first) and the slot's effect on
+// byte is held at 0 for the swap (fx_off_now); without an LFO built, the voice and lane LFO pointers stay 0 from the
+// emptied store. The synth's and the drum's render run an effect or an LFO only through a pointer that is not 0, so they
+// touch nothing of a part not swapped in.
+enum {
+    POOL_RANGE = 9,                                     // RANGES' entry of the pool
+    POOL_WORDS = 791,
+    POOL_ENGINE_WORDS = 400,                            // 0x119062d8 to 0x11906917: the engines' part (1,600)
+    POOL_FX_AT = 400, POOL_FX_WORDS = 120,              // 0x11906918: the effect object of index 0 (480)
+    POOL_MASTER_AT = 520, POOL_MASTER_WORDS = 136,      // 0x11906af8: the master's effect object (544)
+    POOL_LFO_AT = 656, POOL_LFO_WORDS = 135,            // 0x11906d18: the voice LFOs, then the lane LFO at 0x11906ef8 (540)
+    POOL_PARTS = 3
+};
+static_assert(POOL_FX_AT == POOL_ENGINE_WORDS && POOL_MASTER_AT == POOL_FX_AT + POOL_FX_WORDS &&
+              POOL_LFO_AT == POOL_MASTER_AT + POOL_MASTER_WORDS && POOL_LFO_AT + POOL_LFO_WORDS == POOL_WORDS,
+              "the pool's four parts, end to end");
+static const unsigned short ENGINE_BYTES[16] = {
+    1220,   // 0 fm: six objects of 108 (648), then its constants (60) and its two work buffers (512), to 0x1190679b
+    192,    // 1 digital: six of 32
+    600,    // 2 dimension: six of 100
+    248,    // 3 DrWave: six of 36 (216), then the eight words its chosen voice writes at 0x119063b0
+    192,    // 4 String: six of 32 (its lines are the base's own)
+    744,    // 5 cluster: six of 124
+    1552,   // 6 pulse: six of 168 (1,008), then its constants (32) and its scratch (512), to 0x119068e7
+    144,    // 7 sampler: six of 24
+    192,    // 8 phase: six of 32
+    448,    // 9 the drum sampler: eight of 56
+    576,    // 10 dbox: eight of 72
+    1600,   // 11 DNA: six of 32, but its render reads the engines' whole part as the source of its sound: all of it
+    432,    // 12 dsynth: six of 72
+    312,    // 13 voltage: six of 52
+    0,      // 14 amp: never an extra
+    648,    // 15 vocoder: six of 108
+};
 
 // The vocoder's stage state, exchanged while the extra's engine is 15 or its effect 8.
 static const Range VOCODER[] = {
@@ -346,10 +429,9 @@ static_assert(OP1F_EXTRA_PACKS == 8, "a pack number is three bits");
 static const u32 SKIP = 0x80000000u;
 
 // One extra. Zero at the start; the audio side's first busy block empties each (begun) and sets its sound to NO_SOUND.
-// The line's and the String's words are asked and given by the frame side.
+// The line's and the String's words are asked and given by the frame side. Its store and list are in the record Hot below.
 struct Extra {
-    u32 store[STORE_WORDS];                             // the swapped ranges
-    u32 list[EXTRA_ENTRIES * ENTRY_WORDS], list_count;  // its sounding notes
+    u32 list_count;                                     // its sounding notes: their count (the notes in Hot)
     u32 pair[PAIR_WORDS];                               // its PAIRS words
     u32 waves[WAVES_WORDS];                             // its DrWave waves, by voice number (each its own last one)
     u32 vocoder[VOCODER_WORDS];                         // its vocoder's exchange
@@ -375,6 +457,10 @@ struct Extra {
     volatile u32 shown_cycles, shown_most, shown_swap, shown_periods;   // published every 512 of its blocks
     volatile u32 shown_sound, shown_type, shown_fx, shown_lfo;          // that period's sound, type, effect and LFO built
     volatile u32 cost_last;                             // the cycles of its last block, 0 when it did not render this block
+    volatile u32 render_last;                           // the cycles of its render call alone in its last block (no swap, no
+                                                        // notes, no build), 0 when it did not render that block
+    u32 voices;                                         // its active voice bytes after its last render: 0 to 6 synth, 0 to 8 drum
+    volatile u32 room_last;                             // the room the guard's rule gave its last note on, given or refused (the log)
     u32 fade;                                           // FADE_*: this block it renders once more, faded out, then ends so
     u32 fade_why;                                       // the reason its fade tells: WHY_BUDGET, or WHY_INSTALL for a rest
     u32 off_note;                                       // the guard let a held note go: note + 1, its note off due in its next swap
@@ -411,7 +497,70 @@ enum {
 static_assert(LOAD_MUL > 512 && LOAD_MUL < 4096, "the load's multiply keeps three digits");
 static u32 ring_cost;                                   // this block: the last cost of the extras that only ring
 static u32 over_blocks;                                 // blocks in a row with the load over the budget
-static u32 room_taken;                                  // this block: guard_room times the note ons taken by all extras
+static u32 room_taken;                                  // this block: the room of every note on taken by all extras
+static u32 build_now;                                   // this block: an extra was built (one build a block)
+// What a build sets up for a sound: its engine type, a pack engine's ride (type 12), its effect's and its LFO's type
+// words and whether it plays dry, the five words whose change builds an extra again (run_extra).
+struct BuildKey { u32 type, ride, fx_word, lfo_word, dry; };
+// What setting each sound up cost the last time, by sound number (0 to 7 the synth's slots, 8 to 15 the drum's): the
+// whole block in which its extra was last built (cost_last: the swap, the factory, the layers, the notes, the render),
+// with what that build set up (`key`). It stays when the extra is emptied or given to another sound. A sound never
+// built, or one whose engine, effect, LFO or dry word has changed since, asks OP1F_EXTRA_BUILD_ROOM: another engine
+// costs another build.
+static struct BuildCost { u32 cost; BuildKey key; } build_cost[16];
+
+// The room of a build's first note for `sound`, building what `key` names: what setting that up cost the last time,
+// else OP1F_EXTRA_BUILD_ROOM; at least the guard's room, at most half the guard's budget or the guard's room when that is
+// more (a test build's), so that a lone build can always run while the load is under half the budget.
+static u32 build_room(u32 sound, const BuildKey& key) {
+    u32 room = OP1F_EXTRA_BUILD_ROOM;
+    if (sound < 16u) {
+        const BuildCost* c = &build_cost[sound];
+        if (c->cost != 0 && c->key.type == key.type && c->key.ride == key.ride && c->key.fx_word == key.fx_word &&
+            c->key.lfo_word == key.lfo_word && c->key.dry == key.dry)
+            room = c->cost;
+    }
+    u32 most = guard_budget >> 1;
+    if (most < guard_room) most = guard_room;
+    if (room < guard_room) room = guard_room;
+    return room < most ? room : most;
+}
+
+// The room of a note on an extra that sounds: its last render's cost `cost` a voice of its `voices` sounding, held
+// between OP1F_EXTRA_ROOM_LEAST and `most` (the guard's room; `most` alone when that is under the floor, so that the room
+// is never more than the guard's). No division: the cost, held under OP1F_EXTRA_ROOM_COST, times ROOM_RECIPROCAL[voices]
+// and a shift of ROOM_SHIFT. Each reciprocal is 4096 / voices rounded up, so the room is never under the true quotient
+// and at most cost / 4096 + 1 over it. No voice sounding, or more than eight: `most`.
+enum { ROOM_SHIFT = 12, ROOM_VOICES = 8 };
+static const unsigned short ROOM_RECIPROCAL[ROOM_VOICES + 1] = { 0, 4096, 2048, 1366, 1024, 820, 683, 586, 512 };
+static_assert((unsigned long long)OP1F_EXTRA_ROOM_COST * 4096u <= 0xffffffffull, "the room's product stays in 32 bits");
+static u32 room_for(u32 cost, u32 voices, u32 most) {
+    if (voices == 0 || voices > (u32)ROOM_VOICES) return most;
+    if (cost > (u32)OP1F_EXTRA_ROOM_COST) cost = OP1F_EXTRA_ROOM_COST;
+    u32 room = (cost * (u32)ROOM_RECIPROCAL[voices]) >> ROOM_SHIFT;
+    if (room < (u32)OP1F_EXTRA_ROOM_LEAST) room = OP1F_EXTRA_ROOM_LEAST;
+    return room < most ? room : most;
+}
+
+// The room a note on extra `x` asks this block: build_room when it is built in this one (`build`); room_for when it
+// rendered in the last block (`before`, its render's cost then; 0 when it did not render), sounds and is not fading;
+// else the guard's room whole (an idle extra, a ring).
+static u32 room_of(const Extra* x, u32 before, u32 build) {
+    u32 most = guard_room;
+    if (build) {                                                                        // built: x holds what it set up
+        BuildKey key = { x->type, x->ride, x->fx_word, x->lfo_word, x->dry };
+        return build_room(x->sound, key);
+    }
+    if (before == 0 || x->sounding == 0 || x->fade != (u32)FADE_NONE) return most;
+    return room_for(before, x->voices, most);
+}
+
+// The room of the next note on, after one taken in this block with room `room`: after a build's first note (`first`),
+// the guard's room, so that the build is asked once and a chord that sets a sound up asks the build and the guard's
+// room for each note after it; else the same room.
+static u32 room_next(u32 room, u32 first) {
+    return first ? guard_room : room;
+}
 static u32 guard_idle;                                  // the "nothing to do" path has cleared the guard's state
 // The guard's load in cycles (the last blocks' peak; 0 while no extra plays): a plain word with a name, read by a test
 // build; not among base.pack's exports.
@@ -423,9 +572,40 @@ static volatile u32 late_blocks, guard_cuts, guard_rings, guard_let_go, guard_re
 static u32 cost_blocks, cost_took_sum, cost_took_most, cost_live_sum, cost_live_most, cost_extras_sum, cost_extras_most;
 static volatile u32 shown_took, shown_took_most, shown_live, shown_live_most, shown_extras, shown_extras_most, cost_periods;
 
+// The swap's hot words, in L2 (this file's head, "Where the swap's own words lie"): one record at HOT_AT, whose words hold
+// whatever was there at the start. Before any is read: each extra's store emptied whole and its list_count set to 0
+// (empty_extra, at the first busy block: begun); the live sound's store and list written by swap_in, swap_out reading
+// back the same words. Under OP1F_HOST (the PC harness) a static record stands in.
+struct HotExtra {
+    u32 store[STORE_WORDS];                             // the extra's swapped ranges
+    u32 list[EXTRA_ENTRIES * ENTRY_WORDS];              // its sounding notes (their count: Extra's list_count)
+};
+struct Hot {
+    u32 store_live[STORE_WORDS];                        // shared, used only inside one swap: the live sound's swapped ranges
+    u32 list_live[LIVE_ENTRIES * ENTRY_WORDS];          // its sounding notes (their count: list_live_count)
+    HotExtra extra[OP1F_EXTRAS];
+};
+static const u32 HOT_AT = 0x08030000u;                  // the start of the part of L2 the firmware leaves alone
+static const u32 HOT_PART_END = 0x0803f000u;            // that part's end: the firmware's code from there
+enum {
+    HOT_LIMIT = 32768,                                  // the most the record may take of that part, bytes
+    HOT_LIVE_BYTES = 4 * (STORE_WORDS + LIVE_ENTRIES * ENTRY_WORDS),       // 7,064
+    HOT_EXTRA_BYTES = 4 * (STORE_WORDS + EXTRA_ENTRIES * ENTRY_WORDS)      // 5,144 an extra
+};
+static_assert(sizeof(HotExtra) == (u32)HOT_EXTRA_BYTES &&
+              sizeof(Hot) == (u32)HOT_LIVE_BYTES + (u32)OP1F_EXTRAS * (u32)HOT_EXTRA_BYTES, "the record is its words, nothing between");
+static_assert((u32)HOT_LIVE_BYTES + 4u * (u32)HOT_EXTRA_BYTES <= (u32)HOT_LIMIT, "four extras' record fits under HOT_LIMIT");
+static_assert(sizeof(Hot) <= (u32)HOT_LIMIT && (HOT_AT & 31u) == 0 && HOT_AT + (u32)HOT_LIMIT <= HOT_PART_END,
+              "the record on a cache line, inside the part");
+#ifdef OP1F_HOST
+static Hot hot_stand_in;
+#define HOT (&hot_stand_in)
+#else
+#define HOT ((Hot*)HOT_AT)
+#endif
+
 // Shared, used only inside one swap.
-static u32 store_live[STORE_WORDS];                    // the live sound's swapped ranges
-static u32 list_live[LIVE_ENTRIES * ENTRY_WORDS], list_live_count;
+static u32 list_live_count;                            // the live sound's sounding notes (in Hot)
 static u32 stage_live[STAGE_WORDS];
 static int sum_left[OUT_WORDS], sum_right[OUT_WORDS];  // every extra's output of this block, added
 static u32 drum_shown[DRUM_SHOWN_WORDS];               // DRUM_SHOWN's words while a drum extra is in
@@ -499,13 +679,20 @@ static void copy_words(volatile u32* to, const volatile u32* from, u32 words) {
     for (u32 i = 0; i < words; ++i) to[i] = from[i];
 }
 
+// The bytes of a word that are not 0: an extra's active voice bytes, counted.
+static u32 bytes_set(u32 w) {
+    return ((w & 0xffu) != 0 ? 1u : 0u) + ((w & 0xff00u) != 0 ? 1u : 0u) + ((w & 0xff0000u) != 0 ? 1u : 0u) +
+           ((w >> 24) != 0 ? 1u : 0u);
+}
+
 // An extra emptied whole: every range 0, its list empty, the six voice records as they stand at the start (four words
 // 0, the halfword at +16 0x7fff). Its held notes forgotten, its holding of spring's or mother's memory given up. Its
 // sound and its waiting notes stay.
 static void empty_extra(u32 i) {
     Extra* x = &extras[i];
-    clear_words(x->store, STORE_WORDS);
-    for (u32 v = 0; v < 6u; ++v) x->store[RECORDS_AT + v * 5u + 4u] = 0x7fffu;
+    u32* store = HOT->extra[i].store;
+    clear_words(store, STORE_WORDS);
+    for (u32 v = 0; v < 6u; ++v) store[RECORDS_AT + v * 5u + 4u] = 0x7fffu;
     x->list_count = 0;
     if (x->type == 3u) {
         clear_words(x->pair, PAIR_WORDS);
@@ -532,6 +719,8 @@ static void empty_extra(u32 i) {
     x->fade = FADE_NONE;
     x->fade_why = WHY_BUDGET;
     x->off_note = 0;
+    x->render_last = 0;                                                                 // its next note asks the whole room
+    x->voices = 0;
 }
 
 // A lost note told to its pack (the audio thread alone): the record, then the head that publishes it. A ring that
@@ -698,7 +887,60 @@ static void swap_vocoder(volatile u32* keep, const volatile u32* put) {
     }
 }
 
-static void swap_in(Extra* x, u32 kind, u32 slot) {
+// The pool's parts of this block (word offsets in the pool's range, and counts), chosen by pool_set before swap_in.
+static u32 pool_at[POOL_PARTS], pool_count[POOL_PARTS], pool_parts;
+
+// The parts for an extra of engine type `engine` (riding the pack's engine `ride`, 0 for none) with the effect `fx` and the
+// LFO `lfo` this block (NO_LAYER for none).
+static void pool_set(u32 engine, u32 ride, u32 fx, u32 lfo) {
+    u32 bytes = (engine < 16u && ride == 0) ? (u32)ENGINE_BYTES[engine] : 0u;
+    if (bytes == 0) {                                                                   // not in the table: the whole pool
+        pool_at[0] = 0;
+        pool_count[0] = POOL_WORDS;
+        pool_parts = 1;
+        return;
+    }
+    u32 n = 0;
+    pool_at[n] = 0;
+    pool_count[n] = bytes >> 2;
+    ++n;
+    if (fx != (u32)NO_LAYER) {
+        pool_at[n] = POOL_FX_AT;
+        pool_count[n] = POOL_FX_WORDS;
+        ++n;
+    }
+    if (lfo != (u32)NO_LAYER) {
+        pool_at[n] = POOL_LFO_AT;
+        pool_count[n] = POOL_LFO_WORDS;
+        ++n;
+    }
+    pool_parts = n;
+}
+
+// The pool's parts exchanged: `fw` the firmware's pool, `live` and `extra` the pool's place in the two stores.
+static void pool_in(volatile u32* fw, volatile u32* live, const volatile u32* extra) {
+    for (u32 p = 0; p < pool_parts; ++p) {
+        u32 at = pool_at[p], end = at + pool_count[p];
+        for (u32 i = at; i < end; ++i) {
+            live[i] = fw[i];
+            fw[i] = extra[i];
+        }
+    }
+}
+
+static void pool_out(volatile u32* fw, const volatile u32* live, volatile u32* extra) {
+    for (u32 p = 0; p < pool_parts; ++p) {
+        u32 at = pool_at[p], end = at + pool_count[p];
+        for (u32 i = at; i < end; ++i) {
+            extra[i] = fw[i];
+            fw[i] = live[i];
+        }
+    }
+}
+
+static void swap_in(u32 xi, u32 kind, u32 slot) {
+    Extra* x = &extras[xi];
+    HotExtra* h = &HOT->extra[xi];
     saved_instrument = RD32(INSTRUMENT);
     saved_built = RD32(BUILT_SLOT[kind]);
     saved_fx = RD8(FX_ON[kind] + slot);
@@ -724,12 +966,14 @@ static void swap_in(Extra* x, u32 kind, u32 slot) {
     for (u32 i = 0; i < 6u; ++i) stage_live[i] = RD32(STAGE_A + 4u * i);
     stage_live[6] = RD32(STAGE_B);
     stage_live[7] = RD32(STAGE_B + 4u);
-    volatile u32* l = store_live;
-    volatile u32* e = x->store;
+    volatile u32* l = HOT->store_live;
+    volatile u32* e = h->store;
     for (u32 r = 0; r < (u32)RANGE_COUNT; ++r) {
         volatile u32* fw = (volatile u32*)RANGES[r].at;
         u32 n = RANGES[r].words;
-        if (RANGES[r].drum == 0 || kind == (u32)DRUM) {
+        if (r == (u32)POOL_RANGE) {
+            pool_in(fw, l, e);                                                          // its parts of this block
+        } else if (RANGES[r].drum == 0 || kind == (u32)DRUM) {
             for (u32 i = 0; i < n; ++i) {
                 l[i] = fw[i];
                 fw[i] = e[i];
@@ -776,25 +1020,29 @@ static void swap_in(Extra* x, u32 kind, u32 slot) {
     u32 count = RD32(LIST_COUNT);
     if (count > (u32)LIVE_ENTRIES) count = LIVE_ENTRIES;
     list_live_count = count;
-    copy_words(list_live, (volatile u32*)LIST, count * ENTRY_WORDS);
-    copy_words((volatile u32*)LIST, x->list, x->list_count * ENTRY_WORDS);
+    copy_words(HOT->list_live, (volatile u32*)LIST, count * ENTRY_WORDS);
+    copy_words((volatile u32*)LIST, h->list, x->list_count * ENTRY_WORDS);
     RD32(LIST_COUNT) = x->list_count;
 }
 
 // The extra kept and the live state put back, the bus stage's small state too; whether the extra sounds.
-static void swap_out(Extra* x, u32 kind, u32 slot) {
+static void swap_out(u32 xi, u32 kind, u32 slot) {
+    Extra* x = &extras[xi];
+    HotExtra* h = &HOT->extra[xi];
     u32 count = RD32(LIST_COUNT);
     if (count > (u32)EXTRA_ENTRIES) count = EXTRA_ENTRIES;     // never: a note on past 32 is refused
     x->list_count = count;
-    copy_words(x->list, (volatile u32*)LIST, count * ENTRY_WORDS);
-    copy_words((volatile u32*)LIST, list_live, list_live_count * ENTRY_WORDS);
+    copy_words(h->list, (volatile u32*)LIST, count * ENTRY_WORDS);
+    copy_words((volatile u32*)LIST, HOT->list_live, list_live_count * ENTRY_WORDS);
     RD32(LIST_COUNT) = list_live_count;
-    volatile u32* l = store_live;
-    volatile u32* e = x->store;
+    volatile u32* l = HOT->store_live;
+    volatile u32* e = h->store;
     for (u32 r = 0; r < (u32)RANGE_COUNT; ++r) {
         volatile u32* fw = (volatile u32*)RANGES[r].at;
         u32 n = RANGES[r].words;
-        if (RANGES[r].drum == 0 || kind == (u32)DRUM) {
+        if (r == (u32)POOL_RANGE) {
+            pool_out(fw, l, e);                                                         // the same parts as swap_in's
+        } else if (RANGES[r].drum == 0 || kind == (u32)DRUM) {
             for (u32 i = 0; i < n; ++i) {
                 e[i] = fw[i];
                 fw[i] = l[i];
@@ -859,9 +1107,10 @@ static void swap_out(Extra* x, u32 kind, u32 slot) {
     RD8(LAST_VELOCITY) = saved_velocity;
     RD8(MAILBOX) = saved_mailbox;
     // The store's first range: the synth's six active bytes are its first six bytes, the drum's eight its words 5 and 6.
-    u32 active = kind == (u32)SYNTH ? (x->store[0] | (x->store[1] & 0xffffu))
-                                    : (x->store[DRUM_ACTIVE_AT] | x->store[DRUM_ACTIVE_AT + 1]);
-    x->sounding = (active != 0 || x->list_count != 0) ? 1u : 0u;
+    u32 a0 = kind == (u32)SYNTH ? h->store[0] : h->store[DRUM_ACTIVE_AT];
+    u32 a1 = kind == (u32)SYNTH ? (h->store[1] & 0xffffu) : h->store[DRUM_ACTIVE_AT + 1];
+    x->sounding = ((a0 | a1) != 0 || x->list_count != 0) ? 1u : 0u;
+    x->voices = bytes_set(a0) + bytes_set(a1);
 }
 
 // DrWave's waves by voice, while pair_now, the extra's state in. Before its render, after its notes: at the first
@@ -952,6 +1201,16 @@ static void build_layers(Extra* x, u32 kind, u32 fx_word, u32 lfo_word, u32 dry)
     x->dry = dry;
 }
 
+// The extra's effect and LFO this block: at a build, those build_layers builds (an effect of type 0 to 10 unless the
+// extra plays dry, an LFO of type 0 to 5); else those it was built with. NO_LAYER for none.
+static u32 fx_this_block(const Extra* x, u32 build, u32 fx_word, u32 dry) {
+    return build ? ((fx_word <= 10u && !dry) ? fx_word : (u32)NO_LAYER) : x->fx;
+}
+
+static u32 lfo_this_block(const Extra* x, u32 build, u32 lfo_word) {
+    return build ? (lfo_word <= 5u ? lfo_word : (u32)NO_LAYER) : x->lfo;
+}
+
 // The vocoder's exchange seeded at the build (inside the swap, the live values in vocoder_live): the first range stays
 // 0, the others take the live sound's words, and VOCODER_JUMP is set.
 static void seed_vocoder() {
@@ -977,7 +1236,7 @@ extern "C" unsigned op1f_engines_twice_set(const Op1fCard* card, const char* nam
 // (module/build_r6d_effects.cpp).
 extern "C" unsigned op1f_effects_extra_dry(unsigned place) OP1F_NAMED("op1f_effects_extra_dry");
 
-// A pack's engine (ride `ride`) sounds elsewhere: on the unit's own sound (`live_ride`), or on the other extra, built
+// A pack's engine (ride `ride`) sounds elsewhere: on the unit's own sound (`live_ride`), or on another extra, built
 // for it and sounding or ringing.
 static u32 ride_beside(u32 which, u32 ride, u32 live_ride) {
     if (live_ride == ride) return 1u;
@@ -1104,6 +1363,107 @@ static void route_notes(u32 head) {
     queue_tail = tail;
 }
 
+// The waiting notes of extra `x` taken, NOTES_A_BLOCK at most, while it is swapped in (`sound`, its instrument `kind`
+// and its `slot` there). A note on finds room under the budget: the load less the rings' cost, and the room of every
+// note on taken in this block, this one included (the rings never keep a note out: they are the first to go). Its own
+// room: `room` (room_of), and after a note taken, room_next (`first`: this block built it, its build asked once). The
+// harness runs it with its stand-ins for the note functions and the firmware's words.
+static void take_notes(Extra* x, u32 sound, u32 kind, u32 slot, u32 room, u32 first) {
+    u32 base = load > ring_cost ? load - ring_cost : 0u;
+    u32 budget = guard_budget;
+    u32 tail = x->wait_tail;
+    for (u32 n = 0; n < (u32)NOTES_A_BLOCK && tail != x->wait_head; ++n) {
+        u32 entry = x->wait[tail & (WAIT - 1)];
+        tail = tail + 1u;
+        if ((entry & SKIP) != 0) continue;                                              // taken back
+        u32 note = (entry >> 8) & 0xffu, velocity = entry & 0xffu, pack = (entry >> PACK_SHIFT_W) & 7u;
+        if (velocity != 0) {
+            x->room_last = room;
+            u32 need = room_taken + room;
+            if (x->fade != (u32)FADE_NONE || need < room_taken || base + need < base || base + need > budget) {
+                u32 no = x->fade != (u32)FADE_NONE ? x->fade_why : (u32)WHY_BUDGET;
+                refused = refused + 1u;
+                if (no == (u32)WHY_BUDGET) guard_refused = guard_refused + 1u;
+                last_reason = no;
+                lose(pack, sound, note, OP1F_EXTRA_REFUSED, no);
+                continue;
+            }
+            if (RD32(LIST_COUNT) >= (u32)EXTRA_ENTRIES) {
+                refused = refused + 1u;
+                last_reason = WHY_LIST_FULL;
+                lose(pack, sound, note, OP1F_EXTRA_REFUSED, WHY_LIST_FULL);
+                continue;
+            }
+            x->velocity = velocity;                                                     // the dispatcher's last velocity, as a key press leaves it
+            RD8(LAST_VELOCITY) = (u8)velocity;
+            if (kind == (u32)SYNTH) {
+                NOTE_ON(note, velocity, 1u, 0u);
+            } else {                                                                    // at the slot's octave, as a key press: -4 to 4 taken
+                int octave = (int)RD32(DRUM_OCTAVE + 4u * slot);
+                if (octave < -4) octave = -4;
+                if (octave > 4) octave = 4;
+                DRUM_ON(note, velocity, 1u, 0u, (octave << 3) + (octave << 2));
+            }
+            notes_on = notes_on + 1u;
+            room_taken = need;
+            room = room_next(room, first);                                              // the notes after a build's first: the guard's room each
+            first = 0;
+            held_on(x, note, pack);
+        } else {
+            if (kind == (u32)SYNTH) NOTE_OFF(note, 0u, 1u, 0u);
+            else DRUM_OFF(note, 0u, 1u, 0u);
+            notes_off = notes_off + 1u;
+            held_off(x, note);
+        }
+    }
+    x->wait_tail = tail;
+}
+
+// Before extra `x` is built for `sound` (emptied, notes waiting, nothing swapped in): 1 when its first waiting note on
+// within this block's reach (NOTES_A_BLOCK entries, as take_notes reads them) finds the build's room `room`, as
+// take_notes asks it: the build runs and take_notes takes that note. Else 0 and nothing is built: each note on within
+// reach is refused (WHY_BUDGET; each would ask the same room) and the note offs and entries taken back within reach
+// are dropped (nothing sounds on an emptied extra). No note on within reach: no build, the entries dropped.
+static u32 build_takes(Extra* x, u32 sound, u32 room) {
+    u32 tail = x->wait_tail, on = 0;
+    for (u32 n = 0; n < (u32)NOTES_A_BLOCK && tail != x->wait_head; ++n) {
+        u32 entry = x->wait[tail & (WAIT - 1)];
+        tail = tail + 1u;
+        if ((entry & SKIP) == 0 && (entry & 0xffu) != 0) {
+            on = 1;
+            break;
+        }
+    }
+    if (on) {
+        u32 base = load > ring_cost ? load - ring_cost : 0u;
+        u32 need = room_taken + room;
+        if (need >= room_taken && base + need >= base && base + need <= guard_budget) return 1u;
+    }
+    tail = x->wait_tail;
+    for (u32 n = 0; n < (u32)NOTES_A_BLOCK && tail != x->wait_head; ++n) {
+        u32 entry = x->wait[tail & (WAIT - 1)];
+        tail = tail + 1u;
+        if ((entry & SKIP) != 0 || (entry & 0xffu) == 0) continue;                      // taken back, or a note off
+        x->room_last = room;
+        refused = refused + 1u;
+        guard_refused = guard_refused + 1u;
+        last_reason = WHY_BUDGET;
+        lose((entry >> PACK_SHIFT_W) & 7u, sound, (entry >> 8) & 0xffu, OP1F_EXTRA_REFUSED, WHY_BUDGET);
+    }
+    x->wait_tail = tail;
+    return 0;
+}
+
+// Whether extra `x`, emptied for a build for `sound` of what `key` names with notes waiting, may be built in this
+// block. One build a block (build_now, cleared by guard_block): after another extra's, 0 and its notes wait for the
+// next block, nothing refused or told. Else build_takes with build_room. On 1 the build goes on unless the line pool
+// has no clean line for it (its notes wait); run_extra takes the block's build (build_now) only when it goes on, so an
+// extra that cannot build holds no other back.
+static u32 may_build(Extra* x, u32 sound, const BuildKey& key) {
+    if (build_now != 0) return 0;
+    return build_takes(x, sound, build_room(sound, key));
+}
+
 static u32 live_timed(Render live_render, u32 r0, u32 r1, u32 r2) {
     u32 t = cycles_now();
     u32 answer = live_render(r0, r1, r2);
@@ -1115,6 +1475,8 @@ static u32 live_timed(Render live_render, u32 r0, u32 r1, u32 r2) {
 static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
     Extra* x = &extras[i];
     x->cost_last = 0;
+    u32 render_before = x->render_last;                                                 // its render in the last block, for its notes' room
+    x->render_last = 0;
     u32 sound = x->sound;
     if (sound >= 16u) return 0;                                                         // empty
     if (x->sounding == 0 && x->ring_left == 0 && waiting(x) == 0) return 0;             // nothing to do
@@ -1140,6 +1502,7 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
     u32 ride = (kind == (u32)SYNTH && type == 12u) ? op1f_engines_rides(slot) : 0u;
     u32 fx_word = RD32(FX_TYPES[kind] + 4u * slot), lfo_word = RD32(LFO_TYPES[kind] + 4u * slot);
     u32 dry = op1f_effects_extra_dry(sound);                                            // a pack's effect there: the extra plays dry
+    BuildKey key = { type, ride, fx_word, lfo_word, dry };                              // what a build sets up
     if (!locked && (x->type != type || x->ride != ride || x->fx_word != fx_word || x->lfo_word != lfo_word || x->dry != dry)) {
         if (x->fade == (u32)FADE_CUT) {                                                 // to be dropped anyway: its state is no more its sound's
             drop_extra(i, x->fade_why);
@@ -1150,9 +1513,10 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
         empty_extra(i);                                                                 // built again: the sound, its engine, effect or LFO changed
         if (fading != (u32)FADE_NONE) return 0;                                         // its ring is over; its notes wait for the next block
         if (waiting(x) == 0) return 0;                                                  // it only rang: nothing to build for
+        if (!may_build(x, sound, key)) return 0;                                        // another's build this block (its notes wait), or its first note on refused: nothing built
         build = 1;
     }
-    u32 fx = build ? ((fx_word <= 10u && !dry) ? fx_word : (u32)NO_LAYER) : x->fx;     // the extra's effect this block
+    u32 fx = fx_this_block(x, build, fx_word, dry);                                     // the extra's effect this block
     if (build && (fx == 0u || fx == 7u)) {                                              // a delay or a cwo: a line of the pool, clean
         u32 clean = NO_LINE, stale = 0, given = 0;
         for (u32 l = 0; l < (u32)OP1F_EXTRA_LINES; ++l) {
@@ -1172,7 +1536,8 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
         lines[clean].state = LINE_USED;
         x->line = clean;
     }
-    u32 live_fx = built < 8u ? RD32(FX_TYPES[live] + 4u * built) : 0xffffffffu;        // the live sound's effect type
+    if (build) build_now = 1;                                                           // it goes on: the block's one build
+    u32 live_fx =built < 8u ? RD32(FX_TYPES[live] + 4u * built) : 0xffffffffu;        // the live sound's effect type
     fx_off_now = fx == (u32)NO_LAYER ? 1u : 0u;
     if (fx == 4u || fx == 5u) {                                                         // spring, mother: memory at a fixed address, one holder
         u32 h = fx - 4u;
@@ -1194,9 +1559,10 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
             if (j != i && extras[j].type == type && extras[j].sound < 8u) beside = 1u;
         pair_now = beside;
     }
+    pool_set(engine, build ? ride : x->ride, fx, lfo_this_block(x, build, lfo_word));  // the pool's parts, for swap_in and swap_out
     extra_now = sound + 1u;
     BARRIER();
-    swap_in(x, kind, slot);
+    swap_in(i, kind, slot);
     u32 swapped = cycles_now() - t0;
     if (build && kind == (u32)SYNTH) {
         op1f_engines_extra_building(i + 1u);                                            // a pack's engine: this extra's own objects
@@ -1215,7 +1581,7 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
         // Its level ramp set on its target, and its dynamics stage a copy of the live one's as it stands now.
         RD32(DRUM_RAMP) = RD32(RAMP_TARGET);
         RD32(DRUM_RAMP + 4u) = RD32(RAMP_TARGET + 4u);
-        copy_words((volatile u32*)DYNAMICS, store_live + DYNAMICS_AT, DYNAMICS_WORDS);
+        copy_words((volatile u32*)DYNAMICS, HOT->store_live + DYNAMICS_AT, DYNAMICS_WORDS);
         x->type = type;
     }
     if (build) {
@@ -1240,53 +1606,8 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
             else DRUM_OFF(note, 0u, 1u, 0u);
             notes_off = notes_off + 1u;
         }
-        // A note on finds room under the budget: the load less the rings' cost, and the room of every note on taken in
-        // this block, this one included (the rings never keep a note out: they are the first to go).
-        u32 base = load > ring_cost ? load - ring_cost : 0u;
-        u32 budget = guard_budget, room = guard_room;
-        u32 tail = x->wait_tail;
-        for (u32 n = 0; n < (u32)NOTES_A_BLOCK && tail != x->wait_head; ++n) {
-            u32 entry = x->wait[tail & (WAIT - 1)];
-            tail = tail + 1u;
-            if ((entry & SKIP) != 0) continue;                                          // taken back
-            u32 note = (entry >> 8) & 0xffu, velocity = entry & 0xffu, pack = (entry >> PACK_SHIFT_W) & 7u;
-            if (velocity != 0) {
-                u32 need = room_taken + room;
-                if (x->fade != (u32)FADE_NONE || need < room_taken || base + need < base || base + need > budget) {
-                    u32 no = x->fade != (u32)FADE_NONE ? x->fade_why : (u32)WHY_BUDGET;
-                    refused = refused + 1u;
-                    if (no == (u32)WHY_BUDGET) guard_refused = guard_refused + 1u;
-                    last_reason = no;
-                    lose(pack, sound, note, OP1F_EXTRA_REFUSED, no);
-                    continue;
-                }
-                if (RD32(LIST_COUNT) >= (u32)EXTRA_ENTRIES) {
-                    refused = refused + 1u;
-                    last_reason = WHY_LIST_FULL;
-                    lose(pack, sound, note, OP1F_EXTRA_REFUSED, WHY_LIST_FULL);
-                    continue;
-                }
-                x->velocity = velocity;                                                 // the dispatcher's last velocity, as a key press leaves it
-                RD8(LAST_VELOCITY) = (u8)velocity;
-                if (kind == (u32)SYNTH) {
-                    NOTE_ON(note, velocity, 1u, 0u);
-                } else {                                                                // at the slot's octave, as a key press: -4 to 4 taken
-                    int octave = (int)RD32(DRUM_OCTAVE + 4u * slot);
-                    if (octave < -4) octave = -4;
-                    if (octave > 4) octave = 4;
-                    DRUM_ON(note, velocity, 1u, 0u, (octave << 3) + (octave << 2));
-                }
-                notes_on = notes_on + 1u;
-                room_taken = need;
-                held_on(x, note, pack);
-            } else {
-                if (kind == (u32)SYNTH) NOTE_OFF(note, 0u, 1u, 0u);
-                else DRUM_OFF(note, 0u, 1u, 0u);
-                notes_off = notes_off + 1u;
-                held_off(x, note);
-            }
-        }
-        x->wait_tail = tail;
+        u32 room = room_of(x, render_before, build);
+        take_notes(x, sound, kind, slot, room, build);
     }
     u32 waves = (pair_now && type == WAVES_TYPE) ? 1u : 0u;                            // DrWave beside DrWave: its waves by voice
     if (waves) {
@@ -1296,8 +1617,10 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
     }
     clear_words((volatile u32*)BUS, 256u);
     BARRIER();
+    u32 tr = cycles_now();
     if (kind == (u32)SYNTH) RENDER(r0, r1, r2);
     else DRUM_RENDER(r0, r1, r2);
+    x->render_last = cycles_now() - tr;                                                 // the render alone: the room of its next notes
     BARRIER();
     // Faded out in this block: marked by the guard or the routing, or a ring at its longest (its last block, nothing
     // sounding or waiting): the output times a ramp from 63/64 down to 0.
@@ -1323,7 +1646,7 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
     }
     u32 t_out = cycles_now();
     if (waves) waves_out(x);
-    swap_out(x, kind, slot);
+    swap_out(i, kind, slot);
     BARRIER();
     extra_now = 0;
     u32 t1 = cycles_now();
@@ -1361,6 +1684,15 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
 
     u32 cost = t1 - t0;
     x->cost_last = cost;
+    if (build) {                                                                        // what setting its sound up cost: the next build's room
+        BuildCost* c = &build_cost[sound];                                              // word by word: no library copy
+        c->cost = cost;
+        c->key.type = key.type;
+        c->key.ride = key.ride;
+        c->key.fx_word = key.fx_word;
+        c->key.lfo_word = key.lfo_word;
+        c->key.dry = key.dry;
+    }
     x->period_sum += cost;
     if (cost > x->period_most) x->period_most = cost;
     x->period_swap += swapped;
@@ -1415,6 +1747,7 @@ static void guard_block() {
     load_shown = load;
     guard_idle = 0;
     room_taken = 0;
+    build_now = 0;
     if (took >= (u32)OP1F_EXTRA_BLOCK) late_blocks = late_blocks + 1u;
     u32 rings = 0, extras_cost = 0;
     for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) {
@@ -1524,7 +1857,10 @@ static void guard_rest(u32 rest) {
     load = 0;
     load_shown = 0;
     over_blocks = 0;
-    for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) extras[i].cost_last = 0;
+    for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) {
+        extras[i].cost_last = 0;
+        extras[i].render_last = 0;                                                      // a note after the rest asks the whole room
+    }
     if (state_idle) return;
     state_idle = 1;
     for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) {
@@ -1967,22 +2303,22 @@ extern "C" void op1f_extra_frame() {
     signature = quiet_mix(signature, g_sig);
     if (!quiet_period(&unit.gate, signature, any != 0 ? 1 : 0)) return;
     unit.guard_seen = g_sig;
-    // A line for each extra that rendered a period since the last look, with that period's sound and cost; then the
-    // counts.
+    // A line for each extra that rendered a period since the last look, with that period's sound and cost and the room
+    // the guard's rule gave its last note on; then the counts.
     for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) {
         if (!news[i]) continue;
         const Extra* x = &extras[i];
         u32 sound = x->shown_sound, fx = x->shown_fx, lfo = x->shown_lfo;
-        op1f_log(3, LOG_FILE, 1, "extra sounds: extra %u: %s %u type %u: %u cycles a block over 512 (max %u), the swap %u, fx %u lfo %u",
+        op1f_log(3, LOG_FILE, 1, "extra sounds: extra %u: %s %u type %u: %u cycles a block over 512 (max %u), the swap %u, fx %u lfo %u, last room %u",
                  i + 1u, sound < 8u ? "synth" : "drum", (sound & 7u) + 1u, x->shown_type, x->shown_cycles, x->shown_most, x->shown_swap,
-                 fx >= (u32)NO_LAYER ? 99u : fx, lfo >= (u32)NO_LAYER ? 99u : lfo);
+                 fx >= (u32)NO_LAYER ? 99u : fx, lfo >= (u32)NO_LAYER ? 99u : lfo, (u32)x->room_last);
     }
     op1f_log(3, LOG_FILE, 6, "extra sounds: notes on %u off %u, refused %u (last: %s), let go %u, effect left out %u",
              on, off, no, reason <= (u32)WHY_MOST ? WHY_WORDS[reason] : "-", gone, left);
     if (any == 0 && guard_moved == 0) return;
     // The guard: its limits and counts; the cost of the last period of 512 busy blocks (mean and largest).
-    op1f_log(3, LOG_FILE, 7, "extra sounds: guard: budget %u room %u cut %u; refused %u, let go %u, rings ended %u, cut %u, late blocks %u",
-             (u32)guard_budget, (u32)guard_room, (u32)guard_cut, g_refused, g_let_go, g_rings, g_cuts, g_late);
+    op1f_log(3, LOG_FILE, 7, "extra sounds: guard: budget %u room %u (least %u) cut %u; refused %u, let go %u, rings ended %u, cut %u, late blocks %u",
+             (u32)guard_budget, (u32)guard_room, (u32)OP1F_EXTRA_ROOM_LEAST, (u32)guard_cut, g_refused, g_let_go, g_rings, g_cuts, g_late);
     op1f_log(3, LOG_FILE, 8, "extra sounds: cost: a block %u cycles (max %u), the unit's own render %u (max %u), the extras %u (max %u)",
              (u32)shown_took, (u32)shown_took_most, (u32)shown_live, (u32)shown_live_most, (u32)shown_extras, (u32)shown_extras_most);
 }

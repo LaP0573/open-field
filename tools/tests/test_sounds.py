@@ -54,6 +54,9 @@ CHECKS = [
     "apply: a slot whose flag the consumer lost applied by the base, the screen asked",
     "apply: a slot flagged twice before the turn applied once",
     "apply: its line said",
+    "live: a drum slot applied while the synth plays, the synth's engine, effect and LFO built again for its built slot",
+    "live: the built slot of the instrument that plays applied, nothing built again",
+    "live: a synth slot and another drum slot applied while the drum plays, the drum's built again after each",
     # the recording's path
     "recording: a job of ours loads <name>.raw beside its file",
     "recording: the drum job's too",

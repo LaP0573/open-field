@@ -136,6 +136,12 @@ static void synth_voices_done() { events.push_back("voices done"); }
 static void drum_record_apply(unsigned address) { events.push_back(format("apply drum %u", (address - A_RECORDS_DRUM) / 0x34u)); }
 static void drum_done() { events.push_back("drum done"); }
 static void apply_end() { events.push_back("end"); }
+// The live instrument's builds (the base's rebuild after a slot that is not the built slot of the instrument that plays).
+static void synth_engine_build(unsigned type, unsigned table, unsigned slot) { events.push_back(format("build synth engine %u %x %u", type, table, slot)); }
+static void drum_engine_build(unsigned type, unsigned table, unsigned slot) { events.push_back(format("build drum engine %u %x %u", type, table, slot)); }
+static void effect_build(unsigned index, unsigned type) { events.push_back(format("build effect %u %u", index, type)); }
+static void synth_lfo_build(unsigned kind) { events.push_back(format("build synth lfo %u", kind)); }
+static void drum_lfo_build(unsigned kind) { events.push_back(format("build drum lfo %u", kind)); }
 static void voices_rest() { ++rests; events.push_back("rest"); }
 static unsigned screen_of_type(unsigned type) {
     ++map_asked;
@@ -164,6 +170,11 @@ static unsigned screen_of_type(unsigned type) {
 #define STOCK_DRUM_RECORD_APPLY drum_record_apply
 #define STOCK_DRUM_DONE drum_done
 #define STOCK_APPLY_END apply_end
+#define STOCK_SYNTH_ENGINE_BUILD synth_engine_build
+#define STOCK_DRUM_ENGINE_BUILD drum_engine_build
+#define STOCK_EFFECT_BUILD effect_build
+#define STOCK_SYNTH_LFO_BUILD synth_lfo_build
+#define STOCK_DRUM_LFO_BUILD drum_lfo_build
 #define STOCK_VOICES_REST voices_rest
 #define STOCK_SCREEN_OF_TYPE screen_of_type
 // The save's (base 55): the disk as `sizes`, the calls as events; the slow clock in its ticks (41.9 ms each); the
@@ -565,8 +576,10 @@ static void apply_cases() {
     bytes[A_FLAG_DRUM] = 0;
     events.clear();
     op1f_sounds_key_turn();
-    std::vector<std::string> want = { "begin", "state 0 2", "mode 1", "apply drum 2", "drum done", "mode 0", "end",
-                                      "begin", "state 0 2", "mode 1", "voices 3", "apply synth 3", "voices 3", "move 2", "voices done", "mode 0", "end" };
+    std::vector<std::string> want = { "begin", "state 0 2", "mode 1", "apply drum 2", "drum done",
+                                      "build synth engine 0 84a03c4c 7", "build effect 0 0", "build synth lfo 0", "mode 0", "end",
+                                      "begin", "state 0 2", "mode 1", "voices 3", "apply synth 3", "voices 3", "move 2", "voices done",
+                                      "build synth engine 0 84a03c4c 7", "build effect 0 0", "build synth lfo 0", "mode 0", "end" };
     check("apply: each listed slot applied in the firmware's bracket", events == want, joined(events));
     events.clear();
     op1f_sounds_key_turn();
@@ -631,6 +644,53 @@ static void apply_cases() {
     check("apply: a slot flagged twice before the turn applied once", picked("apply") == std::vector<std::string>{ "apply synth 6" }, joined(events));
     check("apply: its line said", lines.size() == 1 && lines.back().find("sounds: 0 posted (none), 2 applied (synth 6), the screen asked: 0") != std::string::npos,
           joined(lines));
+
+    // The pool of the live objects (rebuild_live): a slot of the other instrument, or another slot of the same one,
+    // leaves the instrument that plays built again for its built slot; its own built slot needs nothing more.
+    fresh("live rebuilt, synth plays");
+    set_active(0);
+    words[A_LIVE_SYNTH] = 2;
+    words[A_SHOWN_SYNTH] = 2;
+    words[A_LIVE_DRUM] = 0;
+    words[A_SHOWN_DRUM] = 0;
+    words[A_TYPES + 4 * 2] = 12;                              // dsynth
+    words[0x11904794u + 4 * 2] = 5;                           // its effect type
+    words[0x119035a0u + 4 * 2] = 4;                           // its LFO kind: midi
+    listed(DRUM, 0, "user/pf/tp/kit.json");
+    bytes[A_FLAG_DRUM] = 0;
+    events.clear();
+    op1f_sounds_key_turn();
+    want = { "begin", "state 0 2", "mode 1", "apply drum 0", "drum done",
+             "build synth engine 12 84a03c4c 2", "build effect 0 5", "build synth lfo 4", "mode 0", "end" };
+    check("live: a drum slot applied while the synth plays, the synth's engine, effect and LFO built again for its built slot",
+          events == want, joined(events));
+    listed(SYNTH, 2, "user/pf/tp/pad.json");
+    bytes[A_FLAG_SYNTH] = 0;
+    events.clear();
+    op1f_sounds_key_turn();
+    check("live: the built slot of the instrument that plays applied, nothing built again", picked("build").empty() && picked("apply").size() == 1,
+          joined(events));
+
+    fresh("live rebuilt, drum plays");
+    set_active(1);
+    words[A_LIVE_SYNTH] = 1;
+    words[A_SHOWN_SYNTH] = 1;
+    words[A_LIVE_DRUM] = 3;
+    words[A_SHOWN_DRUM] = 3;
+    words[0x11904734u + 4 * 3] = 9;                           // the drum sampler
+    words[0x119047b4u + 4 * 3] = 2;
+    words[0x119035c0u + 4 * 3] = 1;
+    listed(SYNTH, 1, "user/pf/tp/pad.json");
+    bytes[A_FLAG_SYNTH] = 0;
+    listed(DRUM, 5, "user/pf/tp/kit.json");
+    bytes[A_FLAG_DRUM] = 0;
+    events.clear();
+    op1f_sounds_key_turn();
+    std::vector<std::string> builds = picked("build");
+    want = { "build drum engine 9 84a03c64 3", "build effect 0 2", "build drum lfo 1",
+             "build drum engine 9 84a03c64 3", "build effect 0 2", "build drum lfo 1" };
+    check("live: a synth slot and another drum slot applied while the drum plays, the drum's built again after each", builds == want,
+          joined(events));
 }
 
 // ---------------------------------------------------------------- the batch's line
