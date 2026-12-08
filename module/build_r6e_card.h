@@ -2899,4 +2899,177 @@ static_assert(sizeof(Op1fDrumVoices) == 48 && sizeof(Op1fDrumVoiceBlock) == 56, 
 // The mark of a base that lets a drum engine sound (a constant 1).
 extern "C" const unsigned op1f_drum_voices_1 OP1F_NAMED("op1f_drum_voices_1");
 
+// Base 64: more values (2026-12-08). Up to here every word is the earlier bases' (base 63's drum engine that sounds
+// last); this part only adds behind it, and a pack whose tables have no more values runs as on base 63.
+//
+// An engine has eight values on the knobs, an effect four, a drum engine that sounds none of its own: what the unit
+// keeps of each is its own engine's or effect's knob words. A pack that needs more (a filter's envelope, a second
+// oscillator's shape, a mode) kept them in its own memory and its own level 7 values, where no LFO could reach them.
+// From base 64 an engine (level 9), an effect (level 8) or a drum engine that sounds (base 63) may declare up to
+// OP1F_MORE_MOST more values beside its knob values. The base keeps them for each place as it keeps the knob values:
+//   - their starts when the owner picks the engine or the effect at a place;
+//   - their values written with the sound (the base's own member "op1f_more", below) and kept for the place across a
+//     start, the master's effect's in the base's store;
+//   - handed to `render` and `process` every block, in the pack's own numbers, with the moves of the place's LFO
+//     applied;
+//   - handed to an LFO layer's wave (base 47) to move, as it moves the knob values.
+// The pack shows them and turns them on its own page: no knob of the unit's turns them (op1f_more_get, op1f_more_set,
+// op1f_more_heard below). They are the pack's values like the knob values: never a knob word of the unit's, never in
+// a file of the unit's but the base's own member.
+//
+// The tables. An engine's, an effect's or a drum engine's table that has more values is its table as its level has it,
+// then an Op1fMoreTable, with the head's `bytes` the size of the whole:
+//   Op1fEngineMore      an Op1fEngine (284 bytes), then the tail: OP1F_ENGINE_MORE_BYTES, 292
+//   Op1fEffectMore      an Op1fEffect (180 bytes), base 44's two words behind it (the wagon's picture at +180, the
+//                       declaration of wagons at +184, OP1F_EFFECT_HOSTED_AT: 0 for none), then the tail:
+//                       OP1F_EFFECT_MORE_BYTES, 196. An effect may declare wagons and more values together; an
+//                       effect layer has no values of its own, so no more values either
+//   Op1fDrumVoicesMore  an Op1fDrumVoices (48 bytes, OP1F_DRUM_ENGINE_VOICES in its flags), then the tail:
+//                       OP1F_DRUM_VOICES_MORE_BYTES, 56. A drum engine of a page only has no more values
+// The tail:
+//   count   how many more values follow, 0 to OP1F_MORE_MOST; 0 is a table with none
+//   values  `count` Op1fParam (level 8's: name, low, high, start), as the knob values have them: a name of 1 to 15
+//           characters of a-z, 0-9, ' ', '-' and '_', no two of the table alike (the knob values' names counted); low <
+//           high, high - low at most 65535; start inside the range. Not 0 when `count` is not
+// A base before 64 reads the table its level knows and never the tail: a card with more values names op1f_more_1 (the
+// pack tool writes the word), so that such a base leaves the pack out. A table whose tail breaks a rule above is
+// used without its more values, with a line at the start; the rest of the card is used.
+//
+// The more values' numbers are their places in the tail: value 0 is `values[0]`. A later version of the pack adds
+// values at the end and never moves one, as with the knob values: a sound keeps them by number.
+//
+// Kept with the sound. The base's own member "op1f_more" at the top of a synth or drum sound's file, beside
+// "op1f_engine" and "op1f_effect", written when the unit writes the file, and kept for the slot across a start:
+//   {"engine": {"name": "<engine>", "values": [v0, v1, ...]}, "effect": {"name": "<effect>", "values": [...]}}
+// each part there only while the slot's engine or effect has more values. A part is taken back when its name is the
+// engine or effect the loaded sound rides: each whole number in the list held to its value's range, a value the list
+// does not hold (a shorter list, a member that is not a whole number) at its start. A part of a pack that is away is
+// kept as it was loaded and written back as it was, so that the values come back with the pack. The master's effect's
+// values are kept the same way in the base's store, as the base keeps the master's own member. Picking another engine
+// or effect at a place puts its more values at their starts. The unit and a unit without open-field leave the member
+// as it is.
+//
+// Handed to the pack. `render` and `process` are handed a longer block, with the same first words:
+//   Op1fVoiceBlockMore      a synth engine's: level 9's Op1fVoiceBlock, then `more` and `more_count`; `bytes`
+//                           OP1F_VOICE_MORE_BYTES, 60
+//   Op1fDrumVoiceBlockMore  a drum engine's: base 63's Op1fDrumVoiceBlock, then the same two; `bytes` 64
+//   Op1fEffectBlockMore     an effect's: level 8's Op1fEffectBlock, then the same two; `bytes` 52
+//     more        the more values in the pack's own numbers, `more_count` of them, as set and moved for this block. It
+//                 lives for the call only, as the block does
+//     more_count  the table's count
+// A block of these sizes is handed only to a table that has more values; any other is handed the block of its level,
+// as on base 63. An effect run inside a pack (op1f_rack_run) is handed its more values at their starts.
+//
+// Moved by an LFO layer's wave. The wave's block (base 47) grows the same way: Op1fWaveBlockMore is base 47's
+// Op1fWaveBlock, then the more values of the place's effect and of its engine, `bytes` OP1F_WAVE_MORE_BYTES, 216:
+//   effect_more_count  0 to OP1F_MORE_MOST: the effect's more values handed (0 for an effect of the unit's own, or one
+//                      with none)
+//   effect_more        the values, in and out, in the pack's own numbers; effect_more_low, effect_more_high their
+//                      ranges
+//   engine_more_count  0 to OP1F_MORE_MOST: the more values of the pack's engine the place plays, a synth slot's
+//                      engine or a drum slot's drum engine that sounds; 0 for every other
+//   engine_more        in and out; engine_more_low, engine_more_high their ranges
+// The base hands this block to every wave on base 64, whatever its pack was built for: a wave built for base 47 reads
+// what it knows. The pointers lead to the base's own copy for the call: write the values there, inside the call. As
+// with the knob values, a value written lasts one block and is held to its range; an effect's move plays in the same
+// block, an engine's (synth or drum) at its next render, about 1.45 ms later; only a value written other than as
+// handed counts as a move.
+//
+// The limits:
+//   OP1F_MORE_MOST  how many more values one table may declare
+enum { OP1F_MORE_MOST = 64 };
+enum { OP1F_ENGINE_MORE_BYTES = 292, OP1F_EFFECT_MORE_BYTES = 196, OP1F_DRUM_VOICES_MORE_BYTES = 56 };
+enum { OP1F_VOICE_MORE_BYTES = 60, OP1F_DRUM_VOICE_MORE_BYTES = 64, OP1F_EFFECT_BLOCK_MORE_BYTES = 52, OP1F_WAVE_MORE_BYTES = 216 };
+
+// The tail of a table with more values.
+struct Op1fMoreTable { unsigned count; const Op1fParam* values; };   // 8 bytes
+
+// The tables with more values: what the ask points at, the head's `bytes` the size below.
+struct Op1fEngineMore { Op1fEngine engine; Op1fMoreTable more; };              // 292 bytes
+struct Op1fEffectMore { Op1fEffect effect; unsigned wagon_picture, wagons; Op1fMoreTable more; };   // 196 bytes
+struct Op1fDrumVoicesMore { Op1fDrumVoices voices; Op1fMoreTable more; };      // 56 bytes
+
+// The blocks handed to a table with more values: the level's block, then the more values.
+struct Op1fVoiceBlockMore { Op1fVoiceBlock block; const int* more; unsigned more_count; };            // 60 bytes
+struct Op1fDrumVoiceBlockMore { Op1fDrumVoiceBlock block; const int* more; unsigned more_count; };    // 64 bytes
+struct Op1fEffectBlockMore { Op1fEffectBlock block; const int* more; unsigned more_count; };          // 52 bytes
+
+// What a wave is handed from base 64: base 47's block, then the more values.
+struct Op1fWaveBlockMore {
+    Op1fWaveBlock wave;                                                            // +0, 184 bytes
+    unsigned effect_more_count;                                                    // +184
+    int* effect_more;                                                              // +188
+    const int* effect_more_low;                                                    // +192
+    const int* effect_more_high;                                                   // +196
+    unsigned engine_more_count;                                                    // +200
+    int* engine_more;                                                              // +204
+    const int* engine_more_low;                                                    // +208
+    const int* engine_more_high;                                                   // +212
+};
+
+// The more values of a block, or 0 and a count of 0 when the block is shorter (a base before 64, or a table with none).
+// For `render` and `process`: op1f_more_of_voice(now, &count), and the same for a drum voice, an effect, a wave.
+static inline const int* op1f_more_of_voice(const Op1fVoiceBlock* now, unsigned* count) {
+    if (now->bytes < (unsigned)OP1F_VOICE_MORE_BYTES) { *count = 0; return 0; }
+    const Op1fVoiceBlockMore* m = (const Op1fVoiceBlockMore*)now;
+    *count = m->more_count;
+    return m->more;
+}
+static inline const int* op1f_more_of_drum_voice(const Op1fDrumVoiceBlock* now, unsigned* count) {
+    if (now->bytes < (unsigned)OP1F_DRUM_VOICE_MORE_BYTES) { *count = 0; return 0; }
+    const Op1fDrumVoiceBlockMore* m = (const Op1fDrumVoiceBlockMore*)now;
+    *count = m->more_count;
+    return m->more;
+}
+static inline const int* op1f_more_of_effect(const Op1fEffectBlock* now, unsigned* count) {
+    if (now->bytes < (unsigned)OP1F_EFFECT_BLOCK_MORE_BYTES) { *count = 0; return 0; }
+    const Op1fEffectBlockMore* m = (const Op1fEffectBlockMore*)now;
+    *count = m->more_count;
+    return m->more;
+}
+static inline Op1fWaveBlockMore* op1f_more_of_wave(Op1fWaveBlock* now) {
+    return now->bytes < (unsigned)OP1F_WAVE_MORE_BYTES ? (Op1fWaveBlockMore*)0 : (Op1fWaveBlockMore*)now;
+}
+
+static_assert(sizeof(Op1fMoreTable) == 8, "the tail of a table with more values is 8 bytes");
+static_assert(sizeof(Op1fEngineMore) == OP1F_ENGINE_MORE_BYTES && OP1F_PLACE_IN(Op1fEngineMore, more) == 284,
+              "an engine with more values is 292 bytes, its tail behind level 9's 284");
+static_assert(sizeof(Op1fEffectMore) == OP1F_EFFECT_MORE_BYTES && OP1F_PLACE_IN(Op1fEffectMore, wagons) == OP1F_EFFECT_HOSTED_AT &&
+              OP1F_PLACE_IN(Op1fEffectMore, more) == 188,
+              "an effect with more values is 196 bytes, its tail behind base 44's 188");
+static_assert(sizeof(Op1fDrumVoicesMore) == OP1F_DRUM_VOICES_MORE_BYTES && OP1F_PLACE_IN(Op1fDrumVoicesMore, more) == 48,
+              "a drum engine that sounds with more values is 56 bytes, its tail behind base 63's 48");
+static_assert(sizeof(Op1fVoiceBlockMore) == OP1F_VOICE_MORE_BYTES && OP1F_PLACE_IN(Op1fVoiceBlockMore, more) == 52 &&
+              sizeof(Op1fDrumVoiceBlockMore) == OP1F_DRUM_VOICE_MORE_BYTES && OP1F_PLACE_IN(Op1fDrumVoiceBlockMore, more) == 56 &&
+              sizeof(Op1fEffectBlockMore) == OP1F_EFFECT_BLOCK_MORE_BYTES && OP1F_PLACE_IN(Op1fEffectBlockMore, more) == 44,
+              "the blocks with more values: the level's block, then two words");
+static_assert(sizeof(Op1fWaveBlockMore) == OP1F_WAVE_MORE_BYTES && OP1F_PLACE_IN(Op1fWaveBlockMore, effect_more_count) == 184 &&
+              OP1F_PLACE_IN(Op1fWaveBlockMore, engine_more_count) == 200 && OP1F_PLACE_IN(Op1fWaveBlockMore, engine_more_high) == 212,
+              "what a wave is handed is 216 bytes from base 64");
+
+// The helpers. `ask` is the number of the pack's ask whose table has more values (an engine, an effect or a drum engine
+// that sounds), `place` where it plays: a synth sound's slot 0 to 7, a drum sound's OP1F_PLACE_DRUM + slot, the master
+// OP1F_PLACE_MASTER (an effect only), `index` a more value's number, 0 to the tail's count - 1.
+//
+// The value as set, in the pack's own numbers, into `out`. Answers 0, or less than 0: OP1F_NOT_HERE (that place does
+// not ride this engine or effect now), OP1F_BAD_NAME (no such ask with more values, no such value, or no such place for
+// it), OP1F_NOT_NOW (not from the pack's frame function or its input function). From the frame function and the input
+// function.
+extern "C" int op1f_more_get(const Op1fCard* card, unsigned ask, unsigned place, unsigned index, int* out) OP1F_NAMED("op1f_more_get");
+
+// The value set: held to its range, handed from the next block on, written with the sound at the unit's next save of
+// it (the master's in the base's store) and kept for the place across a start. Answers 0, OP1F_NOT_HERE, OP1F_BAD_NAME,
+// or OP1F_NOT_NOW (not from the pack's frame function). From the frame function only: an input function notes the
+// turn it takes and the frame function sets the value.
+extern "C" int op1f_more_set(const Op1fCard* card, unsigned ask, unsigned place, unsigned index, int value) OP1F_NAMED("op1f_more_set");
+
+// The value as the pack's `render` or `process` was last handed it, the LFO's moves applied, in the pack's own numbers;
+// when the place has not played in the last few blocks (eight, as op1f_param_heard has it), the value as set. Answers as
+// op1f_more_get. From the frame function and the input function; it waits for nothing and takes no mask.
+extern "C" int op1f_more_heard(const Op1fCard* card, unsigned ask, unsigned place, unsigned index, int* out) OP1F_NAMED("op1f_more_heard");
+
+// The mark of a base that keeps and hands more values (a constant 1). A card with a table that has more values names
+// it (the pack tool writes the word), so that a base before 64 leaves the pack out.
+extern "C" const unsigned op1f_more_1 OP1F_NAMED("op1f_more_1");
+
 #endif

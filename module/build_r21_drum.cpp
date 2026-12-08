@@ -6,6 +6,11 @@
 // names) and each card's asks in theirs, and registered as ids 32 to 159 of `drum_types`; each drum sound keeps which
 // one it rides. An ask past the most, or whose name the list already shows, is left aside with a line.
 //
+// Base 64: more values (module/build_r6e_card.h, "Base 64: more values"). A drum slot's ride is told to the more values
+// unit through the drum voices unit (op1f_drum_voices_ride) at the frame, where the member is written or read: as a
+// pick (OP1F_MORE_PICKED) where a pick began, moved or ended the ride or a load in the pick's grace kept it, as a load
+// (OP1F_MORE_LOADED) where a sound loaded, the store read at the start or a drop is read back.
+//
 // A pack adds an engine to the drum's own engine list (shift and T1 in the drum's mode) through an ask of its card
 // (OP1F_ASK_DRUM_ENGINE, 12, its table a level-5 head, module/build_r6e_card.h). The engine rides the unit's drum
 // sampler: the unit keeps the drum sampler in the sound and in its files (its kit, its sample, its keys' points), and
@@ -150,6 +155,12 @@ const unsigned op1f_drum_engine_1 = 1;
 // aside (0 when it is in order), and its frame's work.
 extern "C" unsigned op1f_drum_voices_check(const Op1fAsk* ask, const Op1fCardSlot* slot) OP1F_NAMED("op1f_drum_voices_check");
 extern "C" void op1f_drum_voices_frame() OP1F_NAMED("op1f_drum_voices_frame");
+// Base 64: a drum slot's ride told to the more values unit, through the drum voices unit (the display thread). `how` as
+// module/build_b64_more.h has it, named here where that header is not read (this unit reads base 29's header).
+extern "C" void op1f_drum_voices_ride(unsigned slot, unsigned how) OP1F_NAMED("op1f_drum_voices_ride");
+#ifndef OP1F_BUILD_B64_MORE_H
+enum { OP1F_MORE_PICKED = 1, OP1F_MORE_LOADED = 2 };
+#endif
 
 // The values unit's pair for the base's member op1f_engine at a drum slot (module/build_r6b_keeps.cpp): as
 // op1f_keeps_engine_get and op1f_keeps_engine_set for a synth slot. From the display thread only.
@@ -186,6 +197,7 @@ static struct {
 static volatile u32 rides;                             // a bit a drum slot: it rides a pack's engine, engine_of says which
 static volatile u8 engine_of[SLOTS];                   // a drum slot's engine: the one it rides, or last rode (its number in `drums`)
 static volatile u32 member_due;                        // a bit a drum slot: its member to be written at a frame
+static volatile u32 more_due;                          // base 64: a bit a drum slot: its ride to be told as a pick at a frame
 static volatile u32 refused;                           // a bit a drum slot: an engine was picked on another engine
 static volatile u8 refused_of[SLOTS];                  // the engine so picked
 static volatile u32 told;                              // a bit a drum slot: a sound was loaded there, its member to read
@@ -412,7 +424,10 @@ extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot, unsigned from) {
         u32 e = id - (u32)ID_FIRST, again = KIT_UNKNOWN;
         MASK_OFF(mask);
         if (RD32(DRUM_TYPES + 4u * slot) == (u32)DRUM_SAMPLER) {
-            if ((rides & bit) == 0 || engine_of[slot] != e) member_due |= bit;
+            if ((rides & bit) == 0 || engine_of[slot] != e) {
+                member_due |= bit;
+                more_due |= bit;                                                    // base 64: a ride begun or moved
+            }
             engine_of[slot] = (u8)e;
             rides |= bit;
             told &= ~bit;
@@ -466,6 +481,7 @@ extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot, unsigned from) {
         MASK_OFF(mask);                                                             // cursor left the engine's row
         rides &= ~bit;
         member_due |= bit;
+        more_due |= bit;                                                            // base 64: told as a pick of none
         told &= ~bit;
         MASK_ON(mask);
     }
@@ -486,12 +502,14 @@ extern "C" void op1f_drum_changed(unsigned where, unsigned which, unsigned how) 
     if (how == (u32)OP1F_KEPT_LOADED && (rides & bit) != 0 && (int)(grace_until[which] - frames) > 0 &&
         RD32(DRUM_TYPES + 4u * which) == (u32)DRUM_SAMPLER) {                      // the review's mend: a sound of the drum sampler only, as the pick
         member_due |= bit;                                                          // a load the list asked before the pick, or the sound's own kit
-        kept |= bit;                                                                // asked again: the ride and its engine stay, its member written
+        more_due |= bit;                                                            // asked again: the ride and its engine stay, its member written
+        kept |= bit;                                                                // (base 64: and the more values told as the pick's)
         told &= ~bit;
         grace_until[which] = frames + (u32)GRACE_FRAMES;                            // the unit loads a job at a time: the next may follow
     } else {
         told |= bit;
         member_due &= ~bit;                                                         // the loaded sound's member decides
+        more_due &= ~bit;
     }
     MASK_ON(mask);
 }
@@ -650,10 +668,20 @@ extern "C" void op1f_drum_frame() {
                 op1f_log(3, LOG_FILE, 5, "drum: drum %u keeps '%s' over the kit loaded just after the pick", s + 1u, drums[engine_at(s, n)].name);
             }
     }
+    u32 picks, mask;                                                                // base 64: the rides picked since the last frame
+    MASK_OFF(mask);
+    picks = more_due;
+    more_due = 0;
+    MASK_ON(mask);
     for (u32 s = 0; s < (u32)SLOTS; ++s) {
         u32 bit = 1u << s;
-        if ((told & bit) != 0) read_member(s, n);
-        else if ((member_due & bit) != 0) write_member(s, n);
+        if ((told & bit) != 0) {
+            read_member(s, n);
+            op1f_drum_voices_ride(s, (u32)OP1F_MORE_LOADED);                        // base 64: a load, the start or a drop, read back
+        } else if ((member_due & bit) != 0) {
+            write_member(s, n);
+        }
+        if ((picks & bit) != 0) op1f_drum_voices_ride(s, (u32)OP1F_MORE_PICKED);    // base 64: where the member is written after a pick
     }
     u32 now = rides;
     for (u32 s = 0; s < (u32)SLOTS; ++s) {

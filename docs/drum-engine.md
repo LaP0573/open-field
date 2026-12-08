@@ -89,6 +89,8 @@ In a recipe, add the cost, the memory and the render function to the ask:
 
 `tools/pack_build.py card` then writes an `Op1fDrumVoices` table (48 bytes: base 43's head with `OP1F_DRUM_ENGINE_VOICES` in its flags, then `cycles`, `voice_bytes`, `voice_align`, `render` and `reset`) and makes the card need `op1f_drum_voices_1` beside `op1f_drum_engine_1`, so a base before 63 skips the pack instead of treating the ask as a page-only engine. The declarations are in `module/build_r6e_card.h`, "Base 63: a drum engine that sounds"; [`examples/thump`](../examples/thump/README.md) is a complete engine.
 
+From base 64 a drum engine that sounds may declare up to 64 values of its own (`more`), kept with the sound, handed to `render` every block and moved by LFO layers' waves; a drum engine of a page only has none. [More values](more-values.md) tells their recipe and their limits.
+
 **`render(const Op1fDrumVoiceBlock* now)`** is called once per audio block for each voice that sounds, on the audio thread. The block is level 9's `Op1fVoiceBlock` field for field, with `key` added:
 
 | Field | Meaning |
