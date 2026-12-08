@@ -329,8 +329,9 @@ export function betaFrom(entry, today = new Date()) {
     tip: "This file comes straight from " + entry.author + "'s branch " + entry.follow + " as it stands today: its new builds reach this page without a review." };
 }
 
-// The strip on top of the beta tab: "6 in beta · newest build first".
+// The strip on top of the beta tab: "6 in beta · newest build first"; with none, "none yet".
 export function betaCountWords(count) {
+  if (!count) return "none yet";
   return count + " in beta · newest build first";
 }
 

@@ -962,7 +962,7 @@ async function betaChecks({ COMMIT, data, entry, followed }) {
     fromOf("2026-12-05").text === "hollowpine's beta · 5 Dec" && !fromOf("2026-12-05").quiet && fromOf("unread").text === "hollowpine's beta" && !fromOf("unread").quiet &&
     fromOf("2026-09-02").text === "hollowpine's beta · quiet since 2 Sep" && fromOf("2026-09-02").quiet && fromOf().text === "hollowpine's beta · quiet" &&
     fromOf().tip === "This file comes straight from hollowpine's branch beta as it stands today: its new builds reach this page without a review.", fromOf("2026-09-02").text);
-  check("the beta tab's strip counts it", betaCountWords(6) === "6 in beta · newest build first");
+  check("the beta tab's strip counts it", betaCountWords(6) === "6 in beta · newest build first" && betaCountWords(0) === "none yet");
   check("a stable search counts the matches in beta: the stage entries alone", betaMatches(listing, searchWords("granular")) === 1 && betaMatches(listing, searchWords("drift")) === 0 &&
     betaMatches(listing, searchWords("someone")) === 2 && betaMatches(listing, []) === 0);
   check("a stable search's line for them", betaMatchWords(1) === "1 more match in beta: show it there" && betaMatchWords(3) === "3 more matches in beta: show them there" && betaMatchWords(0) === "");
