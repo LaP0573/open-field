@@ -123,12 +123,15 @@
 // one build runs a block at most (build_now). A build runs only for a note on that finds that room (build_takes); the
 // notes after it in its block ask the guard's room each. A fade: the extra renders one block more, its output times a
 // ramp to 0, then it ends; the same for a ring at its longest and a ring taken by another sound. A fade that ends a
-// cut or a ring by the guard (and a ring taken by another sound) leaves the extra its build and its sound, its voices
-// ended, its waiting notes thrown at a cut (end_fade, quiet_extra): a line it holds is cleared by the frame side before
-// its next note, that note asks the guard's room as one on an idle extra already built, not a build's, and its next
-// render is faded in, its output times a ramp from 0. The rest for an install still drops it. The guard's three
-// limits are the plain words op1f_extra_guard and its load op1f_extra_load, read and written by a test build; neither
-// is among base.pack's exports.
+// cut or a ring by the guard leaves the extra its build and its sound, its voices ended, its waiting notes thrown at a
+// cut (end_fade, quiet_extra): a line it holds is cleared by the frame side before its next note, that note asks the
+// guard's room as one on an idle extra already built, not a build's, and its next render is faded in, its output times
+// a ramp from 0; the note offs that come for it meanwhile are dropped without a swap (drop_offs), and an idle extra is
+// never the guard's to cut (costliest). A ring taken by another sound ends so too, then the routing empties the extra
+// for the new sound. The rest for an install drops an extra it fades out itself (a fade the guard began already ends
+// with the build kept: the unit restarts after an install anyway). The guard's three limits are the plain words
+// op1f_extra_guard and its load op1f_extra_load, read and written by a test build; neither is among base.pack's
+// exports.
 //
 // The rest while packs are installed: a file written by the door can hold up sound blocks, and the unit restarts after
 // an install anyway. While the door's word op1f_door_installing is set (module/build_r4c_door.cpp: from a file's begin
@@ -749,7 +752,8 @@ static void empty_extra(u32 i) {
     x->fade_in = 0;
 }
 
-// An extra that keeps its build, its voices ended (the guard let it go: a fade's end, its ring or a cut): in its store
+// An extra that keeps its build, its voices ended (a fade's end: a cut or a ring ended by the guard, or a ring taken by
+// another sound, which the routing then empties for the new sound): in its store
 // the voices' words 0, the six voice records as they stand at the start (as empty_extra sets them) and the two filter
 // states 0; its engine objects and their pool, its level ramps, the drum's dynamics stage, its effect and LFO and the
 // meter kept, with its sound and what it was built for. Its list empty, its held notes forgotten, its ring over; its
@@ -1538,9 +1542,9 @@ static u32 live_timed(Render live_render, u32 r0, u32 r1, u32 r2) {
     return answer;
 }
 
-// The end of extra `i`'s fade, after its last block (`fading`, its FADE_* then): its ring over, or a cut by the guard
-// (WHY_BUDGET), it keeps its build and its sound, its voices ended (quiet_extra, keep_extra); a cut for another reason
-// (the rest for an install) drops it.
+// The end of extra `i`'s fade, after its last block (`fading`, its FADE_* then): its ring over (by the guard, or taken
+// by another sound: the routing then empties it), or a cut by the guard (WHY_BUDGET), it keeps its build and its sound,
+// its voices ended (quiet_extra, keep_extra); a cut for another reason (the rest for an install) drops it.
 static void end_fade(u32 i, u32 fading) {
     Extra* x = &extras[i];
     if (fading == (u32)FADE_RING) {
@@ -1549,6 +1553,29 @@ static void end_fade(u32 i, u32 fading) {
         if (x->fade_why == (u32)WHY_BUDGET) keep_extra(i, WHY_BUDGET);                  // its waiting notes thrown, its build kept
         else drop_extra(i, x->fade_why);                                                // its waiting notes thrown, the extra dropped
     }
+}
+
+// Extra `x` neither sounding nor ringing nor fading, whose waiting entries within this block's reach (NOTES_A_BLOCK, as
+// take_notes reads them) hold no note on (the note offs of the notes the guard let go, say): those entries dropped
+// without a swap, 1 (it renders nothing). On an extra with nothing sounding a note off ends nothing in the firmware and
+// nothing is told, as build_takes drops them; each still ends its held note, so that the guard never lets go a note
+// its pack has ended. Else 0, nothing dropped.
+static u32 drop_offs(Extra* x) {
+    if (x->sounding != 0 || x->ring_left != 0 || x->fade != (u32)FADE_NONE) return 0;
+    u32 tail = x->wait_tail;
+    for (u32 n = 0; n < (u32)NOTES_A_BLOCK && tail != x->wait_head; ++n) {
+        u32 entry = x->wait[tail & (WAIT - 1)];
+        tail = tail + 1u;
+        if ((entry & SKIP) == 0 && (entry & 0xffu) != 0) return 0;                      // a note on: take_notes takes them
+    }
+    tail = x->wait_tail;
+    for (u32 n = 0; n < (u32)NOTES_A_BLOCK && tail != x->wait_head; ++n) {
+        u32 entry = x->wait[tail & (WAIT - 1)];
+        tail = tail + 1u;
+        if ((entry & SKIP) == 0) held_off(x, (entry >> 8) & 0xffu);                     // a note off: its held note ended
+    }
+    x->wait_tail = tail;
+    return 1u;
 }
 
 // 3 to 6 of the head's list for extra `i`: 1 when it rendered (its output added to the sums), else 0.
@@ -1575,6 +1602,7 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
         return 0;
     }
     if (locked && x->type == (u32)NOT_BUILT) return 0;                                  // 5: nothing built yet; the notes wait
+    if (drop_offs(x)) return 0;                                                         // nothing sounds and no note on waits: no swap
 
     // 6 (or 5 with an extra already built: no build, no notes)
     u32 t0 = cycles_now();
@@ -1807,12 +1835,15 @@ static u32 run_extra(u32 i, u32 live, u32 locked, u32 r0, u32 r1, u32 r2) {
 // an extra's ring first, then a new note does not start and the longest-held note is let go, then an extra is faded
 // out whole. The live render is never skipped, shortened or faded.
 
-// The extra with the largest last cost, not 0, not fading; `ringing`: only an extra that only rings. NO_EXTRA: none.
+// The extra with the largest last cost, not 0, not fading, not idle (nothing sounding, ringing or waiting: an extra
+// whose fade ended keeping its build still shows its fade block's cost); `ringing`: only an extra that only rings.
+// NO_EXTRA: none.
 static u32 costliest(u32 ringing) {
     u32 best = NO_EXTRA, most = 0;
     for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) {
         const Extra* x = &extras[i];
         if (x->sound >= 16u || x->fade != (u32)FADE_NONE) continue;
+        if (x->sounding == 0 && x->ring_left == 0 && waiting(x) == 0) continue;           // idle: nothing to cut
         if (ringing && (x->sounding != 0 || waiting(x) != 0 || x->ring_left == 0)) continue;
         u32 c = x->cost_last;
         if (c > most) {
@@ -1994,7 +2025,8 @@ static inline u32 rest_now() { return (op1f_door_installing | resting) != 0 ? 1u
 
 // At a busy block while the extras rest: every queued note thrown (each note on refused, WHY_INSTALL), every extra's
 // waiting notes too, and each extra that sounds or rings faded out in this block, then dropped (its held notes told:
-// let go, WHY_INSTALL). A fade the guard began already ends as the guard began it.
+// let go, WHY_INSTALL). A fade the guard began already ends as the guard began it, its build kept (end_fade): the unit
+// restarts after an install anyway.
 static void rest_extras(u32 head) {
     throw_queue(head, WHY_INSTALL);
     for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) {

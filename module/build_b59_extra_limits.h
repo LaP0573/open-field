@@ -26,7 +26,7 @@ enum {
                                         // render) then end at 574,000 at most, under the block's 580,498. At 200,000 light
                                         // sounds beside two sounding extras were refused for good, and a refused build
                                         // never measures what it really costs.
-    OP1F_EXTRA_CUT = 540000,            // a block that took more than this (93 %): an extra is faded out and dropped at once
+    OP1F_EXTRA_CUT = 540000,            // a block that took more than this (93 %): an extra is faded out at once, its voices ended, its build kept
     OP1F_EXTRA_OVER = 8,                // blocks in a row over the budget before the first step (a note's start costs more for a block or two)
     OP1F_EXTRA_PACE = 128,              // blocks between two steps while the load stays over the budget (a power of two)
     OP1F_EXTRA_RING_FLOOR = 15,         // the plain ring's floor, a shift: 2^15, 96 dB under full scale

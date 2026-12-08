@@ -789,6 +789,55 @@ int main() {
         for (u32 k = 0; k < LINE_BYTES / 4u; ++k) left |= line_words[k];
         CHECK(left == 0 && lines[L].state == (u32)LINE_CLEAN && masks_open == 0);
 
+        // A kept extra is idle: never the guard's to cut, though its fade block's cost stays its cost_last. Another
+        // extra that sounds at a lower cost is cut, one that only rings is the ring step's.
+        set(WHY_BUDGET);
+        end_fade(I, FADE_CUT);
+        x->cost_last = 400000u;
+        CHECK(costliest(0u) == (u32)NO_EXTRA && costliest(1u) == (u32)NO_EXTRA);
+        hold(0u, 1u, 60u, PACK);                            // extra 0 sounds
+        extras[0].cost_last = 100000u;
+        extras[1].sound = 9u;                               // extra 1 only rings
+        extras[1].ring_left = 10u;
+        extras[1].cost_last = 50000u;
+        u32 cut_pick = costliest(0u), ring_pick = costliest(1u);
+        CHECK(cut_pick == 0u && ring_pick == 1u);
+        empty_extra(0u);
+        extras[0].sound = NO_SOUND;
+        empty_extra(1u);
+        extras[1].sound = NO_SOUND;
+
+        // The note offs that come for a kept extra: dropped without a swap, nothing told, no note function called, its
+        // fade-in not spent; a held note they end is ended. With a note on among them they stay for take_notes; on an
+        // extra that sounds or rings they stay too.
+        held_on(x, 62u, PACK);                              // a held note whose voice has ended (a drum's hit)
+        wait_raw(I, PACK, 60u, 0u);                         // a note off of a note the guard let go
+        wait_raw(I, PACK, 61u, 100u);
+        x->wait[(x->wait_head - 1u) & (WAIT - 1)] |= SKIP;  // a note on taken back
+        wait_raw(I, PACK, 62u, 0u);
+        lost_before = lost_head[PACK];
+        refused_before = refused;
+        mock_ons = mock_offs = 0;
+        u32 dropped = drop_offs(x);
+        CHECK(dropped == 1u && waiting(x) == 0 && x->held_count == 0 && x->fade_in == 1u);
+        CHECK(lost_head[PACK] == lost_before && refused == refused_before && mock_ons == 0 && mock_offs == 0);
+        wait_raw(I, PACK, 60u, 0u);
+        wait_on(I, PACK, 64u);
+        u32 with_on = drop_offs(x);
+        CHECK(with_on == 0 && waiting(x) == 2u);
+        x->wait_tail = x->wait_head;
+        wait_raw(I, PACK, 60u, 0u);
+        x->ring_left = 3u;                                  // it rings: its note off goes through the swap as before
+        CHECK(drop_offs(x) == 0 && waiting(x) == 1u);
+        x->ring_left = 0;
+        x->sounding = 1u;
+        CHECK(drop_offs(x) == 0 && waiting(x) == 1u);
+        x->sounding = 0;
+        x->fade = FADE_RING;
+        CHECK(drop_offs(x) == 0 && waiting(x) == 1u);
+        x->fade = FADE_NONE;
+        x->wait_tail = x->wait_head;
+
         for (u32 l = 0; l < (u32)OP1F_EXTRA_LINES; ++l) {
             lines[l].state = LINE_NONE;
             lines[l].at = 0;
@@ -797,8 +846,9 @@ int main() {
         for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i) extras[i].string_handle = 0;
         fresh();
         printf("a fade's end: a cut by the guard keeps type %u on sound %u, %u store words cleared, %u wrong, room %u, "
-               "line %u then %u; an install's cut -> sound %u; a ring ended keeps type %u\n", delay.type, SOUND, cleared,
-               wrong, room, (u32)LINE_WIPE, after_frame, install_sound, ring_type);
+               "line %u then %u; an install's cut -> sound %u; a ring ended keeps type %u; a kept extra at 400000 -> cut "
+               "%u, ring %u; its note offs alone -> dropped %u, with a note on -> %u\n", delay.type, SOUND, cleared,
+               wrong, room, (u32)LINE_WIPE, after_frame, install_sound, ring_type, cut_pick, ring_pick, dropped, with_on);
     }
 
     CHECK(masks_open == 0);
