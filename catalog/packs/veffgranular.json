@@ -7,15 +7,11 @@
   ],
   "description": "A granular sample synth in the unit's engine list: grains of the sampler's sample, shape, reverse, and a tape cut dropped on its page.",
   "repository": "https://github.com/galfaroth/open-field-veff",
-  "commit": "7eeae3787801dde5fe15392e99403ae42bc3cf3f",
+  "follow": "main",
   "path": "veffgranular.pack",
-  "sha256": "206b1d7fcef26e182c0eeec858785476aad7587fca72ab97d91d6fee039d2c78",
-  "bytes": 44036,
   "version": 6,
   "firmware": "1.7.3",
-  "places": 0,
   "needs": [],
-  "level": 10,
   "folders": [
     {
       "name": "veffgranular",
@@ -23,8 +19,6 @@
     }
   ],
   "picture": {
-    "path": "thumbs/veffgranular.png",
-    "sha256": "92100ad15c3d1f6a6fafa00017ad183e53c4c47309e4a615c86387cd49a17a08",
-    "bytes": 4003
+    "path": "thumbs/veffgranular.png"
   }
 }

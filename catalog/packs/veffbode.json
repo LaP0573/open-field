@@ -7,19 +7,13 @@
   ],
   "description": "A Bode frequency shifter in a delay's feedback loop, with an animated page, in the unit's lists of effects and on fx train's wagons.",
   "repository": "https://github.com/galfaroth/open-field-veff",
-  "commit": "7eeae3787801dde5fe15392e99403ae42bc3cf3f",
+  "follow": "main",
   "path": "veffbode.pack",
-  "sha256": "8f303080059ca6e54aa1f45b1f773309eeacf26ba1889820af20e5b21918c250",
-  "bytes": 28902,
   "version": 13,
   "firmware": "1.7.3",
-  "places": 0,
   "needs": [],
-  "level": 10,
   "folders": [],
   "picture": {
-    "path": "thumbs/veffbode.png",
-    "sha256": "2e7ae26a6b9ce0b896105b5f7bfa7dc7aa4b32a7c35bcf8fd83ecf21e6836b05",
-    "bytes": 33014
+    "path": "thumbs/veffbode.png"
   }
 }

@@ -7,19 +7,13 @@
   ],
   "description": "A two-stage distortion with filters and a feedback loop, with an animated page, in the unit's lists of effects.",
   "repository": "https://github.com/galfaroth/open-field-veff",
-  "commit": "7eeae3787801dde5fe15392e99403ae42bc3cf3f",
+  "follow": "main",
   "path": "veffrrrr.pack",
-  "sha256": "e8c14658041e76270e58c94cab733b4a8dae8381889fd7452e945217e20f1517",
-  "bytes": 48382,
   "version": 6,
   "firmware": "1.7.3",
-  "places": 0,
   "needs": [],
-  "level": 10,
   "folders": [],
   "picture": {
-    "path": "thumbs/veffrrrr.png",
-    "sha256": "24e954dd56d15b28115f7179fbb6d2f36498f95aca61040c8b43d78281f9a7ed",
-    "bytes": 34311
+    "path": "thumbs/veffrrrr.png"
   }
 }

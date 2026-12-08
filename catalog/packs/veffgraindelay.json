@@ -7,19 +7,13 @@
   ],
   "description": "A grain delay: pitched grains from a stereo delay line, with spray, feedback and reverse, an animated page, in the unit's lists of effects.",
   "repository": "https://github.com/galfaroth/open-field-veff",
-  "commit": "7eeae3787801dde5fe15392e99403ae42bc3cf3f",
+  "follow": "main",
   "path": "veffgraindelay.pack",
-  "sha256": "1268405830192fefab5cd09b3cf168763d291a086e9f0132ba80771926978770",
-  "bytes": 20686,
   "version": 1,
   "firmware": "1.7.3",
-  "places": 0,
   "needs": [],
-  "level": 10,
   "folders": [],
   "picture": {
-    "path": "thumbs/veffgraindelay.png",
-    "sha256": "f3fa50c74d1f15a50a2616b5372336dbbd4f9452af54416c058087b7979b7ddd",
-    "bytes": 19265
+    "path": "thumbs/veffgraindelay.png"
   }
 }

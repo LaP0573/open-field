@@ -7,19 +7,13 @@
   ],
   "description": "A four-operator FM synth in the spirit of Operator: eleven algorithms drawn on its page, a filter, an LFO and twelve sounds.",
   "repository": "https://github.com/galfaroth/open-field-veff",
-  "commit": "7eeae3787801dde5fe15392e99403ae42bc3cf3f",
+  "follow": "main",
   "path": "veffop4.pack",
-  "sha256": "07c0a7b46d2263430cd5067154e1f7d1b42accc94600ec7bf9c6dd1792c18c93",
-  "bytes": 63944,
   "version": 1,
   "firmware": "1.7.3",
-  "places": 0,
   "needs": [],
-  "level": 10,
   "folders": [{"name": "veffop4", "place": "veffop4"}],
   "picture": {
-    "path": "thumbs/veffop4.png",
-    "sha256": "afb84c16289fe934fe77f0fdb6860d821d68219c52fe749cdca97b2c6f0e0d5d",
-    "bytes": 7103
+    "path": "thumbs/veffop4.png"
   }
 }
