@@ -20,5 +20,12 @@
   ],
   "picture": {
     "path": "packs/cherd/picture.png"
-  }
+  },
+  "changes": {
+    "path": "packs/cherd/changes.json"
+  },
+  "beta": {
+    "follow": "beta"
+  },
+  "report": "https://github.com/hasis/field-packs-releases/issues"
 }
