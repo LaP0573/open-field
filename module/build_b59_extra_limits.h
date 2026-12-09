@@ -11,14 +11,14 @@ enum {
     OP1F_EXTRA_LINES = OP1F_EXTRAS + 1, // the delay's and cwo's lines: one spare, so that a build finds a clean line while
                                         // the frame side clears the one just left
     OP1F_EXTRA_BLOCK = 580498,          // a sound block's period on the unit, cycles (64 frames at 44.1 kHz, 400 MHz): a block that takes longer is late
-    OP1F_EXTRA_BUDGET = 464000,         // the most a whole sound block may take while extras play (80 % of the period)
+    OP1F_EXTRA_BUDGET = 500000,         // the most a whole sound block may take while extras play (86 % of the period)
     OP1F_EXTRA_ROOM = 60000,            // the room a new note of an extra must find under the budget: all of it for a note that
                                         // starts an extra already built (idle or ringing), and for each note after a build's
                                         // first in its block; the most for one on an extra that sounds
     OP1F_EXTRA_ROOM_LEAST = 8000,       // the least such room: a note on an extra that sounds asks its last render's cost a
                                         // voice sounding, held between this and OP1F_EXTRA_ROOM
     OP1F_EXTRA_ROOM_COST = 1000000,     // the most of a render's cost the room's multiply takes (the product stays in 32 bits)
-    OP1F_EXTRA_BUILD_ROOM = 150000,     // the room of a build's first note while its sound has not been built as it is now.
+    OP1F_EXTRA_BUILD_ROOM = 186000,     // the room of a build's first note while its sound has not been built as it is now.
                                         // Build blocks took 80,000, 180,000 and 199,000 on an emulated unit (swap, factory,
                                         // layers, render), two light drums' 101,000 and 114,000. Such a build gets in only
                                         // at load + room taken <= 314,000 (the budget less this): the dearest measured
