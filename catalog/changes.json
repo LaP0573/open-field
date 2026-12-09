@@ -1,6 +1,17 @@
 {
   "changes": [
     {
+      "version": 65,
+      "release": "0.44",
+      "date": "2026-12-09",
+      "items": [
+        "Playing while tape recall loads a tape's sounds no longer stops the unit, and no note is left ringing on its own after the change.",
+        "The OP-1's own LFO page (T4) reaches a pack sound's extra values: turn the red knob past the last parameter, and the page shows the value's name.",
+        "The page has a beta tab: new packs still being worked on, and the next version of a stable pack in test, kept apart from the stable list.",
+        "For pack makers: an engine, an effect or a drum engine can offer up to 64 more values beside its knobs. LFOs move them and sounds save them."
+      ]
+    },
+    {
       "version": 64,
       "release": "0.43",
       "date": "2026-12-08",
