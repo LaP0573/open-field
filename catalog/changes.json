@@ -1,6 +1,15 @@
 {
   "changes": [
     {
+      "version": 67,
+      "release": "0.46",
+      "date": "2026-12-09",
+      "items": [
+        "Turning a knob on a sound's UFO page (lfo pack) no longer flashes the OP-1's own LFO page for a moment.",
+        "The same holds when the sound also has an effect or an engine from a pack on it."
+      ]
+    },
+    {
       "version": 66,
       "release": "0.45",
       "date": "2026-12-09",
