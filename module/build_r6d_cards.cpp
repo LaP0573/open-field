@@ -2866,6 +2866,9 @@ static OP1F_APART int ahead_of(u32 mode, Op1fStanding* out, u32* screen) {
 // type, with no pick in the unit's list to write the entry first), the entry follows it: written for the new screen,
 // masked as entry_write writes it, and kept ready with the page's document, the layer's own whatever type is under it.
 // So the firmware's request of the new screen answers 77, and no frame of that type's own page is drawn.
+// An LFO layer's page the same (its screen is the screen of the LFO kind under the place, op1f_lfos_ahead: a pack that
+// writes the kind moves it), with its own entry 3. An engine's and the drum engine's screen move only with the engine,
+// and so with the card that rides it: left as they were.
 static OP1F_APART void effect_off_top(u32 mode) {
     Op1fStanding a;
     u32 screen = 0;
@@ -2874,8 +2877,8 @@ static OP1F_APART void effect_off_top(u32 mode) {
     if (!keep && ahead_of(mode, &a, &screen) && a.slot == stand.slot && a.ask == stand.ask && fx.held_mode1 == mode + 1u &&
         fx.ahead_engine == fx.placed_engine) {                                      // R6: and of the same kind
         if (fx.held_screen == screen) keep = 1;
-        else if (fx.held != 0 && fx.placed_engine == 0) {                           // base 54: an effect's, its screen moved: the entry follows it
-            entry_write(mode, screen, 0);
+        else if (fx.held != 0 && (fx.placed_engine == 0 || fx.placed_engine == (u32)BY_LFOS)) {   // base 54: an effect's (or an LFO layer's), its screen moved: the entry follows it
+            entry_write(mode, screen, fx.placed_engine);                            // its kind's entry
             keep = 1;
         }
     }
