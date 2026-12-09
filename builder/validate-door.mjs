@@ -1414,6 +1414,19 @@ function btBench(unit, io = {}) {
   check("over USB: a file sent one message at a time in pieces of 16,384, kept, the pace held",
     ru.kept && dataOf(bu.sent).length === 3 && same(usb.pkin.get("u.pack").data, fu) && bu.breaches.length === 0);
 
+  // over USB, a link that drops bytes from the middle of a long message (as Linux's snd-seq-midi does past its 4,096-byte
+  // buffer): the message still unpacks, the unit answers a smaller received, and the page stops with "short"
+  const lossy = new UnitModel({ "base.pack": pack3("base", 5000, 1) }, { build: 10, tail });
+  const lossyReceive = lossy.receive.bind(lossy);
+  lossy.receive = (m) => lossyReceive(m.length > 4096 && m[1] === 0x7D && m[4] === D.CMD.data ? Uint8Array.from([...m.subarray(0, 4096), ...m.subarray(4096 + 8 * 300)]) : m);
+  const bl = bench(lossy), cl = new D.DoorClient(bl.io);
+  await cl.connect();
+  let shortErr = null;
+  try { await cl.sendFile({ name: "l.pack", data: fu, sha256: sha(fu) }); } catch (e) { shortErr = e; }
+  check("over USB: a piece that arrives short stops the file with \"short\", after its first data message",
+    shortErr instanceof D.DoorError && shortErr.kind === "short" && /16384 bytes reached your OP-1 as 14284 bytes/.test(shortErr.message) && dataOf(bl.sent).length === 1,
+    shortErr ? shortErr.kind + ": " + shortErr.message : "no error");
+
   // over Bluetooth: hello 06, the limits held to one packet, the window
   const unit = btUnit({ "base.pack": pack3("base", 5000, 1) });
   const b = btBench(unit), client = new D.DoorClient(b.io);

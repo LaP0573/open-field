@@ -2125,6 +2125,11 @@
       case "applying": return "Your OP-1 is changing its packs. Nothing else can happen until it has restarted.";
       case "restarting": return "Your OP-1 is restarting.";
       case "stopped": return "Stopped.";
+      // On Linux the browser's MIDI goes through the kernel's snd-seq-midi, whose output buffer (4,096 bytes by default)
+      // drops what doesn't fit ("MIDI output buffer overrun" in dmesg).
+      case "short": return computer === "linux"
+        ? e.message + " On Linux this is usually the kernel's MIDI buffer: if dmesg says \"MIDI output buffer overrun\", raise the snd-seq-midi module's output_buffer_size parameter (for example to 65536), then reload the module or restart the computer."
+        : e.message + " Check the cable, and plug your OP-1 straight into the computer.";
       default: return e.message;
     }
   }

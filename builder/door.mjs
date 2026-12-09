@@ -1186,6 +1186,10 @@ export class DoorClient {
         if (a.status === STATUS.done) {
           const d = parseData(a.payload);
           if (d.received <= received || d.received > size) throw new DoorError("protocol", name + ": data answered received " + d.received + " after " + received);
+          // A message that lost bytes on the way still unpacks, so the unit writes fewer bytes than the piece held.
+          if (d.received !== received + piece.length) {
+            throw new DoorError("short", name + ": a piece of " + piece.length + " bytes reached your OP-1 as " + (d.received - received) + " bytes. Bytes are being lost between this computer and your OP-1.");
+          }
           received = d.received;
           onStep({ phase, received, checked, size });
           continue;
