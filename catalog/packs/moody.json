@@ -1,0 +1,32 @@
+{
+  "id": "moody",
+  "author": "rphljng",
+  "status": "listed",
+  "categories": [
+    "sequencing",
+    "effects"
+  ],
+  "description": "A small looper among the sequencers: tape, stretch, burst and mask, dirt, smear, tempo sync. After the Chase Bliss MOOD MKII.",
+  "repository": "https://github.com/Rphljng/op1-field-packs",
+  "commit": "75696c3d63a1526a494e76ecf4ac777d3450cd57",
+  "path": "moody.pack",
+  "sha256": "16fa65ca8d9986e9c6962cd3d2bf95aaafa6d15e4f0385a48024becc416e47ce",
+  "bytes": 59132,
+  "version": 26,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 6,
+  "folders": [],
+  "picture": {
+    "path": "moody/moody_icon.png",
+    "sha256": "50f30ca4505b4f3b64368c187070f75a64ddc3f816eb208e39de6fc509325080",
+    "bytes": 15648
+  },
+  "changes": {
+    "path": "moody/changes.json"
+  },
+  "manual": {
+    "path": "moody/manual.md"
+  }
+}
