@@ -59,8 +59,35 @@ extern "C" u32 mock_list_count, mock_drum_octave[8];
 u32 mock_list_count, mock_drum_octave[8];
 extern "C" unsigned char mock_last_velocity;
 unsigned char mock_last_velocity;
+// The tails' stand-ins (a sound that goes first): the synth's six voice records, the list's entries, the active bytes.
+extern "C" u32 mock_records[30], mock_list[32 * 5];
+u32 mock_records[30], mock_list[32 * 5];
+extern "C" unsigned char mock_active[8];
+unsigned char mock_active[8];
+// The drum's: its eight voices' active bytes, engine objects and keys, its slots' key records, the release steps.
+extern "C" u32 mock_drum_objects[8], mock_drum_keys[8], mock_key_records[8 * 192], mock_releases[128];
+u32 mock_drum_objects[8], mock_drum_keys[8], mock_key_records[8 * 192], mock_releases[128];
+extern "C" unsigned char mock_drum_active[8];
+unsigned char mock_drum_active[8];
 
 #include "../../../module/build_b59_extra.cpp"
+
+// guard_block reads the last block's time at BLOCK_TOOK, a word of the firmware's with no stand-in: the harness gives
+// that page memory of its own (Visual Studio's build: VirtualAlloc at 0x08010000; emscripten's: its linear memory, which
+// tools/tests/test_extra_sounds.py asks 256 MiB of). 1 when the word may be read and written.
+#ifdef _MSC_VER
+extern "C" __declspec(dllimport) void* __stdcall VirtualAlloc(void*, size_t, unsigned long, unsigned long);
+#endif
+static int map_block_took() {
+#if defined(_MSC_VER)
+    static void* got = VirtualAlloc((void*)(size_t)0x08010000u, 0x10000u, 0x3000u, 0x04u);   // reserved and committed, read and write
+    return got == (void*)(size_t)0x08010000u && BLOCK_TOOK >= 0x08010000u && BLOCK_TOOK + 4u <= 0x08020000u;
+#elif defined(__EMSCRIPTEN__)
+    return 1;
+#else
+    return 0;
+#endif
+}
 
 // A waiting entry put on extra `i`'s list for `pack` as the routing puts it: `velocity` 0 a note off.
 static void wait_raw(u32 i, u32 pack, u32 note, u32 velocity);
@@ -119,6 +146,8 @@ static void fresh() {
         extras[i].sound = NO_SOUND;
         extras[i].wait_head = extras[i].wait_tail = 0;
     }
+    for (u32 i = 0; i < (u32)OP1F_EXTRAS; ++i)             // a waiter's side, which empty_extra keeps
+        extras[i].tail_credit = extras[i].tail_fresh = extras[i].tail_wait = extras[i].tail_since = extras[i].tail_at = 0;
     begun = 1;
     queue_head = queue_tail = 0;
     for (u32 p = 0; p < (u32)PACKS; ++p) {
@@ -404,7 +433,7 @@ int main() {
         x->voices = 6;                                      // dsynth: all six voice bytes for one note
         u32 six = room_of(x, 132000u, 0u);
         CHECK(six >= 22000u && six <= 22000u + 132000u / 4096u + 1u);
-        u32 base = 421000u;                                 // his case: the block while the chords, the bass and the melody play
+        u32 base = 450000u;                                 // a heavy block: the share fits under the budget, the flat room not
         CHECK(base + six <= (u32)OP1F_EXTRA_BUDGET && base + guard_room > (u32)OP1F_EXTRA_BUDGET);
         x->voices = 1;                                      // phase, one voice
         u32 one = room_of(x, 60000u, 0u);
@@ -464,11 +493,12 @@ int main() {
     // factory and the layers leave the extra holding what they set up), and build_now set for run_extra's taking of
     // the block's one build once the line pool has let it go on. A build refused builds nothing and tells the pack
     // (WHY_BUDGET); a note taken back or a note off ahead of the first note on starts no build; a known build cost is
-    // asked (a synth's or a drum's), 150,000 when unknown or when the engine changed since, at most half the budget;
+    // asked (a synth's or a drum's), 186,000 when unknown or when the engine changed since, at most half the budget;
     // the notes after a build's first ask the guard's room each; a second build in a block waits a block, its notes
     // kept (an on and its off still pair up), then plays; a note on an extra that sounds keeps its voice's share.
     {
-        CHECK(guard_budget == (u32)OP1F_EXTRA_BUDGET && guard_room == (u32)OP1F_EXTRA_ROOM && OP1F_EXTRA_BUILD_ROOM == 150000);
+        CHECK(guard_budget == (u32)OP1F_EXTRA_BUDGET && guard_room == (u32)OP1F_EXTRA_ROOM && OP1F_EXTRA_BUILD_ROOM == 186000);
+        CHECK(OP1F_EXTRA_BUDGET == 500000 && OP1F_EXTRA_CUT == 540000);
         for (u32 s = 0; s < 16u; ++s) CHECK(build_cost[s].cost == 0);   // no sound built yet
         Extra* a = &extras[0];
         Extra* b = &extras[1];
@@ -484,7 +514,7 @@ int main() {
         mock_ons = mock_offs = 0;
         const u32 PACK = 3u;                                // its lost records, read from its ring
 
-        // Refused: a load of 350,000 has no room for 150,000. Nothing built, the on refused and told, its off dropped.
+        // Refused: a load of 350,000 has no room for 186,000. Nothing built, the on refused and told, its off dropped.
         build_now = 0;
         room_taken = 0;
         load = 350000u;
@@ -493,7 +523,7 @@ int main() {
         wait_raw(0, PACK, 60u, 0u);                         // its note off
         u32 refused_build = may_build(a, 2u, dsynth);
         CHECK(refused_build == 0 && build_now == 0 && waiting(a) == 0 && room_taken == 0 && mock_ons == 0);
-        CHECK(guard_refused == refused_before + 1u && refused == refused_all + 1u && a->room_last == 150000u);
+        CHECK(guard_refused == refused_before + 1u && refused == refused_all + 1u && a->room_last == 186000u);
         CHECK(lost_head[PACK] == lost_before + 1u);
         u32 record = lost_ring[PACK][lost_before & (LOST - 1)];
         u32 told_why = record >> 24;
@@ -529,7 +559,7 @@ int main() {
         a->wait_tail = a->wait_head;                        // not built here: its notes put away
         load = 350000u;
 
-        // Unknown cost: 150,000 for the first note, 60,000 for the next. The second extra's build in the same block
+        // Unknown cost: 186,000 for the first note, 60,000 for the next. The second extra's build in the same block
         // waits, its on and off kept.
         build_now = 0;
         room_taken = 0;
@@ -542,7 +572,7 @@ int main() {
         build_now = 1;                                      // it goes on (run_extra, after the line pool)
         take_notes(a, 2u, SYNTH, 2u, room_of(a, 0u, 1u), 1u);
         u32 unknown = room_taken;
-        CHECK(unknown == 150000u + 60000u && mock_ons == 2u && a->held_count == 2u);
+        CHECK(unknown == 186000u + 60000u && mock_ons == 2u && a->held_count == 2u);
         wait_on(1, PACK, 60u);
         wait_raw(1, PACK, 60u, 0u);                         // its note off, behind it
         refused_before = guard_refused;
@@ -559,7 +589,7 @@ int main() {
         set_up(b, kit);
         build_now = 1;
         take_notes(b, 9u, DRUM, 1u, room_of(b, 0u, 1u), 1u);
-        CHECK(room_taken == 150000u && mock_ons == 1u && mock_offs == 1u && b->held_count == 0 && waiting(b) == 0);
+        CHECK(room_taken == 186000u && mock_ons == 1u && mock_offs == 1u && b->held_count == 0 && waiting(b) == 0);
 
         // A known cost: what the last build of that sound took, with what it set up, asked by the first note.
         keep_build(2u, 150000u, dsynth);
@@ -586,29 +616,29 @@ int main() {
         take_notes(b, 9u, DRUM, 1u, room_of(b, 0u, 1u), 1u);
         u32 drum = room_taken;
         CHECK(drum == 90000u && mock_ons == 1u);
-        // Another engine on the slot since: the kept cost is not its, 150,000; the same for another effect, LFO or dry.
+        // Another engine on the slot since: the kept cost is not its, 186,000; the same for another effect, LFO or dry.
         keep_build(2u, 70000u, dsynth);
         u32 changed = build_room(2u, cluster);
-        CHECK(changed == 150000u && build_room(2u, dsynth) == 70000u);
+        CHECK(changed == 186000u && build_room(2u, dsynth) == 70000u);
         BuildKey other = dsynth;
         other.fx_word = 0u;
-        CHECK(build_room(2u, other) == 150000u);
+        CHECK(build_room(2u, other) == 186000u);
         other = dsynth;
         other.lfo_word = 2u;
-        CHECK(build_room(2u, other) == 150000u);
+        CHECK(build_room(2u, other) == 186000u);
         other = dsynth;
         other.dry = 1u;
-        CHECK(build_room(2u, other) == 150000u);
+        CHECK(build_room(2u, other) == 186000u);
         other = dsynth;
         other.ride = 1u;
-        CHECK(build_room(2u, other) == 150000u);
-        build_now = 0;                                      // through the gate: a load of 330,000 takes 70,000, not 150,000
+        CHECK(build_room(2u, other) == 186000u);
+        build_now = 0;                                      // through the gate: a load of 330,000 takes 70,000, not 186,000
         room_taken = 0;
         load = 330000u;
         empty_extra(0);
         refused_before = guard_refused;
         wait_on(0, PACK, 60u);
-        CHECK(may_build(a, 2u, cluster) == 0 && guard_refused == refused_before + 1u && a->room_last == 150000u);
+        CHECK(may_build(a, 2u, cluster) == 0 && guard_refused == refused_before + 1u && a->room_last == 186000u);
         wait_on(0, PACK, 60u);
         CHECK(may_build(a, 2u, dsynth) == 1u);
         a->wait_tail = a->wait_head;
@@ -616,7 +646,7 @@ int main() {
         // At most half the budget, never under the guard's room.
         keep_build(2u, 400000u, dsynth);
         u32 capped = build_room(2u, dsynth);
-        CHECK(capped == 232000u);
+        CHECK(capped == 250000u);
         keep_build(2u, 30000u, dsynth);
         CHECK(build_room(2u, dsynth) == guard_room);
         guard_room = 300000u;                               // a test build's room over half the budget: never under it
@@ -849,6 +879,620 @@ int main() {
                "line %u then %u; an install's cut -> sound %u; a ring ended keeps type %u; a kept extra at 400000 -> cut "
                "%u, ring %u; its note offs alone -> dropped %u, with a note on -> %u\n", delay.type, SOUND, cleared,
                wrong, room, (u32)LINE_WIPE, after_frame, install_sound, ring_type, cut_pick, ring_pick, dropped, with_on);
+    }
+
+    // 13. A sound that goes first (base 66, op1f_extra_first). A pack marks one sound; when the guard would refuse a
+    // note on of it for room, the oldest tails of the other extras (voices that sound with their key up and may be
+    // ended: a synth's every one, a drum sampler's in a one-shot or group mode whose fade is short) are marked to end,
+    // oldest first across extras, only as many as the note's shortfall less its credit needs, each extra counted once in
+    // the note's wait; never the extra's own, a fading one's, a sound's that goes first, one not learned (voice_part), nor
+    // one marked for another note. A marked tail begins its end before its extra's render (a synth voice the steal's fall,
+    // a drum voice the choke) and is followed after it until silent; its room goes to the waiter's tail_fresh, moved into
+    // its credit at the next block's start (guard_block), the credit held under the load's excess over the last block. The
+    // note waits on its list (2) while its tails end and in the block they went silent, then is taken on the credit (1),
+    // the credit kept; refused as before (0) when all the tails there are cannot free the shortfall, or after
+    // TAIL_WAIT_MOST busy blocks. A wait ends when its note is taken, refused or taken back; a victim emptied gives its
+    // room at once. The tails' stand-ins: the synth's six voice records (mock_records), the list's entries (mock_list,
+    // word 4 the voice), the active bytes (mock_active, mock_drum_active), the drum's objects (drum_objects), keys, key
+    // records and release steps; the render is the test setting them. guard_block reads the block's time at BLOCK_TOOK:
+    // the harness maps that page (map_block_took).
+    {
+        static Op1fCard lead = card("lead");
+        static u32 drum_objects[8][16];                     // a drum voice's engine object: +0 its table, +0x1c its level,
+                                                            // +0x2c its key's state, +0x35 a byte: fading
+        const int mapped = map_block_took();
+        CHECK(mapped);
+        // The marks: one sound a pack, first_any following them; -1 (any number outside 0 to 15) clears.
+        CHECK(first_any == 0 && op1f_extra_first(&lead, 3) == 0 && first_any == 0);   // not joined: nothing noted
+        CHECK(op1f_extra_first(0, 3) == 0 && first_any == 0);
+        CHECK(op1f_extra_join(&lead) == 1);
+        const u32 L = pack_of(&lead);
+        CHECK(L == 2u && op1f_extra_first(&lead, 3) == 1 && first_of[L] == 4u && first_any != 0);
+        CHECK(is_first(3u) == 1u && is_first(2u) == 0);
+        const u32 marked = first_any != 0 ? 1u : 0u;
+        CHECK(op1f_extra_first(&a, 9) == 1 && is_first(9u) == 1u && is_first(3u) == 1u);   // two packs, a sound each
+        CHECK(op1f_extra_first(&a, 5) == 1 && is_first(9u) == 0 && is_first(5u) == 1u);    // a later call replaces it
+        CHECK(op1f_extra_first(&a, -1) == 1 && first_of[A] == 0 && is_first(5u) == 0 && first_any != 0);
+        CHECK(op1f_extra_first(&lead, 16) == 1 && first_of[L] == 0 && is_first(3u) == 0);
+        const u32 cleared = first_any;
+        CHECK(cleared == 0);
+        CHECK(op1f_extra_first(&lead, 3) == 1 && first_any != 0);
+
+        auto mocks_clear = [&]() {
+            memset(mock_records, 0, sizeof mock_records);
+            memset(mock_list, 0, sizeof mock_list);
+            memset(mock_active, 0, sizeof mock_active);
+            memset(mock_drum_active, 0, sizeof mock_drum_active);
+            memset(mock_drum_objects, 0, sizeof mock_drum_objects);
+            memset(mock_drum_keys, 0, sizeof mock_drum_keys);
+            memset(mock_key_records, 0, sizeof mock_key_records);
+            memset(mock_releases, 0, sizeof mock_releases);
+            memset(drum_objects, 0, sizeof drum_objects);
+            mock_list_count = 0;
+        };
+        // A new block: the guard's step at its start, the last block having taken `took` cycles.
+        auto next_block = [&](u32 took) {
+            if (!mapped) return;
+            RD32(BLOCK_TOOK) = took;
+            over_blocks = 0;
+            guard_block();
+        };
+        // Synth voices that sound in their release (state 4), for a render to come, and voice 5 held by a note of the
+        // victim's own (state 2): the victim sounds on after its tails end, so that their room is given (tails_follow).
+        auto synth_tails = [&](u32 voices) {
+            for (u32 v = 0; v < 6u; ++v)
+                if ((voices & (1u << v)) != 0) {
+                    mock_active[v] = 1u;
+                    mock_records[5u * v] = 4u;
+                }
+            mock_active[5] = 1u;
+            mock_records[25] = 2u;
+        };
+
+        // tails_after (a synth extra after its render, its state in): the active voices less those the list's notes
+        // hold; a voice newly a tail gets the next stamp; a one-voice mode's entry (-2) holds them all.
+        fresh();
+        mocks_clear();
+        Extra* t = &extras[1];
+        t->sound = 1u;
+        mock_active[0] = mock_active[1] = mock_active[2] = mock_active[4] = 1u;
+        mock_list_count = 2u;
+        mock_list[0 * 5 + 4] = 1u;                          // a held note on voice 1
+        mock_list[1 * 5 + 4] = (u32)-1;                     // a note whose voice a later note took
+        tails_after(t, SYNTH, 1u);
+        const u32 seen = t->tails;
+        CHECK(seen == 0x15u && held_voices() == 0x2u);
+        CHECK(t->tail_stamp[0] < t->tail_stamp[2] && t->tail_stamp[2] < t->tail_stamp[4]);
+        const u32 s0 = t->tail_stamp[0], s4 = t->tail_stamp[4];
+        mock_active[5] = 1u;                                // voice 5's key up after theirs
+        tails_after(t, SYNTH, 1u);
+        CHECK(t->tails == 0x35u && t->tail_stamp[0] == s0 && t->tail_stamp[4] == s4 && t->tail_stamp[5] > s4);
+        const u32 newer = t->tail_stamp[5] > s4 ? 1u : 0u;
+        mock_list[1 * 5 + 4] = (u32)-2;                     // a one-voice play mode: its held note holds every voice
+        tails_after(t, SYNTH, 1u);
+        CHECK(t->tails == 0 && held_voices() == 0x3fu);
+        mock_list[1 * 5 + 4] = (u32)-1;                     // voices 4 and 5 the unit's own to end (state 8, 7): no tails
+        mock_records[20] = 8u;
+        mock_records[25] = 7u;
+        tails_after(t, SYNTH, 1u);
+        const u32 own_left = t->tails;
+        CHECK(own_left == 0x5u && mock_active[4] == 1u && mock_active[5] == 1u);
+
+        // A drum sampler's tails (type 9) on drum slot 2: a voice that sounds with its key up (+0x2c 2), not fading
+        // (+0x35 0), its key in a one-shot or group mode (1, 2) and its fade short (a release step of 0x10000 a sample:
+        // 0x800000 a block, its level 0x1000000 gone in two); not a key in mode 0, a key held (+0x2c 1), a dbox object
+        // (another table), a key past 23, a hit not yet rendered (+0x34 not 0), nor any of them under a long fade (a step
+        // of 0x100). Marked, it is choked (+0x35 1, +0x2c 2) and gives its room when its active byte is 0 while the extra
+        // sounds on (voices 1 to 5 here); one a key of its own took (+0x2c 1) or hit again (+0x35 0) is dropped.
+        const u32 SLOT = 2u;
+        auto drum_voice = [&](u32 v, u32 key, u32 mode, u32 table, u32 state) {
+            mock_drum_active[v] = 1u;
+            drum_objects[v][0] = table;
+            drum_objects[v][7] = 0x1000000u;                // +0x1c its level
+            drum_objects[v][11] = state;                    // +0x2c
+            mock_drum_objects[v] = (u32)(size_t)drum_objects[v];
+            mock_drum_keys[v] = key;
+            if (key < 24u) mock_key_records[192u * SLOT + 8u * key + 3u] = mode << 29;   // its key record's +0xc
+        };
+        auto fading_byte = [&](u32 v) { return (u32)((const unsigned char*)drum_objects[v])[0x35]; };
+        fresh();
+        mocks_clear();
+        mock_releases[8] = 0x10000u;                        // index 8: no fade-out set on the keys
+        drum_voice(0u, 0u, 1u, DRUM_SAMPLER_TABLE, 2u);     // one-shot, key up: a tail
+        drum_voice(1u, 1u, 0u, DRUM_SAMPLER_TABLE, 2u);     // mode 0: it fades from its key up
+        drum_voice(2u, 2u, 1u, DRUM_SAMPLER_TABLE, 1u);     // its key held
+        drum_voice(3u, 3u, 1u, 0x12345678u, 2u);            // dbox's object
+        drum_voice(4u, 24u, 1u, DRUM_SAMPLER_TABLE, 2u);    // no key record of its own
+        drum_voice(5u, 6u, 1u, DRUM_SAMPLER_TABLE, 2u);     // a hit not yet rendered
+        ((unsigned char*)drum_objects[5])[0x34] = 1u;
+        drum_voice(6u, 7u, 1u, DRUM_SAMPLER_TABLE, 2u);     // one-shot, key up: a tail
+        drum_voice(7u, 5u, 2u, DRUM_SAMPLER_TABLE, 2u);     // group mode, key up: a tail
+        Extra* f = &extras[0];
+        Extra* d = &extras[3];
+        f->sound = 3u;
+        d->sound = 8u + SLOT;
+        tails_after(d, DRUM, SLOT);
+        const u32 drum_seen = d->tails;
+        CHECK(drum_seen == 0xc1u);
+        mock_releases[8] = 0x100u;                          // a long fade: no tail
+        tails_after(d, DRUM, SLOT);
+        CHECK(d->tails == 0);
+        mock_releases[8] = 0x10000u;
+        tails_after(d, DRUM, SLOT);
+        CHECK(d->tails == 0xc1u && d->tail_stamp[0] < d->tail_stamp[6] && d->tail_stamp[6] < d->tail_stamp[7]);
+        CHECK(goes_first(0u, 100000u, 0u) == 0 && d->end_mask == 0);   // what a voice of it costs not learned: none given
+        d->cost_one = 20000u;
+        d->cost_many = 60000u;
+        d->many_voices = 2u;                                // 40,000 a voice
+        busy_blocks = 50u;
+        CHECK(goes_first(0u, 100000u, 0u) == 2u && d->end_mask == 0xc1u && d->end_for == 1u && d->end_each == 40000u);
+        CHECK(f->tail_wait == 1u && f->tail_credit == 0 && f->tail_fresh == 0 && f->tail_since == 50u);
+        u32 tails_before = guard_tails;
+        tails_begin(d, DRUM, SLOT);
+        const u32 choked = d->falling;
+        CHECK(choked == 0xc1u && d->end_mask == 0 && guard_tails == tails_before + 3u && f->tail_fresh == 0);
+        CHECK(fading_byte(0) == 1u && drum_objects[0][11] == 2u && fading_byte(7) == 1u && drum_objects[7][11] == 2u);
+        CHECK(fading_byte(1) == 0 && fading_byte(2) == 0 && fading_byte(5) == 0 && drum_objects[2][11] == 1u);
+        tails_after(d, DRUM, SLOT);                         // choked: fading, no tails any more
+        CHECK(d->tails == 0);
+        mock_drum_active[0] = 0;                            // the render: voice 0 over; voice 6 taken by a key of its own,
+        drum_objects[6][11] = 1u;                           // voice 7 hit again
+        ((unsigned char*)drum_objects[7])[0x35] = 0;
+        tails_follow(d, DRUM);
+        const u32 drum_fresh = f->tail_fresh;
+        CHECK(drum_fresh == 40000u && d->falling == 0 && d->end_for == 0 && f->tail_wait == 0);
+
+        // end_oldest_tails and goes_first. Extra 0 on sound 3 (it goes first); extras 1 and 2 on synth sounds 1 and 2
+        // hold tails of known stamps, what one more voice costs each learned (voice_part: 20,009 and 30,000); extra 3, a
+        // drum sound's, when `third`, holds the oldest tail of all (40,000 a voice); extra 0's own tail is never its own.
+        auto scene = [&](u32 third) {
+            fresh();
+            mocks_clear();
+            busy_blocks = 100u;
+            load = 480000u;
+            ring_cost = 0;
+            room_taken = 0;
+            const u32 sounds[4] = { 3u, 1u, 2u, 10u };
+            for (u32 i = 0; i < 4u; ++i) {
+                extras[i].sound = sounds[i];
+                extras[i].sounding = 1u;
+            }
+            Extra* e = extras;
+            e[0].cost_one = 20000u; e[0].cost_many = 60000u; e[0].many_voices = 2u;
+            e[1].cost_one = 40000u; e[1].cost_many = 100000u; e[1].many_voices = 4u;
+            e[2].cost_one = 30000u; e[2].cost_many = 60000u; e[2].many_voices = 2u;
+            e[3].cost_one = 20000u; e[3].cost_many = 60000u; e[3].many_voices = 2u;
+            e[0].tails = 0x1u; e[0].tail_stamp[0] = 2u;
+            e[1].tails = 0x7u; e[1].tail_stamp[0] = 10u; e[1].tail_stamp[1] = 13u; e[1].tail_stamp[2] = 16u;
+            e[2].tails = 0x9u; e[2].tail_stamp[0] = 11u; e[2].tail_stamp[3] = 12u;
+            e[3].tails = third ? 0x2u : 0u; e[3].tail_stamp[1] = 1u;
+        };
+        scene(0u);
+        CHECK(voice_room(&extras[1]) == 20009u && voice_room(&extras[2]) == 30000u && voice_room(&extras[3]) == 40000u);
+        u32 go = goes_first(0u, 60000u, 0u);                    // 20,009 + 30,000 + 30,000: three tails, two extras
+        CHECK(go == 2u && extras[1].end_mask == 0x1u && extras[2].end_mask == 0x9u && f->end_mask == 0);
+        CHECK(extras[1].end_for == 1u && extras[2].end_for == 1u && extras[1].end_each == 20009u &&
+              extras[2].end_each == 30000u);
+        CHECK(f->tail_wait == 2u && f->tail_credit == 0 && f->tail_since == 100u);
+        const u32 mask_one = extras[1].end_mask, mask_two = extras[2].end_mask, wait_two = f->tail_wait,
+                  credit_marked = f->tail_credit;
+        // The answers: 2 while its tails end and in the block the last went silent, 1 in the next block, its credit
+        // kept. Extra 2's voice 3 is still falling (state 6) after its first render: followed, freed at the next.
+        u32 answers[5];
+        answers[0] = goes_first(0u, 60000u, 0u);                // the same block again: nothing more marked
+        CHECK(extras[1].end_mask == 0x1u && extras[2].end_mask == 0x9u && f->tail_wait == 2u);
+        next_block(300000u);                                // block 101: the load 450,000, its excess 150,000
+        CHECK(busy_blocks == 101u && load == 450000u);
+        synth_tails(0x1u);
+        tails_begin(&extras[1], SYNTH, 1u);
+        CHECK(extras[1].falling == 0x1u && mock_records[0] == (u32)ENVELOPE_STEAL);
+        mock_records[0] = (u32)ENVELOPE_PENDING;            // the render: its fall over
+        tails_follow(&extras[1], SYNTH);
+        CHECK(f->tail_fresh == 20009u && f->tail_wait == 1u && extras[1].end_for == 0 && mock_active[0] == 0);
+        answers[1] = goes_first(0u, 60000u, 0u);
+        synth_tails(0x9u);
+        tails_begin(&extras[2], SYNTH, 2u);
+        mock_records[0] = (u32)ENVELOPE_PENDING;            // voice 0's fall over, voice 3's not yet
+        tails_follow(&extras[2], SYNTH);
+        const u32 still_falling = extras[2].falling;
+        CHECK(still_falling == 0x8u && mock_records[15] == (u32)ENVELOPE_STEAL && mock_active[3] == 1u);
+        CHECK(f->tail_fresh == 50009u && f->tail_wait == 1u && extras[2].end_for == 1u);
+        answers[2] = goes_first(0u, 60000u, 0u);
+        next_block(300000u);                                // block 102: the fresh room moved into the credit
+        CHECK(f->tail_credit == 50009u && f->tail_fresh == 0);
+        mock_records[15] = (u32)ENVELOPE_PENDING;           // extra 2's render: voice 3's fall over
+        tails_follow(&extras[2], SYNTH);
+        CHECK(extras[2].falling == 0 && f->tail_fresh == 30000u && f->tail_wait == 0 && extras[2].end_for == 0);
+        answers[3] = goes_first(0u, 60000u, 0u);                // 50,009 of 60,000, the rest silent in this block only
+        next_block(300000u);                                // block 103: 50,009 less a sixteenth, 46,884, under the excess (95,508), and 30,000: 76,884
+        answers[4] = goes_first(0u, 60000u, 0u);
+        const u32 credit_then = f->tail_credit;
+        CHECK(answers[0] == 2u && answers[1] == 2u && answers[2] == 2u && answers[3] == 2u && answers[4] == 1u);
+        CHECK(credit_then == 76884u && f->tail_wait == 0 && f->tail_since == 0);
+        CHECK(extras[1].tails == 0x6u && extras[2].tails == 0 && extras[1].end_mask == 0 && extras[2].end_mask == 0);
+
+        // The guard's step (b): the credit held under the load's excess over the last block's cost, then the room
+        // gone silent in the last block added.
+        f->tail_credit = 80000u;
+        f->tail_fresh = 20000u;
+        load = 480000u;
+        next_block(400000u);                                // the load 450,000 over a block of 400,000: 50,000
+        const u32 capped_credit = f->tail_credit;
+        CHECK(load == 450000u && capped_credit == 70000u && f->tail_fresh == 0);
+        f->tail_credit = 30000u;
+        load = 480000u;
+        next_block(400000u);
+        CHECK(f->tail_credit == 28125u);                    // under the excess: a sixteenth less, as the load
+        next_block(480000u);                                // the load the last block's own cost: nothing held
+        CHECK(load == 480000u && f->tail_credit == 0);
+
+        // A drum extra's tail older than all: marked first ...
+        scene(1u);
+        CHECK(goes_first(0u, 60000u, 0u) == 2u && extras[3].end_mask == 0x2u && extras[1].end_mask == 0x1u &&
+              extras[2].end_mask == 0 && f->tail_wait == 2u);
+        const u32 mask_third = extras[3].end_mask;
+        // ... but none from an extra whose sound goes first, a fading one, one not learned, or one marked for another.
+        u32 none = 0;
+        for (u32 why = 0; why < 4u; ++why) {
+            scene(1u);
+            Extra* y = &extras[3];
+            if (why == 0) {
+                CHECK(op1f_extra_first(&a, 10) == 1);
+            } else if (why == 1) {
+                y->fade = FADE_RING;
+            } else if (why == 2) {
+                y->cost_one = 0;
+            } else {
+                y->tails = 0x3u;                            // an old tail free, one marked for extra 1's note
+                y->tail_stamp[0] = 3u;
+                y->end_mask = 0x2u;
+                y->end_for = 2u;
+            }
+            u32 g = goes_first(0u, 60000u, 0u);
+            u32 kept = why == 3u ? (y->end_mask == 0x2u && y->end_for == 2u) : (y->end_mask == 0 && y->end_for == 0);
+            if (g == 2u && kept && extras[1].end_mask == 0x1u && extras[2].end_mask == 0x9u && f->tail_wait == 2u) ++none;
+            if (why == 0) CHECK(op1f_extra_first(&a, -1) == 1);
+        }
+        CHECK(none == 4u);
+        // All the tails there are: 120,027 marks every one; 120,028 marks nothing and answers 0.
+        scene(0u);
+        u32 all_tails = goes_first(0u, 120027u, 0u);
+        CHECK(all_tails == 2u && extras[1].end_mask == 0x7u && extras[2].end_mask == 0x9u && f->tail_wait == 2u);
+        scene(0u);
+        u32 too_short = goes_first(0u, 120028u, 0u);
+        CHECK(too_short == 0 && extras[1].end_mask == 0 && extras[2].end_mask == 0 && extras[1].end_for == 0 &&
+              extras[2].end_for == 0 && f->tail_wait == 0 && f->tail_since == 0);
+        // A sound not marked first: 0, nothing marked; its mark cleared during a wait: 0, the wait over.
+        scene(0u);
+        f->sound = 4u;
+        CHECK(goes_first(0u, 60000u, 0u) == 0 && extras[1].end_mask == 0 && extras[2].end_mask == 0 && f->tail_wait == 0);
+        f->sound = 3u;
+        CHECK(goes_first(0u, 60000u, 0u) == 2u && f->tail_since == 100u);
+        CHECK(op1f_extra_first(&lead, -1) == 1 && first_any == 0);
+        CHECK(goes_first(0u, 60000u, 0u) == 0 && f->tail_since == 0 && f->tail_wait == 0 && extras[1].end_mask == 0 &&
+              extras[2].end_mask == 0 && extras[1].end_for == 0);
+        CHECK(op1f_extra_first(&lead, 3) == 1);
+        // TAIL_WAIT_MOST busy blocks and its tails not silent: 0, every mark for it cleared, another's mark kept.
+        CHECK(TAIL_WAIT_MOST == 4);
+        scene(0u);
+        extras[3].end_mask = 0x1u;                          // marked for extra 2's note
+        extras[3].end_for = 3u;
+        u32 waited[5];
+        for (u32 k = 0; k < 5u; ++k) {
+            busy_blocks = 200u + k;
+            waited[k] = goes_first(0u, 60000u, 0u);
+        }
+        CHECK(waited[0] == 2u && waited[1] == 2u && waited[2] == 2u && waited[3] == 2u && waited[4] == 0);
+        CHECK(extras[1].end_mask == 0 && extras[1].end_for == 0 && extras[2].end_mask == 0 && extras[2].end_for == 0);
+        CHECK(extras[3].end_mask == 0x1u && extras[3].end_for == 3u);
+        CHECK(f->tail_wait == 0 && f->tail_since == 0);
+
+        // take_notes on extra 0 over the budget (a load of 480,000 and a room of 60,000: 40,000 short), the reviewer's
+        // chord (a): the note on and the one after it wait (2), wait_tail on it, nothing refused or told; still in the
+        // block its tails went silent; in the next it is taken on its credit (1), the credit kept, and the next note
+        // (100,000 short) marks only what the credit lacks (49,991): two tails more, where without the credit no tails
+        // there are would do.
+        scene(0u);
+        f->cost_one = f->cost_many = f->many_voices = 0;    // its room the plain rule's
+        busy_blocks = 300u;
+        mock_ons = mock_offs = 0;
+        wait_raw(0u, A, 50u, 0u);                           // a note off ahead of it
+        wait_on(0u, A, 60u);
+        wait_on(0u, A, 64u);
+        u32 refused_before = refused, guard_before = guard_refused, lost_before = lost_head[A];
+        take_notes(f, 3u, SYNTH, 3u, 60000u, 0u);
+        const u32 waits = waiting(f);
+        CHECK(waits == 2u && f->wait_tail == 1u && mock_offs == 1u && mock_ons == 0 && room_taken == 0);
+        CHECK(refused == refused_before && guard_refused == guard_before && lost_head[A] == lost_before);
+        CHECK(f->tail_wait == 2u && f->tail_credit == 0 && f->tail_since == 300u && f->room_last == 60000u);
+        CHECK(extras[1].end_mask == 0x1u && extras[2].end_mask == 0x1u);
+        next_block(480000u);                                // block 301: the tails' extras render, their tails silent
+        for (u32 j = 1; j <= 2u; ++j) {
+            synth_tails(0x1u);
+            tails_begin(&extras[j], SYNTH, j);
+            mock_records[0] = (u32)ENVELOPE_PENDING;
+            tails_follow(&extras[j], SYNTH);
+        }
+        CHECK(f->tail_fresh == 50009u && f->tail_wait == 0);
+        take_notes(f, 3u, SYNTH, 3u, 60000u, 0u);
+        CHECK(waiting(f) == 2u && f->wait_tail == 1u && mock_ons == 0 && room_taken == 0);
+        next_block(480000u);                                // block 302: the credit 50,009
+        CHECK(load == 480000u && f->tail_credit == 50009u);
+        u32 note_room = room_of(f, 90000u, 0u);
+        take_notes(f, 3u, SYNTH, 3u, note_room, 0u);
+        const u32 taken = mock_ons, credit_kept = f->tail_credit;
+        CHECK(note_room == 60000u && taken == 1u && room_taken == 60000u && f->held_count == 1u && credit_kept == 50009u);
+        const u32 chord_one = extras[1].end_mask, chord_two = extras[2].end_mask;
+        CHECK(chord_one == 0x2u && chord_two == 0x8u && f->tail_wait == 2u && f->tail_since == 302u);
+        CHECK(waiting(f) == 1u && f->wait_tail == 2u && refused == refused_before && lost_head[A] == lost_before);
+        // A stale wait ended by take_notes (d): its waiting note taken back (SKIP) ...
+        f->wait[2u & (WAIT - 1)] |= SKIP;
+        next_block(480000u);
+        take_notes(f, 3u, SYNTH, 3u, 60000u, 0u);
+        const u32 back_wait = f->tail_wait;
+        CHECK(back_wait == 0 && f->tail_since == 0 && waiting(f) == 0 && extras[1].end_mask == 0 &&
+              extras[1].end_for == 0 && extras[2].end_mask == 0 && extras[2].end_for == 0 && refused == refused_before);
+        // ... or let in plainly: the load fell before its tails ended.
+        wait_on(0u, A, 67u);
+        take_notes(f, 3u, SYNTH, 3u, 60000u, 0u);
+        CHECK(waiting(f) == 1u && f->tail_wait == 2u && f->tail_since != 0 && mock_ons == 1u);
+        room_taken = 0;
+        load = 400000u;
+        take_notes(f, 3u, SYNTH, 3u, 60000u, 0u);
+        const u32 plain_wait = f->tail_wait;
+        CHECK(mock_ons == 2u && waiting(f) == 0 && plain_wait == 0 && f->tail_since == 0 && extras[1].end_mask == 0 &&
+              extras[2].end_mask == 0 && refused == refused_before);
+
+        // build_takes (e): a build's first note that does not fit, of a sound that goes first, waits for tails (2):
+        // nothing built, refused or told, its notes kept; once they are silent, the next block's credit builds it.
+        scene(0u);
+        busy_blocks = 500u;
+        load = 400000u;
+        wait_on(0u, A, 60u);
+        wait_raw(0u, A, 60u, 0u);
+        refused_before = refused;
+        lost_before = lost_head[A];
+        u32 build_first = build_takes(f, 3u, 186000u);      // 86,000 short: four tails, two extras
+        CHECK(build_first == 0 && waiting(f) == 2u && f->wait_tail == 0 && refused == refused_before &&
+              lost_head[A] == lost_before && f->tail_wait == 2u && f->tail_since == 500u);
+        CHECK(extras[1].end_mask == 0x3u && extras[2].end_mask == 0x9u);
+        const u32 ending[3] = { 0, 0x3u, 0x9u };
+        for (u32 j = 1; j <= 2u; ++j) {
+            synth_tails(ending[j]);
+            tails_begin(&extras[j], SYNTH, j);
+            for (u32 v = 0; v < 6u; ++v)
+                if ((ending[j] & (1u << v)) != 0) mock_records[5u * v] = (u32)ENVELOPE_PENDING;
+            tails_follow(&extras[j], SYNTH);
+        }
+        CHECK(f->tail_fresh == 100018u && f->tail_wait == 0);
+        CHECK(build_takes(f, 3u, 186000u) == 0 && waiting(f) == 2u);   // silent in this block only: it still waits
+        next_block(400000u);
+        load = 400000u;
+        u32 build_then = build_takes(f, 3u, 186000u);
+        CHECK(build_then == 1u && waiting(f) == 2u && f->tail_since == 0 && refused == refused_before);
+        f->wait_tail = f->wait_head;
+
+        // A wait whose note leaves the list outside take_notes is over: a build's first note taken back and dropped by
+        // build_takes, or a built idle extra's waiting note taken back and dropped by drop_offs: the wait over, the
+        // victims' marks gone, end_for 0, nothing refused. A note at another place after a wait whose note was taken
+        // back between two runs is a new wait (2, tails marked again), where the old wait's timeout (ten busy blocks
+        // later) would refuse it; the same note after those blocks is still refused by its timeout.
+        auto wait_gone = [&]() {
+            return f->tail_since == 0 && f->tail_wait == 0 && extras[1].end_mask == 0 && extras[2].end_mask == 0 &&
+                   extras[1].end_for == 0 && extras[2].end_for == 0 ? 1u : 0u;
+        };
+        scene(0u);
+        busy_blocks = 800u;
+        load = 400000u;
+        wait_on(0u, A, 60u);
+        refused_before = refused;
+        CHECK(build_takes(f, 3u, 186000u) == 0 && f->tail_since == 800u && f->tail_at == 0 && f->tail_wait == 2u);
+        CHECK(extras[1].end_mask == 0x3u && extras[2].end_mask == 0x9u && extras[1].end_for == 1u);
+        f->wait[0] |= SKIP;                                 // taken back (op1f_extra_stop)
+        CHECK(build_takes(f, 3u, 186000u) == 0 && waiting(f) == 0);
+        const u32 build_over = wait_gone();
+        CHECK(build_over == 1u && refused == refused_before);
+        scene(0u);
+        busy_blocks = 810u;
+        f->type = 3u;                                       // built and idle: not sounding, not ringing
+        f->sounding = 0;
+        wait_on(0u, A, 60u);
+        take_notes(f, 3u, SYNTH, 3u, 60000u, 0u);           // 40,000 short: it waits
+        CHECK(waiting(f) == 1u && f->tail_since == 810u && f->tail_at == 0 && f->tail_wait == 2u && extras[1].end_for == 1u);
+        f->wait[0] |= SKIP;
+        CHECK(drop_offs(f) == 1u && waiting(f) == 0);
+        const u32 idle_over = wait_gone();
+        CHECK(idle_over == 1u && refused == refused_before);
+        scene(0u);                                          // the note at place 0 waits from block 820 ...
+        busy_blocks = 820u;
+        mock_ons = 0;
+        wait_on(0u, A, 60u);
+        take_notes(f, 3u, SYNTH, 3u, 60000u, 0u);
+        CHECK(waiting(f) == 1u && f->tail_since == 820u && f->tail_at == 0);
+        f->wait[0] |= SKIP;                                 // ... is taken back, and a new note comes at place 1
+        wait_on(0u, A, 62u);
+        busy_blocks = 830u;
+        take_notes(f, 3u, SYNTH, 3u, 60000u, 0u);
+        const u32 other_place = waiting(f) == 1u && f->wait_tail == 1u ? 2u : 0u;
+        CHECK(other_place == 2u && f->tail_since == 830u && f->tail_at == 1u && f->tail_wait == 2u && mock_ons == 0);
+        CHECK(extras[1].end_mask == 0x1u && extras[2].end_mask == 0x1u && refused == refused_before);
+        scene(0u);                                          // the same note, ten blocks on: its timeout
+        busy_blocks = 820u;
+        wait_on(0u, A, 60u);
+        take_notes(f, 3u, SYNTH, 3u, 60000u, 0u);
+        busy_blocks = 830u;
+        u32 same_note = goes_first(0u, 40000u, 0u);
+        CHECK(same_note == 0 && wait_gone() == 1u);
+        f->wait_tail = f->wait_head;
+
+        // A victim emptied while marked (c), and one quieted while its tail falls: no room (what they cost goes with
+        // the extra's own), the waiter told each time, its wait 0 at the last. The waiter's own side stays through
+        // quiet_extra and empty_extra; keep_extra and drop_extra (throw_wait: its notes thrown) end its wait and drop
+        // its credit and its fresh room.
+        scene(0u);
+        CHECK(goes_first(0u, 60000u, 0u) == 2u && f->tail_wait == 2u);
+        synth_tails(0x1u);
+        tails_begin(&extras[1], SYNTH, 1u);
+        CHECK(extras[1].falling == 0x1u && f->tail_wait == 2u);
+        empty_extra(2u);
+        CHECK(f->tail_fresh == 0 && f->tail_wait == 1u && extras[2].end_mask == 0 && extras[2].falling == 0 &&
+              extras[2].end_for == 0 && extras[2].tails == 0);
+        quiet_extra(1u);
+        const u32 emptied_fresh = f->tail_fresh, emptied_wait = f->tail_wait;
+        CHECK(emptied_fresh == 0 && emptied_wait == 0 && extras[1].falling == 0 && extras[1].end_for == 0 &&
+              extras[1].tails == 0);
+        auto waiter = [&]() {
+            f->tail_credit = 5000u;
+            f->tail_fresh = 7000u;
+            f->tail_wait = 1u;
+            f->tail_since = 600u;
+        };
+        auto waiter_gone = [&]() {
+            return f->tail_credit == 0 && f->tail_fresh == 0 && f->tail_wait == 0 && f->tail_since == 0;
+        };
+        waiter();
+        quiet_extra(0u);
+        empty_extra(0u);
+        CHECK(f->tail_credit == 5000u && f->tail_fresh == 7000u && f->tail_wait == 1u && f->tail_since == 600u);
+        keep_extra(0u, WHY_BUDGET);
+        CHECK(waiter_gone());
+        waiter();
+        drop_extra(0u, WHY_BUDGET);
+        CHECK(waiter_gone() && f->sound == (u32)NO_SOUND);
+
+        // tails_begin and tails_follow on extra 1, its tails marked for extra 0's note (20,000 each). Voices 0, 3 and 4
+        // begin the fall (state 6, age 0); voice 1, held by a note of the list now, is given up; voice 2, whose active
+        // byte is 0, is given up too, no room (its last render is not in this block's cost). The render ends voice 0's
+        // fall (state 7: freed; the extra sounds on, voice 1 held: its room), leaves voice 3 falling (6) and voice 4
+        // taken by a note of its own (2: dropped, no room); the next render ends voice 3's (its room, voices 1 and 4 on).
+        fresh();
+        mocks_clear();
+        busy_blocks = 700u;
+        Extra* y = &extras[1];
+        y->sound = 1u;
+        f->sound = 3u;
+        f->tail_wait = 1u;
+        f->tail_since = 699u;
+        y->tails = 0x1fu;
+        y->end_mask = 0x1fu;
+        y->end_for = 1u;
+        y->end_each = 20000u;
+        mock_active[0] = mock_active[1] = mock_active[3] = mock_active[4] = 1u;
+        for (u32 v = 0; v < 6u; ++v) {
+            mock_records[5u * v] = 4u;                      // its release
+            mock_records[5u * v + 1u] = 5000u + v;          // its age
+            mock_records[5u * v + 2u] = 100u + v;           // its level
+        }
+        mock_list_count = 1u;
+        mock_list[4] = 1u;                                  // voice 1 held by a note now
+        tails_before = guard_tails;
+        tails_begin(y, SYNTH, 1u);
+        const u32 begun = y->falling;
+        CHECK(begun == 0x19u && y->end_mask == 0 && guard_tails == tails_before + 3u && y->tails == 0x1bu);
+        CHECK(f->tail_fresh == 0 && f->tail_wait == 1u && y->end_for == 1u);
+        CHECK(mock_records[0] == (u32)ENVELOPE_STEAL && mock_records[1] == 0 && mock_records[2] == 100u);
+        CHECK(mock_records[15] == (u32)ENVELOPE_STEAL && mock_records[16] == 0 && mock_records[20] == (u32)ENVELOPE_STEAL);
+        CHECK(mock_records[5] == 4u && mock_records[6] == 5001u && mock_records[10] == 4u && mock_records[11] == 5002u);
+        mock_records[0] = (u32)ENVELOPE_PENDING;            // the render
+        mock_records[20] = 2u;
+        tails_follow(y, SYNTH);
+        const u32 after_one = y->falling;
+        CHECK(after_one == 0x8u && mock_active[0] == 0 && mock_records[0] == 0 && mock_records[2] == 0);
+        CHECK(mock_active[4] == 1u && mock_records[20] == 2u && f->tail_fresh == 20000u && f->tail_wait == 1u);
+        CHECK(y->tails == 0x1au && y->end_for == 1u);
+        mock_records[15] = (u32)ENVELOPE_PENDING;           // the next render
+        tails_follow(y, SYNTH);
+        const u32 follow_fresh = f->tail_fresh;
+        CHECK(y->falling == 0 && mock_active[3] == 0 && mock_records[15] == 0 && mock_records[17] == 0);
+        CHECK(follow_fresh == 40000u && f->tail_wait == 0 && y->end_for == 0);
+
+        // Voices the unit itself is taking (their state already 6, 7 or 8) are let be: not begun, untouched, no room;
+        // all asked of extra 2 given up so, its waiter told.
+        mocks_clear();
+        Extra* z = &extras[2];
+        z->sound = 2u;
+        z->tails = 0x7u;
+        z->end_mask = 0x7u;
+        z->end_for = 1u;
+        z->end_each = 30000u;
+        f->tail_wait = 1u;
+        const u32 fresh_before = f->tail_fresh;
+        for (u32 v = 0; v < 3u; ++v) {
+            mock_active[v] = 1u;
+            mock_records[5u * v] = 6u + v;
+            mock_records[5u * v + 1u] = 77u;
+        }
+        tails_before = guard_tails;
+        tails_begin(z, SYNTH, 2u);
+        const u32 unit_taking = z->falling;
+        CHECK(unit_taking == 0 && z->end_mask == 0 && z->end_for == 0 && f->tail_wait == 0 && f->tail_fresh == fresh_before);
+        CHECK(guard_tails == tails_before && mock_records[0] == 6u && mock_records[1] == 77u && mock_records[5] == 7u &&
+              mock_records[10] == 8u && mock_records[11] == 77u);
+
+        // A tail freed by its render gives its room only while its extra sounds on or waits after that render (a voice
+        // still active, a note on its list, a note waiting); left silent and idle, it gives none (the guard counts it a
+        // ring: ring_cost takes its whole cost off the load), its waiter told all the same. Fading out in this block, it
+        // gives none either, another voice on or not.
+        u32 silent_room[5];
+        for (u32 k = 0; k < 5u; ++k) {
+            fresh();
+            mocks_clear();
+            Extra* w = &extras[2];
+            w->sound = 2u;
+            w->tails = 0x1u;
+            w->end_mask = 0x1u;
+            w->end_for = 1u;
+            w->end_each = 30000u;
+            f->sound = 3u;
+            f->tail_wait = 1u;
+            mock_active[0] = 1u;
+            mock_records[0] = 4u;
+            if (k == 1 || k == 4) {                         // another voice of its own sounding
+                mock_active[4] = 1u;
+                mock_records[20] = 2u;
+            }
+            if (k == 4) w->fade = FADE_CUT;                 // the guard's cut: faded out in this block
+            if (k == 2) {                                   // a note on its list (its voice taken by a later note)
+                mock_list_count = 1u;
+                mock_list[4] = (u32)-1;
+            }
+            if (k == 3) wait_on(2u, A, 70u);                // a note waiting for it
+            tails_begin(w, SYNTH, 2u);
+            mock_records[0] = (u32)ENVELOPE_PENDING;        // the render: its fall over
+            tails_follow(w, SYNTH);
+            silent_room[k] = f->tail_fresh;
+            CHECK(f->tail_wait == 0 && w->end_for == 0 && w->falling == 0 && mock_active[0] == 0);
+        }
+        CHECK(silent_room[0] == 0 && silent_room[1] == 30000u && silent_room[2] == 30000u && silent_room[3] == 30000u &&
+              silent_room[4] == 0);
+
+        printf("a sound that goes first: marked %u, cleared %u; tails 0x%x, a newer one stamped higher %u; drum tails "
+               "0x%x, choked 0x%x, given %u; 60000 short -> marked 0x%x and 0x%x, wait %u, credit %u; answers %u %u %u "
+               "%u %u, credit %u kept; the guard: 80000 and 20000 fresh over a load 450000 of a block 400000 -> %u; a "
+               "drum's older tail -> 0x%x; none from %u of 4; all tails 120027 -> %u, 120028 -> %u; after %u blocks %u; "
+               "the chord: %u notes wait, %u taken, credit %u kept, the next marks 0x%x and 0x%x; taken back -> wait %u, "
+               "let in -> wait %u; a build waits -> %u, then %u; a note gone outside take_notes -> wait over %u (build), "
+               "%u (idle); a new note at another place -> %u, the same note ten blocks on -> %u; a victim emptied and "
+               "one quieted -> %u fresh, wait %u; begun 0x%x, falling 0x%x, then %u given; the unit's own 6, 7, 8 -> "
+               "begun 0x%x; a freed tail's room: its extra left silent %u, a voice on %u, a list entry %u, a note "
+               "waiting %u, fading out with a voice on %u; the unit's own 7 and 8 left out of tails -> 0x%x\n",
+               marked, cleared, seen, newer, drum_seen, choked, drum_fresh, mask_one, mask_two, wait_two, credit_marked,
+               answers[0], answers[1], answers[2], answers[3], answers[4], credit_then, capped_credit, mask_third, none,
+               all_tails, too_short, (u32)TAIL_WAIT_MOST, waited[4], waits, taken, credit_kept, chord_one, chord_two,
+               back_wait, plain_wait, build_first, build_then, build_over, idle_over, other_place, same_note,
+               emptied_fresh, emptied_wait, begun, after_one, follow_fresh, unit_taking, silent_room[0], silent_room[1],
+               silent_room[2], silent_room[3], silent_room[4], own_left);
+
+        CHECK(op1f_extra_first(&lead, -1) == 1 && op1f_extra_first(&a, -1) == 1 && op1f_extra_first(&b, -1) == 1);
+        CHECK(first_any == 0);
+        fresh();
+        mocks_clear();
+        load = 0;
+        ring_cost = 0;
+        room_taken = 0;
+        busy_blocks = 0;
+        over_blocks = 0;
+        mock_ons = mock_offs = 0;
     }
 
     CHECK(masks_open == 0);

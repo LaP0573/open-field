@@ -3116,4 +3116,27 @@ extern "C" void op1f_lfo_more_call(unsigned place, const void* block, unsigned c
 // these weakly (`&op1f_lfo_more_call != 0`).
 extern "C" const unsigned op1f_more_2 OP1F_NAMED("op1f_more_2");
 
+// Base 66: a sound that goes first. Up to here every word is the earlier bases' (base 65's more values and LFO page
+// last); this part only adds behind it, and a pack that never calls it plays as on base 65.
+//
+// 13. op1f_extra_first(card, sound), from any function of the pack on any thread: this pack's one sound that goes first
+//     (0 to 15, as in rule 2; any other number, -1, for none). 1 when noted; 0 when the card has not joined (rule 1).
+//     A later call replaces the sound; each pack marks one. When the load guard (rule 6) would refuse a note on of
+//     that sound for room, the oldest tails of the other extras end early, oldest first, only as many as the note's
+//     room needs: a tail is a voice that still sounds with its key up, its release ringing. A synth sound's tail fades
+//     in one block (1.45 ms, the unit's own fall when it takes a voice for another note) and is freed; its sound and
+//     its held notes go on. A drum sampler's (type 9) tail is ended only in its one-shot and group modes, where a key
+//     up alone does not end the sample, by the unit's own choke at that key's release rate, and only when that fade
+//     is over within three blocks; in its other modes a key up already fades the sample, and a dbox (type 10) has no
+//     faster end than its own decay: neither is ended. An extra counts a tail for what one more voice costs it, which
+//     it learns once it has played one voice and several; until then its tails are not ended. The note waits on the
+//     base's list meanwhile and starts once the tails are silent: one or two blocks later (3 ms) for synth tails, up
+//     to four (6 ms) for drum ones. Never a voice whose key is held, never the unit's own sound, never a tail of
+//     another sound that goes first. When the tails there are cannot free the note's room, or after four blocks, the
+//     note is refused as before (rule 4, OP1F_EXTRA_WHY_LOAD). A sequencer marks the part it most needs
+//     heard, a melody over a bass's tails, and marks none when that part plays on the unit's own sound. The log's
+//     guard line counts the tails shortened. Declare the name weak: on an older base its address is 0 and nothing
+//     goes first.
+extern "C" int op1f_extra_first(const Op1fCard* card, int sound) OP1F_NAMED("op1f_extra_first");
+
 #endif
