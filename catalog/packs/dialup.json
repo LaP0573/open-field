@@ -1,0 +1,28 @@
+{
+  "id": "dialup",
+  "author": "midnightops94",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "Packet-loss delay with grainy repeats, playable dropouts, and free or synced timing.",
+  "repository": "https://github.com/midnightops94/open-field-midnight94",
+  "commit": "bbf0165f272102afadd2bba60c009dec574122c4",
+  "path": "packs/dialup.pack",
+  "sha256": "bee2cd30afe161286bd2fbcaf0d3ade2bee2c2930c55385f2bb0cd2c04ce64a5",
+  "bytes": 42997,
+  "version": 19,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": [],
+  "changes": {
+    "path": "changes/dialup.json"
+  },
+  "picture": {
+    "path": "thumbs/dialup.png",
+    "sha256": "374b09f6be2c4206764a34d625996fc9300f213886067c1770bd002e982a5064",
+    "bytes": 10250
+  }
+}

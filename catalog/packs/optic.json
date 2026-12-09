@@ -81,10 +81,10 @@
   ],
   "picture": {
     "path": "thumbs/optic.png",
-    "bytes": 33442,
-    "sha256": "b4f586c9e9713b81aa7fde5817abbc1c4cbdd798a42423d0b8d3b83f6c14e964"
+    "sha256": "0b8b4de5b38b15a67d73dfc920885d05fadcb2f55e0c49cdbf3637657d38e894",
+    "bytes": 17685
   },
-  "commit": "ccbba3f51bf026b3c8048dac0f2d56f0bd6bf88d",
+  "commit": "bbf0165f272102afadd2bba60c009dec574122c4",
   "bytes": 162654,
   "sha256": "44e28b015c4bb3e6a25526f244e31716e2aa56b2d577252dfe3ed3d0a2ead9ab",
   "places": 0,
