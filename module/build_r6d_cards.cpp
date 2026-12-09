@@ -2981,7 +2981,7 @@ static OP1F_APART void ready_frame(u32 mode, u32 screen) {
     if (fx.placed || top.shown) return;
     Op1fStanding a;
     u32 at = 0;
-    u32 lfo = fx.followed && fx.held == (u32)STAND_LFO + 1u ? 1u : 0u;              // an LFO layer's entry that followed its moved screen (effect_off_top)
+    u32 lfo = fx.followed && fx.held == (u32)STAND_LFO + 1u && fx.held_mode1 == mode + 1u ? 1u : 0u;   // an LFO layer's entry that followed its moved screen (effect_off_top), in its own mode: another mode's ride is ahead_of's
     int ahead = lfo ? ahead_lfo(mode, &a, &at) : ahead_of(mode, &a, &at);           // kept by the LFO unit's own answer, as it was written
     if (fx.held != 0) {
         u32 other = fx.ready && state.screen != 0 && fx.held_mode1 != mode + 1u ? 1u : 0u;   // R6b: held for another mode than the unit is in
