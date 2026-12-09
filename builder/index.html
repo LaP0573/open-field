@@ -411,6 +411,21 @@
   .bar .btn.line { background: transparent; border-color: var(--bar-mid); color: var(--bar-ink); }
   body[data-moment="packs"] { padding-bottom: 70px; }
 
+  /* back to the top: a small pill in the page's own line, there once the first screen is scrolled away. On a wide page
+     it stands in the rail's column, under nothing; on a narrow one at the right edge. It stays above the bar of changes:
+     --bar-h is the bar's height (the script measures it; the numbers here are the bar's usual heights, without it) */
+  .totop { position: fixed; z-index: 4; left: max(32px, calc(50% - 616px)); bottom: calc(var(--bar-h, 0px) + 24px);
+    display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px 0 12px; border: 1px solid var(--ink); border-radius: 16px;
+    background: var(--paper); color: var(--ink); font: 500 11px var(--mono); white-space: nowrap; cursor: pointer;
+    opacity: 0; visibility: hidden; transform: translateY(6px); transition: opacity .18s ease, transform .18s ease, visibility 0s .18s; }
+  .totop.on { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+  .totop svg { width: 9px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+  .totop:focus-visible, .totop:active { background: var(--ink); color: var(--on-ink); }
+  @media (hover: hover) { .totop:hover { background: var(--ink); color: var(--on-ink); } }
+  body[data-moment="packs"] .totop { --bar-h: 70px; }
+  @media (prefers-reduced-motion: reduce) { .totop, .totop.on { transform: none; transition: none; } }
+  @media print { .totop { display: none; } }
+
   /* the install steps, at the top once "install open-field" is pressed */
   .install-h { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; margin: 0 0 14px; }
   .install-h h3 { margin: 0; font-size: 32px; line-height: 1.05; font-weight: 300; letter-spacing: -.03em; }
@@ -452,7 +467,7 @@
     .ucompact dl.spec dd { text-align: left; padding-right: 24px; }
     .top nav { gap: 22px; }
   }
-  @media (max-width: 1200px) { .page { grid-template-columns: minmax(0, 1fr); } .rail { display: none; } }
+  @media (max-width: 1200px) { .page { grid-template-columns: minmax(0, 1fr); } .rail { display: none; } .totop { left: auto; right: 32px; bottom: calc(var(--bar-h, 0px) + 20px); } }
   @media (max-width: 1060px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .strip li { padding: 9px 9px; gap: 6px; } }
   @media (min-width: 781px) and (max-width: 960px) { .top nav a.coffee { display: none; } }   /* too tight for it on one line; the footer keeps it */
   @media (max-width: 900px) {
@@ -462,12 +477,13 @@
     .strip li, .strip li:last-child { border-right: 1px solid var(--ink); border-bottom: 1px solid var(--ink); white-space: normal; }
     .sec-h { flex-wrap: wrap; row-gap: 8px; } .sec-h .aside { flex-wrap: wrap; gap: 6px 14px; justify-content: flex-start; }
     .also .r { grid-template-columns: minmax(0, 1fr) auto; } .also .r span { display: none; }
-    .foot { grid-template-columns: minmax(0, 1fr); gap: 4px; padding-bottom: 40px; }
+    .foot { grid-template-columns: minmax(0, 1fr); gap: 4px; padding-bottom: 60px; }
     .step { grid-template-columns: minmax(0, 1fr); gap: 8px; } .step .big { font-size: 56px; }
     .result li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   }
   @media (max-width: 780px) {
     .wrap { padding: 0 20px; }
+    .totop { right: 20px; }
     .top { flex-wrap: wrap; height: auto; padding: 14px 0 10px; row-gap: 8px; }
     .top nav { margin-left: 0; width: 100%; flex-wrap: wrap; gap: 6px 18px; }
     .theme { margin-left: auto; }
@@ -502,6 +518,8 @@
     .bar .chg { order: 3; width: 100%; gap: 2px 14px; }
     .bar .btn { margin-left: auto; height: 34px; padding: 0 16px; font-size: 13px; }
     body[data-moment="packs"] { padding-bottom: 104px; }
+    body[data-moment="packs"] .totop { --bar-h: 104px; }
+    .totop { right: 16px; bottom: calc(var(--bar-h, 0px) + 16px); height: 36px; border-radius: 18px; padding: 0 15px 0 13px; }
     .btn { padding: 0 18px; }
     pre.cmd { font-size: 12px; }
   }
@@ -908,6 +926,8 @@
     <button type="button" class="btn" id="send">send to your OP-1</button>
   </div>
 </div>
+
+<button type="button" class="totop" id="toTop" aria-label="back to top"><svg viewBox="0 0 9 11" aria-hidden="true"><path d="M4.5 10.2V1M1 4.5 4.5 1 8 4.5"/></svg>top</button>
 
 <dialog class="sheet" id="sheet"></dialog>
 <dialog class="sheet manual" id="manual"></dialog>
@@ -3628,6 +3648,26 @@
     });
     if (dark && dark.addEventListener) dark.addEventListener("change", mark);
     mark();
+  })();
+
+  // Back to the top: the pill shows once the first screen is scrolled away, and stands above the bar of changes
+  // whatever that bar's height. Pressed, the page goes up (at once for a reader who asked for less motion) and the
+  // keyboard's place moves to the name at the top.
+  (function () {
+    var pill = document.getElementById("toTop"), bar = document.querySelector(".bar"), brand = document.querySelector(".brand");
+    var calm = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : null, shown = false;
+    function look() {
+      var far = window.scrollY > Math.max(480, window.innerHeight);
+      if (far !== shown) { shown = far; pill.classList.toggle("on", far); }
+    }
+    window.addEventListener("scroll", look, { passive: true });
+    window.addEventListener("resize", look, { passive: true });
+    look();
+    if (bar && window.ResizeObserver) new ResizeObserver(function () { pill.style.setProperty("--bar-h", bar.offsetHeight + "px"); }).observe(bar);
+    pill.addEventListener("click", function () {
+      window.scrollTo({ top: 0, behavior: calm && calm.matches ? "auto" : "smooth" });
+      if (brand) brand.focus({ preventScroll: true });
+    });
   })();
 </script>
 </body>
