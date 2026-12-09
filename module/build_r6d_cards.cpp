@@ -1136,6 +1136,7 @@ static struct {
     u32 asked_hosted;                                   // R22 (base 44): this frame's answer is a hosted page, in a layer's place
     u32 placed_hosted;                                  // R22 (base 44): the stand-in placed is a hosted page
     volatile u32 hosted_up;                             // R22 (base 44): op1f_effects_hosted_up was told 1 (the key thread reads it)
+    u32 followed;                                       // the entry held ready is an LFO layer's that followed its moved screen by the LFO unit's own answer (effect_off_top)
 } fx;
 
 // R6d: the base's own page for an engine away, of its picture away.svg. The display thread's.
@@ -2133,6 +2134,7 @@ static OP1F_APART void entry_drop() {
     u32 held = fx.held, mask;
     fx.held = 0;
     fx.ready = 0;
+    fx.followed = 0;
     if (held == 0) return;
     volatile unsigned* at = &op1f_stand_screens[2u * (held - 1u)];                 // the pair: {mode + 1, screen}
     MASK_OFF(mask);
@@ -2857,7 +2859,17 @@ static OP1F_APART int ahead_of(u32 mode, Op1fStanding* out, u32* screen) {
     return m == mode && head_of(out->slot, out->ask) != 0 ? 1 : 0;
 }
 
-// The effect's page shown taken off. Where only the screen moved (the place the owner sees still rides that effect,
+// The LFO unit's answer alone for the place the owner sees, whatever screen is asked: ahead_of asks the effects and the
+// engines units first, and they answer for a place that rides an effect (fx train's "train") or an engine card as well
+// as an LFO layer.
+static OP1F_APART int ahead_lfo(u32 mode, Op1fStanding* out, u32* screen) {
+    fx.ahead_engine = 0;
+    fx.ahead_away = 0;
+    return lfo_ahead(mode, out, screen);
+}
+
+// The page shown taken off, an effect's or a layer's (an engine's, the drum engine's, an LFO layer's), placed by an entry
+// of the table of screens. Where only the screen moved (the place the owner sees still rides that effect,
 // op1f_effects_ahead says), or the unit went to another mode, where it cannot be asked (with op1f_effects_ahead
 // offered), its entry and its document under 77 stay, kept ready for the screen asked again; else the entry is taken
 // back, then the document of before goes back. The firmware's screen asked again either way.
@@ -2866,6 +2878,12 @@ static OP1F_APART int ahead_of(u32 mode, Op1fStanding* out, u32* screen) {
 // type, with no pick in the unit's list to write the entry first), the entry follows it: written for the new screen,
 // masked as entry_write writes it, and kept ready with the page's document, the layer's own whatever type is under it.
 // So the firmware's request of the new screen answers 77, and no frame of that type's own page is drawn.
+// An LFO layer's page the same (its screen is the screen of the LFO kind under the place, op1f_lfos_ahead: a pack that
+// writes the kind moves it), with its own entry 3. An engine's and the drum engine's screen move only with the engine,
+// and so with the card that rides it: left as they were. Where the place rides an effect or an engine card as well, the
+// answer ahead is theirs: the LFO unit is asked itself (ahead_lfo), and its entry follows a moved screen alone (a page
+// left for the place's other screens is taken back as before, so that the effect's page is kept ready); ready_frame
+// keeps that entry by the same answer (fx.followed) until the page stands in again.
 static OP1F_APART void effect_off_top(u32 mode) {
     Op1fStanding a;
     u32 screen = 0;
@@ -2874,10 +2892,15 @@ static OP1F_APART void effect_off_top(u32 mode) {
     if (!keep && ahead_of(mode, &a, &screen) && a.slot == stand.slot && a.ask == stand.ask && fx.held_mode1 == mode + 1u &&
         fx.ahead_engine == fx.placed_engine) {                                      // R6: and of the same kind
         if (fx.held_screen == screen) keep = 1;
-        else if (fx.held != 0 && fx.placed_engine == 0) {                           // base 54: an effect's, its screen moved: the entry follows it
-            entry_write(mode, screen, 0);
+        else if (fx.held != 0 && (fx.placed_engine == 0 || fx.placed_engine == (u32)BY_LFOS)) {   // base 54: an effect's (or an LFO layer's), its screen moved: the entry follows it
+            entry_write(mode, screen, fx.placed_engine);                            // its kind's entry
             keep = 1;
         }
+    } else if (!keep && fx.held != 0 && fx.placed_engine == (u32)BY_LFOS && ahead_lfo(mode, &a, &screen) && a.slot == stand.slot &&
+               a.ask == stand.ask && fx.held_mode1 == mode + 1u && fx.ahead_engine == (u32)BY_LFOS && fx.held_screen != screen) {
+        entry_write(mode, screen, BY_LFOS);                                         // an LFO layer's on a place that rides an effect or an engine card too: its screen moved
+        keep = 1;
+        fx.followed = 1;                                                            // after entry_write, which may drop (and so clear) first
     }
     if (keep && fx.held != 0) {
         fx.ready = 1;
@@ -2958,17 +2981,20 @@ static OP1F_APART void ready_frame(u32 mode, u32 screen) {
     if (fx.placed || top.shown) return;
     Op1fStanding a;
     u32 at = 0;
-    int ahead = ahead_of(mode, &a, &at);
+    u32 lfo = fx.followed && fx.held == (u32)STAND_LFO + 1u && fx.held_mode1 == mode + 1u ? 1u : 0u;   // an LFO layer's entry that followed its moved screen (effect_off_top), in its own mode: another mode's ride is ahead_of's
+    int ahead = lfo ? ahead_lfo(mode, &a, &at) : ahead_of(mode, &a, &at);           // kept by the LFO unit's own answer, as it was written
     if (fx.held != 0) {
         u32 other = fx.ready && state.screen != 0 && fx.held_mode1 != mode + 1u ? 1u : 0u;   // R6b: held for another mode than the unit is in
         u32 mine = fx.ready && state.screen != 0 && (void*)state.screen[SCREEN_DOCUMENT] == fx.ready_document ? 1u : 0u;
         if (other) mine = 1u;                                                       // R6b: kept whatever document that mode puts under 77
-        if (mine && fx.held_mode1 == mode + 1u) mine = ahead && at == fx.held_screen && a.slot == fx.ready_slot && a.ask == fx.ready_ask ? 1u : 0u;
+        if (mine && fx.held_mode1 == mode + 1u) mine = ahead && at == fx.held_screen && a.slot == fx.ready_slot && a.ask == fx.ready_ask &&
+                                                       (!lfo || fx.ahead_engine == (u32)BY_LFOS) ? 1u : 0u;
         else if (mine && ahead) mine = 0;                                           // the mode the unit is in has a ride of its own
         if (mine) return;
         u32 answered = fx.held_mode1 == mode + 1u && op1f_screen_asked == fx.held_screen ? 1u : 0u;   // the last request answered 77 by it
         entry_drop();
         if (answered && state.shown == 0 && stand.on == (u32)STAND_NONE) request_screen();   // the firmware's own screen back
+        if (lfo) ahead = ahead_of(mode, &a, &at);                                   // the place's own answer for the page kept ready next
     }
     if (!ahead || screen == (u32)PAGE_SCREEN) return;
     if (state.shown != 0 || pages.count != 0 || stand.on != (u32)STAND_NONE || away.slot1 != 0 || op1f_page_screen_mode != 0 || op1f_page_aside_mode != 0) return;
@@ -3065,6 +3091,7 @@ static OP1F_APART void stand_frame(u32 frame, u32 mode, int holds, const Op1fSta
     stand.document = document;
     stand.named = named;
     ++stand.placed;
+    fx.followed = 0;                                                                // an entry that followed its screen is the stand-in's, or another's, now
     fx.placed = fx.asked;                                                           // R5
     fx.placed_engine = fx.asked ? fx.asked_engine : 0u;                             // R6
     fx.placed_hosted = fx.asked ? fx.asked_hosted : 0u;                             // R22 (base 44)
