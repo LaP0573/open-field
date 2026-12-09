@@ -1,6 +1,16 @@
 {
   "changes": [
     {
+      "version": 66,
+      "release": "0.45",
+      "date": "2026-12-09",
+      "items": [
+        "A melody played by maestro or another pack on its own sound no longer drops out under heavy chords and a bass: the oldest fading notes end a moment early.",
+        "Notes you're holding are never cut, and packs that play on other sounds now cost less processor time, so more notes get through when the OP-1 is busy.",
+        "For pack makers: op1f_extra_first marks the one sound of your pack that must be heard first when the sound gets full."
+      ]
+    },
+    {
       "version": 65,
       "release": "0.44",
       "date": "2026-12-09",
