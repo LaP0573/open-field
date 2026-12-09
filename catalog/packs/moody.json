@@ -6,9 +6,9 @@
     "sequencing",
     "effects"
   ],
-  "description": "A small looper among the sequencers: tape, stretch, burst and mask, dirt, smear, tempo sync. After the Chase Bliss MOOD MKII.",
+  "description": "Microlooper that recalls what you just played: dreamy textures or glitchy loops. 4 modes, 2 effects, sync. After Chase Bliss MOOD, Bad Mood.",
   "repository": "https://github.com/Rphljng/op1-field-packs",
-  "commit": "75696c3d63a1526a494e76ecf4ac777d3450cd57",
+  "commit": "c05774bce3814e562fb830ebd372521e65ed2d9e",
   "path": "moody.pack",
   "sha256": "16fa65ca8d9986e9c6962cd3d2bf95aaafa6d15e4f0385a48024becc416e47ce",
   "bytes": 59132,
