@@ -29,10 +29,20 @@
 // branch with its pack when the page opens (resolveFollowed) and kept, held to PLACE_MOST bytes. An entry whose files are
 // out of form is left out and named in `problems`, as any entry out of form.
 //
+// A beta comes in two forms (docs/catalog.md, "A beta"). A pack still being worked on is a followed entry with
+// `stage: "beta"`: resolved and offered as any followed entry, but in no stable view (readListing's `stable` and
+// `categories` leave it out; it is among `staged`, for the beta tab alone). A stable pack's next version in test is a
+// `beta: {follow, path?}` block on a listed entry: its file is read at load from that branch beside the entry's own,
+// held to the entry as a followed file is and to one more rule, a version above the stable one, and kept with its files
+// as the entry's `beta`, itself an entry the downloads take (the beta line). A line not ahead is dropped without a
+// word, one refused is dropped and named. A beta's notes are read at load, for its last build day (betaTab).
+//
 // Runs in the browser and in Node (no Node APIs in this file), so that validate-install.mjs runs the same code.
 
 import { sha256 } from "./install.mjs";
 import { firmwareOf, checkName, checkPath, PLACE_MOST } from "./door.mjs";
+import { readManual, MANUAL_LARGEST, MANUAL_CARDS_MOST, MANUAL_BLOCKS_MOST, MANUAL_PICTURES_MOST, MANUAL_PICTURE_LARGEST, MANUAL_PICTURE_SIDE_MOST,
+  MANUAL_TABLE_COLUMNS_MOST, MANUAL_TABLE_ROWS_MOST } from "./manual.mjs";
 
 export const LISTING_FILE = "packs.json";                     // beside the page, put there by the host's pages
 export const RAW = "https://raw.githubusercontent.com/";       // the only site the page downloads from
@@ -68,10 +78,15 @@ function branchOf(entry) {
 }
 
 // A followed entry whose file was downloaded and held to it when the page opened (resolveFollowed): a listing read from
-// a file cannot make one, as its bytes are kept beside it.
+// a file cannot make one, as its bytes are kept beside it. A taken beta line is one too.
 function taken(entry) {
-  return entry.follow !== undefined && entry.followed === true && entry.kept instanceof Uint8Array;
+  return !!entry && entry.follow !== undefined && entry.followed === true && entry.kept instanceof Uint8Array;
 }
+
+// Whether an offered entry is a pack still being worked on (its `stage`), and whether it is in the beta tab at all: such
+// a pack, or a stable one with a beta line taken at load.
+export const isStage = (entry) => !!entry && entry.stage === "beta";
+export const isBeta = (entry) => isStage(entry) || (!!entry && taken(entry.beta));
 
 // The link a listed entry's file is downloaded from: its repository, at its commit (or the head of the branch it
 // follows), its path.
@@ -142,6 +157,12 @@ export function fileLink(entry, file) {
 // followed entry is offered once resolveFollowed has taken its file; one it has not is left out and named.
 // The day each pack was listed, where the listing's `listed` ({id: "YYYY-MM-DD"}) gives one that is a day of the
 // calendar, is the offered entry's `listed`; an entry has no `listed` of its own. A listing without them is read alike.
+// Betas: a `stage` entry (followed, with no `beta` block, or it is left out) is offered, and kept out of `categories`
+// and `stable` (every stable view's entries, in the listing's order); `staged` holds them, in the listing's order, each
+// with the `notes` read at load (null when they did not come), and with no day of listing. A `beta` block is kept as
+// the entry's `beta` only as resolveFollowed took it (a version above the entry's); any other is dropped, the entry
+// offered without it and marked `betaOff` (its branch), and named unless resolveFollowed already did.
+// {base, offered, categories, labels, otherFirmware, problems, stable, staged}.
 export function readListing(data, firmware) {
   if (!data || typeof data !== "object" || !Array.isArray(data.packs) || !data.categories || typeof data.categories !== "object") {
     throw new Error("the listing of packs is not in form");
@@ -159,21 +180,58 @@ export function readListing(data, firmware) {
       (waiting || (SHA256.test(entry.sha256 ?? "") && Number.isInteger(entry.bytes) && entry.bytes > 0)) && Number.isInteger(entry.version) &&
       Array.isArray(entry.categories) && entry.categories.length > 0 && entry.categories.every((c) => c in data.categories) &&
       typeof entry.description === "string" && typeof entry.author === "string" && Array.isArray(entry.needs ?? []);
-    if (!fine) { problems.push((typeof entry.id === "string" ? entry.id : "an entry") + ": not in form, left out"); continue; }
+    // a pack still being worked on: "beta" its one stage, on a followed entry with no beta line of its own
+    const stageWrong = entry.stage !== undefined && (entry.stage !== "beta" || !follows || entry.beta !== undefined);
+    if (!fine || stageWrong || (entry.formerly !== undefined && !idOk(entry.formerly))) { problems.push((typeof entry.id === "string" ? entry.id : "an entry") + ": not in form, left out"); continue; }
     const filesWhy = filesFault(entry);
     if (filesWhy) { problems.push(entry.id + ": " + filesWhy + ", left out"); continue; }
     if ([...offered.keys()].some((id) => id.toLowerCase() === entry.id.toLowerCase()) || heldBack.has(entry.id.toLowerCase())) { problems.push(entry.id + ": named twice, left out"); continue; }
     if (entry.firmware !== firmware) { otherFirmware++; continue; }
     // a followed file left out still holds its id: no later entry of the same name takes its place
     if (waiting) { heldBack.add(entry.id.toLowerCase()); problems.push(followedSaid(entry) + " was not read and checked when the page opened, left out"); continue; }
-    const { listed: _own, ...shown } = entry;                 // the day comes from the listing's map alone
-    const day = Object.prototype.hasOwnProperty.call(dates, entry.id) ? listedDate(dates[entry.id]) : null;
+    // the day comes from the listing's map alone, and a stage entry has none; the notes read at load are a taken
+    // stage entry's only
+    const { listed: _own, beta: block, notes, betaOff: _off, ...shown } = entry;
+    const day = !isStage(entry) && Object.prototype.hasOwnProperty.call(dates, entry.id) ? listedDate(dates[entry.id]) : null;
+    if (isStage(entry)) shown.notes = Array.isArray(notes) ? notes : null;
+    if (block !== undefined) {
+      const why = lineFault(entry, block);
+      if (!why) shown.beta = { ...block, notes: Array.isArray(block.notes) ? block.notes : null };
+      else {
+        // a beta line not offered this time: the pack is marked with its branch ("" for none in form), so that a beta file
+        // on the unit is kept as it is (packs-live.mjs rule 21); named, unless resolveFollowed dropped it and said why
+        shown.betaOff = block && typeof block === "object" && branchOk(block.follow) ? block.follow : "";
+        if (!(block && block.dropped === true)) problems.push(entry.id + ": " + why + ", the beta left out");
+      }
+    }
     offered.set(entry.id, day ? { ...shown, listed: day } : shown);
   }
   const categories = Object.entries(data.categories).map(([key, label]) => ({ key, label: String(label), entries: [] }));
-  for (const entry of offered.values()) categories.find((c) => c.key === entry.categories[0]).entries.push(entry);
+  const stable = [...offered.values()].filter((e) => !isStage(e)), staged = [...offered.values()].filter(isStage);
+  for (const entry of stable) categories.find((c) => c.key === entry.categories[0]).entries.push(entry);
   const labels = new Map(categories.map((c) => [c.key, c.label]));
-  return { base, offered, categories: categories.filter((c) => c.entries.length), labels, otherFirmware, problems };
+  return { base, offered, categories: categories.filter((c) => c.entries.length), labels, otherFirmware, problems, stable, staged };
+}
+
+// Why an offered entry's `beta` block is not a beta line the page can offer, or null: the line as resolveFollowed took
+// it (its file and files kept, from another branch of the same repository, a version above the entry's).
+function lineFault(entry, block) {
+  if (!block || typeof block !== "object" || Array.isArray(block)) return "its beta is not in form";
+  if (!taken(block)) return "its beta file on " + entry.author + "'s branch " + block.follow + " was not read and checked when the page opened";
+  const fine = block.id === entry.id && block.repository === entry.repository && branchOk(block.follow) && block.follow !== entry.follow && pathOk(block.path) &&
+    SHA256.test(block.sha256 ?? "") && Number.isInteger(block.bytes) && block.bytes > 0 && Number.isInteger(block.version) && block.version > entry.version && filesFault(block) === null;
+  return fine ? null : "its beta is not in form";
+}
+
+// The note under the packs. `arrived`: the page's files have come (the listing among them, or not); until then the
+// listing is still being read, and a slow connection must not read as a page without one. `listing`: readListing's
+// answer, or null when none came.
+export const LISTING_READING = "Reading the listing of packs…";
+export const LISTING_MISSING = "The listing of packs isn't beside this page, so there's nothing to pick from here.";
+export function listingNote(arrived, listing) {
+  if (!arrived) return LISTING_READING;
+  if (!listing) return LISTING_MISSING;
+  return listing.otherFirmware ? listing.otherFirmware + " pack(s) of the listing are for another OS version and aren't shown." : "";
 }
 
 // ---- browsing the listing: the day a pack was listed, the newest, a search, and what changed since a last visit ----
@@ -205,12 +263,111 @@ export function searchWords(query) {
   return String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
 }
 
-// Whether an offered entry answers a search: every word is found, whatever its capitals, in the pack's id, its
-// description, its author or the label of one of its categories (`labels`, readListing's). No words: every pack does.
+// Whether an offered entry answers a search: every word is found, whatever its capitals, in the pack's id, the id it
+// had before a new name (`formerly`), its description, its author or the label of one of its categories (`labels`,
+// readListing's). No words: every pack does.
 export function matchesSearch(entry, words, labels) {
   if (!words.length) return true;
-  const text = [entry.id, entry.description, entry.author, ...(entry.categories ?? []).map((c) => (labels && labels.get(c)) ?? "")].join("\n").toLowerCase();
+  const text = [entry.id, entry.formerly ?? "", entry.description, entry.author, ...(entry.categories ?? []).map((c) => (labels && labels.get(c)) ?? "")].join("\n").toLowerCase();
   return words.every((w) => text.includes(w));
+}
+
+// ---- the beta tab: its packs, newest build first, the quiet ones last; its words and its link ----
+
+export const BETA_QUIET_DAYS = 90;      // a beta whose newest note is older than this, or has no date, is quiet
+const REPORT_LONGEST = 300;             // the longest `report` address, as a manual's link
+
+// A beta's notes read at load: a stage entry's own, a beta line's from its branch; null when they did not come.
+const betaNotes = (entry) => (isStage(entry) ? entry.notes : entry && entry.beta ? entry.beta.notes : null);
+
+// A beta's last build day: the date of the newest note of its notes read at load, "YYYY-MM-DD"; null for none, a note
+// with no date, or notes that did not come.
+export function betaDay(entry) {
+  const notes = betaNotes(entry);
+  return Array.isArray(notes) && notes.length && notes[0] ? listedDate(notes[0].date) : null;
+}
+
+// Whole days from `day` ("YYYY-MM-DD") to `today`'s date.
+function daysTo(day, today) {
+  const [y, m, d] = day.split("-").map(Number);
+  return Math.round((Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - Date.UTC(y, m - 1, d)) / 86400000);
+}
+// Quiet: notes read whose newest has no date (or none at all), or a day more than BETA_QUIET_DAYS before `today`. Notes
+// that did not come say nothing: not quiet, no day.
+const quietOf = (entry, today) => {
+  if (!Array.isArray(betaNotes(entry))) return false;
+  const day = betaDay(entry);
+  return !day || daysTo(day, today) > BETA_QUIET_DAYS;
+};
+
+// The beta tab's packs: every stage entry and every stable one with a beta line, each {entry, day, quiet} (betaDay's
+// day; quietOf's quiet). First those with a day, newest build first; then those whose notes did not come (no day, not
+// quiet); then the quiet ones, newest first, those with no day at the end; each day's own by id, whatever its
+// capitals. Its count is the tab's.
+export function betaTab(listing, today = new Date()) {
+  const id = (e) => e.id.toLowerCase();
+  const rank = (x) => (x.quiet ? 2 : x.day ? 0 : 1);
+  const out = (listing ? [...listing.offered.values()] : []).filter(isBeta).map((entry) => ({ entry, day: betaDay(entry), quiet: quietOf(entry, today) }));
+  return out.sort((a, b) => (rank(a) !== rank(b) ? rank(a) - rank(b) : a.day !== b.day ? (!a.day ? 1 : !b.day ? -1 : a.day < b.day ? 1 : -1) :
+    id(a.entry) < id(b.entry) ? -1 : id(a.entry) > id(b.entry) ? 1 : 0));
+}
+
+// A beta's day as its tile says it: "5 Dec" in `today`'s year, "2 Sep 2025" in another; "" for none.
+export function buildDayWords(day, today = new Date()) {
+  if (!listedDate(day)) return "";
+  const [y, m, d] = day.split("-").map(Number);
+  return d + " " + MONTHS[m - 1] + (y === today.getFullYear() ? "" : " " + y);
+}
+
+// The beta row of a stage entry's tile: {text, tip, quiet}. text "hollowpine's beta · 5 Dec", "... · quiet since 2 Sep"
+// once quiet, "... · quiet" with notes of no day, "hollowpine's beta" alone when its notes did not come; tip, the row's
+// tooltip.
+export function betaFrom(entry, today = new Date()) {
+  const words = buildDayWords(betaDay(entry), today), quiet = quietOf(entry, today);
+  const when = quiet ? (words ? "quiet since " + words : "quiet") : words;
+  return { text: entry.author + "'s " + entry.follow + (when ? " · " + when : ""), quiet,
+    tip: "This file comes straight from " + entry.author + "'s branch " + entry.follow + " as it stands today: its new builds reach this page without a review." };
+}
+
+// The strip on top of the beta tab: "6 in beta · newest build first"; with none, "none yet".
+export function betaCountWords(count) {
+  if (!count) return "none yet";
+  return count + " in beta · newest build first";
+}
+
+// How many stage entries answer a search (matchesSearch): the packs a stable tab's search never shows (a stable pack
+// with a beta line is found on its own tabs). None for no words.
+export function betaMatches(listing, words) {
+  if (!listing || !words.length) return 0;
+  return (listing.staged || []).filter((e) => matchesSearch(e, words, listing.labels)).length;
+}
+// The line a stable tab's search adds for them: "1 more match in beta: show it there"; "" for none.
+export function betaMatchWords(count) {
+  if (!count) return "";
+  return count === 1 ? "1 more match in beta: show it there" : count + " more matches in beta: show them there";
+}
+
+// The link to a tile of the beta tab, "#beta/<id>", and back: the id of the beta tab's pack a page's hash names (its
+// own capitals, found whatever the hash's), "" for "#beta" alone or a pack not in the tab, null for any other hash.
+export const betaHash = (id) => "#beta/" + encodeURIComponent(id);
+export function betaFromHash(hash, listing) {
+  const m = /^#beta(?:\/(.*))?$/.exec(String(hash ?? ""));
+  if (!m) return null;
+  let id;
+  try { id = decodeURIComponent(m[1] ?? ""); } catch { return ""; }
+  if (!id) return "";
+  const tab = (listing ? [...listing.offered.values()] : []).filter(isBeta);
+  const hit = tab.find((e) => e.id === id) || tab.find((e) => e.id.toLowerCase() === id.toLowerCase());
+  return hit ? hit.id : "";
+}
+
+// Where testers tell a beta's maker what breaks: the entry's `report` (an https address of at most 300 characters with
+// no space, on a stage entry or one with a beta block), else its repository's issues; null for none.
+export function reportLink(entry) {
+  if (!entry) return null;
+  const own = entry.report;
+  if ((isStage(entry) || entry.beta !== undefined) && typeof own === "string" && own.length > 8 && own.length <= REPORT_LONGEST && /^https:\/\//.test(own) && !/[\s\x00-\x1f\x7f]/.test(own)) return own;
+  return REPOSITORY.test(entry.repository ?? "") ? entry.repository + "/issues" : null;
 }
 
 // What the page keeps of the packs it showed, between visits: {id: version}. Read from what was kept: an object, or
@@ -240,13 +397,14 @@ export function marksSince(listing, before) {
 }
 
 // The packs a pack cannot run without, besides base.pack (which goes on every unit), as ids: {ids, missing}.
-// `missing` names what a ticked pack needs and the listing does not offer.
-export function withNeeds(listing, ticked) {
+// `missing` names what a ticked pack needs and the listing does not offer. `use` (Map id -> entry), where given, names
+// the entry whose needs count for a pack in place of the listing's: its beta line, for one going on that line.
+export function withNeeds(listing, ticked, use = null) {
   const ids = new Set(), missing = new Set(), todo = [...ticked];
   while (todo.length) {
     const id = todo.pop();
     if (ids.has(id)) continue;
-    const entry = listing.offered.get(id);
+    const entry = (use && use.get(id)) || listing.offered.get(id);
     if (!entry) { missing.add(id); continue; }
     ids.add(id);
     for (const need of entry.needs ?? []) if (need !== "base") todo.push(need);
@@ -254,9 +412,9 @@ export function withNeeds(listing, ticked) {
   return { ids, missing };
 }
 
-// The ticked packs that need `id`, besides itself.
-export function neededBy(listing, ticked, id) {
-  return [...ticked].filter((other) => other !== id && withNeeds(listing, [other]).ids.has(id));
+// The ticked packs that need `id`, besides itself (`use` as withNeeds takes it).
+export function neededBy(listing, ticked, id, use = null) {
+  return [...ticked].filter((other) => other !== id && withNeeds(listing, [other], use).ids.has(id));
 }
 
 // The listed entry whose file on the unit would be `name` (the unit's own file name, any capitals), or null.
@@ -268,19 +426,33 @@ export function entryForFile(listing, name) {
 
 // The versions of pack files the page can recognise on a unit by their SHA-256 alone: every entry of the listing for
 // this firmware that names a file (whatever its status), and an entry's `earlier` files where the listing gives them
-// ([{version, sha256}], older files of the same pack). Map sha256 -> {id, version}. The install page uses it to tell
-// an older file of a pack ("an update is out") from a file it does not know ("a different file").
+// ([{version, sha256}], older files of the same pack). Map sha256 -> {id, version, status}, the entry's status. The
+// install page uses it to tell an older file of a pack ("an update is out") from a file it does not know ("a different
+// file"), and an example's file from a retired pack's.
 export function knownVersions(data, firmware) {
   const out = new Map();
   if (!data || !Array.isArray(data.packs)) return out;
   for (const entry of data.packs) {
     if (!entry || typeof entry !== "object" || entry.firmware !== firmware || typeof entry.id !== "string") continue;
-    if (SHA256.test(entry.sha256 ?? "") && Number.isInteger(entry.version)) out.set(entry.sha256, { id: entry.id, version: entry.version });
+    const status = typeof entry.status === "string" ? entry.status : null;
+    if (SHA256.test(entry.sha256 ?? "") && Number.isInteger(entry.version)) out.set(entry.sha256, { id: entry.id, version: entry.version, status });
     for (const old of Array.isArray(entry.earlier) ? entry.earlier : []) {
-      if (old && SHA256.test(old.sha256 ?? "") && Number.isInteger(old.version) && !out.has(old.sha256)) out.set(old.sha256, { id: entry.id, version: old.version });
+      if (old && SHA256.test(old.sha256 ?? "") && Number.isInteger(old.version) && !out.has(old.sha256)) out.set(old.sha256, { id: entry.id, version: old.version, status });
     }
+    // a beta line taken at load: its file is known too, at its version, marked as the beta's
+    const line = entry.beta;
+    if (taken(line) && SHA256.test(line.sha256 ?? "") && Number.isInteger(line.version) && !out.has(line.sha256)) out.set(line.sha256, { id: entry.id, version: line.version, status, line: "beta" });
   }
   return out;
+}
+
+// The offered entry, or the beta line taken at load, whose file has the SHA-256 `sha` (for its download), or null.
+export function entryForSha(listing, sha) {
+  for (const entry of listing ? listing.offered.values() : []) {
+    if (entry.sha256 === sha) return entry;
+    if (entry.beta && entry.beta.sha256 === sha) return entry.beta;
+  }
+  return null;
 }
 
 // The one load from another site: a file of a repository at a commit or a followed branch's head (rawLink, pictureLink).
@@ -457,9 +629,9 @@ const quoted = (text) => JSON.stringify(String(text));
 
 // A followed entry's file held to the entry: its facts (packFacts) when it passes, or an error that names the pack, the
 // branch and the one thing wrong. `baseLevel` is the level of the base the listing offers (its bundled base's
-// offers_level).
-export function checkFollowed(entry, bytes, baseLevel) {
-  const refused = (why) => new Error(followedSaid(entry) + " is refused: " + why);
+// offers_level). `said` begins the error (a beta line's names its beta file).
+export function checkFollowed(entry, bytes, baseLevel, said = followedSaid(entry)) {
+  const refused = (why) => new Error(said + " is refused: " + why);
   if (bytes.length > FOLLOWED_MOST) throw refused("it has " + bytes.length.toLocaleString("en-US") + " bytes, more than the " + FOLLOWED_MOST.toLocaleString("en-US") + " the page takes from a branch");
   let facts;
   try { facts = packFacts(bytes); } catch (e) { throw refused(e.message); }
@@ -508,7 +680,37 @@ function followedFault(entry) {
   if (!Number.isInteger(entry.version) || entry.version < 0) return "its version is not a whole number";
   if (!Array.isArray(entry.needs ?? []) || !(entry.needs ?? []).every((n) => typeof n === "string")) return "its needs are not a list of names";
   if (!Array.isArray(entry.folders ?? []) || !(entry.folders ?? []).every((f) => f && typeof f.name === "string" && typeof f.place === "string")) return "its folders are not a list of names and places";
+  if (entry.stage !== undefined && (entry.stage !== "beta" || entry.beta !== undefined)) return "its stage is not \"beta\" alone, with no beta line";
   return filesFault(entry);
+}
+
+// A listed entry's beta block as an entry of its own, the way it is downloaded: the entry's id, repository, firmware,
+// needs, folders and notes file, its branch and path (the entry's path unless the block names another), its files as a
+// followed entry's ({path, to}), and the entry's version, the one the beta must be above.
+function lineOf(entry) {
+  const block = entry.beta, line = {};
+  for (const k of ["id", "author", "status", "categories", "description", "repository", "firmware", "needs", "folders", "changes"]) if (entry[k] !== undefined) line[k] = entry[k];
+  line.follow = block.follow;
+  line.path = block.path === undefined ? entry.path : block.path;
+  line.version = entry.version;
+  if (entry.files !== undefined) line.files = Array.isArray(entry.files) ? entry.files.map((f) => (f && typeof f === "object" ? { path: f.path, to: f.to } : f)) : entry.files;
+  return line;
+}
+// How a word on a beta line begins: the pack, its beta file and on which branch.
+const lineSaid = (entry, block) => entry.id + ": its beta file on " + entry.author + "'s branch " + block.follow;
+
+// What a listed entry's beta block must hold before its file is downloaded: a reason it is out of form, or null.
+function betaFault(entry) {
+  const b = entry.beta;
+  if (!b || typeof b !== "object" || Array.isArray(b)) return "its beta is not {follow, path}";
+  if (!("follow" in b) || Object.keys(b).some((k) => k !== "follow" && k !== "path")) return "its beta names other fields than follow and path";
+  if (!branchOk(b.follow)) return "its beta's branch is not a branch's name";
+  if (entry.follow !== undefined && b.follow === entry.follow) return "its beta follows the branch the entry follows";
+  if (b.path !== undefined && !pathOk(b.path)) return "its beta's path is not a pack's path";
+  if (!idOk(entry.id) || !REPOSITORY.test(entry.repository ?? "") || !pathOk(entry.path) || typeof entry.author !== "string" || !Number.isInteger(entry.version)) return "its id, repository, path, author or version is not in form";
+  if (!Array.isArray(entry.needs ?? []) || !(entry.needs ?? []).every((n) => typeof n === "string")) return "its needs are not a list of names";
+  if (!Array.isArray(entry.folders ?? []) || !(entry.folders ?? []).every((f) => f && typeof f.name === "string" && typeof f.place === "string")) return "its folders are not a list of names and places";
+  return filesFault(lineOf(entry));
 }
 
 export const FOLLOWED_WAIT = 20000;                     // how long the page waits for a followed file, in milliseconds
@@ -518,28 +720,81 @@ export const FOLLOWED_WAIT = 20000;                     // how long the page wai
 // file's sha256, bytes, version, places, level and the packs it needs (among the entry's), `followed: true`, and the
 // file's bytes as `kept`. An entry refused, or whose file did not come within `wait` milliseconds, is left as it is
 // (readListing leaves it out), and its reason is one of `problems`. {data, problems}.
+// Betas: everything an entry brings comes under its one `wait`, asked for at once: its file and files, a `stage`
+// entry's notes, a `beta` block's file and notes (its files once the file is known to be ahead, so that the banks of a
+// line not ahead are never downloaded). A resolved stage entry gets its notes as `notes`, read now for its last build
+// day. A beta file not above the stable version (the entry's, or its followed file's) is dropped without a word;
+// refused or late, dropped and named. Taken, it is the entry's `beta`: the line as an entry (lineOf) with the file's
+// sha256, bytes, version, places, needs and level, its files read from the same branch (as a followed entry's),
+// `followed: true`, `kept`, and its notes read from that branch. Dropped, the block stays, marked `dropped`, so that the
+// page knows the pack has a beta line it doesn't offer this time (readListing's `betaOff`). Notes that did not come
+// are null (the build day not known), and named; a pack or a line is never dropped for its notes.
 export async function resolveFollowed(data, firmware, get, wait = FOLLOWED_WAIT) {
   if (!data || typeof data !== "object" || !Array.isArray(data.packs)) return { data, problems: [] };
   const bases = data.packs.filter((e) => e && e.status === "bundled" && e.id === "base" && e.firmware === firmware && Number.isInteger(e.offers_level));
   const baseLevel = Math.max(0, ...bases.map((e) => e.offers_level));
   const problems = [];
   const packs = await Promise.all(data.packs.map(async (entry, n) => {
-    if (!entry || typeof entry !== "object" || entry.status !== "listed" || entry.follow === undefined || entry.firmware !== firmware) return entry;
-    const fault = followedFault(entry);
-    if (fault) { problems[n] = (typeof entry.id === "string" ? entry.id : "an entry") + ": " + fault + ", left out"; return entry; }
+    if (!entry || typeof entry !== "object" || entry.status !== "listed" || entry.firmware !== firmware) return entry;
+    const follows = entry.follow !== undefined, hasBeta = entry.beta !== undefined && !isStage(entry);
+    if (!follows && !hasBeta) return entry;
+    const said = (words) => { (problems[n] = problems[n] || []).push(words); };
+    const fault = follows ? followedFault(entry) : null;
+    if (fault) { said((typeof entry.id === "string" ? entry.id : "an entry") + ": " + fault + ", left out"); return entry; }
+    const betaWhy = hasBeta ? betaFault(entry) : null;
+    // the entry's one wait: each download below is held to it, and answers {value} or {error} (error.late once it is over)
     let timer;
-    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(followedSaid(entry) + " did not come within " + wait / 1000 + " s, left out")), wait); });
+    const deadline = new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error("late"), { late: true })), wait); });
+    deadline.catch(() => {});
+    const settle = (make) => Promise.race([Promise.resolve().then(make), deadline]).then((value) => ({ value }), (error) => ({ error }));
+    const late = " did not come within " + wait / 1000 + " s";
     try {
       // the pack file and its files for its folders, from the same branch, together: a pack whose files didn't come is left out
-      const both = async () => [await download(entry, get, baseLevel), await Promise.all(filesOf(entry).map((f) => downloadFile(entry, f, get)))];
-      const [got, files] = await Promise.race([both(), late]);
-      const named = entry.files === undefined ? {} : { files: files.map((f) => ({ path: f.path, to: f.to, sha256: f.sha256, bytes: f.bytes.length, kept: f.bytes })) };
-      return { ...entry, sha256: got.sha256, bytes: got.bytes.length, version: got.facts.version, places: got.facts.places, needs: got.facts.needs,
-        ...(got.facts.level === null ? {} : { level: got.facts.level }), ...named, followed: true, kept: got.bytes };
-    } catch (e) { problems[n] = e.message || String(e); return entry; }
-    finally { clearTimeout(timer); }
+      const own = follows ? settle(async () => [await download(entry, get, baseLevel), await Promise.all(filesOf(entry).map((f) => downloadFile(entry, f, get)))]) : null;
+      // notes read whole (cut to the file's version once it is known), beside the files
+      const stageNotes = isStage(entry) && changesPath(entry) !== null ? settle(() => downloadChanges({ ...entry, version: null }, get)) : null;
+      const line = hasBeta && !betaWhy ? lineOf(entry) : null;
+      const betaFile = line ? settle(() => fileAt(rawLink(line), get || fetchRaw, FOLLOWED_MOST, " from a branch")) : null;
+      const betaNotes = line && changesPath(line) !== null ? settle(() => downloadChanges({ ...line, version: null }, get)) : null;
+      let out = entry;
+      if (follows) {
+        const got = await own;
+        if (got.error) { said(got.error.late ? followedSaid(entry) + late + ", left out" : got.error.message || String(got.error)); return entry; }
+        const [file, files] = got.value;
+        const named = entry.files === undefined ? {} : { files: files.map((f) => ({ path: f.path, to: f.to, sha256: f.sha256, bytes: f.bytes.length, kept: f.bytes })) };
+        out = { ...entry, sha256: file.sha256, bytes: file.bytes.length, version: file.facts.version, places: file.facts.places, needs: file.facts.needs,
+          ...(file.facts.level === null ? {} : { level: file.facts.level }), ...named, followed: true, kept: file.bytes };
+      }
+      if (isStage(out)) out = { ...out, notes: await notesFrom(stageNotes, out.version, entry.id + ": its notes", said, late) };
+      if (!hasBeta) return out;
+      const { beta: block, ...stable } = out;
+      const kept = { ...stable, beta: block && typeof block === "object" && !Array.isArray(block) ? { ...block, dropped: true } : { dropped: true } };
+      if (betaWhy) { said(entry.id + ": " + betaWhy + ", the beta left out"); return kept; }
+      const begins = lineSaid(entry, entry.beta), answer = await betaFile;
+      if (answer.error) { said(begins + (answer.error.late ? late + ", the beta left out" : " is refused: " + answer.error.message)); return kept; }
+      let facts;
+      try { facts = packFacts(answer.value); } catch (e) { said(begins + " is refused: " + e.message); return kept; }
+      if (facts.version <= stable.version) return kept;           // not ahead: the beta's resting state between rounds
+      try { checkFollowed({ ...line, version: stable.version + 1 }, answer.value, baseLevel, begins); } catch (e) { said(e.message); return kept; }
+      const files = await settle(() => Promise.all(filesOf(line).map((f) => downloadFile(line, f, get))));
+      if (files.error) { said(files.error.late ? begins + ": its files" + late + ", the beta left out" : files.error.message + " (from the beta's branch " + line.follow + "), the beta left out"); return kept; }
+      const named = line.files === undefined ? {} : { files: files.value.map((f) => ({ path: f.path, to: f.to, sha256: f.sha256, bytes: f.bytes.length, kept: f.bytes })) };
+      const notes = await notesFrom(betaNotes, facts.version, begins + ": its notes", said, late);
+      return { ...stable, beta: { ...line, sha256: await sha256(answer.value), bytes: answer.value.length, version: facts.version, places: facts.places, needs: facts.needs,
+        ...(facts.level === null ? {} : { level: facts.level }), ...named, followed: true, kept: answer.value, notes } };
+    } finally { clearTimeout(timer); }
   }));
-  return { data: { ...data, packs }, problems: problems.filter((p) => p) };
+  return { data: { ...data, packs }, problems: problems.flat().filter((p) => p) };
+}
+
+// A beta's notes as they came (`pending`: settle's answer, null when no notes file is named: none), cut to `version`;
+// null when they came too late (the day not known, not quiet), said beginning with `begins`; [] when they failed
+// otherwise, a missing or broken notes file (no dated note: quiet), said with the download's own words.
+async function notesFrom(pending, version, begins, said, late) {
+  if (!pending) return [];
+  const got = await pending;
+  if (got.error) { said((got.error.late ? begins + late : got.error.message || String(got.error)) + ", so its last build day isn't known"); return got.error.late ? null : []; }
+  return got.value.filter((c) => c.version <= version);
 }
 
 // A listed entry's picture, if it names one in form, or null. A pinned entry's is {path, sha256, bytes}, a PNG in the
@@ -670,6 +925,82 @@ export async function downloadChanges(entry, get = fetchRaw) {
   return readChanges(parsed.changes, entry.version);
 }
 
+// ---- a pack's manual: a Markdown file in its repository ----
+//
+// A listed entry, pinned or followed, may name its manual, `manual: {path}`, a Markdown file (.md) in its own
+// repository, read where its notes file is read (the head of the branch it follows, or of the default branch), so its
+// author changes it without a pull request here. The page reads it into a tree (manual.mjs: readManual) and draws only
+// that; the pictures it names come from the same repository at the same place, each held to the PNG signature and its
+// size. No entry needs a manual.
+
+export { readManual, MANUAL_LARGEST, MANUAL_CARDS_MOST, MANUAL_BLOCKS_MOST, MANUAL_PICTURES_MOST, MANUAL_PICTURE_LARGEST, MANUAL_PICTURE_SIDE_MOST,
+  MANUAL_TABLE_COLUMNS_MOST, MANUAL_TABLE_ROWS_MOST };
+
+// A path of the repository a manual or its picture may have: 1 to 200 characters, parts in form, none `.` or `..`,
+// ending in `ending`.
+function filePathOk(path, ending) {
+  if (typeof path !== "string" || path.length < 1 || path.length > 200 || !ending.test(path)) return false;
+  return path.split("/").every((part) => part && part !== "." && part !== ".." && PATH_PART.test(part));
+}
+
+// The path of a listed entry's manual in its repository, if it names one in form (ending in .md), or null (the base's
+// entry and a reserved one have none).
+export function manualPath(entry) {
+  const m = entry && entry.status === "listed" ? entry.manual : null;
+  if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+  return filePathOk(m.path, /\.md$/i) ? m.path : null;
+}
+
+// Where a listed entry's manual is read: the head of the branch a followed entry follows, the head of the default
+// branch (HEAD) for a pinned one, never its commit.
+function manualPlace(entry) {
+  const found = REPOSITORY.exec(entry.repository);
+  if (!found || !manualPath(entry)) throw new Error(entry.id + ": no manual in form");
+  return RAW + found[1] + "/" + found[2] + "/" + (entry.follow !== undefined ? "refs/heads/" + branchOf(entry) : "HEAD") + "/";
+}
+
+// The link of a listed entry's manual (built as changesLink builds its notes file's).
+export function manualLink(entry) {
+  return manualPlace(entry) + manualPath(entry).split("/").map(encodeURIComponent).join("/");
+}
+
+// A listed entry's manual, downloaded from its repository (manualLink) and read (readManual): the tree, or an error
+// that names the pack when the file cannot be had, is larger than MANUAL_LARGEST or is not UTF-8 text.
+export async function downloadManual(entry, get = fetchRaw) {
+  const url = manualLink(entry);
+  let bytes;
+  try { bytes = await fileAt(url, get, MANUAL_LARGEST, " for its manual"); } catch (e) { throw new Error(entry.id + ": the manual " + e.message); }
+  let text;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { throw new Error(entry.id + ": the manual is not UTF-8 text"); }
+  return readManual(text, manualPath(entry));
+}
+
+// The link of one picture of an entry's manual: `path` a repository path as readManual gives it (parts in form, ending
+// in .png), in the same repository at the same place as the manual.
+export function manualPictureLink(entry, path) {
+  const at = manualPlace(entry);
+  if (!filePathOk(path, /\.png$/i)) throw new Error(entry.id + ": no picture of its manual in form");
+  return at + path.split("/").map(encodeURIComponent).join("/");
+}
+
+// One picture of an entry's manual, downloaded and held to MANUAL_PICTURE_LARGEST bytes, the PNG signature and the width
+// and height its header (IHDR) gives, each 1 to MANUAL_PICTURE_SIDE_MOST pixels: the bytes, or an error that names the
+// pack.
+export async function downloadManualPicture(entry, path, get = fetchRaw) {
+  const url = manualPictureLink(entry, path);
+  let bytes;
+  try { bytes = await fileAt(url, get, MANUAL_PICTURE_LARGEST, " for a manual's picture"); } catch (e) { throw new Error(entry.id + ": the manual's picture " + e.message); }
+  if (![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => bytes[i] === b)) throw new Error(entry.id + ": the manual's picture is not a PNG");
+  // the first chunk of a PNG is its header: 13 bytes long, named IHDR, its width and its height first (big-endian)
+  if (bytes.length < 24 || ![0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52].every((b, i) => bytes[8 + i] === b)) throw new Error(entry.id + ": the manual's picture's PNG has no header where it should be");
+  const read = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), width = read.getUint32(16), height = read.getUint32(20);
+  if (!width || !height || width > MANUAL_PICTURE_SIDE_MOST || height > MANUAL_PICTURE_SIDE_MOST) {
+    throw new Error(entry.id + ": the manual's picture is " + width + " by " + height + " pixels, not 1 to " + MANUAL_PICTURE_SIDE_MOST + " each side");
+  }
+  return bytes;
+}
+
 // The notes of the versions after `from` up to `to` (from < version <= to), newest first: what is new for a unit that
 // has `from`. No `from` (null): every version up to `to`; no `to` (null): no upper end.
 export function changesSince(list, from, to) {
@@ -723,10 +1054,17 @@ export function readCounts(data) {
   return out;
 }
 
-// The packs with the most likes (`counts`, readCounts's): `count` of them at most, most first; a tie by the later day
-// of listing (one without a day after those with one), then by id whatever its capitals. A pack with no like is left out.
+// The id a pack's likes are counted under, here and by the counter: the id it had before a new name (its entry's
+// `formerly`, docs/catalog.md), so that its likes and the hearts given carry over; its own id when it has none.
+export function likeKey(entry) {
+  return typeof entry.formerly === "string" && entry.formerly ? entry.formerly : entry.id;
+}
+
+// The packs with the most likes (`counts`, readCounts's, by likeKey): `count` of them at most, most first; a tie by the
+// later day of listing (one without a day after those with one), then by id whatever its capitals. A pack with no like
+// is left out.
 export function topLiked(entries, counts, count = TOP) {
-  const likes = (e) => (counts && counts.get(e.id)) || 0;
+  const likes = (e) => (counts && counts.get(likeKey(e))) || 0;
   const day = (e) => listedDate(e.listed) || "";
   const id = (e) => e.id.toLowerCase();
   return [...entries].filter((e) => e && likes(e) > 0).sort((a, b) => likes(b) - likes(a) ||
@@ -739,7 +1077,8 @@ export function likeWords(count, liked) {
   return (liked ? "\u2665\ufe0e" : "\u2661") + (count > 0 ? " " + count : "");
 }
 
-// The packs this browser liked, as it kept them (a list of ids): a Set, empty when nothing or nothing readable was kept.
+// The packs this browser liked, as it kept them (a list of ids, each pack's likeKey): a Set, empty when nothing or
+// nothing readable was kept.
 export function readLiked(text) {
   let kept;
   try { kept = JSON.parse(text); } catch (e) { return new Set(); }
@@ -812,8 +1151,8 @@ export async function likeCounts(address, get = fetchCounter, wait = LIKES_WAIT)
   try { return readCounts(data); } catch (e) { throw new Error("gave counts out of form (" + e.message + ")"); }
 }
 
-// A like of the pack `id` (`on` true) or its taking back (POST /like): readLikeAnswer's answer, null when the counter's
-// answer is not one; an error when there was no answer.
+// A like of the pack `id` (`on` true) or its taking back (POST /like), `id` its likeKey: readLikeAnswer's answer, null
+// when the counter's answer is not one; an error when there was no answer.
 export async function sendLike(address, id, on, get = fetchCounter, wait = LIKE_WAIT) {
   const { data } = await askCounter(address, "/like", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, on: !!on }) }, get, wait);
   return readLikeAnswer(data, id);

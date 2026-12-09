@@ -1,4 +1,12 @@
 // Made for OS 1.7.3 from this source's OS 1.7.0 form; every address the code uses is 1.7.3's; an address in a comment that the code does not use may still be 1.7.0's.
+// Base 65: more values (module/build_r6e_card.h, "Base 65: more values"; the more unit, module/build_b64_more.h). A fourth
+// name of the base's own, op1f_more (BASE_MORE), kept as the other three are: never a pack's key, taken from a synth or
+// drum sound's file and written into it, kept in the store for each slot and the master's in the store alone, listed
+// there only while a slot holds it. The more unit sets it (op1f_keeps_more_set, as op1f_keeps_engine_set, its places 0
+// to 16) and is handed its text (op1f_more_member_taken) at each load of a sound onto a slot and, at the start, for each
+// slot and the master; its frame (op1f_more_frame) is called at the end of op1f_keeps_frame. Its names are weak: away,
+// the member is kept as any name of a pack that is away.
+//
 // Base 29's mends M3 and M4 (2026-11-21, after base 28's try on a unit: a sound saved and loaded): a
 // sibling of the values unit of base 29's first build, which stays as it was, as do its elders; its stubs are module/build_r4_keeps.s
 // as before and four more in module/build_r6b_keeps.s. Nothing a pack sees changes.
@@ -323,6 +331,19 @@ static void (*const r18_none_drum_changed)(unsigned where, unsigned which, unsig
 extern "C" void op1f_drum_changed(unsigned where, unsigned which, unsigned how) OP1F_NAMED("op1f_drum_changed") __attribute__((weak));
 #endif
 
+// Base 65: the more unit's (module/build_b64_more.h): the member op1f_more of a sound loaded or of the start handed to
+// it, and its frame. Weak: away, nothing is called. And its call of this unit, op1f_keeps_more_set, below.
+#if defined(OP1F_HOST)
+static void (*const b64_none_more_taken)(unsigned place, const char* text) = 0;
+#define op1f_more_member_taken (*b64_none_more_taken)
+static void (*const b64_none_more_frame)() = 0;
+#define op1f_more_frame (*b64_none_more_frame)
+#else
+extern "C" void op1f_more_member_taken(unsigned place, const char* text) OP1F_NAMED("op1f_more_member_taken") __attribute__((weak));
+extern "C" void op1f_more_frame() OP1F_NAMED("op1f_more_frame") __attribute__((weak));
+#endif
+extern "C" int op1f_keeps_more_set(unsigned place, const char* text) OP1F_NAMED("op1f_keeps_more_set");
+
 // The return addresses into the five jobs that put a sound on a slot's record (each calls it with a call of four
 // bytes): three loads from a file, two changes of the engine.
 static const u32 CALLER_SYNTH_PRESET = 0x8d4ea95au, CALLER_DRUM = 0x8d4ebf9au, CALLER_SYNTH_SAMPLER = 0x8d4ec968u;
@@ -350,7 +371,7 @@ enum {
     HOLDER_BYTES = 4096, VALUE_MOST = OP1F_VALUE_MOST, DEPTH_MOST = 4, NAMES_MOST = 64, NAME = OP1F_KEY_BYTES,
     // R5: the base's own name first in the list, beside the sixty-four the packs may keep; its owner, which no card's
     // slot + 1 is; the places a key of a card of level 8 may name; a holder's bits of the names, one for each
-    NAMES_ROOM = NAMES_MOST + 3, BASE_NAME = 0, BASE_ENGINE = 1, BASE_LFO = 2, OWNER_BASE = OP1F_SLOTS_MOST + 1,   // R6: two names of the base's own
+    NAMES_ROOM = NAMES_MOST + 4, BASE_NAME = 0, BASE_ENGINE = 1, BASE_LFO = 2, BASE_MORE = 3, OWNER_BASE = OP1F_SLOTS_MOST + 1,   // R6: two names of the base's own; base 65: four
     KEEP_PLACES = OP1F_KEEP_SYNTH | OP1F_KEEP_DRUM | OP1F_KEEP_TAPE,
     KEEP_ALL = KEEP_PLACES | OP1F_KEEP_MASTER, BITS = (NAMES_ROOM + 31) >> 5,
     KEYS = OP1F_KEYS_MOST, TABLE_BYTES = 324, CARD_4_BYTES = OP1F_CARD_LEVEL_4_BYTES, CARDS = OP1F_SLOTS_MOST,
@@ -385,6 +406,7 @@ static const char NAMES_OF_THE_UNIT[][24] = {
 static const char BASE_KEY[] = "op1f_effect";
 static const char ENGINE_KEY[] = "op1f_engine";        // R6: the base's second own member
 static const char LFO_KEY[] = "op1f_lfo";              // R11: the third, the layer an LFO of a sound rides ({"name": "<layer>"})
+static const char MORE_KEY[] = "op1f_more";            // base 65: the fourth, the more values of a place's engine and effect (the more unit's text)
 
 // ---------------------------------------------------------------- what is kept
 
@@ -1205,7 +1227,11 @@ static void enrol() {
     copy_text(lfo->name, LFO_KEY, NAME);
     lfo->files = OP1F_KEEP_SYNTH | OP1F_KEEP_DRUM;                                 // never the master
     lfo->owner = OWNER_BASE;
-    names_count = BASE_LFO + 1u;
+    Name* more = &names[BASE_MORE];                                                // base 65: the more values of a place
+    copy_text(more->name, MORE_KEY, NAME);
+    more->files = OP1F_KEEP_SYNTH | OP1F_KEEP_DRUM | OP1F_KEEP_MASTER;            // the master's effect's in the store alone
+    more->owner = OWNER_BASE;
+    names_count = BASE_MORE + 1u;
     op1f_cards_lists();                                                             // R20 (base 42)
     u32 seen = op1f_cards_2.count > (u32)CARDS ? (u32)CARDS : op1f_cards_2.count;
     for (u32 i = 0; i < seen; ++i) {
@@ -1250,7 +1276,8 @@ static void enrol() {
                 u32 places = card->level >= 8u ? key->files : key->files & ~(u32)OP1F_KEEP_MASTER;
                 if (!plain_key(key->name) || places == 0 || (places & ~(u32)KEEP_ALL) != 0 || twice) why = "is not a name a file can hold";
                 else if (name_of_the_unit(key->name)) why = "is a name of the unit's own files";
-                else if (same(key->name, BASE_KEY) || same(key->name, ENGINE_KEY) || same(key->name, LFO_KEY)) why = "is a name of the base's own";   // R6: the second too; R11: the third
+                else if (same(key->name, BASE_KEY) || same(key->name, ENGINE_KEY) || same(key->name, LFO_KEY) || same(key->name, MORE_KEY))
+                    why = "is a name of the base's own";                            // R6: the second too; R11: the third; base 65: the fourth
                 else if (name_index(key->name) >= 0) why = "an earlier pack keeps";
                 else if (names_count >= (u32)NAMES_ROOM) why = "would be the sixty-fifth name";
                 if (why) {
@@ -1337,17 +1364,28 @@ extern "C" int op1f_keeps_read_drum(const char* path, void* json) {
 
 // R6b (M3): stands in for the synth's list job's read of the sound picked (L1), and the drum's (L3): the plain reader
 // (path, document), then the members taken at once, before anything else touches the document.
+// Base 55: a sound file of a pack's folder keeps its own original_folder, taken at the read (list_folder_take) and put
+// back at the put (list_put): the decision is module/build_b55_folder.h's, which the PC's test of the sound files
+// takes in too.
+#include "build_b55_folder.h"
+
 extern "C" int op1f_keeps_read_list_synth(const char* path, void* json) OP1F_NAMED("op1f_keeps_read_list_synth");
+// Base 58: a set of a pack's folder read by a job the base posted: its element [the job's slot] is the document the job
+// goes on with (list_set_take), before the members are taken.
 extern "C" int op1f_keeps_read_list_synth(const char* path, void* json) {
     int ok = STOCK_JSON_READ_FILE(path, json);
+    ok = list_set_take(0, path, ok, json);
     waiting_take(FROM_LIST_SYNTH, ok ? json : 0);
+    list_folder_take(0, path, ok, json);
     return ok;
 }
 
 extern "C" int op1f_keeps_read_list_drum(const char* path, void* json) OP1F_NAMED("op1f_keeps_read_list_drum");
 extern "C" int op1f_keeps_read_list_drum(const char* path, void* json) {
     int ok = STOCK_JSON_READ_FILE(path, json);
+    ok = list_set_take(1, path, ok, json);
     waiting_take(FROM_LIST_DRUM, ok ? json : 0);
+    list_folder_take(1, path, ok, json);
     return ok;
 }
 
@@ -1441,6 +1479,7 @@ static void list_put(u32 host, void* record, int slot, void* json, int flag) {
     u32 kind = host ? (u32)FROM_LIST_DRUM : (u32)FROM_LIST_SYNTH;
     if (waiting_kind != kind) waiting_take(kind, json);
     if (host == 0) engine_assign((u8*)record + RECORD_DOCUMENT, json, kind, 0);    // R6: before the firmware builds the sound
+    list_folder_put(host, json);                                                    // base 55: the file's own folder, before the put
     (host ? STOCK_DRUM_PUT : STOCK_SYNTH_PUT)(record, slot, json, flag);
     u32 on = 0;
     int at = record_slot((u32)record, &on);
@@ -1575,6 +1614,106 @@ static u32 put_values(u32 index, Holder* copy, void* document, const u32* own, i
     return put;
 }
 
+// Base 55: a sound saved into a pack's folder (module/build_b55_sounds.cpp, the display thread): `json` made here, the
+// slot's document as the unit's own save takes it (0x8d4f3408 through 0x8d4fd144): element [slot] of the slots file,
+// user/synth_slots.json or user/drum_slots.json, read whole with the plain reader and copied, with no mask (the copy
+// allocates; nothing of the base allocates with the interrupts masked). Read with no lock: the unit replaces that file
+// whole, a temporary file renamed over it (read in the job 0x8d4ea120), so a read sees it before or after a write,
+// never half of one. Then the slot's values put in as
+// members with the display thread's own copy. No OP1F_KEPT_SAVED is told: the unit's own sound was not saved. Answers
+// the members put, or -1 when the file was not read, is not a list of the slot, or its element is not an object
+// (not now: the save answers 0); `json` is the caller's to destroy either way. `type` (room bytes) gets the element's
+// member `type` when it is a text (cut to the room), else an empty text: the save tells by it whether the slot's
+// sound has a recording.
+extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json, char* type, u32 room) OP1F_NAMED("op1f_keeps_sound_document");
+extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json, char* type, u32 room) {
+    if (type && room) type[0] = 0;
+    STOCK_JSON_MAKE(json, KIND_NULL);
+    if (host >= (u32)HOSTS || slot >= (u32)SLOTS) return -1;
+    Json file;
+    STOCK_JSON_MAKE(&file, KIND_NULL);
+    int read = STOCK_JSON_READ_FILE(host ? "user/drum_slots.json" : "user/synth_slots.json", &file);
+    if (read && kind_of(&file) == (u32)KIND_LIST && STOCK_JSON_SIZE(&file) > slot) {
+        const void* element = STOCK_JSON_ELEMENT(&file, slot);
+        if (element != 0 && kind_of(element) == (u32)KIND_OBJECT) STOCK_JSON_ASSIGN(json, element);
+    }
+    STOCK_JSON_DESTROY(&file);
+    if (kind_of(json) != (u32)KIND_OBJECT) return -1;
+    if (type && room && STOCK_JSON_HAS(json, "type")) {
+        const void* v = STOCK_JSON_MEMBER(json, "type");
+        if (v != 0 && kind_of(v) == (u32)KIND_STRING) copy_text(type, STOCK_JSON_CSTRING(v), room);
+    }
+    if (!ready) return 0;
+    return (int)put_values(host * (u32)SLOTS + slot, &display_copy, json, 0, 0);
+}
+
+// Base 58: a kind's set for a pack's folder (module/build_b55_sounds.cpp, op1f_sound_set_save and op1f_sound_give, the
+// display thread): the slots file read once with the plain reader, as op1f_keeps_sound_document reads it. `json` (when
+// not 0) made a list of its elements in their order, each of the first eight that is an object a copy with the slot's
+// values put in as members (the display thread's copy), every other element as it is; `types` (when not 0) eight texts
+// of `room` bytes, each element's member `type` when it is a text, else empty. Answers the members put in all, or -1
+// when the file was not read or is not a list; `json` is the caller's to destroy either way.
+extern "C" int op1f_keeps_sound_set(u32 host, void* json, char* types, u32 room) OP1F_NAMED("op1f_keeps_sound_set");
+extern "C" int op1f_keeps_sound_set(u32 host, void* json, char* types, u32 room) {
+    if (json) STOCK_JSON_MAKE(json, KIND_LIST);
+    if (types && room)
+        for (u32 s = 0; s < (u32)SLOTS; ++s) types[s * room] = 0;
+    if (host >= (u32)HOSTS) return -1;
+    Json file;
+    STOCK_JSON_MAKE(&file, KIND_NULL);
+    int read = STOCK_JSON_READ_FILE(host ? "user/drum_slots.json" : "user/synth_slots.json", &file);
+    if (!read || kind_of(&file) != (u32)KIND_LIST) {
+        STOCK_JSON_DESTROY(&file);
+        return -1;
+    }
+    u32 n = STOCK_JSON_SIZE(&file), put = 0;
+    for (u32 i = 0; i < n; ++i) {
+        const void* element = STOCK_JSON_ELEMENT(&file, i);
+        int object = element != 0 && kind_of(element) == (u32)KIND_OBJECT;
+        if (types && room && i < (u32)SLOTS && object && STOCK_JSON_HAS(element, "type")) {
+            const void* v = STOCK_JSON_MEMBER(element, "type");
+            if (v != 0 && kind_of(v) == (u32)KIND_STRING) copy_text(types + i * room, STOCK_JSON_CSTRING(v), room);
+        }
+        if (!json) continue;
+        if (object && i < (u32)SLOTS && ready) {
+            Json one;
+            STOCK_JSON_MAKE(&one, KIND_NULL);
+            STOCK_JSON_ASSIGN(&one, element);
+            put += put_values(host * (u32)SLOTS + i, &display_copy, &one, 0, 0);
+            STOCK_JSON_APPEND(json, &one);
+            STOCK_JSON_DESTROY(&one);
+        } else {
+            STOCK_JSON_APPEND(json, element);
+        }
+    }
+    STOCK_JSON_DESTROY(&file);
+    return (int)put;
+}
+
+// Base 58: element [slot] of a set in a pack's folder (module/build_b55_sounds.cpp, op1f_sound_set_load before it moves a
+// slot's own recording beside the set; the display thread or the key thread): `path` read whole with the plain reader,
+// the element's member `type` into `type` (`room` bytes) when it is a text, else an empty text. Answers 1 when the
+// element is an object, else -1 (the file not read, not a list, or no object at [slot]).
+extern "C" int op1f_keeps_set_type(const char* path, u32 slot, char* type, u32 room) OP1F_NAMED("op1f_keeps_set_type");
+extern "C" int op1f_keeps_set_type(const char* path, u32 slot, char* type, u32 room) {
+    if (type && room) type[0] = 0;
+    Json file;
+    STOCK_JSON_MAKE(&file, KIND_NULL);
+    int found = -1;
+    if (STOCK_JSON_READ_FILE(path, &file) && kind_of(&file) == (u32)KIND_LIST && STOCK_JSON_SIZE(&file) > slot) {
+        const void* element = STOCK_JSON_ELEMENT(&file, slot);
+        if (element != 0 && kind_of(element) == (u32)KIND_OBJECT) {
+            found = 1;
+            if (type && room && STOCK_JSON_HAS(element, "type")) {
+                const void* v = STOCK_JSON_MEMBER(element, "type");
+                if (v != 0 && kind_of(v) == (u32)KIND_STRING) copy_text(type, STOCK_JSON_CSTRING(v), room);
+            }
+        }
+    }
+    STOCK_JSON_DESTROY(&file);
+    return found;
+}
+
 // From the stubs at the preset's save (the main task): the synth's (host 0) or the drum's (1), `slot` where the save
 // keeps it, `json` the document about to be written, a copy of the slot's own.
 extern "C" void op1f_keeps_saving(int host, int slot, void* json) OP1F_NAMED("op1f_keeps_saving");
@@ -1702,9 +1841,12 @@ static int store_compose(u32* slots_kept, u32* bytes) {
     int base_listed = a_slot_holds(BASE_NAME);
     int engine_listed = a_slot_holds(BASE_ENGINE);                                 // R6
     int lfo_listed = a_slot_holds(BASE_LFO);                                       // R11
+    int more_listed = a_slot_holds(BASE_MORE);                                     // base 65
     for (u32 i = 0, listed = 0; i < names_count; ++i) {
         u32 places = names[i].files & (u32)KEEP_PLACES;
-        if (places == 0 || (i == (u32)BASE_NAME && !base_listed) || (i == (u32)BASE_ENGINE && !engine_listed) || (i == (u32)BASE_LFO && !lfo_listed)) continue;
+        if (places == 0 || (i == (u32)BASE_NAME && !base_listed) || (i == (u32)BASE_ENGINE && !engine_listed) || (i == (u32)BASE_LFO && !lfo_listed) ||
+            (i == (u32)BASE_MORE && !more_listed))
+            continue;
         if (listed++) put_char(&t, ',');
         put_char(&t, '[');
         put_quoted(&t, names[i].name, length_of(names[i].name, NAME));
@@ -2061,11 +2203,23 @@ static void say_queue() {
     }
 }
 
+// Base 65: the member op1f_more of holder `index` (a slot, or the master) handed to the more unit, its text or 0 when the
+// holder has none (the display thread). The place is the holder's number, the master's 16.
+static char more_text[(u32)VALUE_MOST + 1u];                                       // the display thread's
+static int value_get_at(u32 index, u32 name, char* out, unsigned room);
+static void more_taken(u32 index) {
+    if (&op1f_more_member_taken == 0 || (index >= (u32)TAPE && index != (u32)MASTER)) return;
+    int n = value_get_at(index, BASE_MORE, more_text, (u32)sizeof more_text);
+    op1f_more_member_taken(index == (u32)MASTER ? (u32)OP1F_PLACE_MASTER : index, n > 0 ? more_text : (const char*)0);
+}
+
 // The cards told what changed, each whose ask keeps a value there, in the cards' order. R5: the effects unit first, of
 // its member at the slots and the master (op1f_effects_changed, the base's own code: no record of a pack's call).
+// Base 65: a sound loaded onto a slot hands the more unit its member op1f_more first.
 static void tell_cards(u32 index, u32 how) {
     u32 where = files_of_holder(index);
     u32 which = which_of_holder(index);
+    if (how == (u32)OP1F_KEPT_LOADED && index < (u32)TAPE) more_taken(index);
     if ((names[BASE_NAME].files & where) != 0 && EFFECTS_CHANGED) EFFECTS_CHANGED(where, which, how);
     if ((names[BASE_ENGINE].files & where) != 0 && &op1f_engines_changed != 0) op1f_engines_changed(where, which, how);   // R6
     if (where == (u32)OP1F_KEEP_DRUM && (names[BASE_ENGINE].files & where) != 0 && &op1f_drum_changed != 0) op1f_drum_changed(where, which, how);   // R21 (base 43)
@@ -2143,6 +2297,8 @@ extern "C" void op1f_keeps_frame() {
     if (!unit.started) {
         unit.started = 1;
         first_frame();
+        for (u32 index = 0; index < (u32)TAPE; ++index) more_taken(index);       // base 65: the start's member of each slot,
+        more_taken(MASTER);                                                         // and of the master
     }
     say_queue();
     for (u32 index = 0; index < (u32)HOLDERS; ++index) {
@@ -2172,6 +2328,7 @@ extern "C" void op1f_keeps_frame() {
         }
     }
     remarks_frame();                                                                // R6b (M4)
+    if (&op1f_more_frame != 0) op1f_more_frame();                                   // base 65: the more unit's, the loads told
     if (unit.store_due && cycles_now() - unit.store_since >= HALF_SECOND) store_write();
 }
 
@@ -2399,6 +2556,18 @@ extern "C" int op1f_keeps_lfo_set(unsigned where, unsigned which, const char* te
     if (where == (unsigned)OP1F_KEEP_MASTER || !base_holder(where, which, &index)) return OP1F_BAD_NAME;
     if (ready == 0) return OP1F_NOT_NOW;
     return value_set_at(index, BASE_LFO, text, SET_BASE);
+}
+
+// Base 65: the base's fourth own member, op1f_more, at a place of the more unit's (module/build_b64_more.h): 0 to 7 a
+// synth slot, 8 to 15 a drum slot, 16 the master (in the store alone), from the display thread: set, or taken away
+// (`text` 0), as op1f_keeps_engine_set, with its answers.
+extern "C" int op1f_keeps_more_set(unsigned place, const char* text) {
+    u32 index = 0;
+    if (place == (unsigned)OP1F_PLACE_MASTER) index = MASTER;
+    else if (place < (unsigned)TAPE) index = place;                                 // a holder a slot: the synth's 0 to 7, the drum's 8 to 15
+    else return OP1F_BAD_NAME;
+    if (ready == 0) return OP1F_NOT_NOW;                                            // before the first frame, as the effects' member
+    return value_set_at(index, BASE_MORE, text, SET_BASE);
 }
 
 // ---------------------------------------------------------------- R17: the kept cut, for the restore unit

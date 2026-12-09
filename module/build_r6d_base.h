@@ -43,6 +43,9 @@ extern "C" int op1f_rack_place(const Op1fCard* card, unsigned which, unsigned pl
 extern "C" int op1f_rack_kept(const Op1fCard* card, unsigned which, char* out, unsigned room) OP1F_NAMED("op1f_rack_kept");
 extern "C" int op1f_rack_page(const Op1fCard* card, unsigned ask, unsigned which, int* words) OP1F_NAMED("op1f_rack_page");
 extern "C" const unsigned op1f_hosted_1 OP1F_NAMED("op1f_hosted_1");
+// Base 57: the hosted page anywhere ("Base 57: a hosted page anywhere").
+extern "C" int op1f_rack_page_show(const Op1fCard* card, unsigned which, int* words) OP1F_NAMED("op1f_rack_page_show");
+extern "C" const unsigned op1f_hosted_2 OP1F_NAMED("op1f_hosted_2");
 
 // ---- R22 (base 44): hosted pages, from the effects unit for the cards unit and the values unit ----
 
@@ -67,6 +70,14 @@ extern "C" void op1f_effects_hosted_up(unsigned up) OP1F_NAMED("op1f_effects_hos
 // values that does not stand fixed), 0 when not (drop it all the same: it is never the unit's while the page is up).
 // Any thread, the key thread's input among them; it says no line and calls nothing.
 extern "C" int op1f_effects_hosted_turn(unsigned knob, int turn) OP1F_NAMED("op1f_effects_hosted_turn");
+
+// Base 57: the hosted page anywhere (op1f_rack_page_show). 1 and `out` filled as op1f_effects_hosted fills it, and
+// `*host` the host's slot, while a host wants it (its call at this frame or the one before, the instance current,
+// ready and of an effect that declares wagons); 0 otherwise. The display thread (the cards unit, before its page work);
+// no line, nothing of a pack's called. The other way, the cards unit's op1f_cards_hosted_stands(host) (weak in the
+// effects unit): bit 0 the host's page is open in this mode (shown, right under the hosted page, or asked and not yet
+// taken), bit 1 the hosted page stands in the pages of the mode, bit 2 it is the page on the screen. The display thread.
+extern "C" int op1f_effects_hosted_show(Op1fStanding* out, unsigned* host) OP1F_NAMED("op1f_effects_hosted_show");
 
 // For the values unit: op1f_value_get and op1f_value_set with `where` OP1F_KEEP_HOSTED (16), `which` the instance's
 // number, handed here whole (the card and the caller's thread held here, as the values unit holds them): the answers

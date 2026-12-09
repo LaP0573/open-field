@@ -46,6 +46,10 @@
       "recipe": "examples/dub/recipe.json"
     },
     {
+      "name": "duet",
+      "recipe": "examples/duet/recipe.json"
+    },
+    {
       "name": "echo",
       "recipe": "examples/echo/recipe.json"
     },
@@ -64,6 +68,10 @@
     {
       "name": "pluck",
       "recipe": "examples/pluck/recipe.json"
+    },
+    {
+      "name": "thump",
+      "recipe": "examples/thump/recipe.json"
     },
     {
       "name": "sketch",

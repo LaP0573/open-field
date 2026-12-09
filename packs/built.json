@@ -2,9 +2,9 @@
  "about": "What a build of this tree gives: the size and the SHA-256 of base.pack (the shared pack every other relies on), of the loader (our piece inside the firmware file, as linked and as the file the installer's builder uses) and of the example packs. base.pack's are the released base's, the one the install page serves from builder/, and beside them `inputs` is the SHA-256 over the files its build read (tools/build_all.py, base_inputs()): a build whose base.pack differs from other files has sources ahead of the release, and from the same files is a fault. tools/build_all.py holds its results to these; its option --update writes them anew after a change that is meant to change them, and the release of the base (--update --base-version N --release X.Y) writes base.pack's.",
  "files": {
   "base.pack": {
-   "bytes": 429705,
-   "sha256": "276f6f8ee8e4e90e81972fcefc6646d270a79c69977e57f19c9d893b5f96858b",
-   "inputs": "c15613d083a04e527b194b5aab44504b09098bdff1ce603f339b88db36ab6bce"
+   "bytes": 508181,
+   "sha256": "fd21c75d1116f736873626762a983924d6c7f2bf233cdc104ae317ced65b4826",
+   "inputs": "43cdc21f2726eaecf5a17db422b5d0b2d21aece9f52e4b71932df733585681b9"
   },
   "loader.bin": {
    "bytes": 25876,
@@ -47,8 +47,8 @@
    "sha256": "3b20570aa78c4d3f3d8de1d9846cc8d723eaeccec3169c26b2ef3baecb63c3c0"
   },
   "examples/pluck.pack": {
-   "bytes": 3688,
-   "sha256": "baaa8de587624465f969a856cac7dd00ec8de5247d8b22f52e6f191063602645"
+   "bytes": 3848,
+   "sha256": "f1b49433fc575c566364fb82ae5ea8fbbc42ebbbd4f54975b998638d5b8b2b74"
   },
   "examples/sketch.pack": {
    "bytes": 8038,
@@ -65,6 +65,14 @@
   "examples/yoyo.pack": {
    "bytes": 4381,
    "sha256": "e0b949f11b525a880582617c00c6491e3703dd3d9ce1444fafb47fa4aee7ef54"
+  },
+  "examples/duet.pack": {
+   "bytes": 4184,
+   "sha256": "51dd50b6abedf50fda0f20cea91059c30572dea6c7cacd25cd692cd63107c6bb"
+  },
+  "examples/thump.pack": {
+   "bytes": 1000,
+   "sha256": "bb239748d43214369855171a427a4d0080128eaab7072fc7887bb5c23bbca920"
   }
  }
 }

@@ -55,6 +55,11 @@ Each entry lives in `catalog/packs/<id>.json`, named identically to its `id`. Ex
 | `picture` | Optional thumbnail for `listed` entries: `{"path": ..., "sha256": ..., "bytes": ...}` (pinned) or `{"path": ...}` (branch-tracking). See [A picture](#a-picture). |
 | `files` | Optional extra files for the pack's own folders, 0–8 items, `listed` entries only: `{"path": ..., "sha256": ..., "bytes": ..., "to": ...}` (pinned) or `{"path": ..., "to": ...}` (branch-tracking). See [Files for the pack's folders](#files-for-the-packs-folders). |
 | `changes` | Optional notes on what is new in each version, shown on the install page: `{"path": "<file>.json"}`, a file in your repository that you change without a pull request here (the base's entry has none: open-field's own notes are `catalog/changes.json`). See [What's new](#whats-new). |
+| `manual` | Optional manual for `listed` entries, shown in a panel on the install page: `{"path": "<file>.md"}`, a Markdown file in your repository that you change without a pull request here. See [A manual](#a-manual). |
+| `formerly` | Optional, for a pack that takes a new name: the `id` of the `retired` entry it replaces. See [A new name](#a-new-name). |
+| `stage` | Optional, for a pack still being worked on: `"beta"`, its one value, on a `listed` entry that follows a branch and names `changes`. See [A beta](#a-beta). |
+| `beta` | Optional, for a stable pack's next version in test: `{"follow": "<branch>"}`, plus `"path"` when the file lies elsewhere on that branch. Only on a `listed` entry without `stage`, which names `changes`. See [A beta](#a-beta). |
+| `report` | Optional, only with `stage` or `beta`: where testers tell you what breaks, one `https://` address of at most 300 characters with no spaces. Without it, the page links `<repository>/issues`. |
 
 `base.pack`'s entry uses `offers_level` instead of `level` to advertise the highest base level it provides. Entries requiring a higher level are rejected.
 
@@ -148,6 +153,72 @@ open-field's own notes, the base's, are the one exception: they live here, in `c
 
 `catalog_check.py` holds the path, and `--fetch` downloads the file from where the page reads it and holds it to these rules. The install page trusts none of it: a note out of form is left out, and the rest are shown. Notes may be corrected at any time, a typo in an old one included.
 
+## A manual
+
+Your pack can carry a manual that owners read on the install page, without leaving it. When your entry names one, the pack's tile shows a `manual` button, and a press opens the manual in a panel: cards with a title each, the keys to press drawn as key caps, the knobs as dots in their colours, pictures of the screen, short text.
+
+The manual is a Markdown file in your own repository, so it reads well on GitHub too, and you change it whenever you like, without a pull request here. Your entry only names it:
+
+```json
+"manual": {"path": "manual.md"}
+```
+
+The page reads it where it reads your notes file: for a branch-tracking entry, the head of the branch it follows; for a pinned entry, the head of your repository's default branch (`HEAD`), not the pinned commit.
+
+A short manual, complete:
+
+```markdown
+# notes
+
+A page of notes kept in the pack's own folder.
+
+![The notes page](pictures/page.png)
+
+## Open the notes
+
+`shift` + `help`
+
+The screen shows the newest note at the top.
+
+- `blue`: scroll through the notes
+- `ochre`: pick a note
+- `orange`: delete the note picked
+
+> A note is saved as soon as you leave the page.
+```
+
+What the page draws (a blank line ends a block):
+
+- `# title`: the manual's title. The panel's header names the pack, so the title is not drawn as a card.
+- Everything before the first `## ` heading: the lead, a few lines on what the pack is, maybe a picture.
+- `## heading`: starts a card. `### heading`: a smaller heading inside a card.
+- A paragraph: its lines joined into one.
+- `- item` or `* item`: a list. `1. item` or `1) item`: numbered steps. One level only: an indented item belongs to the same list, and an indented line with no marker continues the item above it.
+- `> text`: a note, drawn as a tip. Lines in a row that start with `>` make one note.
+- `![alt](path.png)` alone on its line: a picture (a `"title"` after the path is ignored).
+- A table: a row `| a | b |`, a row of dashes `|---|---|` (colons allowed), then its rows.
+- A fenced block (three backticks before and after): plain text in a box.
+- A line of three or more `-`, `*` or `_`: ignored.
+- Inside text: `` `x` `` is a key, drawn as a key cap. `` `blue` ``, `` `ochre` ``, `` `grey` `` (or `` `gray` ``) and `` `orange` `` (or `` `red` ``) are the four knobs, drawn as a dot in that knob's colour. `**bold**` or `__bold__`, `*italic*` or `_italic_`, with nothing nested inside. `[text](https://...)` is a link when the address starts with `https://`, has no spaces and is at most 300 characters; otherwise the text alone. A backslash before a punctuation character gives that character plain.
+- A keys line: a paragraph made only of keys and knobs, joined by `+`, `,`, `/`, `then`, `or`, `and`, `hold`, `tap`, `turn` or `press`, is drawn as a row of key caps, such as `` `shift` + `T3` `` or `` hold `shift`, turn `blue` ``.
+- A knobs legend: a list (not numbered steps) whose every item begins with a knob, such as `` - `blue`: speed ``, is drawn as a legend of the knobs.
+
+Anything else is shown as the plain text it is. The page never treats any part of the file as HTML or as code.
+
+Pictures are PNG files in the same repository, beside the manual: the path is relative to the manual's folder, as GitHub reads it, and stays inside the repository (no `https://`, no leading `/`, no `.` or `..` part; each part of `A-Z a-z 0-9`, space, `.`, `_`, `(`, `)`, `+` and `-`; at most 200 characters from the top of the repository). The page downloads them from the same branch head as the manual when the panel opens. A picture it cannot show, or past the twelfth, shows its alt text instead, and one with no alt text is left out.
+
+The limits:
+
+- `manual` is optional, and only a `listed` entry has one: a repo-relative `.md` path (any case) under the same rules as a picture's path. `reserved`, `bundled` and `retired` entries have none.
+- The file is UTF-8 text of at most 64 KB (65,536 bytes), with no NUL character.
+- At most 12 pictures, each a PNG of at most 300 KB (307,200 bytes) and 1600 pixels each side.
+- At most 24 cards and 400 blocks in all; the rest is left out. A table shows at most 4 columns and 40 rows.
+- A card's title or a smaller heading is cut at 80 characters, a picture's alt text at 160.
+
+Write it for someone holding the unit. Name the keys and knobs as they are printed or coloured on it (`shift`, `T3`, `blue`), say what to press in the order they press it, and say what the screen shows when they have. One card for each thing the pack does tells them more than one long page. For a file in use, see [fx train's](https://github.com/LaP0573/open-field-packs/blob/main/fx%20train/manual.md), named by its entry, `catalog/packs/fx train.json`.
+
+`catalog_check.py` holds the path, and `--fetch` downloads the file from where the page reads it and holds it to its size, to UTF-8 text with no NUL character, and to 12 pictures at most (it counts them and downloads none). The install page holds the rest itself as it draws the manual.
+
 ## A picture
 
 `listed` entries may optionally include a thumbnail displayed on the pack tile (150×120 px on desktop, 130×104 px on mobile). Line art on a transparent background works better than screenshots. Packs without a valid thumbnail show a default parcel icon.
@@ -191,6 +262,21 @@ Both `catalog_check.py` and the install page validate PNG signatures, IHDR dimen
 
 Category definitions are maintained in `catalog/listing.json`. Mention in your PR if you need a new category.
 
+## A new name
+
+An `id` never changes. A pack that takes a new name gets a new entry, under its new `id`, that names its old one in `formerly`, and the old entry becomes `retired` (in the same pull request or before). For example, a pack once listed as `old name`:
+
+```json
+"id": "new name",
+"formerly": "old name"
+```
+
+- `formerly` is the `id` of a `retired` entry of the listing, spelled exactly alike, which names no `formerly` of its own: a pack is renamed once. That entry was `listed` or `retired` before the pull request that names it (`listed` then and `retired` in the same pull request is fine), never one the same pull request adds.
+- Only a `listed` or `retired` entry has it, it is not the entry's own `id`, and no two entries name the same one (ignoring capitals).
+- It comes with the entry's first listing and then never changes nor goes away, as an `id`.
+
+The install page counts the new entry's likes under the old `id`, so its likes and the hearts already given carry over. Over USB, it takes the old pack's file off the unit (the file whose header names the old `id`; with no header read, the one whose SHA-256 the listing gives for it; with neither, `<old id>.pack`) in the same change that puts the new pack's file on, before it, so the two never run together, and it names the old file on the unit as the old name of the new pack. A file of the old pack picked on the computer does not go on beside the new one.
+
 ## Status
 
 - **`reserved`**: reserves an `id` and folder names for an in-progress pack; omits `repository`/`commit` and is not shown on the install page.
@@ -204,21 +290,23 @@ Entries transition forward only and are never deleted.
 
 All pack authors follow the same listing process. First-party packs (`8 tracks`, `fx train`, `lfo`, `sidechain`) live in [open-field-packs](https://github.com/LaP0573/open-field-packs) and are listed like any third-party pack. (The folder names `fx` and `lfo` are reserved for `fx train` and `lfo` for backward compatibility with bases ≤20.)
 
-The ten card-based examples (`wink`, `yoyo`, `list`, `sketch`, `echo`, `dub`, `crush`, `ping`, `pluck`, `fold`) have `reserved` entries to protect their IDs and folders (`list`, `sketch`, `echo`, `dub`) without cluttering the install page. `trampolines` has no catalog entry.
+The eleven card-based examples (`wink`, `yoyo`, `list`, `sketch`, `echo`, `duet`, `dub`, `crush`, `ping`, `pluck`, `fold`) have `reserved` entries to protect their IDs and folders (`list`, `sketch`, `echo`, `dub`) without cluttering the install page. `trampolines` has no catalog entry.
 
 ## On the install page
 
-During GitHub Pages deployment (`.github/workflows/pages.yml`), `catalog/` is merged into a single `packs.json` alongside `index.html`. That file also carries a `listed` map from each listed pack's `id` to the date it was first listed, read from `main`'s git history; the page's "new" tab uses it to show the newest packs. The install page displays:
+During GitHub Pages deployment (`.github/workflows/pages.yml`), `catalog/` is merged into a single `packs.json` alongside `index.html`. That file also carries a `listed` map from each listed pack's `id` to the date it was first listed, read from `main`'s git history; the page's "new" tab uses it to show the newest packs. A pack with `stage` has no date there; once it drops `stage`, its date is the first day `main` lists it without one. The install page displays:
 
 - `base.pack` (always installed; not toggleable).
 - All `listed` entries matching the unit's firmware, grouped under their first category with description, author, version, dependencies, size, and selection toggle.
 - A `latest from <author>'s <branch>` badge on branch-tracking entries.
+- A `beta` tab, last in the row: the packs with `stage`, and the stable packs whose `beta` has a build ahead of them, newest build first ([A beta](#a-beta)). A pack with `stage` is in that tab alone.
 - What is new ([What's new](#whats-new)): with a unit connected, the notes of every version between the unit's and the newest, for the base and for each pack with an update out; and each pack's whole history behind the version number on its tile. A pack's notes file is fetched from its repository when it is first needed: the head of the followed branch, or of the default branch for a pinned pack. The base's notes come with the listing.
 - The security notice: **a pack is a program that can read and write the files on your unit: take packs only from people you trust**.
 
 **Downloads and verification:**
 - **Pinned entries**: fetched on selection from `https://raw.githubusercontent.com/<owner>/<repo>/<commit>/<path>` and verified against `bytes` and `sha256`. Mismatches are rejected and deselected. Required dependencies are auto-selected.
 - **Branch-tracking entries**: fetched once on page load from `https://raw.githubusercontent.com/<owner>/<repo>/refs/heads/<branch>/<path>` and validated against the rules in [Following a branch](#following-a-branch). The validated bytes are reused on install without a second fetch. Entries that fail validation are hidden and logged.
+- **A stable entry's `beta`**: fetched on page load the same way, from the head of the beta's branch, and held to its entry ([A beta](#a-beta)). A beta file that fails is left out and logged, and the stable pack is still offered. One that is not ahead of the stable version is left out quietly.
 - **Memory calculation**: the page also downloads listed packs currently installed on the device (matched by SHA-256) to inspect their memory footprint (branch-tracking packs reuse their already-fetched bytes).
 
 These `raw.githubusercontent.com` fetches are the page's only external requests for packs (enforced by `tools/tests/test_tree.py`, `ThePagesOnAHost`). The one other site the page talks to is the like counter (`LIKES` in `builder/catalog.mjs`, [likes/README.md](../likes/README.md)): it reads the like counts on load and sends a pack's id when a visitor presses its like button. Its counts give the "top" tab, the ten packs with the most likes.
@@ -277,6 +365,66 @@ Users see the badge `latest from <author>'s <branch>` with the tooltip: *"This f
 
 Pinned entries avoid all of these trade-offs because every update is reviewed and hash-locked.
 
+## A beta
+
+A beta lets owners try your pack before it is stable. The install page shows betas in a tab of their own, `beta`, and tells owners that nobody reviews a beta's builds. A beta is one of two kinds.
+
+**A pack still being worked on.** Its entry is listed with `"stage": "beta"`. It follows a branch, as in [Following a branch](#following-a-branch), and names its notes:
+
+```json
+{
+  "id": "grain",
+  "author": "your-github-name",
+  "status": "listed",
+  "stage": "beta",
+  "categories": ["synths"],
+  "description": "A granular engine: it plays small pieces of the sample under your keys.",
+  "repository": "https://github.com/your-github-name/grain-pack",
+  "follow": "beta",
+  "path": "grain.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [{"name": "grain", "place": "grain"}],
+  "changes": {"path": "changes.json"},
+  "report": "https://github.com/your-github-name/grain-pack/issues"
+}
+```
+
+Owners can install it, keep it updated and like it, but it shows in the `beta` tab alone: not in `all`, `new`, `top` or the categories.
+
+**The next version of a stable pack.** The entry stays as it is, pinned or following a branch, and adds a `beta`: the branch your test builds go to.
+
+```json
+"changes": {"path": "changes.json"},
+"beta": {"follow": "next"}
+```
+
+The pack keeps its place on the page and shows in the `beta` tab too. Its tile gets a switch, `stable v12 | beta v13`, and the owner picks which one goes on their unit. Add a `path` to the `beta` only when the file lies at another path on that branch: `"beta": {"follow": "next", "path": "build/drift.pack"}`.
+
+The beta's file keeps to the entry the way a followed file does (the eight checks of [Following a branch](#following-a-branch)): its name is the `id`, it is built for the entry's `firmware`, and it needs no pack and asks for no folder that the entry does not name. The entry's `files` go with it, read from the beta's branch at the same `path` and `to`. Its manual is the stable one's.
+
+**How a build reaches testers.** Push a new `.pack` with a higher `version` to the branch. No pull request here: the page reads the head of the branch each time it opens. A stable pack's beta is offered only while its version is above the stable one, which is the entry's `version` for a pinned pack and the followed file's for a followed one. Once the stable version catches up, the beta is not offered until your next build. That is not an error: `catalog_check.py --fetch` says `not ahead` and passes.
+
+**Notes.** A beta names `changes`; one without it is refused. Push each build's note with the build, and give it a `date`. The `beta` tab puts the newest builds first, by the `date` of each beta's newest note. A beta whose newest note is older than 90 days, or has no date, shows as quiet: dimmed, and last. A stable pack's beta reads your notes file as it stands on the beta's branch.
+
+**Going stable.** Open a pull request that drops `stage` (and `report`, unless the entry adds a `beta` for its next version). The same pull request may pin a commit in place of `follow`. A pack goes that way only: an entry listed without `stage` never gains it, while a new entry may come with it. If you retire a beta, drop `stage` in the same pull request. In the `new` tab, the pack's date is the day it went stable.
+
+**Numbering.** Give the stable release a version above every beta build. A unit with a beta build on it then sees the stable release as an update.
+
+**`report`.** Where testers tell you what breaks: one `https://` address of at most 300 characters, with no spaces. Only an entry with `stage` or `beta` has one. Without it, the page links your repository's issues, `<repository>/issues`.
+
+**The review.** A beta's listing is reviewed for the listing check and for harm to the unit, not for how well the pack works: finding that out is what testers are for. Later builds are not reviewed at all.
+
+The rules, held by `catalog_check.py`:
+
+- `stage` is only on a `listed` entry, and its one value is `"beta"`. That entry follows a branch (a pinned beta is refused), names `changes`, and has no `beta`.
+- `beta` is only on a `listed` entry without `stage`, pinned or followed, and that entry names `changes`. It holds `follow`, under the rules of `follow`, and when the entry follows a branch itself, another one. It holds `path` only when the file lies elsewhere on that branch, under the rules of `path`. No other key.
+- `report` is only on an entry with `stage` or `beta`.
+- An entry listed without `stage` never gains it. Dropping it is going stable.
+
+`catalog_check.py --fetch` holds a `stage` entry as any followed entry. For a `beta`, it downloads the file at the head of the beta's branch and holds it as a followed file, with its version above the stable one; it holds the beta's files and notes from the same branch.
+
 ## One firmware for each entry
 
 Each pack ID has one catalog entry targeting one OS version. Because `.pack` files embed a target firmware hash, the loader skips packs built for a different OS version.
@@ -320,10 +468,12 @@ The catalog enforces global uniqueness (case-insensitive) for pack `id`s and dis
 
 Keybindings are not reserved in the catalog; if two packs claim the same key combination, their authors coordinate directly.
 
-A pack's notes ([What's new](#whats-new)) are held to their form, not read for what they say: they are the author's own words, and they can change at any time without a pull request here.
+A pack's notes ([What's new](#whats-new)) and its manual ([A manual](#a-manual)) are held to their form, not read for what they say: they are the author's own words, and they can change at any time without a pull request here.
 
 ## Security notice
 
 Packs run native code inside the firmware with no sandboxing. Maintainer review checks source code and tests on hardware at the time of listing, but is not a security guarantee—and subsequent pushes to branch-tracking packs are completely unreviewed.
 
-A pack's "what's new" notes are its author's words, read from their repository when the page shows them and shown as plain text. Nobody here reviews them.
+A beta's builds are pushes to a branch too, whether the pack has `stage` or a stable pack names a `beta`: nobody reviews them, as any followed branch's ([A beta](#a-beta)).
+
+A pack's "what's new" notes and its manual are its author's words, read from their repository when the page shows them, shown as text and never treated as HTML. Nobody here reviews them.

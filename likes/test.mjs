@@ -18,6 +18,10 @@ const LISTING = {
     { id: "gamma", status: "retired" },
     { id: "delta", status: "reserved" },
     { id: "base", status: "bundled" },
+    { id: "old name", status: "retired" },                        // made up: a pack renamed, its likes kept under its old id
+    { id: "new name", status: "listed", formerly: "old name" },
+    { id: "zeta", status: "retired" },                            // made up: a renamed pack retired in its turn
+    { id: "eta", status: "retired", formerly: "zeta" },
   ],
 };
 
@@ -227,6 +231,38 @@ async function cases(kind) {
     check(at("refusals counted nothing"), JSON.stringify((await t.counts()).json) === '{"counts":{}}');
     const dotted = await t.like("v1.2+x");
     check(at("a listed id with + and . is counted"), dotted.status === 200 && dotted.json.counted === true && dotted.json.id === "v1.2+x", dotted.json);
+  }
+
+  { // a pack with a new name (made up): counted under the id it had before, never under its new one
+    const t = await setup(kind);
+    const first = await t.like("old name", true, "192.0.2.10");
+    check(at("a like of a renamed pack's former id is counted"), first.status === 200 && first.json.counted === true && first.json.id === "old name" && first.json.count === 1, first.json);
+    const again = await t.like("old name", true, "192.0.2.10");
+    check(at("the same voter cannot like it twice"), again.json.counted === false && again.json.why === "already liked" && again.json.count === 1, again.json);
+    const own = await t.like("new name", true, "192.0.2.11");
+    check(at("its new id takes no like"), own.status === 404 && own.json.why === "not a listed pack" && own.json.counted === false, own.json);
+    for (const id of ["zeta", "eta"]) {
+      const got = await t.like(id, true, "192.0.2.12");
+      check(at("a retired entry's former id and its own take no like (" + id + ")"), got.status === 404 && got.json.counted === false, got.json);
+    }
+    check(at("the counts name the former id alone"), JSON.stringify((await t.counts()).json) === '{"counts":{"old name":1}}', (await t.counts()).json);
+    const off = await t.like("old name", false, "192.0.2.10");
+    check(at("an unlike of the former id still works"), off.json.counted === true && off.json.count === 0, off.json);
+  }
+
+  { // the likes of a pack before its new name carry over, voters and all
+    let answer = { categories: {}, packs: [{ id: "old name", status: "listed" }] };
+    const t = await setup(kind, { listing: async () => answer });
+    await t.like("old name", true, "192.0.2.20");
+    await t.like("old name", true, "192.0.2.21");
+    answer = LISTING;                                               // renamed: the old entry retired, the new one names it
+    t.advance(10 * 60);
+    const again = await t.like("old name", true, "192.0.2.20");
+    check(at("after the rename a voter who liked it cannot like it again"), again.json.counted === false && again.json.why === "already liked" && again.json.count === 2, again.json);
+    const off = await t.like("old name", false, "192.0.2.21");
+    check(at("after the rename a voter's like can be taken back"), off.json.counted === true && off.json.count === 1, off.json);
+    const fresh = await t.like("old name", true, "192.0.2.22");
+    check(at("after the rename a new voter's like adds to the old count"), fresh.json.counted === true && fresh.json.count === 2, fresh.json);
   }
 
   { // origins

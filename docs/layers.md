@@ -32,6 +32,8 @@ An LFO layer behaves identically in a sound's LFO list: Shift+T4 opens the list,
 
 Starting in base 35, opening the effect list (Shift+T3, including on the mixer) places the cursor on the active pack effect's row. Earlier bases opened the list on the underlying stock effect instead. This applies automatically to level 8 effects as well, with no pack changes required.
 
+From base 59 a pack may play a sound as an [extra sound](base.md#base-59-extra-sounds), beside the one the unit is on. A sound that rides your effect layer then plays the stock effect under the layer, and your pack's own part is not run for the extra: a part inside the render or the note functions reads `op1f_extra_now` and steps aside while it is not 0. The pack reads `op1f_extra_now` and never writes it (the header declares it `const` for a pack); it declares the name weak like the rest of the part and takes an address of 0 as "always 0", so that it still runs on an older base. When the layer's pack is not installed, the extra plays what the unit plays for that sound: the stock effect as the sound's own switch stands. An extra plays its sound's stock LFO.
+
 ## An effect that is a layer
 
 Declare an `effect` ask with `"layer": true`:
@@ -110,6 +112,8 @@ void sway_wave(Op1fWaveBlock* now);
 | `engine_count`, `engine_values`, `engine_low`, `engine_high` | A pack engine's values, in and out, with their ranges. Up to 8 |
 
 Values beyond the count are not read. The base clamps every written value to its range.
+
+**From base 65 the block is longer.** Every wave is handed `Op1fWaveBlockMore`, 216 bytes: the fields above, then the [more values](more-values.md#moved-by-an-lfo-layers-wave) of the slot's effect and of its pack engine (a synth slot's engine or a drum slot's drum engine that sounds), with their ranges, under the same rules as the knob values. `op1f_more_of_wave(now)` answers the longer block, or 0 on an older base. A wave built for base 47 reads only the first 184 bytes.
 
 **When it is called.** Once per block, for every slot that rides the layer and whose sound the instrument's block is playing now: a synth slot, a drum slot with `OP1F_LFO_DRUM`, never the master bus. The call comes before the slot's effect processes that block, whether the effect is switched on or not (`on` tells which). It does not come for a slot that does not ride the layer, while another sound plays, or while the wave is switched off for exceeding its cost.
 

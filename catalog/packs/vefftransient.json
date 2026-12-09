@@ -1,0 +1,25 @@
+{
+  "id": "vefftransient",
+  "author": "galfaroth",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "A transient shaper, ported from the OP-XY: more or less attack and sustain, with drive and a clip, in the unit's lists of effects.",
+  "repository": "https://github.com/galfaroth/open-field-veff",
+  "commit": "ffe4e0f81a4bb83e17d406c9d1b05a1b369a1615",
+  "path": "vefftransient.pack",
+  "sha256": "c7b0eda40dc02c6ebbf31f528b8d47f8c0c7221bed681be88ddb95c67d1f841a",
+  "bytes": 21166,
+  "version": 1,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": [],
+  "picture": {
+    "path": "thumbs/vefftransient.png",
+    "sha256": "9120b3041fbb0eb621391a0a67b4b071e51f4f8d2578c0c08ded97e3bb9f0c05",
+    "bytes": 3720
+  }
+}

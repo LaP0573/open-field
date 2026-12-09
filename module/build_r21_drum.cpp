@@ -6,6 +6,11 @@
 // names) and each card's asks in theirs, and registered as ids 32 to 159 of `drum_types`; each drum sound keeps which
 // one it rides. An ask past the most, or whose name the list already shows, is left aside with a line.
 //
+// Base 65: more values (module/build_r6e_card.h, "Base 65: more values"). A drum slot's ride is told to the more values
+// unit through the drum voices unit (op1f_drum_voices_ride) at the frame, where the member is written or read: as a
+// pick (OP1F_MORE_PICKED) where a pick began, moved or ended the ride or a load in the pick's grace kept it, as a load
+// (OP1F_MORE_LOADED) where a sound loaded, the store read at the start or a drop is read back.
+//
 // A pack adds an engine to the drum's own engine list (shift and T1 in the drum's mode) through an ask of its card
 // (OP1F_ASK_DRUM_ENGINE, 12, its table a level-5 head, module/build_r6e_card.h). The engine rides the unit's drum
 // sampler: the unit keeps the drum sampler in the sound and in its files (its kit, its sample, its keys' points), and
@@ -37,6 +42,10 @@
 //       loaded, or the store read at the start, read back into its ride
 //   the cards unit asks which engine a drum sound rides (op1f_drum_ride, op1f_drum_rides) and whether an ask is an
 //       engine registered (op1f_drum_holds), to stand the pack's page in on T1
+//   base 63: an engine whose head says OP1F_DRUM_ENGINE_VOICES sounds: the drum voices unit
+//       (module/build_b63_drum_voices.cpp) checks its table at the registration (op1f_drum_voices_check), reads which
+//       engine a drum sound rides from any thread (op1f_drum_engine_on, op1f_drum_engine_ask) and has its frame's work
+//       called from this unit's frame (op1f_drum_voices_frame)
 //
 // What the firmware needs of these, where the code meets it (OS 1.7.3):
 //   the drum's pick (0x8d4eb160) takes the catalog id picked and the drum slot: an id of `drum_types` (dbox is 1) or,
@@ -118,6 +127,7 @@ enum {
     LIST_SCREEN = 45                   // the drum's sound list (shift and T1 in the drum's mode)
 };
 enum : u32 { LIST_RETURN = 0x8c0b7074u };  // the return of the list's call of the pick (at 0x8c0b706c): the list's pick
+enum : u32 { VOICES_FLAG = 2u };            // base 63: OP1F_DRUM_ENGINE_VOICES of module/build_r6e_card.h (this unit reads base 29's header)
 static_assert(sizeof(Op1fKindHead) == HEAD_BYTES, "level 5's head, 28 bytes");
 static_assert(DRUMS >= 1 && DRUMS <= 255 && CARDS <= 256 && OP1F_ASKS_MOST <= 256, "an engine's number, a card's slot and an ask are bytes");
 #ifdef OP1F_BUILD_R21_DRUM_H
@@ -141,6 +151,17 @@ const unsigned op1f_drum_engine_1 = 1;
 
 #include "build_r3_base.h"                              // R20 (base 42): op1f_cards_2, op1f_cards_lists
 
+// Base 63: the drum voices unit (module/build_b63_drum_voices.cpp): why a table of a drum engine that sounds is left
+// aside (0 when it is in order), and its frame's work.
+extern "C" unsigned op1f_drum_voices_check(const Op1fAsk* ask, const Op1fCardSlot* slot) OP1F_NAMED("op1f_drum_voices_check");
+extern "C" void op1f_drum_voices_frame() OP1F_NAMED("op1f_drum_voices_frame");
+// Base 65: a drum slot's ride told to the more values unit, through the drum voices unit (the display thread). `how` as
+// module/build_b64_more.h has it, named here where that header is not read (this unit reads base 29's header).
+extern "C" void op1f_drum_voices_ride(unsigned slot, unsigned how) OP1F_NAMED("op1f_drum_voices_ride");
+#ifndef OP1F_BUILD_B64_MORE_H
+enum { OP1F_MORE_PICKED = 1, OP1F_MORE_LOADED = 2 };
+#endif
+
 // The values unit's pair for the base's member op1f_engine at a drum slot (module/build_r6b_keeps.cpp): as
 // op1f_keeps_engine_get and op1f_keeps_engine_set for a synth slot. From the display thread only.
 extern "C" int op1f_keeps_drum_engine_get(unsigned slot, char* out, unsigned room) OP1F_NAMED("op1f_keeps_drum_engine_get");
@@ -153,10 +174,10 @@ volatile unsigned op1f_drum_awake;                     // not 0 once an engine i
 
 // ---- this unit's state ----
 
-enum { WHY_NONE = 0, WHY_TAKEN = 1, WHY_NAME = 2, WHY_LIST = 3, WHY_DBOX = 4, WHY_FULL = 5 };
+enum { WHY_NONE = 0, WHY_TAKEN = 1, WHY_NAME = 2, WHY_LIST = 3, WHY_DBOX = 4, WHY_FULL = 5, WHY_VOICES = 6 };
 
 // The engines registered, in the order of their ids (32 on). Written at the first catalog read, before the count.
-struct Drum { char name[NAME]; u8 slot, ask; };         // the card's slot, its ask
+struct Drum { char name[NAME]; u8 slot, ask; };         // the card's slot, its ask (base 63: its table, the card's ask)
 static Drum drums[DRUMS];
 static volatile u32 drum_count;                        // the engines registered: 0 before the first catalog read and without any
 static u32 held[CARDS];                                // a bit an ask of each card's slot: a drum engine registered (op1f_drum_holds)
@@ -176,6 +197,7 @@ static struct {
 static volatile u32 rides;                             // a bit a drum slot: it rides a pack's engine, engine_of says which
 static volatile u8 engine_of[SLOTS];                   // a drum slot's engine: the one it rides, or last rode (its number in `drums`)
 static volatile u32 member_due;                        // a bit a drum slot: its member to be written at a frame
+static volatile u32 more_due;                          // base 65: a bit a drum slot: its ride to be told as a pick at a frame
 static volatile u32 refused;                           // a bit a drum slot: an engine was picked on another engine
 static volatile u8 refused_of[SLOTS];                  // the engine so picked
 static volatile u32 told;                              // a bit a drum slot: a sound was loaded there, its member to read
@@ -318,6 +340,8 @@ static void find_drums(const void* document) {
             else if (row_named(list, head->name)) set_aside(i, k, WHY_TAKEN);
             else if (!dbox) set_aside(i, k, WHY_DBOX);
             else if (n >= (u32)DRUMS) set_aside(i, k, WHY_FULL);
+            else if ((head->flags & VOICES_FLAG) != 0 && op1f_drum_voices_check(a, &op1f_cards_2.slots[i]) != 0)
+                set_aside(i, k, WHY_VOICES);                                        // base 63: a table that sounds, not in order
             else {
                 copy_name(drums[n].name, head->name);
                 drums[n].slot = (u8)i;
@@ -400,7 +424,10 @@ extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot, unsigned from) {
         u32 e = id - (u32)ID_FIRST, again = KIT_UNKNOWN;
         MASK_OFF(mask);
         if (RD32(DRUM_TYPES + 4u * slot) == (u32)DRUM_SAMPLER) {
-            if ((rides & bit) == 0 || engine_of[slot] != e) member_due |= bit;
+            if ((rides & bit) == 0 || engine_of[slot] != e) {
+                member_due |= bit;
+                more_due |= bit;                                                    // base 65: a ride begun or moved
+            }
             engine_of[slot] = (u8)e;
             rides |= bit;
             told &= ~bit;
@@ -454,6 +481,7 @@ extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot, unsigned from) {
         MASK_OFF(mask);                                                             // cursor left the engine's row
         rides &= ~bit;
         member_due |= bit;
+        more_due |= bit;                                                            // base 65: told as a pick of none
         told &= ~bit;
         MASK_ON(mask);
     }
@@ -474,12 +502,14 @@ extern "C" void op1f_drum_changed(unsigned where, unsigned which, unsigned how) 
     if (how == (u32)OP1F_KEPT_LOADED && (rides & bit) != 0 && (int)(grace_until[which] - frames) > 0 &&
         RD32(DRUM_TYPES + 4u * which) == (u32)DRUM_SAMPLER) {                      // the review's mend: a sound of the drum sampler only, as the pick
         member_due |= bit;                                                          // a load the list asked before the pick, or the sound's own kit
-        kept |= bit;                                                                // asked again: the ride and its engine stay, its member written
+        more_due |= bit;                                                            // asked again: the ride and its engine stay, its member written
+        kept |= bit;                                                                // (base 65: and the more values told as the pick's)
         told &= ~bit;
         grace_until[which] = frames + (u32)GRACE_FRAMES;                            // the unit loads a job at a time: the next may follow
     } else {
         told |= bit;
         member_due &= ~bit;                                                         // the loaded sound's member decides
+        more_due &= ~bit;
     }
     MASK_ON(mask);
 }
@@ -544,6 +574,7 @@ static const char* why_text(u32 why) {
     case WHY_LIST: return "the unit's catalog holds no list of drum engines";
     case WHY_DBOX: return "the unit's list of drum engines holds no row for dbox";
     case WHY_FULL: return "the base takes 128 drum engines of packs already";
+    case WHY_VOICES: return "its table of a drum engine that sounds is not in order (base 63)";
     }
     return "?";
 }
@@ -637,10 +668,20 @@ extern "C" void op1f_drum_frame() {
                 op1f_log(3, LOG_FILE, 5, "drum: drum %u keeps '%s' over the kit loaded just after the pick", s + 1u, drums[engine_at(s, n)].name);
             }
     }
+    u32 picks, mask;                                                                // base 65: the rides picked since the last frame
+    MASK_OFF(mask);
+    picks = more_due;
+    more_due = 0;
+    MASK_ON(mask);
     for (u32 s = 0; s < (u32)SLOTS; ++s) {
         u32 bit = 1u << s;
-        if ((told & bit) != 0) read_member(s, n);
-        else if ((member_due & bit) != 0) write_member(s, n);
+        if ((told & bit) != 0) {
+            read_member(s, n);
+            op1f_drum_voices_ride(s, (u32)OP1F_MORE_LOADED);                        // base 65: a load, the start or a drop, read back
+        } else if ((member_due & bit) != 0) {
+            write_member(s, n);
+        }
+        if ((picks & bit) != 0) op1f_drum_voices_ride(s, (u32)OP1F_MORE_PICKED);    // base 65: where the member is written after a pick
     }
     u32 now = rides;
     for (u32 s = 0; s < (u32)SLOTS; ++s) {
@@ -654,6 +695,7 @@ extern "C" void op1f_drum_frame() {
         if (on) op1f_log(3, LOG_FILE, 4, "drum: drum %u rides '%s'", s + 1u, drums[e].name);
         else op1f_log(3, LOG_FILE, 4, "drum: drum %u plays the drum sampler's own page again", s + 1u);
     }
+    op1f_drum_voices_frame();                                                       // base 63: the voices of the engines that sound
 }
 
 // For the cards unit: 1 while drum slot `drum` rides the engine of the ask `ask` of the card in slot `slot`, and still
@@ -690,4 +732,28 @@ extern "C" unsigned op1f_drum_ride(unsigned slot, unsigned* card, unsigned* ask,
     if ((told >> slot) & 1u) return 2;
     if (((rides >> slot) & 1u) == 0 || RD32(DRUM_TYPES + 4u * slot) != (u32)DRUM_SAMPLER) return 0;
     return 1;
+}
+
+// Base 63, for the drum voices unit: the number of the engine drum slot `slot` rides (0 on), while it rides one and
+// plays the drum sampler; -1 else. Any thread: single words.
+extern "C" int op1f_drum_engine_on(unsigned slot) OP1F_NAMED("op1f_drum_engine_on");
+extern "C" int op1f_drum_engine_on(unsigned slot) {
+    u32 n = drum_count;
+    if (n == 0 || slot >= (u32)SLOTS || ((rides >> slot) & 1u) == 0 || RD32(DRUM_TYPES + 4u * slot) != (u32)DRUM_SAMPLER) return -1;
+    return (int)engine_at(slot, n);
+}
+
+// Base 63, for the drum voices unit: how many engines are registered (0 before the first catalog read), and the ask of
+// engine `e` with its card's slot, or 0 past the count. Any thread.
+extern "C" unsigned op1f_drum_engine_count() OP1F_NAMED("op1f_drum_engine_count");
+extern "C" unsigned op1f_drum_engine_count() {
+    return drum_count;
+}
+
+extern "C" const Op1fAsk* op1f_drum_engine_ask(unsigned e, unsigned* card_slot) OP1F_NAMED("op1f_drum_engine_ask");
+extern "C" const Op1fAsk* op1f_drum_engine_ask(unsigned e, unsigned* card_slot) {
+    if (e >= drum_count) return 0;
+    const Drum* d = &drums[e];
+    if (card_slot) *card_slot = d->slot;
+    return &op1f_cards_2.slots[d->slot].card->asks[d->ask];
 }

@@ -225,6 +225,20 @@
    "name": "In the synth's work of each audio block: the load of where the synth's sound lies, just after its effect."
   },
   {
+   "address": "0x11a05f84",
+   "length": 8,
+   "sum": "0x994c118a",
+   "group": "base",
+   "name": "In each audio block, while the synth is the instrument: the call of the synth's render, and the jump on behind it."
+  },
+  {
+   "address": "0x11a05f7c",
+   "length": 8,
+   "sum": "0x7dfeedf4",
+   "group": "base",
+   "name": "In each audio block, while the drum is the instrument: the call of the drum's render, and the jump on behind it."
+  },
+  {
    "address": "0x11a03e70",
    "length": 8,
    "sum": "0x088299d9",
@@ -552,6 +566,174 @@
    "sum": "0xa2370895",
    "group": "base",
    "name": "In the disk mode's job that goes through the sounds in the list: its call of the function that counts the user sounds, the same count the check against the limit of 500 takes, whose answer the job takes for the total of a percent figure."
+  },
+  {
+   "address": "0x8c0b26f4",
+   "length": 8,
+   "sum": "0x5949e140",
+   "group": "base",
+   "name": "In the key thread's loop, after its queue of events is found empty: the load of the address of the byte it reads before its call of the function that applies the slot a sound list's load job flagged."
+  },
+  {
+   "address": "0x8d4ece6c",
+   "length": 8,
+   "sum": "0x477563de",
+   "group": "base",
+   "name": "In the synth sound list's load job: its call of the function that flags the slot for the key thread to apply."
+  },
+  {
+   "address": "0x8d4ec598",
+   "length": 8,
+   "sum": "0x669c7cfa",
+   "group": "base",
+   "name": "In the drum sound list's load job: its call of the function that flags the slot for the key thread to apply."
+  },
+  {
+   "address": "0x8d4ecf28",
+   "length": 8,
+   "sum": "0xe038cae8",
+   "group": "base",
+   "name": "In the synth sound list's load job: its call that loads a sampler sound's recording from the path it made of the sound's folder and name, with the two moves of its arguments before it."
+  },
+  {
+   "address": "0x8d4ec522",
+   "length": 8,
+   "sum": "0x6a9406e6",
+   "group": "base",
+   "name": "In the drum sound list's load job: its call that loads a kit's recording from the path it made of the kit's folder and name, with the move of its argument before it and the load behind it."
+  },
+  {
+   "address": "0x8d4ecdce",
+   "length": 8,
+   "sum": "0xd6b55c55",
+   "group": "base",
+   "name": "In the synth sound list's load job, after the recording's load: its call that copies the recording into the slot's own file from the path it made of the sound's folder and name, with the moves of its arguments before it."
+  },
+  {
+   "address": "0x8d4ec42c",
+   "length": 8,
+   "sum": "0x40e060be",
+   "group": "base",
+   "name": "In the drum sound list's load job, after the recording's load: its call that copies the recording into the slot's own file from the path it made of the kit's folder and name, with the moves of its arguments before it."
+  },
+  {
+   "address": "0x8d514790",
+   "length": 8,
+   "sum": "0x6d7644d6",
+   "group": "base",
+   "name": "The entry of the function every synth engine page asks, on the display thread, for a slot's eight knob words scaled by the row of the slot's engine type: it fills a vector of its own and hands it back."
+  },
+  {
+   "address": "0x11a08242",
+   "length": 8,
+   "sum": "0x1a876094",
+   "group": "base",
+   "name": "In the tape's block driver, once a block while the tape moves: the call of the firmware's function 0x8f01eab8 just before the block of the tape is read, after the tape's own gain of tracks 1 to 4 for this block is set."
+  },
+  {
+   "address": "0x8d4f135a",
+   "length": 8,
+   "sum": "0x5a09246b",
+   "group": "base",
+   "name": "In the firmware's walk of a catalog list (0x8d4f11b4), once a row before the row is appended: the load of the byte that says fazer is unlocked and of the address of the text \"fazer\" from the walk's frame, which the walk then uses to pass a locked fazer's row by. The walk makes the unit's effect list (the vector 0x0802339c) and six other lists."
+  },
+  {
+   "address": "0x8f01150c",
+   "length": 8,
+   "sum": "0x3e968a93",
+   "group": "base",
+   "name": "The entry of the function that makes the eight voice objects of a drum sound, by the drum's engine type, for the drum slot whose sample they play."
+  },
+  {
+   "address": "0x8d50d4c8",
+   "length": 8,
+   "sum": "0x7195b7d7",
+   "group": "base",
+   "name": "The entry of the function that applies a sound's LFO of the value kind for one stage of an audio block: the LFO's object, the slot's block of eight LFO words and the stage's class come in, and it moves one or more of the stage's knob words through the converter at 0x8d511d24."
+  },
+  {
+   "address": "0x8d50ba70",
+   "length": 8,
+   "sum": "0x4ef367fe",
+   "group": "base",
+   "name": "The entry of the function that applies a sound's LFO of the element kind for one stage of an audio block: the LFO's object, the slot's block of eight LFO words and the stage's class come in, and it moves one or more of the stage's knob words through the converter at 0x8d511d24."
+  },
+  {
+   "address": "0x8d50e0d4",
+   "length": 8,
+   "sum": "0xc4a825f5",
+   "group": "base",
+   "name": "The entry of the function that applies a sound's LFO of the velocity kind for one stage of an audio block: the LFO's object, the slot's block of eight LFO words and the stage's class come in, and it moves one or more of the stage's knob words through the converter at 0x8d511d24."
+  },
+  {
+   "address": "0x8d50cd80",
+   "length": 8,
+   "sum": "0xa18a2e65",
+   "group": "base",
+   "name": "The entry of the function that applies a sound's LFO of the random kind for one stage of an audio block: the LFO's object, the slot's block of eight LFO words and the stage's class come in, and it moves the knob words its lanes pick through the converter at 0x8d511d24, one call a lane."
+  },
+  {
+   "address": "0x8d511d24",
+   "length": 8,
+   "sum": "0x6f6273ce",
+   "group": "base",
+   "name": "The entry of the function that moves one knob word by an LFO's move or a knob's turn, held to the word's row: the move, the row and the word's address come in registers and the mode on the caller's stack; it writes that word alone and answers it."
+  },
+  {
+   "address": "0x8d4f64d6",
+   "length": 8,
+   "sum": "0x74e1c04b",
+   "group": "base",
+   "name": "In the synth sound's LFO apply (0x8d4f64c0), near its start: the call that sets the synth's lane LFO pointer and its six voice LFO pointers to 0."
+  },
+  {
+   "address": "0x8d4f65d8",
+   "length": 8,
+   "sum": "0xce1c8752",
+   "group": "base",
+   "name": "In the synth sound's LFO apply (0x8d4f64c0): the call that builds the synth's lane LFO and six voice LFOs, for the LFO kind of the slot applied, in the objects the audio plays."
+  },
+  {
+   "address": "0x8d4f4fa6",
+   "length": 8,
+   "sum": "0x1167479a",
+   "group": "base",
+   "name": "In the drum sound's LFO apply (0x8d4f4f90), near its start: the call that sets the drum's lane LFO pointer and its eight voice LFO pointers to 0."
+  },
+  {
+   "address": "0x8d4f50a8",
+   "length": 8,
+   "sum": "0x60970f21",
+   "group": "base",
+   "name": "In the drum sound's LFO apply (0x8d4f4f90), before it returns: the call that builds the drum's lane LFO and eight voice LFOs, for the LFO kind of the slot applied, in the objects the audio plays."
+  },
+  {
+   "address": "0x8f008ca4",
+   "length": 8,
+   "sum": "0xa1aa8426",
+   "group": "base",
+   "name": "In the end of a synth sound's apply (0x8f008ca0): the call that builds the synth's engine objects for the engine type of the slot applied, for the synth's built slot, in the objects the audio plays."
+  },
+  {
+   "address": "0x8f008d6c",
+   "length": 8,
+   "sum": "0x4b4e94a0",
+   "group": "base",
+   "name": "In the end of a drum sound's apply (0x8f008d68): the call that builds the drum's engine objects for the engine type of the slot applied, for the drum's built slot, in the objects the audio plays."
+  },
+  {
+   "address": "0x8d4f6372",
+   "length": 8,
+   "sum": "0x1321f9c3",
+   "group": "base",
+   "name": "In the synth sound's effect apply, near its start: the call that sets the pointer of the effect object of index 0, the one the playing sound runs through, to 0 (the apply builds that effect again only for the shown slot of the instrument that plays)."
+  },
+  {
+   "address": "0x8d4f4e42",
+   "length": 8,
+   "sum": "0x1321f9c3",
+   "group": "base",
+   "name": "In the drum sound's effect apply, near its start: the same call, the effect pointer of index 0 set to 0."
   }
  ],
  "image": [
@@ -783,6 +965,18 @@
      "form": "call",
      "target": "op1f_stages_synth_after",
      "does": "A call to ours, which runs the sound stages packs put after the synth's effect, then makes the load as the firmware did."
+    },
+    {
+     "address": "0x11a05f84",
+     "form": "call",
+     "target": "op1f_extra_stub",
+     "does": "A call to ours, which renders a pack's extra sound beside the live synth sound when one is asked for, then the live sound's render, then goes on where the firmware's jump went."
+    },
+    {
+     "address": "0x11a05f7c",
+     "form": "call",
+     "target": "op1f_extra_drum_stub",
+     "does": "A call to ours, which renders a pack's extra sound beside the live drum sound when one is asked for, then the live sound's render, then goes on where the firmware's jump went."
     },
     {
      "address": "0x11a03e70",
@@ -1091,6 +1285,164 @@
      "form": "call",
      "target": "op1f_hidden_disk_count",
      "does": "A call to ours, which makes the firmware's call and answers its count less the sounds of the folders the last walk left out of the sound list, so that the disk mode's figure counts the sounds it goes through."
+    },
+    {
+     "address": "0x8c0b26f4",
+     "form": "call",
+     "target": "op1f_sounds_key_stub",
+     "does": "A call to our stub, which calls the firmware's function that applies a flagged slot, posts the sound files packs asked for (op1f_sound_load) with the sound list's own load jobs, applies every slot such a job loaded as the firmware applies the slot shown (the instrument's playing slot last) and asks for the screen when it applied the slot shown; then the load as it was."
+    },
+    {
+     "address": "0x8d4ece6c",
+     "form": "call",
+     "target": "op1f_sounds_flag_synth_at",
+     "does": "A call to our stub, which lists the slot of a job whose sound file is in a pack's folder (user/pf/) for the key thread to apply, then makes the firmware's call as it was."
+    },
+    {
+     "address": "0x8d4ec598",
+     "form": "call",
+     "target": "op1f_sounds_flag_drum_at",
+     "does": "A call to our stub, which lists the slot of a job whose sound file is in a pack's folder (user/pf/) for the key thread to apply, then makes the firmware's call as it was."
+    },
+    {
+     "address": "0x8d4ecf28",
+     "form": "call",
+     "target": "op1f_sounds_raw_synth_at",
+     "does": "A call to our stub, which for a job whose sound file is in a pack's folder (user/pf/) loads the recording from beside that file (its name with .raw for .json), and for every other job from the path the job made; then the job goes on as before."
+    },
+    {
+     "address": "0x8d4ec522",
+     "form": "call",
+     "target": "op1f_sounds_raw_drum_at",
+     "does": "A call to our stub, which for a job whose kit file is in a pack's folder (user/pf/) loads the recording from beside that file (its name with .raw for .json), and for every other job from the path the job made; then the job goes on as before."
+    },
+    {
+     "address": "0x8d4ecdce",
+     "form": "call",
+     "target": "op1f_sounds_copy_synth_at",
+     "does": "A call to our stub, which for a job whose sound file is in a pack's folder (user/pf/) copies into the slot's own file the recording it loaded from beside that file, so that the slot keeps it through a restart, and for every other job from the path the job made; then the job goes on as before."
+    },
+    {
+     "address": "0x8d4ec42c",
+     "form": "call",
+     "target": "op1f_sounds_copy_drum_at",
+     "does": "A call to our stub, which for a job whose kit file is in a pack's folder (user/pf/) copies into the slot's own file the recording it loaded from beside that file, so that the slot keeps it through a restart, and for every other job from the path the job made; then the job goes on as before."
+    },
+    {
+     "address": "0x8d514790",
+     "form": "jump",
+     "target": "op1f_sounds_page_entry",
+     "room": "op1f_sounds_page_room",
+     "copies": 8,
+     "does": "A jump to our stub, which, while the screen the unit shows is the page of another engine than the slot's type (a sound's engine applied, the screen request not yet made), hands the function's vector back as it stands, unfilled, so that a page never draws another engine's knob words; every other time the function goes on as before, from the instructions under the jump."
+    },
+    {
+     "address": "0x11a08242",
+     "form": "call",
+     "target": "op1f_tape_gain_place",
+     "does": "A call to ours, which makes the firmware's call as it was, then multiplies the gains the packs' joined functions ask for tracks 1 to 4 into the tape's own gain of those tracks for this block (the tape gain, base 56); with no function joined it changes nothing."
+    },
+    {
+     "address": "0x8d4f135a",
+     "form": "call",
+     "target": "op1f_effect_hide_stub",
+     "does": "A call to our stub, which in the unit's effect list hands the walk's comparison the name of an effect a pack's joined function hides, so that the walk passes that row by as it does a locked fazer (the effects hidden, base 60); every other row, and every row while no function has joined, goes on with the two loads as the firmware made them."
+    },
+    {
+     "address": "0x8f01150c",
+     "form": "jump",
+     "target": "op1f_drum_factory_entry",
+     "room": "op1f_drum_factory_room",
+     "copies": 8,
+     "does": "A jump to ours, which lets the firmware's function make the objects (through a trampoline) and then, while the slot built plays the drum sampler and rides a pack's drum engine that sounds, puts the base's voice objects in their places, so that the engine renders the drum sound's voices (base 63)."
+    },
+    {
+     "address": "0x8d50d4c8",
+     "form": "jump",
+     "target": "op1f_lfo_value_entry",
+     "room": "op1f_lfo_value_room",
+     "copies": 8,
+     "does": "A jump to ours, which, while the place's own LFO is set to one of a pack's more values and this call is the stage of that value's part, has the firmware's function apply the LFO as always (through a trampoline) with the converter's gate armed for the last lane's word, and hands the move recorded there to the more value instead of the stock parameter; every other call is the firmware's function alone (the LFO reaches more values, base 65)."
+    },
+    {
+     "address": "0x8d50ba70",
+     "form": "jump",
+     "target": "op1f_lfo_element_entry",
+     "room": "op1f_lfo_element_room",
+     "copies": 8,
+     "does": "A jump to ours, which, while the place's own LFO is set to one of a pack's more values and this call is the stage of that value's part, has the firmware's function apply the LFO as always (through a trampoline) with the converter's gate armed for the last lane's word, and hands the move recorded there to the more value instead of the stock parameter; every other call is the firmware's function alone (the LFO reaches more values, base 65)."
+    },
+    {
+     "address": "0x8d50e0d4",
+     "form": "jump",
+     "target": "op1f_lfo_velocity_entry",
+     "room": "op1f_lfo_velocity_room",
+     "copies": 8,
+     "does": "A jump to ours, which, while the place's own LFO is set to one of a pack's more values and this call is the stage of that value's part, has the firmware's function apply the LFO as always (through a trampoline) with the converter's gate armed for the last lane's word, and hands the move recorded there to the more value instead of the stock parameter; every other call is the firmware's function alone (the LFO reaches more values, base 65)."
+    },
+    {
+     "address": "0x8d50cd80",
+     "form": "jump",
+     "target": "op1f_lfo_random_entry",
+     "room": "op1f_lfo_random_room",
+     "copies": 8,
+     "does": "A jump to ours, which, while the place's own LFO is set to one of a pack's more values and this call is the stage of that value's part, has the firmware's function apply the LFO as always (through a trampoline) with the converter's gate armed for the last lane's word, and hands the move recorded there to the more value instead of the stock parameter; every other call is the firmware's function alone (the LFO reaches more values, base 65)."
+    },
+    {
+     "address": "0x8d511d24",
+     "form": "jump",
+     "target": "op1f_lfo_convert_entry",
+     "room": "op1f_lfo_convert_room",
+     "copies": 8,
+     "does": "A jump to ours, which, for the one call an apply of ours has armed the gate for, keeps the LFO's move and leaves the word as the knob set it, so that the stock parameter under the last lane stays put while a more value moves; every other call goes on at once in the firmware's function (through a trampoline) (the LFO reaches more values, base 65)."
+    },
+    {
+     "address": "0x8d4f64d6",
+     "form": "call",
+     "target": "op1f_sounds_synth_lfo_clear",
+     "does": "A call to ours, which makes the firmware's call as it was, except while the base applies a sound to a slot that is not, at that moment, the built slot of the instrument that plays (a pack's load on another slot or on the other instrument): then it makes none, so that the synth's voices, if they play, keep their LFOs."
+    },
+    {
+     "address": "0x8d4f65d8",
+     "form": "call",
+     "target": "op1f_sounds_synth_lfo_set",
+     "does": "A call to ours, which makes the firmware's call as it was, except while the base applies a sound to a slot that is not, at that moment, the built slot of the instrument that plays (a pack's load on another slot or on the other instrument): then it makes none, so that the LFOs of the sound that plays are not built over by another's; the slot's own are built when the unit goes to it."
+    },
+    {
+     "address": "0x8d4f4fa6",
+     "form": "call",
+     "target": "op1f_sounds_drum_lfo_clear",
+     "does": "A call to ours, which makes the firmware's call as it was, except while the base applies a sound to a slot that is not, at that moment, the built slot of the instrument that plays (a pack's load on another slot or on the other instrument): then it makes none, so that the drum's voices, if they play, keep their LFOs."
+    },
+    {
+     "address": "0x8d4f50a8",
+     "form": "call",
+     "target": "op1f_sounds_drum_lfo_set",
+     "does": "A call to ours, which makes the firmware's call as it was, except while the base applies a sound to a slot that is not, at that moment, the built slot of the instrument that plays (a pack's load on another slot or on the other instrument): then it makes none, so that the LFOs of the sound that plays are not built over by another's; the slot's own are built when the unit goes to it."
+    },
+    {
+     "address": "0x8f008ca4",
+     "form": "call",
+     "target": "op1f_sounds_synth_engine_set",
+     "does": "A call to ours, which makes the firmware's call as it was, except while the base applies a sound to a slot that is not, at that moment, the built slot of the instrument that plays (a pack's load on another slot or on the other instrument): then it makes none, so that the engine of the sound that plays is not built over by another's; the slot's own is built when the unit goes to it."
+    },
+    {
+     "address": "0x8f008d6c",
+     "form": "call",
+     "target": "op1f_sounds_drum_engine_set",
+     "does": "A call to ours, which makes the firmware's call as it was, except while the base applies a sound to a slot that is not, at that moment, the built slot of the instrument that plays (a pack's load on another slot or on the other instrument): then it makes none, so that the engine of the sound that plays is not built over by another's; the slot's own is built when the unit goes to it."
+    },
+    {
+     "address": "0x8d4f6372",
+     "form": "call",
+     "target": "op1f_sounds_synth_effect_clear",
+     "does": "A call to ours, which makes the firmware's call as it was, except while the base applies a sound to a slot that is not, at that moment, the built slot of the instrument that plays (a pack's load on another slot or on the other instrument): then it makes none, so that the sound that plays keeps its effect."
+    },
+    {
+     "address": "0x8d4f4e42",
+     "form": "call",
+     "target": "op1f_sounds_drum_effect_clear",
+     "does": "A call to ours, which makes the firmware's call as it was, except while the base applies a sound to a slot that is not, at that moment, the built slot of the instrument that plays (a pack's load on another slot or on the other instrument): then it makes none, so that the sound that plays keeps its effect."
     }
    ]
   }

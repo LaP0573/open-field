@@ -27,5 +27,8 @@
   },
   "changes": {
     "path": "fx train/changes.json"
+  },
+  "manual": {
+    "path": "fx train/manual.md"
   }
 }

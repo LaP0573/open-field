@@ -1,6 +1,77 @@
 {
   "changes": [
     {
+      "version": 64,
+      "release": "0.43",
+      "date": "2026-12-08",
+      "items": [
+        "Up to 128 packs can now go on or come off in one go (32 before).",
+        "A bigger change still takes one send: the page splits it into goes and sends each next one after your OP-1 restarts. Press T1 for each go.",
+        "For pack makers: finding a named part of a pack's picture is now answered from a table, so a page with many parts opens much faster.",
+        "For pack makers: the build now refuses a pack that needs a name the loader can't give it (memset and the like), instead of the unit leaving it out at start."
+      ]
+    },
+    {
+      "version": 63,
+      "release": "0.42",
+      "date": "2026-12-08",
+      "items": [
+        "Changing tapes with tape recall, or any pack loading a sound onto a slot you're not playing, no longer stops the unit at your next note.",
+        "maestro and other packs that play on other sounds drop fewer notes, so a melody gets through beside heavy chords more often.",
+        "For pack makers: a pack can play notes on up to four more synth or drum sounds at once (two before), and each costs about half as much processor time.",
+        "For pack makers: a drum engine can play the drum sound's eight voices itself, in place of the drum sampler."
+      ]
+    },
+    {
+      "version": 62,
+      "release": "0.41",
+      "date": "2026-12-07",
+      "items": [
+        "duet's octave and drum hit now stop together with your note when you change sound while holding a key.",
+        "For pack makers: when a pack falls behind reading its lost-note reports, the unit now ends that pack's extra notes for it, as the docs always said."
+      ]
+    },
+    {
+      "version": 61,
+      "release": "0.40",
+      "date": "2026-12-07",
+      "items": [
+        "For pack makers: a pack can play notes on up to two more synth or drum sounds at once, beside the one you're playing.",
+        "For pack makers: packs can leave some of the unit's own effects out of its effect lists.",
+        "For pack makers: a pack can paint after every pack has drawn its frame, so its marks stay on top of a pack that repaints the whole screen.",
+        "For pack makers: the tape view now gives the tape screen's own track rows, its ruler and its zoom, so marks drawn on the tape follow it."
+      ]
+    },
+    {
+      "version": 58,
+      "release": "0.39",
+      "date": "2026-12-06",
+      "items": [
+        "For pack makers: a pack can open an effect's own page over its own, in any mode. The knobs go to the effect, every other key stays with the pack.",
+        "For pack makers: a pack can keep eight sounds in one file and move their recordings onto the slots instead of copying them, so a set swaps much faster."
+      ]
+    },
+    {
+      "version": 56,
+      "release": "0.38",
+      "date": "2026-12-05",
+      "items": [
+        "Packs can now turn the tape's tracks down on the four stock tracks too, without 8 tracks, several at once. Nothing changes until you add one.",
+        "For pack makers: one shared way to turn the tape's tracks down, called every audio block while the tape moves."
+      ]
+    },
+    {
+      "version": 55,
+      "release": "0.37",
+      "date": "2026-12-05",
+      "items": [
+        "Fixes a freeze some engine packs could cause while you played chords.",
+        "With lots of packs on, a start's log keeps its first lines.",
+        "For pack makers: a pack can save a whole sound to a file and load it back onto a slot, samples and drum kits included.",
+        "For pack makers: a pack that moves the tape's tracks can say where it draws them, and packs that draw on the tracks follow it."
+      ]
+    },
+    {
       "version": 54,
       "release": "0.36",
       "date": "2026-12-03",

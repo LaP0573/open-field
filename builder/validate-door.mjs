@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import * as D from "./door.mjs";
 import * as P from "./packs-live.mjs";
+import { readListing } from "./catalog.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 let passed = 0, failed = 0;
@@ -525,13 +526,17 @@ function pack3(name, size, seed) {
   const before = unit.received.length;
   const tooMany = await client.changePacks(many, { firmware: "1.7.3", saveRecord: () => true });
   check("33 packs to go on: refused before anything is sent, with the door's 32", tooMany.stage === "refused" && tooMany.words === "At most 32 packs can go on in one go. Untick a few, send, and then send the rest." && unit.received.length === before, tooMany.words);
-  const plan = { files: [{ name: "lfo.pack", data: newLfo, sha256: sha(newLfo) }, { name: "sidechain.pack", data: sidechain, sha256: sha(sidechain) }], remove: ["wink.pack"] };
+  // the rest of a change over the door's caps (packs-live.mjs rule 14) rides in the plan for the record alone
+  const rest = { add: ["p39"], update: ["lfo"], picked: [], remove: ["x38.pack"], repair: [] };
+  const plan = { files: [{ name: "lfo.pack", data: newLfo, sha256: sha(newLfo) }, { name: "sidechain.pack", data: sidechain, sha256: sha(sidechain) }], remove: ["wink.pack"], next: rest };
   let kept = null, asked = null;
   const out = await client.changePacks(plan, { firmware: "1.7.3", saveRecord: (r) => { kept = JSON.parse(JSON.stringify(r)); return true; }, onAsked: (x) => { asked = x; } });
   check("the change: applied, the unit restarts", out.stage === "applied" && out.apply.restarting && out.apply.outcome === 1, out.words);
   check("the unit asked with the counts: 1 new, 1 updated, 1 removed", asked && asked.newFiles === 1 && asked.replacing === 1 && asked.removing === 1);
   check("on the answer that says it restarts: the ports given back once, the page leaves once", b.released === 1 && b.letGo.length === 1 && b.letGo[0] === "restart");
   check("the record kept before commit, its phase restarting, for OS 1.7.3", kept && kept.phase === "restarting" && kept.firmware === "1.7.3" && kept.sent.length === 2 && kept.removed[0].name === "wink.pack");
+  check("the record keeps the rest of the change by its ids (rule 14), and nothing of it is sent", kept && JSON.stringify(kept.next) === JSON.stringify(rest) &&
+    !unit.pk.has("p39.pack") && !unit.pkin.has("p39.pack") &&!(kept.sent || []).some((f) => f.name === "p39.pack"), JSON.stringify(kept && kept.next));
   check("the unit took the removal first and moved the files", !unit.pk.has("wink.pack") && same(unit.pk.get("lfo.pack"), newLfo) && same(unit.pk.get("sidechain.pack"), sidechain));
   const commits = b.sent.filter((m) => m[0] === 0xF0 && m[1] === 0x7D && m[4] === D.CMD.commit);
   check("commit sent once, with 01", commits.length === 1 && same(D.unpack(commits[0].subarray(6, commits[0].length - 1)).bytes, [1]));
@@ -608,13 +613,188 @@ function pack3(name, size, seed) {
   check("the record saved under a key that names its firmware", D.saveRecord(storage, "1.7.3", rec) && store.has("open-field-change-1.7.3"));
   check("the record read back for its firmware only", D.loadRecord(storage, "1.7.3") !== null && D.loadRecord(storage, "1.7.0") === null);
   check("a pending record before commit and while it restarts", D.recordPending(rec) && D.recordPending(Object.assign({}, rec, { phase: "restarting" })) && !D.recordPending(Object.assign({}, rec, { phase: "checked" })));
+  // rule 14: the rest by its ids, each list copied as names, a missing list empty; none without a rest
+  const withRest = D.makeRecord({ firmware: "1.7.3", next: { add: ["p39"], remove: ["x38.pack"], other: ["dropped"] } });
+  check("a record keeps the rest of a change: its five lists, nothing else, and it reads back", rec.next === null && JSON.stringify(withRest.next) === JSON.stringify({ add: ["p39"], update: [], picked: [], remove: ["x38.pack"], repair: [] }) &&
+    D.saveRecord(storage, "1.7.3", withRest) && JSON.stringify(D.loadRecord(storage, "1.7.3").next) === JSON.stringify(withRest.next), JSON.stringify(withRest.next));
+  D.saveRecord(storage, "1.7.3", rec);
   const broken = { getItem() { throw new Error("no storage"); }, setItem() { throw new Error("no storage"); }, removeItem() { throw new Error("no storage"); } };
   check("a browser that keeps nothing: no throw", D.saveRecord(broken, "1.7.3", rec) === false && D.loadRecord(broken, "1.7.3") === null && D.forgetRecord(broken, "1.7.3") === false);
   const v = D.holdToRecord(rec, { entries: [{ name: "lfo.pack", size: 3, isPack: true }, { name: "wink.pack", size: 1, isPack: true }] }, [{ name: "lfo.pack", sha256: "ab".repeat(32) }]);
   check("held to the record: lfo installed, wink still there", v.files[0].verdict === "installed" && v.removed[0].verdict === "still there" && !v.allGood);
   const steps = [];
-  const done = D.letGoOfMidi({ keepRecord: () => steps.push("record"), releasePorts: () => steps.push("ports"), dropAccess: () => steps.push("access"), navigate: (u) => steps.push(u) }, "power");
-  check("letting go: the record, the ports, the access, then after.html", steps.join(",") === "record,ports,access,after.html?for=power" && done.length === 4);
+  const done = D.letGoOfMidi({ keepRecord: (w) => steps.push("record " + w), releasePorts: () => steps.push("ports"), dropAccess: () => steps.push("access"), follow: (w) => steps.push("follow " + w) }, "power");
+  check("letting go: the record, the ports, the access, then the page follows the restart", steps.join(",") === "record power,ports,access,follow power" && done.join(",") === "record,ports,access,follow", steps.join(","));
+  const steps2 = [];
+  const done2 = D.letGoOfMidi({ keepRecord: () => { throw new Error("no storage"); }, releasePorts: () => steps2.push("ports"), dropAccess: () => steps2.push("access"), follow: (w) => steps2.push("follow " + w) });
+  check("letting go: a step that fails doesn't stop the others, and a restart is followed by default", steps2.join(",") === "ports,access,follow restart" && done2[0].startsWith("record failed") && done2.length === 4);
+  check("nothing navigates any more: no after.html address in the client", D.AFTER_PAGE === undefined && D.afterPageUrl === undefined);
+}
+
+// ---------- 7b. the page's MIDI in a frame of its own (MidiFrame), and the look after a restart ----------
+// On Windows, Chrome kept a stale OP-1 when a page's MIDI session lived across the unit's restart; leaving the page
+// ended that session. The page now asks through a hidden frame and removes it instead. A made-up document here: each
+// frame made is kept, and once in the body it gets a window whose navigator answers when the test says so; the page's
+// own navigator counts any ask, which must never come.
+
+{
+  function madeUpDocument({ midi = true } = {}) {
+    const doc = { frames: [], pageAsks: 0 };
+    doc.defaultView = { navigator: { requestMIDIAccess: () => { doc.pageAsks++; return Promise.resolve({ page: true }); } } };
+    doc.body = {
+      children: [],
+      appendChild(f) {
+        this.children.push(f);
+        f.parentNode = this;
+        f.contentWindow = { navigator: midi ? { requestMIDIAccess: (o) => { f.asks.push(o); return new Promise((give, refuse) => { f.give = give; f.refuse = refuse; }); } } : {} };
+        return f;
+      },
+    };
+    doc.createElement = (tag) => {
+      const f = {
+        tag, attrs: {}, asks: [], hidden: false, tabIndex: 0, parentNode: null, contentWindow: null,
+        setAttribute(k, v) { this.attrs[k] = String(v); },
+        remove() { const p = this.parentNode; if (p) { p.children.splice(p.children.indexOf(this), 1); this.parentNode = null; this.contentWindow = null; } },
+      };
+      doc.frames.push(f);
+      return f;
+    };
+    return doc;
+  }
+  const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  const rejection = async (p) => { try { await p; return null; } catch (e) { return e; } };
+
+  const doc = madeUpDocument();
+  const mf = new D.MidiFrame(doc);
+  check("MidiFrame: no frame before the first ask", mf.held === false && doc.body.children.length === 0 && doc.frames.length === 0);
+  const ask1 = mf.access({ sysex: true });
+  const f1 = doc.frames[0];
+  check("an ask makes one hidden frame in the page's body: hidden, aria-hidden, out of the tab order, MIDI allowed",
+    doc.frames.length === 1 && f1.tag === "iframe" && doc.body.children.length === 1 && doc.body.children[0] === f1 &&
+    f1.hidden === true && f1.attrs["aria-hidden"] === "true" && f1.tabIndex === -1 && f1.attrs.allow === "midi" && mf.held);
+  check("the access asked of the frame's navigator with sysex, never of the page's", f1.asks.length === 1 && f1.asks[0].sysex === true && doc.pageAsks === 0);
+  const a1 = { name: "access 1" };
+  f1.give(a1);
+  check("the frame's access is the one it gave, and the frame stays while the access is held", (await ask1) === a1 && mf.held && f1.parentNode === doc.body);
+  mf.drop();
+  check("drop removes the frame", doc.body.children.length === 0 && f1.parentNode === null && mf.held === false);
+
+  const ask2 = mf.access({ sysex: true });
+  const f2 = doc.frames[1];
+  const ask3 = mf.access({ sysex: true });
+  const f3 = doc.frames[2];
+  const e2 = await rejection(ask2);
+  check("a new frame each ask, one at a time: a second ask removes the first frame, whose ask rejects (AbortError)",
+    f2 !== f1 && f3 !== f2 && doc.body.children.length === 1 && doc.body.children[0] === f3 && f2.parentNode === null && e2 && e2.name === "AbortError" && f3.asks.length === 1);
+
+  mf.drop();
+  const e3 = await rejection(ask3);
+  const late = { name: "late" };
+  f3.give(late);
+  await settle();
+  const ask4 = mf.access({ sysex: true });
+  const f4 = doc.frames[3];
+  const a4 = { name: "access 4" };
+  f4.give(a4);
+  const got4 = await ask4;
+  check("an ask pending when the frame is dropped rejects (AbortError), and its access coming later is never used",
+    e3 && e3.name === "AbortError" && f3.parentNode === null && got4 === a4 && got4 !== late && doc.body.children.length === 1 && doc.body.children[0] === f4);
+  mf.drop();
+
+  const ask5 = mf.access({ sysex: true });
+  const f5 = doc.frames[4];
+  const no = new Error("refused"); no.name = "NotAllowedError";
+  f5.refuse(no);
+  const e5 = await rejection(ask5);
+  check("a refusal comes through as the browser's own, and its frame goes", e5 === no && !mf.held && doc.body.children.length === 0);
+
+  const bare = madeUpDocument({ midi: false });
+  const mf2 = new D.MidiFrame(bare);
+  const e6 = await rejection(mf2.access({ sysex: true }));
+  check("a frame's navigator with no requestMIDIAccess: the ask throws (no MIDI), no frame kept", e6 && e6.message === D.NO_MIDI && !mf2.held && bare.body.children.length === 0 && bare.pageAsks === 0);
+  check("a drop with no frame does nothing", (() => { try { mf2.drop(); mf2.drop(); return !mf2.held; } catch (e) { return false; } })());
+
+  // the ask's time limit, on made-up timers that are kept until they fire or are cleared: none may outlive its ask
+  const timers = { live: new Map(), seq: 0, set: [] };
+  timers.setTimer = (fn, ms) => { const id = ++timers.seq; timers.live.set(id, fn); timers.set.push(ms); return id; };
+  timers.clearTimer = (id) => { timers.live.delete(id); };
+  timers.fire = () => { for (const [id, fn] of [...timers.live]) { timers.live.delete(id); fn(); } };
+  const tdoc = madeUpDocument();
+  const tf = new D.MidiFrame(tdoc, timers);
+  check("an ask's time limit is ferret's, 15 s", D.MIDI_ASK_MS === 15000);
+  const t1 = tf.access({ sysex: true });
+  const ft1 = tdoc.frames[0];
+  check("an ask sets one timer, of 15 s by default, and asks the browser with sysex alone",
+    timers.live.size === 1 && timers.set[0] === 15000 && ft1.asks.length === 1 && ft1.asks[0].sysex === true && !("timeoutMs" in ft1.asks[0]));
+  timers.fire();
+  const et1 = await rejection(t1);
+  check("no access within the limit: the ask rejects with a TimeoutError and its frame is dropped",
+    et1 instanceof Error && et1.name === "TimeoutError" && !tf.held && tdoc.body.children.length === 0 && ft1.parentNode === null && timers.live.size === 0, et1 && et1.name);
+  ft1.give({ name: "too late" });
+  await settle();
+  const t2 = tf.access({ sysex: true, timeoutMs: 500 });
+  const ft2 = tdoc.frames[1];
+  check("options.timeoutMs sets the limit and is not passed to the browser", timers.set[1] === 500 && timers.live.size === 1 && ft2.asks[0].sysex === true && !("timeoutMs" in ft2.asks[0]));
+  const at2 = { name: "in time" };
+  ft2.give(at2);
+  check("an access in time: the ask resolves with it, the frame kept, no timer left", (await t2) === at2 && tf.held && tdoc.body.children.length === 1 && timers.live.size === 0);
+  tf.drop();
+  const t3 = tf.access({ sysex: true });
+  const no3 = new Error("refused"); no3.name = "NotAllowedError";
+  tdoc.frames[2].refuse(no3);
+  check("a refusal: the browser's own error, the frame dropped, no timer left", (await rejection(t3)) === no3 && !tf.held && timers.live.size === 0);
+  const t4 = tf.access({ sysex: true });
+  const pendingTimers = timers.live.size;
+  tf.drop();
+  const et4 = await rejection(t4);
+  check("a drop while it asks: AbortError, no timer left", pendingTimers === 1 && et4 && et4.name === "AbortError" && timers.live.size === 0);
+  const t5 = tf.access({ sysex: true });
+  const t6 = tf.access({ sysex: true });
+  const et5 = await rejection(t5);
+  const between = timers.live.size;
+  tf.drop();
+  const et6 = await rejection(t6);
+  check("a second ask drops the first and clears its timer; the second's goes with its drop",
+    et5 && et5.name === "AbortError" && between === 1 && et6 && et6.name === "AbortError" && timers.live.size === 0 && tdoc.body.children.length === 0);
+  timers.fire();
+  check("no timer fires after its ask ended: nothing was left to fire", timers.live.size === 0 && !tf.held);
+
+  const code = readFileSync(join(here, "door.mjs"), "utf8").replace(/^\s*\/\/.*$/gm, "");
+  check("door.mjs never reaches the page's navigator: MIDI only through the frame's window", !/(^|[^.\w])navigator\b/m.test(code) && code.includes("frame.contentWindow ? frame.contentWindow.navigator : null"));
+
+  // the look after a restart: takePorts may ask for MIDI (async); after each try that didn't end the look, missed()
+  const unit = new UnitModel({ "base.pack": pack3("b", 3000, 1) });
+  const b = bench(unit);
+  const client = new D.DoorClient(b.io);
+  const events = [];
+  let call = 0;
+  const r = await D.reachDoorAgain(client, {
+    takePorts: async () => {
+      call++;
+      await settle();
+      unit.noUnit = call === 2; unit.noDoor = call === 3;
+      events.push("take " + call);
+      return call >= 2;                                  // the first try: no ports yet
+    },
+    missed: () => events.push("missed"),
+    setTimer: () => 0, clearTimer: () => {}, onSlow: () => {},
+  });
+  check("looking again with an async takePorts: no ports, no unit and a first no door each a miss, then the door",
+    r.kind === "door" && r.tries === 3 && events.join(",") === "take 1,missed,take 2,missed,take 3,missed,take 4", events.join(",") + " " + r.kind + " " + r.tries);
+  const quiet = new UnitModel({}, { noDoor: true });
+  const missedQuiet = [];
+  const rq = await D.reachDoorAgain(new D.DoorClient(bench(quiet).io), { takePorts: async () => true, missed: () => missedQuiet.push(1), setTimer: () => 0, clearTimer: () => {}, onSlow: () => {} });
+  check("a second no door ends the look, after one miss", rq.kind === "no door" && rq.tries === 2 && missedQuiet.length === 1);
+  const gone = new UnitModel({});
+  const bg = bench(gone);
+  let misses = 0;
+  const rg = await D.reachDoorAgain(new D.DoorClient(bg.io), { takePorts: async () => false, missed: () => misses++, setTimer: () => 0, clearTimer: () => {}, onSlow: () => {} }, { giveUpMs: 5000 });
+  check("no ports until the limit: a miss each second, then no unit", rg.kind === "no unit" && rg.tries === 0 && misses === 6 && bg.t === 5000, misses + " " + bg.t);
+  const refusedMidi = new Error("refused"); refusedMidi.name = "NotAllowedError";
+  const rr = await rejection(D.reachDoorAgain(new D.DoorClient(bench(new UnitModel({})).io), { takePorts: async () => { throw refusedMidi; }, missed: () => {}, setTimer: () => 0, clearTimer: () => {}, onSlow: () => {} }));
+  check("a takePorts that throws ends the look with its error (the page's refusal of MIDI)", rr === refusedMidi);
+  check("a takePorts that answers at once still works, and missed is optional",
+    (await D.reachDoorAgain(new D.DoorClient(bench(new UnitModel({ "base.pack": pack3("b", 3000, 1) })).io), { takePorts: () => true, setTimer: () => 0, clearTimer: () => {}, onSlow: () => {} })).kind === "door");
 }
 
 // ---------- 8. list with each file's header (a door of build 5, base 25: the protocol's section 14) ----------
@@ -671,23 +851,36 @@ function pack3(name, size, seed) {
   const install = scripts.find((s) => s.includes('import { Session } from "./ferret.mjs";')) || "";
   const part = (src, head, end = "\n  }\n") => { const at = src.indexOf(head); if (at < 0) return ""; const rest = src.slice(at); const stop = rest.indexOf(end); return stop < 0 ? rest : rest.slice(0, stop); };
   const guarded = part(live, "  async function guarded(fn) {");
-  check("every talk with the unit ends with its ports closed", /finally \{ running = false; if \(!leaving\) releasePorts\(\); refreshButtons\(\); \}/.test(guarded));
+  const guardedEnd = guarded.slice(guarded.indexOf("    finally {"));
+  check("every talk with the unit ends with its ports closed and its access dropped with its frame", guarded.includes("    finally {") && guardedEnd.includes("running = false;") && guardedEnd.includes("if (!leaving) { releasePorts(); dropAccess(); }") && guardedEnd.includes("refreshButtons();"));
+  check("the unit gone during a talk, no restart followed: at the talk's end the page does what idle does (unitWentAway)",
+    guarded.includes("running = true; goneInTalk = false;") && guardedEnd.includes("const gone = goneInTalk && !leaving;") && guardedEnd.indexOf("if (!leaving) { releasePorts(); dropAccess(); }") < guardedEnd.indexOf("if (gone) unitWentAway();"));
   const onState = part(live, "  function onStateChange(e) {");
+  const wentAway = part(live, "  function unitWentAway() {");
   check("a port that goes away is closed at once", /if \(ours\) releasePorts\(\);/.test(onState));
-  check("idle, the page drops its MIDI access when the OP-1 goes away", onState.indexOf("if (running || leaving") >= 0 && onState.indexOf("if (running || leaving") < onState.indexOf("dropAccess();"));
+  check("idle, the page drops its MIDI access when the OP-1 goes away", onState.indexOf("if (running || leaving") >= 0 && onState.indexOf("if (running || leaving") < onState.indexOf("unitWentAway();") &&
+    wentAway.indexOf("dropAccess();") >= 0 && wentAway.indexOf("dropAccess();") < wentAway.indexOf("watchForUnit();"));
+  check("during a talk, an OP-1 port gone is noted (not while the page follows a restart)", onState.includes("if (running && !leaving && (ours || D.isOp1PortName(p.name))) goneInTalk = true;"));
   const letGo = part(live, "  window.openFieldLetGoOfMidi = () => {", "\n  };\n");
   check("the packs section gives back its ports and its access when asked", ["releasePorts();", "dropAccess();", "forgetUnit();"].every((s) => letGo.includes(s)));
   const find = part(install, '  $("find").addEventListener("click", async () => {', "\n  });\n");
   check("find my OP-1 gives every port of the OP-1 back before it talks to the bootloader",
     find.indexOf("letGoOfEveryPort();") >= 0 && find.indexOf("letGoOfEveryPort();") < find.indexOf("session = bootSession();") && find.includes("finally { letGoOfBootloader(); talking = false; }"));
+  const boot = part(install, "  function bootSession() {");
+  check("the bootloader's talk asks for MIDI in a frame of its own, dropped when the page lets go of the bootloader",
+    install.includes('import { MidiFrame } from "./door.mjs";') && install.includes("const bootFrame = new MidiFrame(document);") &&
+    boot.includes("return new Session((o) => bootFrame.access(o), ") && !/navigator\.requestMIDIAccess\(/.test(install) &&
+    part(install, "  function letGoOfBootloader() {").includes("session = null; }\n    bootFrame.drop();"));
   const every = part(install, "  function letGoOfEveryPort() {");
   check("letting go of every port asks the packs section first", every.includes("if (window.openFieldLetGoOfMidi) window.openFieldLetGoOfMidi();"));
   check("opening the install steps lets go too", part(install, "  function openInstall(scroll = true) {").includes("window.openFieldLetGoOfMidi();"));
-  const send = part(live, '  $("send").addEventListener("click", () => guarded(async () => {', "\n  }));\n");
-  check("a change takes the ports again before it sends", send.indexOf("if (!takePorts()) throw") >= 0 && send.indexOf("if (!takePorts()) throw") < send.indexOf("await client.changePacks("));
+  const send = part(live, "  async function sendChange(opts = {}) {");
+  check("a change takes the ports again before it sends; the send button runs it as one guarded talk",
+    send.indexOf("if (!takePorts()) throw") >= 0 && send.indexOf("if (!takePorts()) throw") < send.indexOf("await client.changePacks(") &&
+    live.includes('$("send").addEventListener("click", () => guarded(async () => {\n    endWatch();\n    await sendChange();\n  }));'));
 
   // The page's port functions, as the page has them, run against a model of the browser's MIDI.
-  const fns = ["function closeQuietly(port) {", "function releasePorts() {", "function takePorts() {", "function dropAccess() {", "function forgetUnit() {", "function onStateChange(e) {"]
+  const fns = ["function closeQuietly(port) {", "function releasePorts() {", "function takePorts() {", "function dropAccess() {", "function forgetUnit() {", "function onStateChange(e) {", "function unitWentAway() {"]
     .map((head) => { const at = live.indexOf("  " + head); if (at < 0) return ""; const rest = live.slice(at); const one = rest.indexOf("\n"); return rest.slice(0, one).trimEnd().endsWith("}") ? rest.slice(0, one) : rest.slice(0, rest.indexOf("\n  }\n") + 4); });
   check("the page's port functions are found", fns.every((f) => f.length > 0));
   const port = (id, name) => ({ id, name, state: "connected", connection: "closed", onmidimessage: null, close() { this.connection = "closed"; this.closes = (this.closes || 0) + 1; return Promise.resolve(); } });
@@ -697,10 +890,11 @@ function pack3(name, size, seed) {
   const env = {
     D, queue: { abort() {}, clear() {}, push() {} }, client: { hello: {} }, render() {}, setMoment(m) { said.push("moment " + m); },
     $: () => ({ set textContent(t) { said.push(t); } }), document: { body: { dataset: { moment: "ours" } } },
+    frameDrops: 0, watches: 0, midiFrame: { drop() { env.frameDrops++; } }, watchForUnit() { env.watches++; },
   };
   // eslint-disable-next-line no-new-func
-  const make = new Function("env", "model", "with (env) { let access = model, input = null, output = null, running = false, leaving = false, unit = {}, rowsNow = {}, choices = {}, resolved = {};\n" +
-    fns.join("\n") + "\n return { takePorts, releasePorts, onStateChange, held: () => ({ input, output, access }) }; }");
+  const make = new Function("env", "model", "with (env) { let access = model, input = null, output = null, running = false, leaving = false, goneInTalk = false, unit = {}, rowsNow = {}, choices = {}, resolved = {};\n" +
+    fns.join("\n") + "\n return { takePorts, releasePorts, onStateChange, held: () => ({ input, output, access }), talk: (on) => { running = on; }, gone: () => goneInTalk }; }");
   try {
     const glue = make(env, model);
     model.onstatechange = glue.onStateChange;
@@ -710,9 +904,108 @@ function pack3(name, size, seed) {
     check("after the talk the page holds no port", glue.held().input === null && glue.held().output === null && ins[0].closes === 1 && outs[0].closes === 1 && ins[0].onmidimessage === null);
     ins[0].state = "disconnected";
     glue.onStateChange({ port: ins[0] });                 // the owner restarts the unit into its bootloader
-    check("idle, the unit going away drops the page's MIDI access", glue.held().access === null && model.onstatechange === null);
-    check("and the page says so and shows connect again", said.includes("moment connect") && said.some((t) => /went away/.test(String(t))));
+    check("idle, the unit going away drops the page's MIDI access and removes its frame", glue.held().access === null && model.onstatechange === null && env.frameDrops === 1);
+    check("and the page says so, shows connect again and watches for the unit",
+      said.includes("moment connect") && said.includes("Your OP-1 went away. The page connects again by itself when it's back.") && env.watches === 1);
+    // during a talk: the ports closed at once, the going away noted for the talk's end (guarded), nothing more yet
+    const ins2 = [port("in2", "OP-1 field")], outs2 = [port("out2", "OP-1 field")];
+    const model2 = { inputs: new Map(ins2.map((p) => [p.id, p])), outputs: new Map(outs2.map((p) => [p.id, p])), onstatechange: null };
+    const glue2 = make(env, model2);
+    model2.onstatechange = glue2.onStateChange;
+    const drops = env.frameDrops, watches = env.watches;
+    glue2.takePorts();
+    glue2.talk(true);
+    outs2[0].state = "disconnected";
+    glue2.onStateChange({ port: outs2[0] });
+    check("during a talk the unit going away closes its ports and is noted; the access stays until the talk's end",
+      glue2.held().output === null && glue2.held().input === null && glue2.held().access === model2 && glue2.gone() === true && env.frameDrops === drops && env.watches === watches);
   } catch (e) { check("the page's port functions run against the model", false, e.message); }
+
+  // packs-live.mjs rule 14: the second go. The page's own backCheck, lifted out of it, run against a model of the unit
+  // back after the first go: the rest of the record ticked again on the unit just read, then sent by itself through the
+  // send button's own path (sendChange), or left ticked with words when the first go didn't check out.
+  const backSrc = part(live, "  async function backCheck(rec, opts = {}) {");
+  check("the page's backCheck is found, and sends the rest through the send button's path", backSrc.length > 0 && backSrc.includes("await sendChange({ rest: true, lost, go: (rec.go || 1) + 1 });") &&
+    backSrc.indexOf('await readUnit("backSay");') < backSrc.indexOf("P.nextChoices(rowsNow, rec.next)"));
+  check("the second go cancelled or out of time: the rest stays ticked and words say so",
+    send.includes("if (kept && choices) choices = { ticked: new Set(kept.ticked), updates: new Set(kept.updates) };") && send.includes('(opts.rest ? " The rest is still ticked: hit send when you\'re ready, and your OP-1 asks for T1 again." : "")'));
+  check("the words before a send count the goes, a later go says which it is, and the bar counts them too", send.includes('const goes = opts.rest ? "" : P.goesWords(rowsNow, now);') &&
+    send.includes('(opts.rest ? P.restGoWords(go, now) : "Nothing changes until you press T1 on your OP-1.")') && send.includes("next: P.nextRecord(now), go }") &&
+    live.includes('(live && P.nextWaits(resolved.plan.next) ? ", in " + P.goesName(resolved.goes) : "")'));
+  check("a rest still waiting comes ticked again whenever the page reads the unit (a connect after the unit went away during its go)",
+    part(live, "  async function readUnit(sayTo = \"connectSay\") {").includes("choices = rowsNow ? (resting ? P.nextChoices(rowsNow, rest.next) : P.initialChoices(rowsNow)) : null;"));
+  const shaOf = (s) => createHash("sha256").update("made up " + s).digest("hex");
+  const made = (id) => ({ id, author: "someone", status: "listed", categories: ["tools"], description: id, repository: "https://github.com/someone/made-up", commit: "0123456789abcdef0123456789abcdef01234567",
+    path: id + ".pack", sha256: shaOf(id), bytes: 1000, version: 1, firmware: "1.7.3", places: 0, needs: ["base"], folders: [] });
+  const listing = readListing({ about: "", categories: { tools: "tools", library: "library" }, packs: [{ id: "base", author: "open-field", status: "bundled", categories: ["library"], description: "the base",
+    path: "builder/base.pack", sha256: shaOf("base"), bytes: 5000, version: 63, firmware: "1.7.3", places: 14, needs: [], folders: [] }, made("a"), made("b"), made("c")] }, "1.7.3");
+  const pageBase = { sha256: shaOf("base"), size: 5000, version: 63, release: "0.42" };
+  const onUnit = (name, sha) => ({ name, size: 1000, sha256: sha, isPack: true, sizeUnknown: false, nameCut: false });
+  const backRows = P.readRows({ listing, base: pageBase, unit: { hello: { baseVersion: 63, release: "0.42", maxWaiting: 128, maxRemovals: 128 },
+    files: [Object.assign(onUnit("base.pack", shaOf("base")), { size: 5000 }), onUnit("a.pack", shaOf("a")), onUnit("b.pack", shaOf("b")), onUnit("old.pack", shaOf("old"))] } });
+  const lift = new Function("env", "with (env) { let resolved = null, choices = null, rowsNow = null, stopFlag = false, leaving = false;\n" +
+    "async function readUnit() { rowsNow = env.rowsAfter; choices = P.initialChoices(rowsNow); }\n" +
+    "function render() { if (!resolved && rowsNow) resolved = P.resolve(rowsNow, choices, env.listing, env.base, picked); }\n" +
+    backSrc + "\n  }\n return { backCheck, state: () => ({ resolved, choices }) }; }");
+  const secondGo = async (rec, allGood, pickedNow = []) => {
+    const els = new Map(), sends = [], saved = [];
+    let checks = 0, verdicts = 0;
+    const env = {
+      P, picked: pickedNow, listing, base: pageBase, rowsAfter: backRows, ble: null, FW: "1.7.3", known: new Map(), window: {}, USB_BACK_SLOW_MS: 40000, BLE_WORDS: {}, USB_WORDS: {},
+      $: (id) => { if (!els.has(id)) els.set(id, { textContent: "" }); return els.get(id); },
+      setMoment() {}, card() {}, say() {}, showVerdict: () => { verdicts++; }, showStart() {}, momentFor: () => "packs", store: () => null, connectNow: async () => {}, refusedMidi: () => false,
+      guarded: async (fn) => { await fn(); },
+      D: { ...D, reachDoorAgain: async () => ({ kind: "door", hello: {} }), saveRecord: (s, fw, r) => { saved.push(JSON.parse(JSON.stringify(r))); return true; } },
+      client: { checkAfterRestart: async () => { checks++; return { verdict: { allGood, files: [], removed: [] } }; }, canPlace: () => true },
+      sendChange: async (o) => { sends.push({ o, at: glue.state() }); },
+    };
+    const glue = lift(env);
+    await glue.backCheck(rec);
+    return { sends, saved, checks, verdicts, say: els.get("changeSay") ? els.get("changeSay").textContent : "", after: glue.state() };
+  };
+  try {
+    const rec = D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["c"], remove: ["old.pack"] } });
+    rec.phase = "restarting";
+    const go = await secondGo(rec, true);
+    const sent = go.sends[0];
+    check("the second go: the first go checked out, the rest ticked again and sent by itself once, as the rest",
+      go.sends.length === 1 && sent.o.rest === true && sent.o.lost.length === 0 && sent.at.choices.ticked.has("c.pack") && !sent.at.choices.ticked.has("old.pack") &&
+      sent.at.resolved.plan.send.map((s) => s.id).join() === "c" && sent.at.resolved.plan.remove.join() === "old.pack" && sent.at.resolved.problems.length === 0, JSON.stringify(go.sends.map((s) => s.o)));
+    const bad = await secondGo(Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["c"] } }), { phase: "restarting" }), false);
+    check("the first go not as sent: the rest not sent, still ticked, and said", bad.sends.length === 0 && bad.after.choices.ticked.has("c.pack") && /the rest didn't go by itself\. It's still ticked/.test(bad.say), bad.say);
+    const none = await secondGo(Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [] }), { phase: "restarting" }), true);
+    check("a record with no rest: nothing sent, the ticks as the page starts", none.sends.length === 0 && !none.after.choices.ticked.has("c.pack") && none.after.choices.ticked.has("old.pack"));
+    const lostOne = await secondGo(Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["c"], picked: ["mine"] } }), { phase: "restarting" }), true);
+    check("a picked file of the rest the page no longer holds (a reload): the rest still goes, the file named", lostOne.sends.length === 1 && lostOne.sends[0].o.lost.join() === "mine");
+    check("the first go's record saved as checked with its rest still pending, the next go numbered 2", go.saved.length === 1 && go.saved[0].phase === "checked" && D.recordPending(go.saved[0]) && sent.o.go === 2);
+    // a record checked before whose rest still waits (a reload during the next go): not checked again, no verdict shown, the rest sent
+    const resting = Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["c"] }, go: 2 }), { phase: "checked", checked: { at: "x", allGood: true } });
+    const again = await secondGo(resting, false);
+    check("a checked record whose rest waits: the unit not checked again, no verdict shown, the rest sent as go 3",
+      again.checks === 0 && again.verdicts === 0 && again.sends.length === 1 && again.sends[0].o.rest && again.sends[0].o.go === 3 && again.sends[0].at.resolved.plan.send.map((s) => s.id).join() === "c", JSON.stringify(again.sends.map((s) => s.o)));
+    const badBefore = await secondGo(Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["c"] } }), { phase: "checked", checked: { at: "x", allGood: false } }), true);
+    check("a checked record whose go before wasn't as sent: its rest ticked, not sent, said", badBefore.checks === 0 && badBefore.sends.length === 0 && badBefore.after.choices.ticked.has("c.pack") && /didn't go by itself/.test(badBefore.say));
+    const gone = Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["a"] } }), { phase: "checked", checked: { at: "x", allGood: true } });
+    const nothing = await secondGo(gone, true);
+    check("a checked record whose rest is already on the unit: nothing sent, the rest taken up, no longer pending", nothing.sends.length === 0 && nothing.saved.length === 1 && nothing.saved[0].restTaken === true &&
+      !D.recordPending(nothing.saved[0]), JSON.stringify(nothing.saved));
+  } catch (e) { check("the page's backCheck runs against the model", false, e.stack); }
+  // pending: a checked record whose rest waits until the next go's own record takes its place (one record a firmware)
+  {
+    const store = new Map();
+    const storage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+    const first = Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [], next: { add: ["c"] } }), { phase: "checked" });
+    D.saveRecord(storage, "1.7.3", first);
+    const kept = D.loadRecord(storage, "1.7.3");
+    check("a checked record with a rest waiting is pending, and reads back so", D.recordRestWaits(kept) && D.recordPending(kept));
+    check("a checked record with no rest, or whose rest was taken up, is not pending",
+      !D.recordPending(Object.assign(D.makeRecord({ firmware: "1.7.3" }), { phase: "checked" })) && !D.recordPending(Object.assign({}, kept, { restTaken: true })) &&
+      !D.recordPending(Object.assign({}, kept, { next: { add: [], update: [], picked: [], remove: [], repair: [] } })));
+    const second = Object.assign(D.makeRecord({ firmware: "1.7.3", sent: [{ name: "c.pack", size: 1, sha256: "ab".repeat(32) }], go: 2 }), { phase: "ended" });
+    D.saveRecord(storage, "1.7.3", second);
+    const now = D.loadRecord(storage, "1.7.3");
+    check("the next go's own record takes its place: its rest no longer pending once that go ended", now.go === 2 && now.next === null && !D.recordPending(now) && D.makeRecord({}).go === 1);
+  }
 }
 
 // ---------- 11. save logs: the unit's log files of its last three starts, in one .zip (a door of build 6) ----------
@@ -869,12 +1162,15 @@ function pack3(name, size, seed) {
   const scripts = [...page.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
   const live = scripts.find((s) => s.includes('import * as D from "./door.mjs";')) || "";
   const part = (head, end = "\n  }\n") => { const at = live.indexOf(head); if (at < 0) return ""; const rest = live.slice(at); const stop = rest.indexOf(end); return stop < 0 ? rest : rest.slice(0, stop + end.length); };
-  const handler = part('  $("saveLogs").addEventListener("click", () => guarded(async () => {', "\n  }));\n");
+  const handler = part('  $("saveLogs").addEventListener("click", () => { if (leaving) return; guarded(async () => {', "\n  }); });\n");
   check("the link's press is one guarded talk, which takes the ports before it reads", handler.length > 0 && handler.indexOf("if (!takePorts()) throw") < handler.indexOf("await client.collectLogs(") && handler.includes("D.logsZip(got.files)"));
+  check("a press while the page follows a restart is refused, before the talk and inside it",
+    handler.indexOf("{ if (leaving) return; guarded(") >= 0 && handler.indexOf("if (leaving || !client.canLogs()) return;") > handler.indexOf("guarded(async () => {") &&
+    handler.indexOf("if (leaving || !client.canLogs()) return;") < handler.indexOf("await midiAccess();"));
   const fns = [part("  function logsLink() {"), part("  function logsSay(words, ms) {")];
   const btn = { hidden: true, disabled: false, textContent: "", classList: { toggle(c, on) { if (c === "hidden") btn.hidden = on; } } };
   const timers = [];
-  const env = { $: () => btn, client: { canLogs: () => false }, running: false, setTimeout: (fn) => { timers.push(fn); return timers.length; }, clearTimeout: () => {} };
+  const env = { $: () => btn, client: { canLogs: () => false }, running: false, leaving: false, setTimeout: (fn) => { timers.push(fn); return timers.length; }, clearTimeout: () => {} };
   try {
     // eslint-disable-next-line no-new-func
     const glue = new Function("env", "with (env) { let logsWords = \"\", logsTimer = null;\n" + fns.join("\n") + "\n return { logsLink, logsSay }; }")(env);
@@ -889,6 +1185,12 @@ function pack3(name, size, seed) {
     env.running = false;
     glue.logsSay("saved", 4000);
     check("at the end 'saved', then 'save logs' again a few seconds later", btn.textContent === "saved" && btn.disabled === false && timers.length === 1 && (timers[0](), btn.textContent === "save logs"));
+    env.leaving = true;
+    glue.logsLink();
+    check("while the page follows a restart the link is hidden and can't be pressed", btn.hidden === true && btn.disabled === true);
+    env.leaving = false;
+    glue.logsLink();
+    check("and back once the page looks for the unit again", btn.hidden === false && btn.disabled === false);
   } catch (e) { check("the page's link functions run against a model", false, e.message); }
   const refresh = part("  function refreshButtons() {");
   check("every start and end of a talk sets the link (refreshButtons)", refresh.includes("logsLink();"));

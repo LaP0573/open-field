@@ -114,6 +114,23 @@ static void op1f_cards_changed(const void*) {}
 extern "C" void op1f_cards_changed(const void* document) OP1F_NAMED("op1f_cards_changed");
 #endif
 
+// Base 64: a part is looked up through op1f_node, which answers a document a card made from the cards unit's table of
+// its named parts (module/build_b64_nodes.h) and any other through the firmware's lookup, the same answers; once the
+// label maker has replaced the part (it deletes the part with everything inside it), the table forgets them. On the PC
+// the unit is built beside an elder cards unit, which has neither: the firmware's lookup's stand-in, and nothing to forget.
+#ifdef OP1F_HOST
+static void* part_of(void* document, const char* part) {
+    u32 held[4] = { 0, (u32)document, 0, 0 };
+    return STOCK_FIND_NODE(held, part, 1);
+}
+static void op1f_cards_nodes_forget(const void*, const void*) {}
+#else
+static void* part_of(void* document, const char* part) {
+    return op1f_node(document, part);
+}
+extern "C" void op1f_cards_nodes_forget(const void* document, const void* part) OP1F_NAMED("op1f_cards_nodes_forget");
+#endif
+
 struct Text {
     void* document;
     char part[PART_KEPT];                              // the part's name, whole: a name of more than 23 characters takes no text
@@ -177,8 +194,8 @@ static Text* made(void* document, const char* part, const char* pack, u32 slot, 
         said(2, 2, "text: '%s' asked for the part %s: %s", pack, part, "the base's 512 texts are taken");
         return 0;
     }
-    u32 held[4] = { 0, (u32)document, 0, 0 };                                     // no screen holds it: the lookup and the label maker read the word at +4 and nothing else
-    void* node = STOCK_FIND_NODE(held, part, 1);
+    u32 held[4] = { 0, (u32)document, 0, 0 };                                     // no screen holds it: the label maker reads the word at +4 and nothing else
+    void* node = part_of(document, part);                                         // base 64: through op1f_node and its table
     if (node == 0) {
         said(2, 1, "text: '%s' has no part %s that can take a text: %s", pack, part, "its picture has no part of that name");
         return 0;
@@ -191,6 +208,7 @@ static Text* made(void* document, const char* part, const char* pack, u32 slot, 
         return 0;
     }
     void* label = STOCK_LABEL_FROM_NODE(held, node, (int)align);                  // at the part's left, its middle or its right, for good
+    op1f_cards_nodes_forget(document, node);                                      // base 64: the part and what was inside it are gone; the label's id is empty
     op1f_cards_changed(document);                                                 // R9 (base 33): the part replaced in the document, whatever the maker answers
     if (label == 0) return 0;
     Text* t = &texts[text_count++];

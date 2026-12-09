@@ -25,10 +25,14 @@ import {
   prepare, readHelper, packNames, checkFolder, sha256,
 } from "./install.mjs";
 import { analyzeListing, fileTnodes, placement, recommendPad, mountEndFor, plainBuffer, bootloaderVersion, SEEN_RESTS } from "./placement.mjs";
-import { RAW, NOTICE, readListing, rawLink, fileName, withNeeds, neededBy, download, knownVersions, packFacts, checkFollowed, resolveFollowed, pictureOf, pictureLink, downloadPicture, checkPickedFile,
+import { RAW, NOTICE, readListing, listingNote, LISTING_READING, LISTING_MISSING, rawLink, fileName, withNeeds, neededBy, download, knownVersions, packFacts, checkFollowed, resolveFollowed, pictureOf, pictureLink, downloadPicture, checkPickedFile,
   CHANGES_MOST, CHANGE_ITEMS_MOST, CHANGE_ITEM_LONGEST, CHANGES_LARGEST, readChanges, changesOf, changesPath, changesLink, downloadChanges, changesSince, changeDate,
+  readManual, MANUAL_LARGEST, MANUAL_CARDS_MOST, MANUAL_BLOCKS_MOST, MANUAL_PICTURES_MOST, MANUAL_PICTURE_LARGEST, MANUAL_PICTURE_SIDE_MOST,
+  MANUAL_TABLE_COLUMNS_MOST, MANUAL_TABLE_ROWS_MOST, manualPath, manualLink, downloadManual, manualPictureLink, downloadManualPicture,
   listedDate, listedWords, NEWEST, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince,
-  LIKES, LIKES_NOTE, TOP, likesAddress, readCounts, topLiked, likeWords, readLiked, readLikeAnswer, likeAfter, likeCounts, sendLike } from "./catalog.mjs";
+  LIKES, LIKES_NOTE, TOP, likesAddress, readCounts, topLiked, likeWords, readLiked, readLikeAnswer, likeAfter, likeCounts, sendLike, likeKey,
+  downloadFile, isStage, isBeta, entryForSha, BETA_QUIET_DAYS, betaDay, betaTab, buildDayWords, betaFrom, betaCountWords, betaMatches, betaMatchWords, betaHash, betaFromHash,
+  reportLink } from "./catalog.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const IMAGE_BYTES = 2104908;      // the size of image N1's firmware file for OS 1.7.3, the page's own until 2026-11-26 (v1's output; v2's, image N2, is 2103304; image M4's for 1.7.0 was 2096140, image L5's 2217628 until 2026-11-18)
@@ -332,6 +336,14 @@ async function selfChecks() {
   check("the listing offers only listed packs for the unit's firmware, each once", [...seen.offered.keys()].join("|") === "one|two|faust|needy", [...seen.offered.keys()].join("|"));
   check("the bundled base is shown apart", seen.base?.id === "base");
   check("a pack for another firmware is counted, not shown", seen.otherFirmware === 1);
+  // the note under the packs: while the page's files are on their way it says the listing is being read, never that
+  // there is none (a slow connection read as a broken page); the listing's absence only once they came without one
+  check("before the page's files have come, the note says the listing is being read, not that there is none",
+    listingNote(false, null) === LISTING_READING && listingNote(false, seen) === LISTING_READING && LISTING_READING !== LISTING_MISSING && !/isn't|nothing/.test(LISTING_READING));
+  check("once they have come without a listing, the note says it isn't beside the page", listingNote(true, null) === LISTING_MISSING);
+  check("with a listing, the note counts the packs for another OS version, or says nothing",
+    listingNote(true, seen) === "1 pack(s) of the listing are for another OS version and aren't shown." &&
+    listingNote(true, readListing({ ...data, packs: data.packs.filter((e) => e.id !== "old") }, "1.7.3")) === "");
   check("an entry out of form and a name held twice are left out and named", seen.problems.length === 2 && seen.problems.some((p) => /bad\/id/.test(p)) && seen.problems.some((p) => /One: named twice/.test(p)), seen.problems.join("; "));
   check("each pack is shown once, under its first category", seen.categories.map((c) => c.key + ":" + c.entries.map((e) => e.id).join(",")).join(" ") === "tools:one,faust,needy examples:two");
   check("every author's pack is read alike: the listing keeps no list of packs set apart", !("ours" in seen) && seen.offered.get("faust").author === "Faust");
@@ -367,6 +379,17 @@ async function selfChecks() {
     ["TRAIN", "row", "faust", "Tools", "shaping"].every((q) => matchesSearch(fx, searchWords(q), fxLabels)));
   check("a search of several words wants each of them", matchesSearch(fx, searchWords("faust train"), fxLabels) && !matchesSearch(fx, searchWords("faust drum"), fxLabels));
   check("a search does not look at a category's key, and no words is every pack", !matchesSearch(fx, searchWords("k1"), fxLabels) && matchesSearch(fx, [], fxLabels));
+  // a pack with a new name (made up): found by the name it had too, read with its former id when that is an id
+  const renamed = { ...fx, id: "new name", formerly: "Old Name" };
+  check("a search finds a renamed pack by the id it had before", matchesSearch(renamed, searchWords("old name"), fxLabels) && matchesSearch(renamed, searchWords("new"), fxLabels) &&
+    !matchesSearch(fx, searchWords("old name"), fxLabels));
+  const withFormer = readListing({ ...data, packs: [entry("new name", { formerly: "old name" }), entry("odd", { formerly: "a/b" }), entry("odder", { formerly: 3 }), { ...entry("old name"), status: "retired" }] }, "1.7.3");
+  check("a listed entry's former id is kept; one that is no id leaves the entry out, named", withFormer.offered.get("new name")?.formerly === "old name" &&
+    !withFormer.offered.has("odd") && !withFormer.offered.has("odder") && !withFormer.offered.has("old name") &&
+    withFormer.problems.join("; ") === "odd: not in form, left out; odder: not in form, left out", withFormer.problems.join("; "));
+  const statuses = knownVersions({ packs: [entry("one", { sha256: "1".repeat(64) }), { ...entry("gone", { sha256: "2".repeat(64), earlier: [{ version: 0, sha256: "3".repeat(64) }] }), status: "retired" },
+    { ...entry("wink", { sha256: "4".repeat(64) }), status: "reserved" }] }, "1.7.3");
+  check("a known file carries its entry's status, an earlier one too", ["1", "2", "3", "4"].map((d) => statuses.get(d.repeat(64))?.status).join() === "listed,retired,retired,reserved");
   check("what the last visit kept: an object, or nothing", readSeen(null) === null && readSeen("") === null && readSeen("x{") === null && readSeen("[1]") === null &&
     readSeen("3") === null && JSON.stringify(readSeen('{"one":1}')) === '{"one":1}');
   const later = readListing({ ...data, packs: [entry("one", { version: 2 }), entry("two"), entry("three", { version: 4 }), entry("four", { version: 3 })] }, "1.7.3");
@@ -499,6 +522,7 @@ async function selfChecks() {
     (e) => check("kept bytes that changed are refused", /SHA-256 differs/.test(e.message) && calls.length === before, e.message));
   await download(followed(), host).then(() => check("a followed entry not checked at load is not downloaded by the tick", false),
     (e) => check("a followed entry not checked at load is not downloaded by the tick", /was not checked when the page opened/.test(e.message) && calls.length === before, e.message));
+  await betaChecks({ COMMIT, data, entry, followed });
 
   // a pack's picture: the same repository at the same commit, held to its size, its SHA-256 and the PNG signature
   const png = new Uint8Array(64); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -603,10 +627,128 @@ async function selfChecks() {
   check("a note's date in another year: '4 dec 2025'", changeDate("2025-12-04", today) === "4 dec 2025");
   check("a note with no date or a bad one says nothing", [null, undefined, "", "2026-02-30", "4 dec", 20261204].every((d) => changeDate(d, today) === ""));
 
+  // a pack's manual: a Markdown file in its repository, read into a tree of blocks and runs the page draws as text
+  const J = (v) => JSON.stringify(v);
+  const T = (text) => ({ t: "text", text }), K = (text) => ({ t: "key", text }), N = (knob, text) => ({ t: "knob", knob, text });
+  check("the manual's limits", MANUAL_LARGEST === 65536 && MANUAL_CARDS_MOST === 24 && MANUAL_BLOCKS_MOST === 400 && MANUAL_PICTURES_MOST === 12 &&
+    MANUAL_PICTURE_LARGEST === 300 * 1024 && MANUAL_PICTURE_SIDE_MOST === 1600 && MANUAL_TABLE_COLUMNS_MOST === 4 && MANUAL_TABLE_ROWS_MOST === 40);
+  const manualText = [
+    "# FX train", "", "Eight effects in a row. **Bold**, __bold__, *it* and _it_.", "", '![the train](manual/train.png "a title")', "",
+    "## Play it", "", "`shift` + `T4`, then turn `blue`", "",
+    "- `blue`: the first effect", "- `Ochre` - the second", "- `gray` the third", "- `red`: the fourth", "",
+    "1. Press `shift`.", "2) Turn the knob", "   further on.", "   - an indented item", "",
+    "- one", "* two", "  goes on", "", "> A tip", "> on two lines.", "", "### Smaller ##", "",
+    "| key | does |", "|:---|---:|", "| `T1` | plays \\| stops |", "| a |", "",
+    "```js", "  mono **text**", "```", "", "---",
+    "See [the site](https://example.com/a) or [bad](javascript:alert(1)) and \\*not italic\\* my_file_name.",
+    "## Second", "text",
+  ].join("\r\n");
+  const tree = readManual(manualText, "fx train/manual.md"), play = tree.cards[0].blocks;
+  check("a manual's title, lead and cards", tree.title === "FX train" && tree.cards.map((c) => c.title).join() === "Play it,Second" && J(tree.cards[1].blocks) === J([{ kind: "p", runs: [T("text")] }]), J(tree));
+  check("a paragraph: bold and italic, both marks", J(tree.lead[0]) === J({ kind: "p", runs: [T("Eight effects in a row. "), { t: "b", text: "Bold" }, T(", "), { t: "b", text: "bold" }, T(", "),
+    { t: "i", text: "it" }, T(" and "), { t: "i", text: "it" }, T(".")] }), J(tree.lead[0]));
+  check("a picture resolves against the manual's folder, its title left out", J(tree.lead[1]) === J({ kind: "pic", path: "fx train/manual/train.png", alt: "the train" }) &&
+    J(tree.pictures) === J(["fx train/manual/train.png"]));
+  check("a keys line", J(play[0]) === J({ kind: "keys", runs: [K("shift"), T(" + "), K("T4"), T(", then turn "), N("blue", "blue")] }), J(play[0]));
+  check("a knobs legend: gray is grey, red is orange, the joiner after the knob left out", J(play[1]) === J({ kind: "knobs", rows: [
+    { knob: "blue", runs: [T("the first effect")] }, { knob: "ochre", runs: [T("the second")] }, { knob: "grey", runs: [T("the third")] }, { knob: "orange", runs: [T("the fourth")] }] }), J(play[1]));
+  check("numbered steps, a continued item joined, an indented item one of the same list", J(play[2]) === J({ kind: "steps", items: [[T("Press "), K("shift"), T(".")],
+    [T("Turn the knob further on.")], [T("an indented item")]] }), J(play[2]));
+  check("a list of - and *, a continued item joined", J(play[3]) === J({ kind: "list", items: [[T("one")], [T("two goes on")]] }), J(play[3]));
+  check("a note of two lines", J(play[4]) === J({ kind: "note", runs: [T("A tip on two lines.")] }), J(play[4]));
+  check("a sub heading, its closing marks left out", J(play[5]) === J({ kind: "sub", text: "Smaller" }), J(play[5]));
+  check("a table: an escaped bar kept in its cell, a short row filled", J(play[6]) === J({ kind: "table", head: [[T("key")], [T("does")]], rows: [[[K("T1")], [T("plays | stops")]], [[T("a")], []]] }), J(play[6]));
+  check("a fenced block is plain text in a mono box", J(play[7]) === J({ kind: "code", text: "  mono **text**" }), J(play[7]));
+  check("a rule is left out; a link only to https, an escaped mark plain, a word's underscores plain", play.length === 9 &&
+    J(play[8]) === J({ kind: "p", runs: [T("See "), { t: "link", text: "the site", href: "https://example.com/a" }, T(" or bad and *not italic* my_file_name.")] }), J(play[8]));
+  check("a file with no ## heading is one lead", J(readManual("Just text.\n\n- a")) === J({ title: null, lead: [{ kind: "p", runs: [T("Just text.")] }, { kind: "list", items: [[T("a")]] }], cards: [], pictures: [] }));
+  const none = J({ title: null, lead: [], cards: [], pictures: [] });
+  check("an empty manual, a manual of #, of spaces, or no text at all is empty", [readManual(""), readManual("#"), readManual("  \n\n "), readManual(undefined), readManual(42)].every((t) => J(t) === none));
+  check("an unclosed fence runs to the end", J(readManual("a\n```\nb\n`c")) === J({ title: null, lead: [{ kind: "p", runs: [T("a")] }, { kind: "code", text: "b\n`c" }], cards: [], pictures: [] }));
+  check("an unclosed backtick is plain", J(readManual("press `shift").lead) === J([{ kind: "p", runs: [T("press `shift")] }]));
+  check("HTML is plain text; control characters dropped, a tab a space", J(readManual("<b>hi</b> <script>x</script>\u0000a\u0001b\tc").lead) ===
+    J([{ kind: "p", runs: [T("<b>hi</b> <script>x</script>ab c")] }]));
+  check("a link that is not https is its text alone", [ "[x](javascript:alert(1))", "[x](http://a.b/c)", "[x](https://a b)", "[x](https://a.b/" + "c".repeat(300) + ")", "[x](data:text/html,1)"]
+    .every((t) => J(readManual(t).lead) === J([{ kind: "p", runs: [T("x")] }])));
+  check("nested brackets in a link's text are kept plain", J(readManual("[[[a]]](https://x.y/z)").lead) === J([{ kind: "p", runs: [{ t: "link", text: "[[a]]", href: "https://x.y/z" }] }]));
+  check("an inline picture is its alt text, never a link", J(readManual("see ![x](https://evil/x.png) here").lead) === J([{ kind: "p", runs: [T("see x here")] }]));
+  check("rows with no separator are a paragraph", J(readManual("| a | b |\n| c | d |").lead) === J([{ kind: "p", runs: [T("| a | b | | c | d |")] }]));
+  check("a picture that leaves the repository or names another site has no path", ["![x](../../etc.png)", "![x](https://evil/x.png)", "![x](/x.png)", "![x](./x.png)",
+    "![x](a//x.png)", "![x](x.jpg)", "![x](a%20b.png)", "![x](" + "a".repeat(197) + ".png)"].every((t) => { const r = readManual(t, "m/manual.md"); return J(r.lead) === J([{ kind: "pic", path: null, alt: "x" }]) && r.pictures.length === 0; }));
+  check("a picture with no manual path resolves at the top", readManual("![x](a/b.PNG)").pictures.join() === "a/b.PNG" && readManual("![x](b.png)", "manual.md").pictures.join() === "b.png");
+  const thirteen = readManual(Array.from({ length: 14 }, (_, n) => "![p" + n + "](p" + (n === 13 ? 0 : n) + ".png)").join("\n\n"));
+  check("twelve pictures at most, each once; one past them keeps its alt", thirteen.pictures.length === 12 && thirteen.lead[12].path === null && thirteen.lead[12].alt === "p12" &&
+    thirteen.lead[13].path === "p0.png", J(thirteen.pictures));
+  const long = readManual("## " + "t".repeat(100) + "\n### " + "s".repeat(100) + "\n![" + "a".repeat(200) + "](x.png)");
+  check("a card title and a sub at 80 characters, an alt at 160", long.cards[0].title.length === 80 && long.cards[0].blocks[0].text.length === 80 && long.cards[0].blocks[1].alt.length === 160);
+  const cards = readManual(Array.from({ length: 30 }, (_, n) => "## c" + n + "\ntext " + n).join("\n"));
+  check("24 cards at most, the text after the 24th card left out", cards.cards.length === 24 && J(cards.cards[23].blocks) === J([{ kind: "p", runs: [T("text 23")] }]));
+  const manyBlocks = readManual(Array.from({ length: 500 }, (_, n) => "p" + n).join("\n\n") + "\n## late\nx");
+  check("400 blocks at most", manyBlocks.lead.length === 400 && manyBlocks.cards[0].blocks.length === 0);
+  const wide = readManual("|a|b|c|d|e|\n|-|-|-|-|-|\n" + Array.from({ length: 45 }, () => "|1|2|3|4|5|").join("\n")).lead[0];
+  check("a table: 4 columns and 40 rows at most", wide.kind === "table" && wide.head.length === 4 && wide.rows.length === 40 && wide.rows.every((r) => r.length === 4));
+  check("a list whose items do not all begin with a knob is a list", readManual("- `blue` one\n- two").lead[0].kind === "list" && readManual("1. `blue` one").lead[0].kind === "steps");
+  check("a paragraph with other words is no keys line", readManual("press `shift` to play").lead[0].kind === "p" && readManual("**hold** `shift`").lead[0].kind === "p" &&
+    readManual("Hold `shift`, then `T1` / `T2` or tap `red`").lead[0].kind === "keys");
+  const hostile = ["x".repeat(70000), "*a ".repeat(30000), "[".repeat(60000), "`".repeat(60000) + "x", "_a ".repeat(30000), "![".repeat(30000), "[a](".repeat(20000),
+    "**a ".repeat(20000), "|".repeat(60000) + "\n|-|", "- ".repeat(30000), "> ".repeat(30000), "#".repeat(60000), "\\".repeat(60000)];
+  const readStart = Date.now();
+  check("hostile texts are read, never thrown on", hostile.every((t) => { const r = readManual(t); return r && Array.isArray(r.lead) && Array.isArray(r.cards); }));
+  check("hostile texts are read in time linear in their length", Date.now() - readStart < 1500, (Date.now() - readStart) + " ms");
+  check("a long line is one paragraph", readManual("x".repeat(70000)).lead[0].runs[0].text.length === 70000);
+
+  // where a manual comes from: a listed entry's path, read at the head of its branch or of its default branch
+  const manualed = followed({ follow: "dev-1.x", manual: { path: "fx train/manual.md" } });
+  const pinnedManual = entry("one", { manual: { path: "docs/Manual.MD" } });
+  check("a followed entry's manual: a path on its branch", manualPath(manualed) === "fx train/manual.md" &&
+    manualLink(manualed) === RAW + "someone/veff/refs/heads/dev-1.x/fx%20train/manual.md");
+  check("a pinned entry's manual: at the head of its default branch, never its commit", manualPath(pinnedManual) === "docs/Manual.MD" &&
+    manualLink(pinnedManual) === RAW + "someone/packs/HEAD/docs/Manual.MD" && !manualLink(pinnedManual).includes(COMMIT));
+  check("a manual's path with other keys beside it is taken, as a notes file's", manualPath(followed({ manual: { path: "m.md", more: 1 } })) === "m.md");
+  check("a manual out of form is none", [{ path: "../manual.md" }, { path: "manual.txt" }, { path: "a//m.md" }, { path: "./m.md" }, { path: "/m.md" }, [{ path: "m.md" }], "m.md", {},
+    { path: "a".repeat(198) + ".md" }, { path: "a:b.md" }].every((m) => manualPath(followed({ manual: m })) === null) && manualPath(followed()) === null);
+  check("the base's entry and a reserved one have no manual", manualPath({ ...baseNoted, manual: { path: "m.md" } }) === null &&
+    manualPath({ ...entry("one", { manual: { path: "m.md" } }), status: "reserved" }) === null);
+  throws("a manual's link needs one in form", () => manualLink(followed()), /^veff: no manual in form$/);
+  const gotManual = await downloadManual(manualed, answer(json("# Train\n\n![a](manual/train.png)")));
+  check("a manual is downloaded from its branch and read against its folder", gotManual.title === "Train" && J(gotManual.pictures) === J(["fx train/manual/train.png"]) &&
+    answer.asked?.url === manualLink(manualed) && answer.asked?.options?.redirect === "error" && answer.asked?.options?.credentials === "omit", J(gotManual));
+  for (const [what, e, get, words] of [
+    ["a manual larger than the page takes is refused", manualed, answer(new Uint8Array(64 * 1024 + 1)), /more than the 65,536 the page takes for its manual/],
+    ["a manual that is not UTF-8 is refused", manualed, answer(Uint8Array.from([0x23, 0xff, 0x0a])), /the manual is not UTF-8 text/],
+    ["a manual the host does not give is refused", manualed, answer(json("# x"), 404), /the manual the download answered 404/],
+    ["an entry with no manual downloads none", followed(), answer(json("# x")), /no manual in form/],
+  ]) await downloadManual(e, get).then(() => check(what, false), (err) => check(what, words.test(err.message) && err.message.startsWith("veff: "), err.message));
+  check("a manual's picture: the same repository and place as the manual", manualPictureLink(manualed, "fx train/manual/train.png") === RAW + "someone/veff/refs/heads/dev-1.x/fx%20train/manual/train.png" &&
+    manualPictureLink(pinnedManual, "docs/a.png") === RAW + "someone/packs/HEAD/docs/a.png");
+  for (const bad of ["../a.png", "a.jpg", "/a.png", "a//b.png", "https://evil/x.png", null, "a".repeat(197) + ".png"]) throws("a manual's picture out of form has no link: " + bad, () => manualPictureLink(manualed, bad), /no picture of its manual in form/);
+  throws("a picture of no manual has no link", () => manualPictureLink(followed(), "a.png"), /no manual in form/);
+  check("a manual's picture within 1600 by 1600 is taken", (await downloadManualPicture(manualed, "fx train/manual/train.png", answer(pngOf(1600, 1)))).length === 64 &&
+    answer.asked?.url === RAW + "someone/veff/refs/heads/dev-1.x/fx%20train/manual/train.png" && answer.asked?.options?.redirect === "error");
+  const noHeader2 = pngOf(10, 10); noHeader2[12] = 0x58;
+  for (const [what, get, words] of [
+    ["a manual's picture that is no PNG is refused", answer(new Uint8Array(64).fill(1)), /the manual's picture is not a PNG/],
+    ["a manual's picture larger than the page takes is refused", answer(pngOf(10, 10, 300 * 1024 + 1)), /more than the 307,200 the page takes for a manual's picture/],
+    ["a manual's picture with no PNG header is refused", answer(noHeader2), /no header/],
+    ["a manual's picture wider than 1600 is refused", answer(pngOf(1601, 10)), /1601 by 10 pixels, not 1 to 1600 each side/],
+    ["a manual's picture taller than 1600 is refused", answer(pngOf(10, 1601)), /10 by 1601 pixels/],
+    ["a manual's picture of no pixels is refused", answer(pngOf(0, 10)), /0 by 10 pixels/],
+    ["a manual's picture the host does not give is refused", answer(pngOf(10, 10), 404), /answered 404/],
+  ]) await downloadManualPicture(manualed, "fx train/manual/train.png", get).then(() => check(what, false), (err) => check(what, words.test(err.message) && err.message.startsWith("veff: "), err.message));
+
   // the page shows a pack's picture: its image is loaded at once (Chromium never loads a lazy image outside the page),
   // and a pack with none shows the one parcel, no drawing per category
   const pageText = readFileSync(join(here, "index.html"), "utf8");
   check("the page's picture is not loaded lazily, and it keeps no drawing per category", !pageText.includes('loading: "lazy"') && !/\bPICS\b/.test(pageText));
+  // the note under the packs is drawn from whether the page's files have come: null until the install's script hands them over
+  check("the page's note under the packs tells a listing still being read from none",
+    pageText.includes("listingNote(files !== null, listing)") && /let files = null\b/.test(pageText) && !pageText.includes(LISTING_MISSING));
+  // and the files always come: every hand-over is kept in window.openFieldFiles too, so the packs' script takes them
+  // however late it starts (a failure before the install's script first waits fires its event before anyone listens)
+  const handOvers = pageText.match(/dispatchEvent\(new CustomEvent\("open-field-files"[^)]*\)\)/g) || [];
+  const keptFiles = pageText.match(/window\.openFieldFiles = \{[^}]*\};\s*window\.dispatchEvent\(new CustomEvent\("open-field-files", \{ detail: window\.openFieldFiles \}\)\)/g) || [];
+  check("every hand-over of the page's files, a failed load's too, is kept for the packs' script right before it goes",
+    handOvers.length >= 2 && keptFiles.length === handOvers.length, handOvers.join(" | "));
 
   // the bootloader: every verdict names one the model knows, and none is assumed
   check("a version with +0 is the model's", bootloaderVersion("1000.2.0+0") === "1000.2.0" && bootloaderVersion("1000.1.1+0") === "1000.1.1" &&
@@ -690,6 +832,149 @@ async function selfChecks() {
   await likesChecks();
 }
 
+// Betas (catalog.mjs; docs/catalog.md, "A beta"), with made-up entries on a host of the test's own: a pack still being
+// worked on (`stage`) resolved as a followed entry, offered, kept out of every stable view and read with its notes; a
+// stable pack's beta line resolved beside its entry with its files and notes from its branch, dropped without a word
+// when not ahead, dropped and named when refused; the beta tab's order, its quiet ones, its words, its link, a report.
+async function betaChecks({ COMMIT, data, entry, followed }) {
+  const base = { id: "base", author: "open-field", status: "bundled", categories: ["tools"], description: "The base.", path: "builder/base.pack", firmware: "1.7.3", offers_level: 5 };
+  const notes = (list) => new TextEncoder().encode(JSON.stringify({ changes: list.map(([version, date]) => ({ version, ...(date ? { date } : {}), items: ["Build " + version + "."] })) }));
+  const bank = (n) => new Uint8Array(20).fill(n);
+  const at = (repo, branch, path) => RAW + "someone/" + repo + "/refs/heads/" + branch + "/" + path;
+  const served = new Map([
+    [at("grain", "beta", "grain.pack"), packFile({ name: "grain", version: 4 })], [at("grain", "beta", "changes.json"), notes([[5, "2026-12-07"], [4, "2026-12-05"], [3, null]])],
+    [at("drift", "next", "drift.pack"), packFile({ name: "drift", version: 2 })], [at("drift", "next", "bank.msb"), bank(7)], [at("drift", "next", "changes.json"), notes([[2, "2026-12-06"], [1, "2026-11-01"]])],
+    [at("still", "next", "still.pack"), packFile({ name: "still", version: 1 })], [at("still", "next", "bank.msb"), bank(8)],
+    [at("wrong", "next", "wrong.pack"), packFile({ name: "other", version: 5 })],
+    [at("nofile", "next", "nofile.pack"), packFile({ name: "nofile", version: 2 })],
+    [at("flow", "main", "flow.pack"), packFile({ name: "flow", version: 3 })], [at("flow", "next", "flow.pack"), packFile({ name: "flow", version: 4 })],
+    [at("flat", "main", "flat.pack"), packFile({ name: "flat", version: 3 })], [at("flat", "next", "flat.pack"), packFile({ name: "flat", version: 3 })],
+    [at("same", "main", "same.pack"), packFile({ name: "same", version: 2 })], [at("quiet", "dev", "quiet.pack"), packFile({ name: "quiet", version: 2 })],
+  ]);
+  const calls = [];
+  const host = async (url, options) => { calls.push(url); const b = served.get(url); return { ok: !!b, status: b ? 200 : 404, arrayBuffer: async () => (b ? b.buffer.slice(b.byteOffset, b.byteOffset + b.length) : new ArrayBuffer(0)) }; };
+  const folders = [{ name: "notes", place: "notes" }], needs = ["base", "helper"];
+  const pinned = (id, more = {}) => entry(id, { repository: "https://github.com/someone/" + id, path: id + ".pack", needs, folders, ...more });
+  const stage = (id, more = {}) => followed({ id, repository: "https://github.com/someone/" + id, path: id + ".pack", follow: "beta", stage: "beta", version: 1, ...more });
+  const bankFile = { path: "bank.msb", sha256: "b".repeat(64), bytes: 10, to: "notes/bank.msb" };
+  const withBetas = { ...data, listed: { grain: "2026-12-01", drift: "2026-11-01" }, packs: [base, entry("one"),
+    stage("grain", { description: "A granular engine.", changes: { path: "changes.json" }, report: "https://example.org/grain/tell" }),
+    pinned("drift", { files: [bankFile], changes: { path: "changes.json" }, beta: { follow: "next" } }),
+    pinned("still", { version: 2, files: [bankFile], beta: { follow: "next" } }),
+    pinned("wrong", { beta: { follow: "next" } }), pinned("nofile", { files: [bankFile], beta: { follow: "next" } }),
+    pinned("shape", { beta: { follow: "next", note: "x" } }),
+    followed({ id: "flow", repository: "https://github.com/someone/flow", path: "flow.pack", beta: { follow: "next" } }),
+    followed({ id: "flat", repository: "https://github.com/someone/flat", path: "flat.pack", beta: { follow: "next" } }),
+    followed({ id: "same", repository: "https://github.com/someone/same", path: "same.pack", beta: { follow: "main" } }),
+    stage("quiet", { follow: "dev", changes: { path: "missing.json" } })] };
+  const got = await resolveFollowed(withBetas, "1.7.3", host);
+  const p = got.problems;
+  check("betas at load: the refused beta lines and a notes file that can't be had are named, a line not ahead is not", p.length === 5 &&
+    p.includes("wrong: its beta file on someone's branch next is refused: its name is \"other\", the listing's id is \"wrong\"") &&
+    p.some((x) => /^nofile: its file bank\.msb .*404.* \(from the beta's branch next\), the beta left out$/.test(x)) &&
+    p.includes("shape: its beta names other fields than follow and path, the beta left out") &&
+    p.includes("same: its beta follows the branch the entry follows, the beta left out") &&
+    p.some((x) => /^quiet: the notes file .*404.*, so its last build day isn't known$/.test(x)) && !p.some((x) => x.startsWith("still")), p.join(" | "));
+  const listing = readListing(got.data, "1.7.3");
+  const grain = listing.offered.get("grain"), drift = listing.offered.get("drift");
+  check("a stage entry is resolved as a followed entry and offered", !!grain && grain.followed === true && grain.version === 4 && isStage(grain) && isBeta(grain) && !isStage(drift));
+  check("a stage entry is in no stable view: not in the categories, not among the stable entries, no day of listing; among staged alone",
+    !listing.categories.some((c) => c.entries.includes(grain)) && !listing.stable.includes(grain) && listing.staged.length === 2 && listing.staged[0] === grain &&
+    !("listed" in grain) && drift.listed === "2026-11-01" && !newest(listing.stable).includes(grain) && listing.stable.length === listing.offered.size - 2,
+    listing.staged.map((e) => e.id).join());
+  check("a stage entry's notes are read at load from its branch, up to its file's version", JSON.stringify(grain.notes.map((c) => [c.version, c.date])) === '[[4,"2026-12-05"],[3,null]]' &&
+    calls.includes(at("grain", "beta", "changes.json")), JSON.stringify(grain.notes));
+  const line = drift.beta;
+  check("a beta line taken: the beta's version, SHA-256, size and bytes, from its branch", isBeta(drift) && line.version === 2 && line.follow === "next" && line.followed === true &&
+    line.kept instanceof Uint8Array && line.bytes === line.kept.length && line.sha256 === (await sha256(served.get(at("drift", "next", "drift.pack")))) && rawLink(line) === at("drift", "next", "drift.pack"));
+  check("its files with it, read from the beta's branch at the same path and place", line.files.length === 1 && line.files[0].to === "notes/bank.msb" && line.files[0].bytes === 20 &&
+    line.files[0].sha256 === (await sha256(bank(7))) && line.files[0].kept instanceof Uint8Array && drift.files[0].sha256 === "b".repeat(64), JSON.stringify(line.files.map((f) => ({ ...f, kept: undefined }))));
+  check("its notes read from its branch, up to the beta's version; the stable entry's own left as they are", JSON.stringify(line.notes.map((c) => c.version)) === "[2,1]" &&
+    calls.includes(at("drift", "next", "changes.json")) && !("notes" in drift), JSON.stringify(line.notes));
+  const before = calls.length;
+  const sent = await download(line, host), file = await downloadFile(line, line.files[0], host);
+  check("the beta line goes on with the bytes checked at load, its file too, with no second download", calls.length === before && sent.sha256 === line.sha256 && sent.name === "drift.pack" &&
+    file.sha256 === line.files[0].sha256 && file.from === at("drift", "next", "bank.msb"));
+  check("a beta line not ahead of the stable version is dropped without a word, its files never asked for", !("beta" in listing.offered.get("still")) && !calls.includes(at("still", "next", "bank.msb")));
+  check("a beta line refused is dropped, the stable entry still offered", ["wrong", "nofile", "shape", "same"].every((id) => listing.offered.has(id) && !("beta" in listing.offered.get(id))));
+  check("a beta line dropped at load, ahead or not: the pack marked with its branch, so that a beta on the unit is kept as it is",
+    ["still", "wrong", "nofile", "flat"].every((id) => listing.offered.get(id).betaOff === "next") && listing.offered.get("shape").betaOff === "next" && listing.offered.get("same").betaOff === "main" &&
+    !("betaOff" in drift) && !("betaOff" in listing.offered.get("one")) && got.data.packs.find((e) => e.id === "still").beta.dropped === true && withBetas.packs.find((e) => e.id === "still").beta.dropped === undefined);
+  check("a followed entry's beta is held to its followed file's version, not the listing's", listing.offered.get("flow").beta?.version === 4 && listing.offered.get("flow").version === 3 &&
+    !("beta" in listing.offered.get("flat")));
+  check("a stage entry whose notes file is missing: no notes ([], quiet, not 'late'), so it has no build day, and it is still offered", Array.isArray(listing.offered.get("quiet").notes) &&
+    listing.offered.get("quiet").notes.length === 0 && betaDay(listing.offered.get("quiet")) === null);
+  check("the page's listing names no beta problem of a line already dropped at load", !listing.problems.some((x) => /beta/.test(x)), listing.problems.join(" | "));
+  const known = knownVersions(got.data, "1.7.3");
+  check("a beta file is a version the page recognises, marked as the beta's", known.get(line.sha256)?.id === "drift" && known.get(line.sha256)?.version === 2 && known.get(line.sha256)?.line === "beta");
+  check("the entry or beta line of a SHA-256, for its download", entryForSha(listing, line.sha256) === line && entryForSha(listing, grain.sha256) === grain && entryForSha(listing, "0".repeat(64)) === null);
+  // read without the resolver, or forged in the listing: no beta line, no stage entry
+  const raw = readListing(withBetas, "1.7.3");
+  check("a beta block not read at load: the line is dropped and named, the stable entry offered", raw.offered.has("drift") && !("beta" in raw.offered.get("drift")) &&
+    raw.problems.includes("drift: its beta file on someone's branch next was not read and checked when the page opened, the beta left out") && !raw.offered.has("grain") &&
+    raw.offered.get("drift").betaOff === "next", raw.problems.join(" | "));
+  check("a mark the listing gives itself is not taken", !("betaOff" in readListing({ ...data, packs: [entry("one", { betaOff: "next" })] }, "1.7.3").offered.get("one")));
+  const forged = readListing({ ...data, packs: [pinned("drift", { beta: { ...line, kept: [...line.kept] } }), pinned("past", { version: 3, beta: { ...line, id: "past" } }),
+    pinned("elsewhere", { beta: { ...line, id: "elsewhere", repository: "https://github.com/other/elsewhere" } })] }, "1.7.3");
+  check("a beta line with kept bytes the listing gave, not above the stable version, or from another repository, is dropped and named",
+    ["drift", "past", "elsewhere"].every((id) => forged.offered.has(id) && !("beta" in forged.offered.get(id)) && forged.problems.some((x) => x.startsWith(id + ": ") && x.endsWith(", the beta left out"))), forged.problems.join(" | "));
+  const odd = readListing({ ...data, packs: [entry("pinstage", { stage: "beta" }), { ...grain, id: "alpha", stage: "alpha" }, { ...grain, id: "both", beta: { follow: "next" } }] }, "1.7.3");
+  check("a stage entry pinned, of another stage, or with a beta line of its own is left out", odd.offered.size === 0 && ["pinstage", "alpha", "both"].every((id) => odd.problems.includes(id + ": not in form, left out")), odd.problems.join(" | "));
+  const late = await resolveFollowed({ ...data, packs: [base, pinned("slowb", { beta: { follow: "next" } })] }, "1.7.3", (url) => (url.includes("/slowb/") ? new Promise(() => {}) : host(url)), 30);
+  check("a beta file that does not come in time is dropped and named", late.data.packs[1].beta.dropped === true && late.problems.join() === "slowb: its beta file on someone's branch next did not come within 0.03 s, the beta left out", late.problems.join(" | "));
+  // one wait for everything an entry brings, all asked for at once: its file and files, its notes, its beta's file, files and notes
+  const slowly = (ms, never = () => false) => async (url, options) => (never(url) ? new Promise(() => {}) : new Promise((done) => setTimeout(() => done(host(url, options)), ms)));
+  const together = { ...data, packs: [base, stage("grain", { changes: { path: "changes.json" } }), pinned("drift", { files: [bankFile], changes: { path: "changes.json" }, beta: { follow: "next" } }),
+    followed({ id: "flow", repository: "https://github.com/someone/flow", path: "flow.pack", beta: { follow: "next" } })] };
+  let started = Date.now();
+  const fast = await resolveFollowed(together, "1.7.3", slowly(150), 400);
+  const took = Date.now() - started, fastListing = readListing(fast.data, "1.7.3");
+  check("each beta's file, files and notes, and a stage entry's notes, come within the entry's one wait, asked for at once", fast.problems.length === 0 && took < 390 &&
+    fastListing.offered.get("grain").notes.length === 2 && fastListing.offered.get("drift").beta?.notes.length === 2 && fastListing.offered.get("drift").beta.files[0].bytes === 20 &&
+    fastListing.offered.get("flow").beta?.version === 4, took + " ms; " + fast.problems.join(" | "));
+  started = Date.now();
+  const over = await resolveFollowed({ ...together, packs: [base, together.packs[2]] }, "1.7.3", slowly(250), 400);
+  check("a beta whose file and then files take longer together than the one wait is dropped, the whole entry within that wait",
+    over.data.packs[1].beta.dropped === true && over.problems.join() === "drift: its beta file on someone's branch next: its files did not come within 0.4 s, the beta left out" && Date.now() - started < 600,
+    (Date.now() - started) + " ms; " + over.problems.join(" | "));
+  const mute = await resolveFollowed(together, "1.7.3", slowly(0, (url) => url.endsWith("/changes.json")), 100);
+  const muteListing = readListing(mute.data, "1.7.3");
+  check("notes that do not come drop neither the pack nor the line: their build day is not known, and said", muteListing.offered.get("grain").notes === null &&
+    muteListing.offered.get("drift").beta?.notes === null && muteListing.offered.get("drift").beta.version === 2 &&
+    mute.problems.includes("grain: its notes did not come within 0.1 s, so its last build day isn't known") &&
+    mute.problems.includes("drift: its beta file on someone's branch next: its notes did not come within 0.1 s, so its last build day isn't known"), mute.problems.join(" | "));
+  // the beta tab: newest build first, quiet ones last (90 days, or no date), each day's by id
+  const today = new Date(2026, 11, 8);
+  const made = (id, date, beta = false) => {
+    const n = date === undefined ? [] : date === "unread" ? null : [{ version: 2, date, release: null, items: ["x"] }];
+    return beta ? { id, author: "someone", beta: { follow: "next", followed: true, kept: new Uint8Array(1), notes: n } } : { id, author: "someone", stage: "beta", follow: "dev", notes: n };
+  };
+  const tabListing = { offered: new Map([made("a", "2026-12-05"), made("C", "2026-12-06", true), made("b", "2026-12-06"), made("old", "2026-09-08"), made("edge", "2026-09-09", true),
+    made("nodate", null), made("empty"), made("unread", "unread"), made("unknown", "unread", true), { id: "plain", author: "someone" }, { id: "untaken", beta: { follow: "next" } }].map((e) => [e.id, e])) };
+  const tab = betaTab(tabListing, today);
+  check("the beta tab: stage entries and beta lines, newest build first, a day's own by id; then those whose notes did not come, not quiet; then the quiet ones, those with no day last",
+    BETA_QUIET_DAYS === 90 && tab.map((x) => x.entry.id).join() === "b,C,a,edge,unknown,unread,old,empty,nodate" &&
+    tab.map((x) => x.quiet).join() === "false,false,false,false,false,false,true,true,true", tab.map((x) => x.entry.id + ":" + x.quiet).join());
+  check("a beta's day is its newest note's date", tab[0].day === "2026-12-06" && tab.find((x) => x.entry.id === "nodate").day === null && betaDay(made("C", "2026-12-06", true)) === "2026-12-06");
+  check("a beta's day in words: this year's without the year, another's with it", buildDayWords("2026-12-05", today) === "5 Dec" && buildDayWords("2025-09-02", today) === "2 Sep 2025" && buildDayWords(null, today) === "");
+  const fromOf = (date) => betaFrom({ id: "grain", author: "hollowpine", follow: "beta", stage: "beta", notes: date === undefined ? [] : date === "unread" ? null : [{ version: 4, date, items: ["x"] }] }, today);
+  check("a stage tile's beta row: whose branch, its day; quiet since its day; quiet with none; no day and not quiet when its notes did not come",
+    fromOf("2026-12-05").text === "hollowpine's beta · 5 Dec" && !fromOf("2026-12-05").quiet && fromOf("unread").text === "hollowpine's beta" && !fromOf("unread").quiet &&
+    fromOf("2026-09-02").text === "hollowpine's beta · quiet since 2 Sep" && fromOf("2026-09-02").quiet && fromOf().text === "hollowpine's beta · quiet" &&
+    fromOf().tip === "This file comes straight from hollowpine's branch beta as it stands today: its new builds reach this page without a review.", fromOf("2026-09-02").text);
+  check("the beta tab's strip counts it", betaCountWords(6) === "6 in beta · newest build first" && betaCountWords(0) === "none yet");
+  check("a stable search counts the matches in beta: the stage entries alone", betaMatches(listing, searchWords("granular")) === 1 && betaMatches(listing, searchWords("drift")) === 0 &&
+    betaMatches(listing, searchWords("someone")) === 2 && betaMatches(listing, []) === 0);
+  check("a stable search's line for them", betaMatchWords(1) === "1 more match in beta: show it there" && betaMatchWords(3) === "3 more matches in beta: show them there" && betaMatchWords(0) === "");
+  check("a link to a beta's tile, and back", betaHash("8 tracks") === "#beta/8%20tracks" && betaFromHash("#beta/GRAIN", listing) === "grain" && betaFromHash(betaHash("drift"), listing) === "drift" &&
+    betaFromHash("#beta", listing) === "" && betaFromHash("#beta/", listing) === "" && betaFromHash("#beta/one", listing) === "" && betaFromHash("#beta/%E0", listing) === "" &&
+    betaFromHash("#install", listing) === null && betaFromHash("", listing) === null);
+  check("where testers report: the entry's own address, else its repository's issues", reportLink(grain) === "https://example.org/grain/tell" && reportLink(drift) === "https://github.com/someone/drift/issues" &&
+    reportLink(entry("one", { report: "https://example.org/x" })) === "https://github.com/someone/packs/issues" &&
+    [" https://example.org/x", "https://example.org/a b", "http://example.org/x", "https://example.org/" + "x".repeat(281)].every((r) => reportLink({ ...grain, report: r }) === "https://github.com/someone/grain/issues") &&
+    reportLink({ ...grain, report: "https://example.org/" + "x".repeat(280) }).length === 300);
+}
+
 // The likes of the packs (catalog.mjs, the like counter of likes/): the counter's address, its answers read, the "top"
 // tab's order, a button's words and its state after an answer, and the two requests, on a counter of the test's own.
 async function likesChecks() {
@@ -726,6 +1011,12 @@ async function likesChecks() {
     TOP === 10 && topLiked(packs, counts).map((e) => e.id).join() === "a,B,c,e,d,l,k,j,i,h", topLiked(packs, counts).map((e) => e.id).join());
   check("the top tab: no pack without a like, none from the counts alone, none without counts",
     topLiked(packs, counts, 20).map((e) => e.id).join() === "a,B,c,e,d,l,k,j,i,h,f,g" && topLiked(packs, new Map()).length === 0 && topLiked(packs, null).length === 0);
+  // a pack with a new name (made up): its likes are counted under the id it had before, its own id's none
+  const renamedPack = { id: "new name", formerly: "old name", listed: "2026-12-01" };
+  check("a pack's like key: the id it had before a new name, else its own", likeKey(renamedPack) === "old name" && likeKey({ id: "a" }) === "a" && likeKey({ id: "a", formerly: "" }) === "a");
+  check("the top tab counts a renamed pack's likes under its former id",
+    topLiked([...packs, renamedPack], new Map([...counts, ["old name", 4], ["new name", 9]])).map((e) => e.id).slice(0, 2).join() === "a,new name" &&
+    topLiked([renamedPack], new Map([["new name", 9]])).length === 0);
 
   check("a like button: the heart and the count, a full heart when liked here, the heart alone for none",
     likeWords(12, false) === "♡ 12" && likeWords(13, true) === "♥︎ 13" && likeWords(0, false) === "♡" && likeWords(0, true) === "♥︎");

@@ -35,7 +35,7 @@ import os
 import sys
 
 FORMS = {"word": 0, "call": (1, 2), "jump": (3, 4), "load": 5}
-L1_CODE = (0x11a00000, 0x11a10000)
+L1_CODE = (0x11a00000, 0x11a0c000)
 DDR = (0x80000000, 0x90000000)
 KIND_SUM = 0x10                         # an entry holds a checksum where older tables held the firmware's bytes
 COPIES = (0, 8, 10, 12, 14)             # where the instructions under an 8-byte change can end

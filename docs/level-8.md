@@ -84,6 +84,8 @@ Each effect defines 1 to 4 parameters. Parameter 1 maps to the **blue** knob, 2 
 
 **Extra state beyond four parameters** (modes, patterns, toggles) can be stored using [level 7](level-7.md) key-value persistence attached to the patch. For the master bus, cards at level 8 or later can also store level 7 values by including `"master"` in the key's `files` (`OP1F_KEEP_MASTER`). Because the firmware does not provide a writable master file for packs, the base keeps these values in its own store.
 
+From base 65 an effect may declare up to 64 values beside its four knob values, kept with the sound, handed to `process` every block and moved by LFO layers' waves: [more values](more-values.md) tells their recipe and their limits.
+
 ## What `process` is handed
 
 `process` is called once per 64-frame block where the firmware runs its built-in effect: on the active synth or drum patch, or on the master bus. It receives an `Op1fEffectBlock`:
@@ -291,10 +293,13 @@ The pack tool then emits a 188-byte `Op1fEffect` table: the artwork pointer at `
 
 Starting in base 45 (release 0.27), the hosted effect page opens regardless of whether your layer passed a built-in page or a custom page to `op1f_layer_page`. If your train draws a custom page over a built-in page (as `fx train` does on the master bus, over the mixer), the hosted effect page sits beneath yours and `op1f_rack_page`'s return value sets `OP1F_HOSTED_PAGE_READY` (512): close your custom page and the effect's page appears. Bases prior to 45 never set this bit, so a train that waits for it shows nothing new there.
 
+Starting in base 57, a host can also show a wagon's effect page over its own page in any mode (a tape pack's slots, a mixer's lanes), not only on T3 of a sound or the master: `op1f_rack_page_show(card, which, words)` from the frame function, once a frame while the host wants it, with its own page open. It works for an effect that declares wagons only; the knobs go to the effect, every other key to the host, and `words` and the answer read as `op1f_rack_page`'s. A host that calls it imports the mark `op1f_hosted_2`. The details are in the header, "Base 57: a hosted page anywhere".
+
 ## Two packs, and your pack's own places
 
 - **Multiple effect packs coexist.** Effects from different packs can run concurrently in different places (one on a patch and one on the master bus, or on separate patches). Each place runs one effect at a time, matching built-in behavior.
 - **No firmware patch sites required.** If an existing effect pack patches the firmware's audio path directly, migrate it to an `effect` ask. The [level 6](level-6.md) conflict warning about two packs patching the same address then no longer applies.
+- **Extra sounds (base 59).** A sound whose effect is your pack's effect plays dry when another pack plays it as an [extra sound](base.md#base-59-extra-sounds): your `process` is not called for it. A sound on a layer plays the stock effect under the layer there ([layers](layers.md#for-every-ride-from-base-35-on)).
 
 ## The lines the base writes
 

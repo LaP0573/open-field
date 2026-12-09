@@ -53,6 +53,8 @@ The tool generates an `Op1fEngine` struct:
 | `params` | `count`, `params` | 1 to 8 parameters, in the same format as [level 8](level-8.md) effects |
 | `sounds` | `sounds`, `sound` | 0 to 32 bundled presets, each a JSON file next to the recipe (see below) |
 
+From base 65 an engine may declare up to 64 values beside its eight parameters (`more`), kept with the sound, handed to `render` every block and moved by LFO layers' waves: [more values](more-values.md) tells their recipe and their limits.
+
 **Name constraints.** The name cannot match any built-in engine (`amp`, `cluster`, `digital`, `dimension`, `dna`, `dr.wave`, `drwave`, `dsynth`, `fm`, `phase`, `pulse`, `string`, `vocoder`, `voltage`), nor `sampler` or `fazer`. **If two packs register the same name, the pack whose filename sorts earlier keeps it**, and the later ask is ignored with a log message. Up to 128 pack engines can be registered in total; the 129th and beyond are ignored. (Prior to base 46, the limit was 8.)
 
 **List order.** The firmware sorts the engine list alphabetically, placing pack engines alongside built-in ones. In the engine list, a pack engine's row has no presets listed under it (its presets live in the sound browser; see below). Stepping sequentially from preset to preset skips any engine row without sub-entries—including built-in `fm` and `phase` as well as pack engines—so browse the engine list by name. Once selected, the patch adopts your engine's name, just like `fm`. Reopening the list on that patch highlights your engine's row.
@@ -216,7 +218,9 @@ Starting in base 39, a synth patch running your engine can receive a lifted tape
 
 ## Two engines
 
-Multiple engine packs can be assigned to different synth slots simultaneously. Because only one synth patch plays at a time, only one engine renders at a time; switching patches hands the voices to the newly active engine with `OP1F_VOICE_FRESH`. Each engine has its own per-voice working memory.
+Multiple engine packs can be assigned to different synth slots simultaneously. The unit plays one synth patch at a time, so without extra sounds only one engine renders at a time; switching patches hands the voices to the newly active engine with `OP1F_VOICE_FRESH`. Each engine has its own per-voice working memory.
+
+**Your engine as an extra sound (base 59).** A pack may play a sound on your engine beside the one the unit is on ([extra sounds](base.md#base-59-extra-sounds)). Each extra that plays your engine gets a set of voice memory of its own, the size of the unit's, asked by the base: within a second of the first join for the engines the synth's sounds are on then, else at the first note that extra is given on your engine. That note is refused with `OP1F_EXTRA_WHY_NOT_READY`, and the notes from a moment later on play; when the unit cannot give the memory, the notes are refused with `OP1F_EXTRA_WHY_PACK_ENGINE`. As the only sound on your engine, an extra needs nothing from you. To sound on several sounds at once (the unit's sound and an extra, or both extras) your pack says so from its frame function with `op1f_extra_engine_twice(card, name)`, a weak name like the rest of the part, called every frame until it answers 1; without it such a note is refused, or the extra let go (`OP1F_EXTRA_WHY_TWICE`). Call it only when a note's whole state lives in the voice memory `render` is handed, nothing in statics kept by voice number, which the two sounds would share. `pluck` calls it; `fold` keeps phases in statics by voice number and does not.
 
 **Zero overhead when unused:** if no engine pack is installed and no patch references one, level 9 adds zero instructions to the audio path and logs a single startup line.
 

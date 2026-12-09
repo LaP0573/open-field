@@ -27,5 +27,8 @@
   },
   "changes": {
     "path": "lfo/changes.json"
+  },
+  "manual": {
+    "path": "lfo/manual.md"
   }
 }

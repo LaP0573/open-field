@@ -11,9 +11,10 @@ This directory contains the browser-based install page, platform helper scripts 
 | `ble.mjs` | The door's second way in: Bluetooth MIDI over Web Bluetooth, with the packet framing done in the page. Each message goes whole in one Bluetooth packet; after the unit restarts it connects to the same OP-1 again without asking you to pick it. Chrome and Edge on a computer or Android. |
 | `packs-live.mjs` | Pack manager UI logic: reconciles installed packs against the catalog (installed, update available, modified, unlisted, pending removal) and turns selections into an update batch (applying `base.pack` last). |
 | `room.mjs` | Pack memory budget calculator: estimates memory footprint per pack, simulates loader placement before and after pending changes, and checks file, engine, and effect slot limits. |
-| `after.html` | Wait page displayed while the device reboots; holds no MIDI ports open, then returns and verifies installed files. |
+| `after.html` | The old wait page for a restart over USB, no longer used (`index.html` now follows the restart itself); kept for a tab loaded before that change, which still goes there. |
 | `install.mjs` | Install planner: computes files to write and the exact expected post-copy disk listing from the helper's disk snapshot. |
 | `catalog.mjs` | Catalog loader and pack downloader: fetches selected packs from their author repositories and verifies size and SHA-256 ([docs/catalog.md](../docs/catalog.md)). |
+| `manual.mjs` | Pack manual reader: turns a pack's Markdown manual (named by its listing entry, hosted in its author's repository) into a tree of cards, key lines, knob legends, lists, notes, pictures and tables that the page draws as plain text. Never treats the file as HTML; pictures must stay inside the pack's repository. |
 | `ferret.mjs` | USB MIDI bootloader client: queries bootloader version and toggles the developer menu. |
 | `patch.mjs`, `ldr.mjs` | Firmware patcher and `.ldr` parser/writer: generates the patched open-field firmware image from stock `os.ldr`. |
 | `placement.mjs` | Flash placement calculator: simulates where the bootloader's write will land based on the disk listing and computes the pad file size needed for safe alignment. |

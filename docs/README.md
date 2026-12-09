@@ -35,7 +35,7 @@ A pre-commit check rejects any file containing bytes from stock firmware; see [c
 | `.github/` | CI workflows, issue/PR templates, and GitHub Pages deployment for the install page. |
 | `module/` | Blackfin C++ and assembly source code for the loader and base, plus public headers for pack developers. |
 | `packs/` | Build recipe for `base.pack` and expected build sizes/hashes (`packs/built.json`). |
-| `examples/` | Reference packs covering every base level (`wink`, `yoyo`, `list`, `sketch`, `echo`, `dub`, `crush`, `ping`, `pluck`, `fold`) plus `trampolines` for direct firmware hooks. |
+| `examples/` | Reference packs covering every base level (`wink`, `yoyo`, `list`, `sketch`, `echo`, `duet`, `dub`, `crush`, `ping`, `pluck`, `fold`, `thump`) plus `trampolines` for direct firmware hooks. |
 | `pictures/` | Declarative SVG patch instructions used by the base to build its UI screens on-device. |
 | `profiles/` | Firmware patch maps (addresses, lengths, and CRC-32 checksums—no firmware bytes). |
 | `linker/` | Linker scripts. |
