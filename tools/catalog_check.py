@@ -120,7 +120,8 @@ the listing holds that list as `bundles` (the about is not joined); with no bund
 an `id` (1 to 24 plain characters, as a file's name may have them; no two alike in small letters or capitals), a
 `description` (1 to 140 plain characters) and its `packs` (2 to 32 ids, none twice, each the exact id of a listed
 entry with no stage), and may have a `tip` (1 to 160 plain characters), a `standin` (one of its own packs, whose
-picture the page shows) and a `picture` (small letters, digits and dashes, .png, a file in builder/bundles/). A pull
+picture the page shows) and a `picture` (small letters, digits and dashes, .svg, a file in builder/bundles/: a drawing, which the
+publication check reads; a picture of pixels it cannot judge). A pull
 request that takes a pack off the listing takes it out of the bundles too, or the listing is refused.
 
 A listing joined into one holds its about, its categories and its packs, and nothing else but, written by `--join`,
@@ -232,7 +233,7 @@ BUNDLE_MAY = ("tip", "standin", PICTURE)                        # and those it m
 BUNDLE_ID_MOST = 24
 BUNDLE_PACKS = (2, 32)                                          # the packs of a bundle, at least and at most
 TIP_MOST = 160
-BUNDLE_PICTURE_FORM = re.compile(r"[a-z0-9-]+\.png")            # a bundle's picture: a file in BUNDLE_PICTURES
+BUNDLE_PICTURE_FORM = re.compile(r"[a-z0-9-]+\.svg")            # a bundle's picture, a drawing: a file in BUNDLE_PICTURES
 BUNDLE_PICTURES = "builder/bundles"
 DATE_FORM = re.compile(r"\d{4}-\d{2}-\d{2}")
 KEPT = {"fx": "fx train", "lfo": "lfo"}                         # a folder's name: the id of the one entry that may ask for it, whoever its author
@@ -958,7 +959,7 @@ def bundles_faults(bundles, packs):
         if PICTURE in bundle:
             picture = bundle[PICTURE]
             if not isinstance(picture, str) or not BUNDLE_PICTURE_FORM.fullmatch(picture):
-                say("its picture %s is not a file name of small letters, digits and dashes ending in .png, a file in %s/"
+                say("its picture %s is not a file name of small letters, digits and dashes ending in .svg, a file in %s/"
                     % (json.dumps(picture, ensure_ascii=False), BUNDLE_PICTURES))
     return faults
 

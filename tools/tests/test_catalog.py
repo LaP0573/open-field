@@ -2185,7 +2185,7 @@ class Bundles(unittest.TestCase):
         self.assertTrue(any(line.startswith("REFUSED: the listing: ") and words in line for line in said.splitlines()), said)
 
     def test_a_bundle_in_form_is_in_order_and_joined_as_written(self):
-        full = a_bundle(id="Starter two", tip="Press shift.", standin="bravo", picture="starter-2.png")
+        full = a_bundle(id="Starter two", tip="Press shift.", standin="bravo", picture="starter-2.svg")
         said, in_order = run(bundled(a_bundle(), full))
         self.assertTrue(in_order, said)
         files = dict(files_of(listing(*[entry_for(pack(name)) for name in ("alpha", "bravo")])),
@@ -2300,11 +2300,11 @@ class Bundles(unittest.TestCase):
                 self.refused(bundled(a_bundle(standin=standin)), "is not one of its own packs")
         self.assertTrue(run(bundled(a_bundle(standin="alpha")))[1])
 
-    def test_its_picture_is_a_png_name_of_small_letters_digits_and_dashes(self):
-        for picture in ("Starter.png", "starter.jpg", "starter", "a b.png", "../x.png", "x/y.png", ".png", 1):
+    def test_its_picture_is_an_svg_name_of_small_letters_digits_and_dashes(self):
+        for picture in ("Starter.svg", "starter.png", "starter", "a b.svg", "../x.svg", "x/y.svg", ".svg", 1):
             with self.subTest(picture=picture):
-                self.refused(bundled(a_bundle(picture=picture)), "is not a file name of small letters, digits and dashes ending in .png")
-        for picture in ("essentials.png", "tape-studio-2.png"):
+                self.refused(bundled(a_bundle(picture=picture)), "is not a file name of small letters, digits and dashes ending in .svg")
+        for picture in ("essentials.svg", "tape-studio-2.svg"):
             self.assertTrue(run(bundled(a_bundle(picture=picture)))[1])
 
     def test_a_joined_file_and_a_folder_are_held_alike(self):

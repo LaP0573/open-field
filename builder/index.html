@@ -294,6 +294,8 @@
      page (the id outweighs the dark theme's flip of img.pic) */
   .bfig { --blue: #7AA4CC; --ochre: #C9A271; --grey: #B9BCAF; --red: #FF5B3B; background: var(--bc, var(--grey)); }
   #sec-packs .bfig img.pic { filter: none; mix-blend-mode: multiply; }
+  /* a bundle's own picture is drawn for its colour, on a clear background, with whites of its own: shown as it is */
+  #sec-packs .bfig img.pic.made { mix-blend-mode: normal; }
   #sec-packs .bfig svg.pic { stroke: #111111; }
   #sec-packs .bfig svg.pic .sl { stroke: rgba(17, 17, 17, .45); }
   /* the bundles band on "all": a head line, then one row of cards */
@@ -2892,7 +2894,7 @@
     f.style.setProperty("--bc", o.place >= 0 ? "var(--" + BUNDLE_COLOURS[o.place % BUNDLE_COLOURS.length] + ")" : "var(--grey)");
     let p;
     if (o.picture) {
-      p = Object.assign(document.createElement("img"), { className: "pic", alt: "", decoding: "async" });
+      p = Object.assign(document.createElement("img"), { className: "pic made", alt: "", decoding: "async" });
       const img = p;
       img.onerror = () => { if (img.isConnected) img.replaceWith(o.standin ? picFor(o.standin) : parcel()); };
       img.src = "./bundles/" + o.picture;

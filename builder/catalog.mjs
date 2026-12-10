@@ -218,7 +218,7 @@ export function readListing(data, firmware) {
 
 export const BUNDLE_NAME_MOST = 24, BUNDLE_PACKS_MOST = 32;     // the longest bundle name, the most packs a bundle names
 const BUNDLE_DESCRIPTION_LONGEST = 140, BUNDLE_TIP_LONGEST = 160;
-const BUNDLE_PICTURE = /^[a-z0-9-]+\.png$/;                     // a picture beside the page, in bundles/
+const BUNDLE_PICTURE = /^[a-z0-9-]+\.svg$/;                     // a drawing beside the page, in bundles/
 
 // A bundle's name: 1 to BUNDLE_NAME_MOST printable ASCII characters, none a file name refuses, no space or dot at an end.
 function bundleIdOk(id) {
