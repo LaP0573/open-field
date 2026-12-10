@@ -48,5 +48,8 @@
   ],
   "picture": {
     "path": "thumbs/veffchop.png"
+  },
+  "manual": {
+    "path": "veffchop/MANUAL.md"
   }
 }

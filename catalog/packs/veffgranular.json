@@ -20,5 +20,8 @@
   ],
   "picture": {
     "path": "thumbs/veffgranular.png"
+  },
+  "manual": {
+    "path": "veffgranular/MANUAL.md"
   }
 }

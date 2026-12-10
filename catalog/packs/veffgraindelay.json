@@ -18,5 +18,8 @@
   },
   "changes": {
     "path": "changes/veffgraindelay.json"
+  },
+  "manual": {
+    "path": "veffgraindelay/MANUAL.md"
   }
 }

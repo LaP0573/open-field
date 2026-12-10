@@ -15,5 +15,8 @@
   "folders": [{"name": "veffop4", "place": "veffop4"}],
   "picture": {
     "path": "thumbs/veffop4.png"
+  },
+  "manual": {
+    "path": "veffop4/MANUAL.md"
   }
 }

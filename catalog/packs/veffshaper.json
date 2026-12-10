@@ -15,5 +15,8 @@
   "folders": [],
   "picture": {
     "path": "thumbs/veffshaper.png"
+  },
+  "manual": {
+    "path": "veffshaper/MANUAL.md"
   }
 }
