@@ -1415,17 +1415,42 @@ function btBench(unit, io = {}) {
     ru.kept && dataOf(bu.sent).length === 3 && same(usb.pkin.get("u.pack").data, fu) && bu.breaches.length === 0);
 
   // over USB, a link that drops bytes from the middle of a long message (as Linux's snd-seq-midi does past its 4,096-byte
-  // buffer): the message still unpacks, the unit answers a smaller received, and the page stops with "short"
-  const lossy = new UnitModel({ "base.pack": pack3("base", 5000, 1) }, { build: 10, tail });
-  const lossyReceive = lossy.receive.bind(lossy);
-  lossy.receive = (m) => lossyReceive(m.length > 4096 && m[1] === 0x7D && m[4] === D.CMD.data ? Uint8Array.from([...m.subarray(0, 4096), ...m.subarray(4096 + 8 * 300)]) : m);
-  const bl = bench(lossy), cl = new D.DoorClient(bl.io);
+  // buffer): the message still unpacks and the unit answers a smaller received. The file goes again from its begin, as
+  // after a fingerprint that differs; once the three tries are used up, abort ends the open transfer and the page stops
+  // with "short". lossyUnit(from, until): the data messages from the from-th to the until-th (every later one when until
+  // is left out) lose bytes past their first 4,096.
+  const lossyUnit = (shortFrom, shortUntil = Infinity) => {
+    const u = new UnitModel({ "base.pack": pack3("base", 5000, 1) }, { build: 10, tail });
+    const receive = u.receive.bind(u);
+    let nData = 0;
+    u.receive = (m) => {
+      const isData = m[1] === 0x7D && m[4] === D.CMD.data;
+      if (isData) nData++;
+      const cut = isData && m.length > 4096 && nData >= shortFrom && nData <= shortUntil;
+      return receive(cut ? Uint8Array.from([...m.subarray(0, 4096), ...m.subarray(4096 + 8 * 300)]) : m);
+    };
+    return u;
+  };
+  const begins = (msgs) => door(msgs).filter((m) => m[4] === D.CMD.begin).length;
+
+  // one piece short (the second data message): the file begun again, sent whole, kept
+  const once = lossyUnit(2, 2), bo = bench(once), co = new D.DoorClient(bo.io);
+  await co.connect();
+  const ro = await co.sendFile({ name: "o.pack", data: fu, sha256: sha(fu) });
+  check("over USB: one piece arrives short: the file begun again from its start, sent whole and kept, the fault noted",
+    ro.kept && ro.removedRetries === 1 && begins(bo.sent) === 2 && dataOf(bo.sent).length === 5 && same(once.pkin.get("o.pack").data, fu) && co.faults.some((f) => /reached your OP-1 as 14284 bytes; sending it again/.test(f.text)) && bo.breaches.length === 0,
+    JSON.stringify({ kept: ro.kept, retries: ro.removedRetries, begins: begins(bo.sent), data: dataOf(bo.sent).length }));
+
+  // every long piece short: three begins, then abort, then "short" with its words
+  const lossy = lossyUnit(1), bl = bench(lossy), cl = new D.DoorClient(bl.io);
   await cl.connect();
   let shortErr = null;
   try { await cl.sendFile({ name: "l.pack", data: fu, sha256: sha(fu) }); } catch (e) { shortErr = e; }
-  check("over USB: a piece that arrives short stops the file with \"short\", after its first data message",
-    shortErr instanceof D.DoorError && shortErr.kind === "short" && /16384 bytes reached your OP-1 as 14284 bytes/.test(shortErr.message) && dataOf(bl.sent).length === 1,
-    shortErr ? shortErr.kind + ": " + shortErr.message : "no error");
+  const lastSent = door(bl.sent).at(-1);
+  check("over USB: every piece arrives short: the file begun three times, the open transfer ended with abort, then \"short\"",
+    shortErr instanceof D.DoorError && shortErr.kind === "short" && /16384 bytes reached your OP-1 as 14284 bytes, three times over/.test(shortErr.message) &&
+      begins(bl.sent) === 3 && dataOf(bl.sent).length === 3 && lastSent[4] === D.CMD.abort && lossy.xfer === null && !lossy.pkin.has("l.pack"),
+    shortErr ? shortErr.kind + ": " + shortErr.message + " " + JSON.stringify({ begins: begins(bl.sent), data: dataOf(bl.sent).length }) : "no error");
 
   // over Bluetooth: hello 06, the limits held to one packet, the window
   const unit = btUnit({ "base.pack": pack3("base", 5000, 1) });
