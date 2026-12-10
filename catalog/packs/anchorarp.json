@@ -26,5 +26,8 @@
   },
   "manual": {
     "path": "anchorarp/manual.md"
+  },
+  "beta": {
+    "follow": "next"
   }
 }
