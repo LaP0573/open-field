@@ -5,14 +5,16 @@
       "id": "essentials",
       "description": "Your OP-1 Field as you know it, plus the small things it lacked.",
       "packs": ["tape-jump-hold", "loopend", "recstart", "pattern mode", "more sounds", "meter", "vtape", "tape recall", "loom", "endless midi"],
-      "standin": "tape recall"
+      "standin": "tape recall",
+      "picture": "essentials.svg"
     },
     {
       "id": "tape studio",
       "description": "Eight tracks, waveforms, markers, automation: the tape as a studio.",
       "packs": ["8 tracks", "lanes", "markers", "perform", "tape automation", "sidechain", "insert", "tape recall", "recstart"],
       "tip": "Waveforms start switched off. To see them: shift + COM, T1, PACKS, LANES, then set WAVEFORM to ON.",
-      "standin": "lanes"
+      "standin": "lanes",
+      "picture": "tape-studio.svg"
     }
   ]
 }

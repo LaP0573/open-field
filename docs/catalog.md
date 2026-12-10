@@ -322,7 +322,7 @@ A bundle is a named set of listed packs that the install page adds in one press,
 - `packs`: 2 to 32 pack ids, each written exactly as in its entry, none twice. Only `listed` packs, and no pack with a `stage`.
 - `tip` (optional): one thing to do on the unit afterwards, up to 160 characters.
 - `standin` (optional): one of its own packs, whose picture the page shows for the bundle.
-- `picture` (optional): a file name like `essentials.png` (small letters, digits and dashes) in `builder/bundles/`.
+- `picture` (optional): a file name like `essentials.svg` (small letters, digits and dashes) in `builder/bundles/`: a drawing made for the bundle's colour ([builder/bundles/README.md](../builder/bundles/README.md)).
 
 Only the maintainer adds or changes bundles. You can share your own set already: pick your packs on the install page and send the link it gives you. If you think it should be on the page for everyone, open an issue with the [Suggest a bundle](../.github/ISSUE_TEMPLATE/bundle.yml) form; thumbs-ups on it count as interest.
 

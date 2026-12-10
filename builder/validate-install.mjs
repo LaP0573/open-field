@@ -983,14 +983,15 @@ function bundleChecks({ data, entry, followed }) {
   const wip = followed({ id: "wip", path: "wip.pack", follow: "beta", stage: "beta", followed: true, kept: new Uint8Array(4), sha256: "c".repeat(64), bytes: 4 });
   const packs = [...data.packs.filter((e) => e.id !== "One" && e.id !== "bad/id"), entry("three"), wip];
   const bundles = [
-    { id: "Starter Kit", description: "Two to begin.", packs: ["ONE", "two", "old", "gone", "wip"], tip: "Press shift.", standin: "two", picture: "starter-kit.png" },
+    { id: "Starter Kit", description: "Two to begin.", packs: ["ONE", "two", "old", "gone", "wip"], tip: "Press shift.", standin: "two", picture: "starter-kit.svg" },
     { id: "plain", description: "No extras.", packs: ["three", "faust", "old"], standin: "old" },
     { id: "lonely", description: "One left.", packs: ["one", "old"] },
     { id: "starter kit", description: "Again.", packs: ["one", "two"] },
     { id: "bad/name", description: "x", packs: ["one", "two"] },
     { id: "short", description: "x", packs: ["one"] },
     { id: "long", description: "x".repeat(141), packs: ["one", "two"] },
-    { id: "pic", description: "x", packs: ["one", "two"], picture: "Pic.png" },
+    { id: "pic", description: "x", packs: ["one", "two"], picture: "Pic.svg" },
+    { id: "pixels", description: "x", packs: ["one", "two"], picture: "pic.png" },
     { id: "stand", description: "x", packs: ["one", "two"], standin: "three" },
     { id: "tip", description: "x", packs: ["one", "two"], tip: "x".repeat(161) },
     { id: "x".repeat(25), description: "x", packs: ["one", "two"] },
@@ -1004,12 +1005,12 @@ function bundleChecks({ data, entry, followed }) {
     kit.packs[0] === got.offered.get("one") && two.packs.map((e) => e.id).join() === "three,faust");
   check("the ids not offered now, a pack still being worked on among them, are missing", kit.missing.join() === "old,gone,wip" && got.offered.has("wip") && !kit.packs.includes(got.offered.get("wip")) &&
     two.missing.join() === "old", kit.missing.join());
-  check("a bundle's tip, picture and standin, or their defaults", kit.tip === "Press shift." && kit.picture === "starter-kit.png" && kit.standin === got.offered.get("two") &&
+  check("a bundle's tip, picture and standin, or their defaults", kit.tip === "Press shift." && kit.picture === "starter-kit.svg" && kit.standin === got.offered.get("two") &&
     two.tip === "" && two.picture === null && two.standin === got.offered.get("three") && kit.description === "Two to begin.");
   const said = got.problems.filter((p) => p.startsWith("bundle "));
   check("each bundle left out is named", ["bundle lonely: fewer than 2 of its packs are offered, left out", "bundle starter kit: named twice, left out", "bundle bad/name: not in form, left out",
-    "bundle short: not in form, left out", "bundle long: not in form, left out", "bundle pic: not in form, left out", "bundle stand: not in form, left out", "bundle tip: not in form, left out",
-    "bundle " + "x".repeat(25) + ": not in form, left out", "bundle many: not in form, left out", "bundle (no name): not in form, left out"].every((p) => said.includes(p)) && said.length === 11, said.join(" | "));
+    "bundle short: not in form, left out", "bundle long: not in form, left out", "bundle pic: not in form, left out", "bundle pixels: not in form, left out", "bundle stand: not in form, left out", "bundle tip: not in form, left out",
+    "bundle " + "x".repeat(25) + ": not in form, left out", "bundle many: not in form, left out", "bundle (no name): not in form, left out"].every((p) => said.includes(p)) && said.length === 12, said.join(" | "));
   check("the bundle's own entries are read with the stable ones of the unit's firmware alone", readListing({ ...data, packs, bundles }, "1.7.0").bundles.length === 0);
 
   check("a link to a bundle, and back, whatever the capitals", bundleHash("Starter Kit") === "#bundle/Starter%20Kit" && bundleFromHash(bundleHash("Starter Kit"), got) === "Starter Kit" &&
