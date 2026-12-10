@@ -3139,7 +3139,7 @@ extern "C" const unsigned op1f_more_2 OP1F_NAMED("op1f_more_2");
 //     goes first.
 extern "C" int op1f_extra_first(const Op1fCard* card, int sound) OP1F_NAMED("op1f_extra_first");
 
-// Base 63: a part of a file. op1f_read reads a file whole, which holds the frame function (and so the display) for as
+// Base 68: a part of a file. op1f_read reads a file whole, which holds the frame function (and so the display) for as
 // long as the file takes: tens of megabytes take seconds. op1f_read_part reads a part of a file of one of the pack's
 // folders, so that a pack loads a large file a piece a frame, behind a page or popup that says how far it is.
 //   `bytes` bytes of the file `name` of the pack's folder `folder` (names and folders as op1f_read's) from byte
@@ -3150,7 +3150,7 @@ extern "C" int op1f_extra_first(const Op1fCard* card, int sound) OP1F_NAMED("op1
 //   A pack reads at most OP1F_READ_PART_FRAME bytes a frame, all its calls of that frame together: a call that asks
 //   for more than is left of it reads nothing and answers OP1F_NOT_NOW. Each call opens and closes the file; nothing
 //   is held between calls, so the file may be written or taken away between two. From the pack's own frame function
-//   only. A pack that calls it names the mark op1f_read_part_1 (its call does), so a base before 63 leaves it out.
+//   only. A pack that calls it names the mark op1f_read_part_1 (its call does), so a base before 68 leaves it out.
 enum { OP1F_READ_PART_FRAME = 256 << 10 };
 extern "C" int op1f_read_part(const Op1fCard* card, unsigned folder, const char* name, unsigned offset, void* buffer, unsigned bytes) OP1F_NAMED("op1f_read_part");
 

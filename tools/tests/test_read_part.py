@@ -1,4 +1,4 @@
-"""Base 63, a part of a file (module/build_b63_read_part.cpp): tools/tests/host/read_part_test.cpp built once for a
+"""Base 68, a part of a file (module/build_b68_read_part.cpp): tools/tests/host/read_part_test.cpp built once for a
 32-bit target and run (emscripten and node; skipped where they are not at hand), and the tree's side: the names
 exported, the source listed, the header's declarations."""
 import json
@@ -33,7 +33,7 @@ class ReadPart(unittest.TestCase):
         recipe = load("packs", "base.json")
         for name in ("op1f_read_part", "op1f_read_part_1"):
             self.assertIn(name, recipe["exports"])
-        self.assertIn("module/build_b63_read_part.cpp", recipe["sources"])
+        self.assertIn("module/build_b68_read_part.cpp", recipe["sources"])
         header = load("module", "build_r6e_card.h")
         self.assertIn('extern "C" int op1f_read_part(const Op1fCard* card, unsigned folder, const char* name, unsigned offset, void* buffer, unsigned bytes) OP1F_NAMED("op1f_read_part");', header)
         self.assertIn('extern "C" const unsigned op1f_read_part_1 OP1F_NAMED("op1f_read_part_1");', header)

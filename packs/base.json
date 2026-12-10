@@ -17,7 +17,7 @@
     "module/build_r6d_cards.cpp",
     "module/build_r8_options.cpp",
     "module/build_r2_folders.cpp",
-    "module/build_b63_read_part.cpp",
+    "module/build_b68_read_part.cpp",
     "module/build_r6d_text.cpp",
     "module/build_r6b_paint.cpp",
     "module/build_r6_seq.cpp",

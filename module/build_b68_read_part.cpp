@@ -1,4 +1,4 @@
-// Base 63: a part of a file (op1f_read_part, module/build_r6e_card.h, "Base 63: a part of a file"). A pack reads a
+// Base 68: a part of a file (op1f_read_part, module/build_r6e_card.h, "Base 68: a part of a file"). A pack reads a
 // large file of its own folder a piece a frame, from where it likes, without holding its frame function for the whole
 // file: op1f_read reads a file whole, which for a file of tens of megabytes stops the display for a long time.
 //

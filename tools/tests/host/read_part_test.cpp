@@ -1,4 +1,4 @@
-// Host test of the base's op1f_read_part (module/build_b63_read_part.cpp, base 63): a part read from an offset, fewer
+// Host test of the base's op1f_read_part (module/build_b68_read_part.cpp, base 68): a part read from an offset, fewer
 // bytes at the file's end and none past it, the frame's allowance of OP1F_READ_PART_FRAME bytes a pack summed over its
 // calls and renewed at the next frame, two packs' allowances apart, the refusals (not the pack's frame, the disk mode,
 // too large, no buffer, no file, a bad name), a failed seek or read said and answered OP1F_FAILED, every open closed.
@@ -46,7 +46,7 @@ extern "C" int op1f_path(const Op1fCard*, unsigned folder, const char* name, cha
     return n < (int)room ? n : OP1F_TOO_LARGE;
 }
 
-#include "../../../module/build_b63_read_part.cpp"
+#include "../../../module/build_b68_read_part.cpp"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { ++failures; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
