@@ -6,12 +6,12 @@
     "sequencing"
   ],
   "description": "Eight-track sequencer with scenes, a piano roll, two banks of playable and recordable effects, and Tape recording.",
-  "repository": "https://github.com/ha1dcre/xyz-field",
-  "commit": "9de38cc84a01878cce9d83f5e8bbaf268c3298c8",
-  "path": "XYZ.pack",
-  "sha256": "03c5439bb86194f6875cc72f796bf301788066ad4cf2a4babea28d3b0288c54a",
-  "bytes": 212296,
-  "version": 29,
+  "repository": "https://github.com/ha1dcre/field-packs",
+  "commit": "6a08caa459c2277a5656fb029f49a073871e1872",
+  "path": "xyz/XYZ.pack",
+  "sha256": "dc6e1a0cf55e822dd9201e673ef2f3ea8e4b6342a0522dd15e40df2014af57ad",
+  "bytes": 257808,
+  "version": 30,
   "firmware": "1.7.3",
   "places": 1,
   "needs": [],
@@ -31,8 +31,11 @@
     }
   ],
   "picture": {
-    "path": "images/pack-icon.png",
+    "path": "xyz/picture.png",
     "sha256": "adeb23c05a4477f139361015f3bf4597a8587a3535abc9e7a181329cd75e8f54",
     "bytes": 13596
+  },
+  "manual": {
+    "path": "xyz/manual.md"
   }
 }
