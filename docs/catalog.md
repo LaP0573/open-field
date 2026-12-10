@@ -294,7 +294,7 @@ The eleven card-based examples (`wink`, `yoyo`, `list`, `sketch`, `echo`, `duet`
 
 ## On the install page
 
-During GitHub Pages deployment (`.github/workflows/pages.yml`), `catalog/` is merged into a single `packs.json` alongside `index.html`. That file also carries a `listed` map from each listed pack's `id` to the date it was first listed, read from `main`'s git history; the page's "new" tab uses it to show the newest packs. A pack with `stage` has no date there; once it drops `stage`, its date is the first day `main` lists it without one. The install page displays:
+During GitHub Pages deployment (`.github/workflows/pages.yml`), `catalog/` is merged into a single `packs.json` alongside `index.html`. That file also carries a `listed` map from each listed pack's `id` to the date it was first listed, read from `main`'s git history; the page puts the packs in order by it when "new" is the order chosen (the packs have an order: new, liked or a–z, new at first). A pack with `stage` has no date there; once it drops `stage`, its date is the first day `main` lists it without one. The install page displays:
 
 - `base.pack` (always installed; not toggleable).
 - All `listed` entries matching the unit's firmware, grouped under their first category with description, author, version, dependencies, size, and selection toggle.
@@ -309,9 +309,24 @@ During GitHub Pages deployment (`.github/workflows/pages.yml`), `catalog/` is me
 - **A stable entry's `beta`**: fetched on page load the same way, from the head of the beta's branch, and held to its entry ([A beta](#a-beta)). A beta file that fails is left out and logged, and the stable pack is still offered. One that is not ahead of the stable version is left out quietly.
 - **Memory calculation**: the page also downloads listed packs currently installed on the device (matched by SHA-256) to inspect their memory footprint (branch-tracking packs reuse their already-fetched bytes).
 
-These `raw.githubusercontent.com` fetches are the page's only external requests for packs (enforced by `tools/tests/test_tree.py`, `ThePagesOnAHost`). The one other site the page talks to is the like counter (`LIKES` in `builder/catalog.mjs`, [likes/README.md](../likes/README.md)): it reads the like counts on load and sends a pack's id when a visitor presses its like button. Its counts give the "top" tab, the ten packs with the most likes.
+These `raw.githubusercontent.com` fetches are the page's only external requests for packs (enforced by `tools/tests/test_tree.py`, `ThePagesOnAHost`). The one other site the page talks to is the like counter (`LIKES` in `builder/catalog.mjs`, [likes/README.md](../likes/README.md)): it reads the like counts on load and sends a pack's id when a visitor presses its like button. Its counts give the "liked" order, the packs with the most likes first.
 
 Feature packs are transferred over USB MIDI from the packs section after open-field is installed, requiring on-device T1 confirmation ([docs/guide.md](guide.md#adding-a-feature)).
+
+## Bundles
+
+A bundle is a named set of listed packs that the install page adds in one press, say everything you need to use the tape as a studio. The bundles live in `catalog/bundles.json`: an `about` and a list `bundles`, in the order the page shows them. Each bundle has:
+
+- `id`: its name, up to 24 characters, none of `/ \ : * ? " < > |`, no two alike ignoring capitals.
+- `description`: one sentence, up to 140 characters.
+- `packs`: 2 to 32 pack ids, each written exactly as in its entry, none twice. Only `listed` packs, and no pack with a `stage`.
+- `tip` (optional): one thing to do on the unit afterwards, up to 160 characters.
+- `standin` (optional): one of its own packs, whose picture the page shows for the bundle.
+- `picture` (optional): a file name like `essentials.png` (small letters, digits and dashes) in `builder/bundles/`.
+
+Only the maintainer adds or changes bundles. You can share your own set already: pick your packs on the install page and send the link it gives you. If you think it should be on the page for everyone, open an issue with the [Suggest a bundle](../.github/ISSUE_TEMPLATE/bundle.yml) form; thumbs-ups on it count as interest.
+
+If your pull request takes a pack off the listing (retires it), take it out of every bundle in `catalog/bundles.json` in the same pull request, or the check refuses it.
 
 ## Getting your pack listed
 

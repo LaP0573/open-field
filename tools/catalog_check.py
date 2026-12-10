@@ -14,7 +14,8 @@ files into one listing, the entries sorted by their ids, and holds that listing.
 is not JSON in UTF-8 or not an object, a pack's file not named after its entry's id, a listing.json that is missing or
 holds more than the about and the categories, two pack files named alike but for small letters and capitals, a
 pack file named after a device Windows keeps (con, aux, nul, com1 and the like: git cannot put it on a Windows
-computer), and any other file but catalog/changes.json, open-field's own notes (below), are refused. The listing was one file,
+computer), and any other file but catalog/changes.json, open-field's own notes (below), and catalog/bundles.json, the
+bundles (below), are refused. The listing was one file,
 catalog/packs.json, before 2026-11-25: that file is refused with words of its own, and only a listing before a change
 (`--before`) may still be one. With `--join`, the joined listing is written into one file when the folder is in order,
 and nothing else is checked: the install page reads that file beside it, as packs.json. That file also holds, as
@@ -113,8 +114,17 @@ level of the base above the one the listed base offers; no folder that the entry
 its release and the base's version it needs are held as a pinned file's are (the page does not hold the version: it
 puts the listed base on the unit with every pack).
 
+A bundle is a named list of packs that the install page offers in one press, curated by the maintainer alone in
+catalog/bundles.json: an object with an `about` and its `bundles`, a list in the order the page shows them. Joined,
+the listing holds that list as `bundles` (the about is not joined); with no bundles.json it holds none. A bundle has
+an `id` (1 to 24 plain characters, as a file's name may have them; no two alike in small letters or capitals), a
+`description` (1 to 140 plain characters) and its `packs` (2 to 32 ids, none twice, each the exact id of a listed
+entry with no stage), and may have a `tip` (1 to 160 plain characters), a `standin` (one of its own packs, whose
+picture the page shows) and a `picture` (small letters, digits and dashes, .png, a file in builder/bundles/). A pull
+request that takes a pack off the listing takes it out of the bundles too, or the listing is refused.
+
 A listing joined into one holds its about, its categories and its packs, and nothing else but, written by `--join`,
-the dates of listing: ids of its listed entries, each with a date YYYY-MM-DD. Every entry is held by the same rules,
+the dates of listing: ids of its listed entries, each with a date YYYY-MM-DD, and the bundles. Every entry is held by the same rules,
 whoever its author. The author `open-field` is the base's and the examples', which lie in this repository: an entry
 that names a repository is listed under its maker's own name, never under this project's.
 
@@ -214,6 +224,16 @@ FILE_FIRST_MOST = 15                                            # the first part
 TO_PART = re.compile(r"[A-Za-z0-9 _.-]+")                       # the door's own rule for a part, no more
 TOP_KEYS = {"about", "categories", "packs"}                     # a listing's keys, every one, and no other
 LISTED = "listed"                                               # and a joined file's, written by --join: {id: the date it was first listed}
+BUNDLES = "bundles"                                             # and a joined file's when the folder has bundles.json: the bundles, in order
+BUNDLES_FILE = "bundles.json"                                   # in the folder: the maintainer's bundles, {"about": ..., "bundles": [...]}
+BUNDLES_FILE_KEYS = {"about", BUNDLES}                          # its keys, every one, and no other
+BUNDLE_NEEDS = ("id", "description", "packs")                   # a bundle's keys, every one
+BUNDLE_MAY = ("tip", "standin", PICTURE)                        # and those it may have, no other
+BUNDLE_ID_MOST = 24
+BUNDLE_PACKS = (2, 32)                                          # the packs of a bundle, at least and at most
+TIP_MOST = 160
+BUNDLE_PICTURE_FORM = re.compile(r"[a-z0-9-]+\.png")            # a bundle's picture: a file in BUNDLE_PICTURES
+BUNDLE_PICTURES = "builder/bundles"
 DATE_FORM = re.compile(r"\d{4}-\d{2}-\d{2}")
 KEPT = {"fx": "fx train", "lfo": "lfo"}                         # a folder's name: the id of the one entry that may ask for it, whoever its author
 KEPT_WHY = "kept for the pack %r: the base showed it itself up to version 20, and from 21 it is that pack's folder"
@@ -858,12 +878,97 @@ def listed_faults(dates, packs):
     return faults
 
 
+def bundle_id_in_form(text):
+    """A bundle's id, its name as the install page shows it: one to 24 plain characters, none of / \\ : * ? " < > |,
+    no space or dot at either end."""
+    return (plain(text, BUNDLE_ID_MOST) and not NOT_IN_A_NAME & set(text)
+            and text[0] not in " ." and text[-1] not in " .")
+
+
+def bundles_faults(bundles, packs):
+    """What is not in order with the listing's bundles (catalog/bundles.json), as texts of the whole listing. A bundle
+    names 2 to 32 packs, each the exact id of a listed entry with no stage, none twice; its standin is one of them."""
+    if not isinstance(bundles, list):
+        return ["its %s are not a list: catalog/%s holds {\"about\": ..., \"bundles\": [...]}" % (BUNDLES, BUNDLES_FILE)]
+    entries = [entry for entry in packs if isinstance(entry, dict) and isinstance(entry.get("id"), str)]
+    exact = {entry["id"]: entry for entry in entries}
+    folded = {entry["id"].casefold(): entry["id"] for entry in entries}
+    faults, held = [], {}
+    for number, bundle in enumerate(bundles):
+        if not isinstance(bundle, dict):
+            faults.append("bundle %d of catalog/%s is not an object" % (number + 1, BUNDLES_FILE))
+            continue
+        name = bundle.get("id")
+        label = "the bundle %s" % (json.dumps(name, ensure_ascii=False) if isinstance(name, str) else "%d" % (number + 1))
+        say = lambda words: faults.append("%s: %s" % (label, words))
+        missing = [key for key in BUNDLE_NEEDS if key not in bundle]
+        if missing:
+            say("it has no %s: a bundle has an id, a description and its packs" % ", ".join(missing))
+        other = sorted(set(bundle) - set(BUNDLE_NEEDS + BUNDLE_MAY))
+        if other:
+            say("it has keys a bundle does not know: %s; a bundle has id, description, packs, and maybe tip, standin, picture"
+                % ", ".join(other))
+        if "id" in bundle:
+            if not bundle_id_in_form(name):
+                say("its id is not 1 to %d plain characters with none of / \\ : * ? \" < > | and no space or dot at either end"
+                    % BUNDLE_ID_MOST)
+            else:
+                if name.casefold() in held:
+                    say("its id is the id of the bundle %s, in small letters or capitals: give it another name"
+                        % json.dumps(held[name.casefold()], ensure_ascii=False))
+                held.setdefault(name.casefold(), name)
+        if "description" in bundle and not plain(bundle["description"], DESCRIPTION_MOST):
+            say("its description is not one sentence of 1 to %d plain characters" % DESCRIPTION_MOST)
+        names = bundle.get("packs")
+        if "packs" in bundle:
+            if (not isinstance(names, list) or not BUNDLE_PACKS[0] <= len(names) <= BUNDLE_PACKS[1]
+                    or not all(isinstance(one, str) for one in names)):
+                say("its packs are not a list of %d to %d pack ids" % BUNDLE_PACKS)
+                names = None
+            else:
+                seen = set()
+                for one in names:
+                    shown = json.dumps(one, ensure_ascii=False)
+                    if one.casefold() in seen:
+                        say("it names %s twice, in small letters or capitals: name each pack once" % shown)
+                        continue
+                    seen.add(one.casefold())
+                    entry = exact.get(one)
+                    if entry is None and one.casefold() in folded:
+                        say("it names %s, and the listing's id is %s: name the pack by its id exactly"
+                            % (shown, json.dumps(folded[one.casefold()], ensure_ascii=False)))
+                    elif entry is not None and entry.get("status") in ("reserved", "bundled"):
+                        # in the listing, but never a pack an owner picks (the bundled base, an id held for later)
+                        say("it names %s, which is in the listing but is no listed pack (its status is %s): a bundle "
+                            "names only listed packs, those an owner can pick"
+                            % (shown, json.dumps(entry.get("status"), ensure_ascii=False)))
+                    elif entry is None or entry.get("status") != "listed":
+                        say("it names %s, which the listing does not list: take it out of catalog/%s in the same pull "
+                            "request, or leave the pack listed" % (shown, BUNDLES_FILE))
+                    elif STAGE in entry:
+                        say("it names %s, a beta (its stage): a pack still being worked on goes into no bundle until it "
+                            "drops its stage" % shown)
+        if "tip" in bundle and not plain(bundle["tip"], TIP_MOST):
+            say("its tip is not 1 to %d plain characters" % TIP_MOST)
+        if "standin" in bundle:
+            standin = bundle["standin"]
+            if not isinstance(standin, str) or (names is not None and standin not in names):
+                say("its standin %s is not one of its own packs: name one of them, whose picture the page shows for the bundle"
+                    % json.dumps(standin, ensure_ascii=False))
+        if PICTURE in bundle:
+            picture = bundle[PICTURE]
+            if not isinstance(picture, str) or not BUNDLE_PICTURE_FORM.fullmatch(picture):
+                say("its picture %s is not a file name of small letters, digits and dashes ending in .png, a file in %s/"
+                    % (json.dumps(picture, ensure_ascii=False), BUNDLE_PICTURES))
+    return faults
+
+
 def listing_faults(listing, known_firmwares):
     """What is not in order with the listing: (faults of the whole, {index of an entry: its faults})."""
     whole, each = [], {}
-    if not isinstance(listing, dict) or not TOP_KEYS <= set(listing) <= TOP_KEYS | {LISTED}:
-        return ["the listing is not an object with %s, and nothing else but, joined into one, %s"
-                % (", ".join(sorted(TOP_KEYS)), LISTED)], each
+    if not isinstance(listing, dict) or not TOP_KEYS <= set(listing) <= TOP_KEYS | {LISTED, BUNDLES}:
+        return ["the listing is not an object with %s, and nothing else but, joined into one, %s and %s"
+                % (", ".join(sorted(TOP_KEYS)), LISTED, BUNDLES)], each
     if not plain(listing["about"], 2000):
         whole.append("its about is not one line of plain characters")
     categories = listing["categories"]
@@ -876,6 +981,8 @@ def listing_faults(listing, known_firmwares):
         return whole + ["its packs are not a list"], each
     if LISTED in listing:
         whole += listed_faults(listing[LISTED], packs)
+    if BUNDLES in listing:
+        whole += bundles_faults(listing[BUNDLES], packs)
     for number, entry in enumerate(packs):
         faults = entry_faults(entry, categories, known_firmwares)
         if faults:
@@ -1429,14 +1536,27 @@ def join(files, old_form=False):
     changes.json, when it is there, holds open-field's own notes, {"changes": [...]}, held as the base's list
     (changes_list_faults, its versions at most the base entry's): joined, the list is the base's entry's `changes`, as
     the install page reads it. The base's own file, packs/base.json, holds none: it is one of the release's own files,
-    which change only at a release, and the notes must be able to change with none."""
+    which change only at a release, and the notes must be able to change with none.
+    bundles.json, when it is there, holds the maintainer's bundles, {"about": ..., "bundles": [...]}: joined, the list is
+    the listing's `bundles`, as written (the about is not joined); their form is held with the listing's (bundles_faults)."""
     if old_form and set(files) == {OLD}:
         listing, fault = parsed(OLD, files[OLD])
         return (listing if listing is not None else {}), ([] if fault is None else [fault])
-    listing, faults, packs, alike, notes = {}, [], [], {}, None
+    listing, faults, packs, alike, notes, bundles = {}, [], [], {}, None, None
     for path in sorted(files):
         parts = path.split("/")
-        if path == NOTES:
+        if path == BUNDLES_FILE:
+            value, fault = parsed(path, files[path])
+            if fault:
+                faults.append(fault)
+            elif set(value) != BUNDLES_FILE_KEYS:
+                faults.append("catalog/%s is not an object with the keys about and bundles alone: a few words on what a "
+                              "bundle is, and the bundles in the order the install page shows them" % BUNDLES_FILE)
+            elif not plain(value["about"], 2000):
+                faults.append("catalog/%s: its about is not one line of plain characters" % BUNDLES_FILE)
+            else:
+                bundles = value[BUNDLES]
+        elif path == NOTES:
             value, fault = parsed(path, files[path])
             if fault:
                 faults.append(fault)
@@ -1475,7 +1595,8 @@ def join(files, old_form=False):
             packs.append((named if isinstance(named, str) else parts[1][:-len(".json")], entry))
         else:
             faults.append("catalog/%s is no part of the listing, which is catalog/%s, one file a pack, catalog/%s/<id>.json, "
-                          "and maybe open-field's own notes, catalog/%s" % (path, SHARED, PACKS, NOTES))
+                          "and maybe open-field's own notes, catalog/%s, and its bundles, catalog/%s"
+                          % (path, SHARED, PACKS, NOTES, BUNDLES_FILE))
     for paths in alike.values():
         if len(paths) > 1:
             faults.append("%s are named alike but for small letters and capitals: a Windows or Mac computer keeps only one "
@@ -1497,6 +1618,8 @@ def join(files, old_form=False):
         if not found:                                           # joined: the base's entry carries them, as the install page reads it
             packs = [(named, dict(entry, **{CHANGES: notes}) if entry is base else entry) for named, entry in packs]
     listing["packs"] = [entry for _key, entry in sorted(packs, key=lambda pair: (pair[0].casefold(), pair[0]))]
+    if bundles is not None:                                     # the about stays in the folder: the page shows the bundles alone
+        listing[BUNDLES] = bundles
     return listing, faults
 
 

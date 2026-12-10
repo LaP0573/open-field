@@ -157,6 +157,20 @@ class TheTreesListing(unittest.TestCase):
             base = next(entry for entry in the_listing["packs"] if entry["id"] == check.BASE_ID)
             self.assertEqual(base["changes"], check.read_json(notes)["changes"])
 
+    def test_the_bundles_of_this_tree_are_in_order_and_their_pictures_lie_in_builder_bundles(self):
+        the_listing, faults = tree_listing()
+        self.assertEqual(faults, [])
+        if not os.path.isfile(os.path.join(check.CATALOG, check.BUNDLES_FILE)):
+            self.assertNotIn(check.BUNDLES, the_listing)
+            return
+        bundles = the_listing[check.BUNDLES]
+        self.assertEqual(bundles, check.read_json(os.path.join(check.CATALOG, check.BUNDLES_FILE))[check.BUNDLES])
+        self.assertEqual(check.bundles_faults(bundles, the_listing["packs"]), [])
+        for bundle in bundles:
+            if check.PICTURE in bundle:
+                self.assertTrue(os.path.isfile(os.path.join(ROOT, *check.BUNDLE_PICTURES.split("/"), bundle[check.PICTURE])),
+                                (bundle["id"], bundle[check.PICTURE]))
+
     def test_every_entry_of_this_tree_names_one_of_its_categories_and_a_firmware_it_has_a_profile_for(self):
         the_listing = tree_listing()[0]
         for entry in the_listing["packs"]:
@@ -1530,7 +1544,7 @@ class EveryAuthorAlike(unittest.TestCase):
 
     def test_the_tree_s_listing_gives_fx_and_lfo_to_their_packs_alone(self):
         the_listing = tree_listing()[0]
-        self.assertEqual(set(the_listing), check.TOP_KEYS)
+        self.assertTrue(check.TOP_KEYS <= set(the_listing) <= check.TOP_KEYS | {check.BUNDLES}, sorted(the_listing))
         for entry in the_listing["packs"]:
             for folder in entry.get("folders") or []:
                 for part in ("name", "place"):
@@ -2038,7 +2052,8 @@ class TheFolder(unittest.TestCase):
             with self.subTest(stray=stray):
                 joined, faults = check.join(dict(files, **{stray: b"{}"}))
                 self.assertEqual(faults, ["catalog/%s is no part of the listing, which is catalog/listing.json, one file a pack, "
-                                          "catalog/packs/<id>.json, and maybe open-field's own notes, catalog/changes.json" % stray])
+                                          "catalog/packs/<id>.json, and maybe open-field's own notes, catalog/changes.json, "
+                                          "and its bundles, catalog/bundles.json" % stray])
                 self.assertEqual([entry["id"] for entry in joined["packs"]], ["base"])
 
     def test_listing_json_holds_the_about_and_the_categories_and_nothing_else(self):
@@ -2099,7 +2114,8 @@ class TheFolder(unittest.TestCase):
             self.assertEqual(check.read_folder(folder), files)
             joined, faults = check.read_listing(folder)
             self.assertEqual(faults, ["catalog/packs/deep/stray.json is no part of the listing, which is catalog/listing.json, "
-                                      "one file a pack, catalog/packs/<id>.json, and maybe open-field's own notes, catalog/changes.json"])
+                                      "one file a pack, catalog/packs/<id>.json, and maybe open-field's own notes, catalog/changes.json, "
+                                      "and its bundles, catalog/bundles.json"])
             path = os.path.join(folder, "joined.json")
             with open(path, "w", encoding="utf-8") as f:
                 f.write(check.joined_text(joined))
@@ -2140,6 +2156,183 @@ class TheFolder(unittest.TestCase):
         self.assertEqual(check.listed_ids(check.joined_text(entries[1]).encode("utf-8"), False), [])
         for unreadable in (None, b"{", b"[]", "é".encode("latin-1"), b'{"packs": 3}'):
             self.assertEqual(check.listed_ids(unreadable, True), [])
+
+
+def a_bundle(**change):
+    """A bundle, made up: two of the made-up listing's packs (`bundled`)."""
+    bundle = {"id": "starter", "description": "Two packs for the tests.", "packs": ["alpha", "bravo"]}
+    bundle.update(change)
+    return {key: value for key, value in bundle.items() if value is not None}
+
+
+def bundled(*bundles, entries=None):
+    """The made-up listing with three listed packs, alpha, bravo, charlie, and these bundles."""
+    entries = entries if entries is not None else [entry_for(pack(name)) for name in ("alpha", "bravo", "charlie")]
+    return dict(listing(*entries), bundles=list(bundles))
+
+
+def bundles_file(about="Bundles for the tests.", bundles=(), **more):
+    return check.joined_text(dict({"about": about, "bundles": list(bundles)}, **more)).encode("utf-8")
+
+
+class Bundles(unittest.TestCase):
+    """A bundle is a named list of packs the install page offers in one press, curated by the maintainer alone in
+    catalog/bundles.json. Its form is held with the listing as a whole, in a folder and in a joined file alike."""
+
+    def refused(self, the_listing, words):
+        said, in_order = run(the_listing)
+        self.assertFalse(in_order, said)
+        self.assertTrue(any(line.startswith("REFUSED: the listing: ") and words in line for line in said.splitlines()), said)
+
+    def test_a_bundle_in_form_is_in_order_and_joined_as_written(self):
+        full = a_bundle(id="Starter two", tip="Press shift.", standin="bravo", picture="starter-2.png")
+        said, in_order = run(bundled(a_bundle(), full))
+        self.assertTrue(in_order, said)
+        files = dict(files_of(listing(*[entry_for(pack(name)) for name in ("alpha", "bravo")])),
+                     **{check.BUNDLES_FILE: bundles_file(bundles=[full, a_bundle()])})
+        joined, faults = check.join(files)
+        self.assertEqual(faults, [])
+        self.assertEqual(list(joined), ["about", "categories", "packs", "bundles"])
+        self.assertEqual(joined["bundles"], [full, a_bundle()])             # in the order written, the about left out
+        self.assertTrue(run(joined)[1])
+
+    def test_no_bundles_json_no_bundles_key(self):
+        joined, faults = check.join(files_of(listing(reserved("tester"))))
+        self.assertEqual(faults, [])
+        self.assertNotIn(check.BUNDLES, joined)
+
+    def test_bundles_json_holds_the_about_and_the_bundles_alone(self):
+        files = files_of(listing(entry_for(pack("alpha")), entry_for(pack("bravo"))))
+        for data in (b'{"bundles": []}', b'{"about": "x"}', bundles_file(more=1)):
+            with self.subTest(data=data):
+                joined, faults = check.join(dict(files, **{check.BUNDLES_FILE: data}))
+                self.assertEqual(faults, ["catalog/bundles.json is not an object with the keys about and bundles alone: a few "
+                                          "words on what a bundle is, and the bundles in the order the install page shows them"])
+                self.assertNotIn(check.BUNDLES, joined)
+        faults = check.join(dict(files, **{check.BUNDLES_FILE: bundles_file(about="")}))[1]
+        self.assertEqual(faults, ["catalog/bundles.json: its about is not one line of plain characters"])
+        faults = check.join(dict(files, **{check.BUNDLES_FILE: b"[]"}))[1]
+        self.assertEqual(faults, ["catalog/bundles.json is not a JSON object"])
+
+    def test_the_bundles_are_a_list_of_objects(self):
+        self.refused(dict(bundled(), bundles={}), "its bundles are not a list")
+        self.refused(bundled("starter"), "bundle 1 of catalog/bundles.json is not an object")
+
+    def test_a_bundle_has_an_id_a_description_and_packs(self):
+        for key in ("id", "description", "packs"):
+            with self.subTest(key=key):
+                self.refused(bundled(a_bundle(**{key: None})), "it has no %s" % key)
+
+    def test_a_bundle_has_no_other_key(self):
+        self.refused(bundled(a_bundle(author="someone")), 'the bundle "starter": it has keys a bundle does not know: author')
+
+    def test_its_id_is_a_name_of_1_to_24_plain_characters(self):
+        for name in ("", "x" * 25, "a/b", 'a"b', "a:b", " starter", "starter.", ".x", "café", 3):
+            with self.subTest(name=name):
+                self.refused(bundled(a_bundle(id=name)), "its id is not 1 to 24 plain characters")
+        for name in ("x" * 24, "tape studio", "8 tracks & more"):
+            with self.subTest(name=name):
+                self.assertTrue(run(bundled(a_bundle(id=name)))[1])
+
+    def test_no_two_bundles_alike_ignoring_capitals(self):
+        self.refused(bundled(a_bundle(), a_bundle(id="Starter")),
+                     'the bundle "Starter": its id is the id of the bundle "starter", in small letters or capitals')
+
+    def test_its_description_is_1_to_140_plain_characters(self):
+        for text in ("", "x" * 141, "Line one.\nLine two.", 5):
+            with self.subTest(text=text):
+                self.refused(bundled(a_bundle(description=text)), "its description is not one sentence of 1 to 140 plain characters")
+        self.assertTrue(run(bundled(a_bundle(description="x" * 140)))[1])
+
+    def test_its_packs_are_2_to_32_ids(self):
+        many = [entry_for(pack("p%d" % n)) for n in range(33)]
+        for packs in (["alpha"], [], "alpha", ["alpha", 3], [p["id"] for p in many]):
+            with self.subTest(packs=packs if len(packs) < 33 else 33):
+                self.refused(bundled(a_bundle(packs=packs), entries=many + [entry_for(pack("alpha"))]),
+                             "its packs are not a list of 2 to 32 pack ids")
+        self.assertTrue(run(bundled(a_bundle(packs=[p["id"] for p in many[:32]]), entries=many))[1])
+
+    def test_no_pack_twice_ignoring_capitals(self):
+        self.refused(bundled(a_bundle(packs=["alpha", "bravo", "alpha"])), 'it names "alpha" twice')
+        self.refused(bundled(a_bundle(packs=["alpha", "bravo", "Alpha"])), 'it names "Alpha" twice')
+
+    def test_each_pack_is_named_by_its_exact_id(self):
+        self.refused(bundled(a_bundle(packs=["Alpha", "bravo"])),
+                     'it names "Alpha", and the listing\'s id is "alpha": name the pack by its id exactly')
+
+    def test_each_pack_is_listed_and_one_taken_off_comes_out_of_the_bundle_in_the_same_change(self):
+        retired = dict(entry_for(pack("bravo")), status="retired")
+        for the_listing in (bundled(a_bundle(packs=["alpha", "nowhere"])),
+                            bundled(a_bundle(packs=["alpha", "bravo"]), entries=[entry_for(pack("alpha")), retired])):
+            with self.subTest(packs=[e["id"] + ":" + e["status"] for e in the_listing["packs"]]):
+                gone = "nowhere" if "nowhere" in the_listing["bundles"][0]["packs"] else "bravo"
+                self.refused(the_listing, 'the bundle "starter": it names "%s", which the listing does not list: take it out '
+                                          "of catalog/bundles.json in the same pull request, or leave the pack listed" % gone)
+
+    def test_a_pack_in_the_listing_but_never_listed_has_its_own_sentence(self):
+        # the base (reserved in these made-up listings, bundled in the real one) and an id held for later
+        cases = ((bundled(a_bundle(packs=["alpha", "base"])), "base", "reserved"),
+                 (bundled(a_bundle(packs=["alpha", "bravo"]), entries=[entry_for(pack("alpha")), reserved("bravo")]), "bravo", "reserved"))
+        for the_listing, named, status in cases:
+            with self.subTest(named=named):
+                self.refused(the_listing, 'the bundle "starter": it names "%s", which is in the listing but is no listed pack '
+                                                 '(its status is "%s"): a bundle names only listed packs, those an owner can pick' % (named, status))
+        real, faults = tree_listing()
+        if any(e.get("id") == check.BASE_ID and e.get("status") == "bundled" for e in real.get("packs", [])):
+            listed = [e["id"] for e in real["packs"] if e.get("status") == "listed"][:1]
+            if listed:
+                self.refused(dict(real, bundles=[a_bundle(packs=listed + ["base"])]),
+                             'it names "base", which is in the listing but is no listed pack (its status is "bundled")')
+
+    def test_no_beta_goes_into_a_bundle(self):
+        entries = [entry_for(pack("alpha")), stage_entry(pack("bravo"))]
+        self.refused(bundled(a_bundle(), entries=entries), 'it names "bravo", a beta (its stage): a pack still being worked on')
+
+    def test_its_tip_is_1_to_160_plain_characters(self):
+        for tip in ("", "x" * 161, ["a tip"]):
+            with self.subTest(tip=tip):
+                self.refused(bundled(a_bundle(tip=tip)), "its tip is not 1 to 160 plain characters")
+        self.assertTrue(run(bundled(a_bundle(tip="x" * 160)))[1])
+
+    def test_its_standin_is_one_of_its_own_packs(self):
+        for standin in ("charlie", "Alpha", 1):
+            with self.subTest(standin=standin):
+                self.refused(bundled(a_bundle(standin=standin)), "is not one of its own packs")
+        self.assertTrue(run(bundled(a_bundle(standin="alpha")))[1])
+
+    def test_its_picture_is_a_png_name_of_small_letters_digits_and_dashes(self):
+        for picture in ("Starter.png", "starter.jpg", "starter", "a b.png", "../x.png", "x/y.png", ".png", 1):
+            with self.subTest(picture=picture):
+                self.refused(bundled(a_bundle(picture=picture)), "is not a file name of small letters, digits and dashes ending in .png")
+        for picture in ("essentials.png", "tape-studio-2.png"):
+            self.assertTrue(run(bundled(a_bundle(picture=picture)))[1])
+
+    def test_a_joined_file_and_a_folder_are_held_alike(self):
+        bad = a_bundle(packs=["alpha", "nowhere"])
+        files = dict(files_of(listing(entry_for(pack("alpha")), entry_for(pack("bravo")))),
+                     **{check.BUNDLES_FILE: bundles_file(bundles=[bad])})
+        with tempfile.TemporaryDirectory() as folder:
+            write_files(folder, files)
+            joined, faults = check.read_listing(folder)
+            self.assertEqual(faults, [])
+            said, in_order = run(joined, layout=faults)
+            self.assertFalse(in_order)
+            path = os.path.join(folder, "joined.json")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(check.joined_text(joined))
+            again = check.read_listing(path)[0]
+            self.assertEqual(run(again), (said, in_order))
+            self.assertIn('it names "nowhere", which the listing does not list', said)
+
+    def test_join_writes_the_bundles(self):
+        files = dict(files_of(listing(entry_for(pack("alpha")), entry_for(pack("bravo")))),
+                     **{check.BUNDLES_FILE: bundles_file(bundles=[a_bundle()])})
+        with tempfile.TemporaryDirectory() as folder:
+            write_files(folder, files)
+            out = os.path.join(folder, "packs.json")
+            with redirect_stdout(io.StringIO()), mock.patch.object(check, "listed_dates", return_value=(None, "no history here")):
+                self.assertEqual(check.main(["--catalog", folder, "--join", out]), 0)     # no git started: the dates left out
+            self.assertEqual(check.read_json(out)[check.BUNDLES], [a_bundle()])
 
 
 class TheCommand(unittest.TestCase):
@@ -2518,6 +2711,7 @@ class TheListingHeldToBuiltFiles(unittest.TestCase):
         the_listing = tree_listing()[0]
         # a listed pack's file is built in its own repository: .github/workflows/listing.yml downloads and holds it
         the_listing["packs"] = [entry for entry in the_listing["packs"] if entry["status"] != "listed"]
+        the_listing.pop(check.BUNDLES, None)                # a bundle names listed packs alone: they leave with them
         said, in_order = run(copy.deepcopy(the_listing), folders=built_folders())
         self.assertTrue(in_order, said)
         self.assertEqual(said.count("its file held"), sum(1 for e in the_listing["packs"] if e.get("sha256") and e["status"] != "retired"))

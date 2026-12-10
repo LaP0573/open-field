@@ -29,10 +29,10 @@ import { RAW, NOTICE, readListing, listingNote, LISTING_READING, LISTING_MISSING
   CHANGES_MOST, CHANGE_ITEMS_MOST, CHANGE_ITEM_LONGEST, CHANGES_LARGEST, readChanges, changesOf, changesPath, changesLink, downloadChanges, changesSince, changeDate,
   readManual, MANUAL_LARGEST, MANUAL_CARDS_MOST, MANUAL_BLOCKS_MOST, MANUAL_PICTURES_MOST, MANUAL_PICTURE_LARGEST, MANUAL_PICTURE_SIDE_MOST,
   MANUAL_TABLE_COLUMNS_MOST, MANUAL_TABLE_ROWS_MOST, manualPath, manualLink, downloadManual, manualPictureLink, downloadManualPicture,
-  listedDate, listedWords, NEWEST, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince,
-  LIKES, LIKES_NOTE, TOP, likesAddress, readCounts, topLiked, likeWords, readLiked, readLikeAnswer, likeAfter, likeCounts, sendLike, likeKey,
+  listedDate, listedWords, searchWords, matchesSearch, readSeen, seenNow, marksSince,
+  LIKES, LIKES_NOTE, likesAddress, readCounts, likeWords, readLiked, readLikeAnswer, likeAfter, likeCounts, sendLike, likeKey,
   downloadFile, isStage, isBeta, entryForSha, BETA_QUIET_DAYS, betaDay, betaTab, buildDayWords, betaFrom, betaCountWords, betaMatches, betaMatchWords, betaHash, betaFromHash,
-  reportLink } from "./catalog.mjs";
+  reportLink, BUNDLE_NAME_MOST, BUNDLE_PACKS_MOST, bundleHash, bundleFromHash, MAKE_HASH, tryHash, tryFromHash, bundleName, nameKept, ORDERS, inOrder, shareWords, suggestLink } from "./catalog.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const IMAGE_BYTES = 2104908;      // the size of image N1's firmware file for OS 1.7.3, the page's own until 2026-11-26 (v1's output; v2's, image N2, is 2103304; image M4's for 1.7.0 was 2096140, image L5's 2217628 until 2026-11-18)
@@ -355,7 +355,7 @@ async function selfChecks() {
   check("a pack's file takes its id as its name", fileName(entry("fx train")) === "fx train.pack");
   throws("a malformed listing is refused", () => readListing({ packs: {} }, "1.7.3"), /not in form/);
 
-  // browsing the listing: the day each pack was listed, the "new" tab, the search, and the marks since a last visit
+  // browsing the listing: the day each pack was listed, the search, and the marks since a last visit
   check("a listing without days: no entry has one", [...seen.offered.values()].every((e) => !("listed" in e)));
   check("the listing's labels are kept for every category", seen.labels.get("tools") === "tools" && seen.labels.get("examples") === "examples");
   const dated = readListing({ ...data, listed: { one: "2026-11-28", two: "2026-02-30", faust: "28 Nov", needy: 20261128, old: "2026-11-01" } }, "1.7.3");
@@ -368,11 +368,6 @@ async function selfChecks() {
   check("a day of the listing is a day of the calendar", listedDate("2026-11-28") === "2026-11-28" && listedDate("2024-02-29") === "2024-02-29" &&
     [null, undefined, 5, "", "2026-02-29", "2026-13-01", "2026-00-10", "2026-11-31", "2026-1-01", "2026-11-28T00:00", " 2026-11-28"].every((t) => listedDate(t) === null));
   check("a tile says its day as 'listed 28 Nov'", listedWords("2026-11-28") === "listed 28 Nov" && listedWords("2027-03-05") === "listed 5 Mar" && listedWords("soon") === "");
-  const days = ["2026-11-01", "2026-11-03", "2026-11-03", "2026-11-02", "2026-10-30", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-07", "2026-11-08", "2026-11-09", "2026-10-01"];
-  const byDay = days.map((d, n) => ({ id: ["b", "A", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"][n], listed: d })).concat([{ id: "undated" }, { id: "bad", listed: "2026-02-30" }]);
-  check("the new tab: the ten listed last, newest first, a day's own by id whatever its capitals, none without a day",
-    NEWEST === 10 && newest(byDay).map((e) => e.id).join() === "k,j,i,h,g,f,A,c,d,b", newest(byDay).map((e) => e.id).join());
-  check("the new tab: fewer than ten when fewer have a day, none when none has", newest(byDay, 3).map((e) => e.id).join() === "k,j,i" && newest([{ id: "x" }]).length === 0);
   check("a search's words: in small letters, split at spaces, none for an empty box", searchWords("  Drum  KIT\t") .join() === "drum,kit" && searchWords("").length === 0 && searchWords(null).length === 0);
   const fx = { id: "fx train", description: "Effects in a row.", author: "Faust", categories: ["k1", "k2"] }, fxLabels = new Map([["k1", "tools"], ["k2", "sound shaping"]]);
   check("a search finds the id, the description, the author and the categories' labels, whatever the capitals",
@@ -523,6 +518,7 @@ async function selfChecks() {
   await download(followed(), host).then(() => check("a followed entry not checked at load is not downloaded by the tick", false),
     (e) => check("a followed entry not checked at load is not downloaded by the tick", /was not checked when the page opened/.test(e.message) && calls.length === before, e.message));
   await betaChecks({ COMMIT, data, entry, followed });
+  bundleChecks({ data, entry, followed });
 
   // a pack's picture: the same repository at the same commit, held to its size, its SHA-256 and the PNG signature
   const png = new Uint8Array(64); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -880,7 +876,7 @@ async function betaChecks({ COMMIT, data, entry, followed }) {
   check("a stage entry is resolved as a followed entry and offered", !!grain && grain.followed === true && grain.version === 4 && isStage(grain) && isBeta(grain) && !isStage(drift));
   check("a stage entry is in no stable view: not in the categories, not among the stable entries, no day of listing; among staged alone",
     !listing.categories.some((c) => c.entries.includes(grain)) && !listing.stable.includes(grain) && listing.staged.length === 2 && listing.staged[0] === grain &&
-    !("listed" in grain) && drift.listed === "2026-11-01" && !newest(listing.stable).includes(grain) && listing.stable.length === listing.offered.size - 2,
+    !("listed" in grain) && drift.listed === "2026-11-01" && listing.stable.length === listing.offered.size - 2,
     listing.staged.map((e) => e.id).join());
   check("a stage entry's notes are read at load from its branch, up to its file's version", JSON.stringify(grain.notes.map((c) => [c.version, c.date])) === '[[4,"2026-12-05"],[3,null]]' &&
     calls.includes(at("grain", "beta", "changes.json")), JSON.stringify(grain.notes));
@@ -975,8 +971,105 @@ async function betaChecks({ COMMIT, data, entry, followed }) {
     reportLink({ ...grain, report: "https://example.org/" + "x".repeat(280) }).length === 300);
 }
 
-// The likes of the packs (catalog.mjs, the like counter of likes/): the counter's address, its answers read, the "top"
-// tab's order, a button's words and its state after an answer, and the two requests, on a counter of the test's own.
+// Bundles (catalog.mjs): a named list of packs offered in one press, read from the listing; the links to one, to one's
+// own bundle shared as "#try/...", the orders of the packs, and the words to share or suggest one. Made-up packs.
+function bundleChecks({ data, entry, followed }) {
+  const plain = readListing(data, "1.7.3");
+  check("a listing without bundles: none, and no problem more", Array.isArray(plain.bundles) && plain.bundles.length === 0 && plain.problems.length === 2);
+  check("bundles that are not a list: none, one problem", readListing({ ...data, bundles: { a: 1 } }, "1.7.3").problems.includes("the bundles are not a list, left out") &&
+    readListing({ ...data, bundles: { a: 1 } }, "1.7.3").bundles.length === 0);
+  check("the bundle limits", BUNDLE_NAME_MOST === 24 && BUNDLE_PACKS_MOST === 32);
+  // a pack still being worked on, its file taken at load (made up)
+  const wip = followed({ id: "wip", path: "wip.pack", follow: "beta", stage: "beta", followed: true, kept: new Uint8Array(4), sha256: "c".repeat(64), bytes: 4 });
+  const packs = [...data.packs.filter((e) => e.id !== "One" && e.id !== "bad/id"), entry("three"), wip];
+  const bundles = [
+    { id: "Starter Kit", description: "Two to begin.", packs: ["ONE", "two", "old", "gone", "wip"], tip: "Press shift.", standin: "two", picture: "starter-kit.png" },
+    { id: "plain", description: "No extras.", packs: ["three", "faust", "old"], standin: "old" },
+    { id: "lonely", description: "One left.", packs: ["one", "old"] },
+    { id: "starter kit", description: "Again.", packs: ["one", "two"] },
+    { id: "bad/name", description: "x", packs: ["one", "two"] },
+    { id: "short", description: "x", packs: ["one"] },
+    { id: "long", description: "x".repeat(141), packs: ["one", "two"] },
+    { id: "pic", description: "x", packs: ["one", "two"], picture: "Pic.png" },
+    { id: "stand", description: "x", packs: ["one", "two"], standin: "three" },
+    { id: "tip", description: "x", packs: ["one", "two"], tip: "x".repeat(161) },
+    { id: "x".repeat(25), description: "x", packs: ["one", "two"] },
+    { id: "many", description: "x", packs: Array.from({ length: 33 }, (_, n) => "p" + n) },
+    "not a bundle",
+  ];
+  const got = readListing({ ...data, packs, bundles }, "1.7.3");
+  const kit = got.bundles[0], two = got.bundles[1];
+  check("bundles in form are read in the listing's order, the others left out", got.bundles.map((b) => b.id).join("|") === "Starter Kit|plain", got.bundles.map((b) => b.id).join("|"));
+  check("a bundle's packs: the offered stable entries themselves, found whatever the capitals, in its order", kit.packs.map((e) => e.id).join() === "one,two" &&
+    kit.packs[0] === got.offered.get("one") && two.packs.map((e) => e.id).join() === "three,faust");
+  check("the ids not offered now, a pack still being worked on among them, are missing", kit.missing.join() === "old,gone,wip" && got.offered.has("wip") && !kit.packs.includes(got.offered.get("wip")) &&
+    two.missing.join() === "old", kit.missing.join());
+  check("a bundle's tip, picture and standin, or their defaults", kit.tip === "Press shift." && kit.picture === "starter-kit.png" && kit.standin === got.offered.get("two") &&
+    two.tip === "" && two.picture === null && two.standin === got.offered.get("three") && kit.description === "Two to begin.");
+  const said = got.problems.filter((p) => p.startsWith("bundle "));
+  check("each bundle left out is named", ["bundle lonely: fewer than 2 of its packs are offered, left out", "bundle starter kit: named twice, left out", "bundle bad/name: not in form, left out",
+    "bundle short: not in form, left out", "bundle long: not in form, left out", "bundle pic: not in form, left out", "bundle stand: not in form, left out", "bundle tip: not in form, left out",
+    "bundle " + "x".repeat(25) + ": not in form, left out", "bundle many: not in form, left out", "bundle (no name): not in form, left out"].every((p) => said.includes(p)) && said.length === 11, said.join(" | "));
+  check("the bundle's own entries are read with the stable ones of the unit's firmware alone", readListing({ ...data, packs, bundles }, "1.7.0").bundles.length === 0);
+
+  check("a link to a bundle, and back, whatever the capitals", bundleHash("Starter Kit") === "#bundle/Starter%20Kit" && bundleFromHash(bundleHash("Starter Kit"), got) === "Starter Kit" &&
+    bundleFromHash("#bundle/STARTER%20KIT", got) === "Starter Kit" && bundleFromHash("#bundle/plain", got) === "plain");
+  check("a bundle hash naming none, malformed or empty is '', any other hash null", bundleFromHash("#bundle", got) === "" && bundleFromHash("#bundle/", got) === "" &&
+    bundleFromHash("#bundle/lonely", got) === "" && bundleFromHash("#bundle/%E0", got) === "" && bundleFromHash("#bundle/plain", null) === "" &&
+    bundleFromHash("#beta/plain", got) === null && bundleFromHash("", got) === null && bundleFromHash(undefined, got) === null);
+  check("the hash that opens making one's own bundle", MAKE_HASH === "#make");
+
+  check("a try link: the name and ids encoded, the name trimmed, cut, 'my bundle' for none", tryHash(" my mix ", ["one", "a b"]) === "#try/my%20mix/one/a%20b" &&
+    tryHash("", ["one"]) === "#try/my%20bundle/one" && tryHash("x".repeat(30), []) === "#try/" + "x".repeat(24));
+  const back = tryFromHash(tryHash("My Mix", ["ONE", "two", "nowhere"]), got);
+  check("a try link read back: its title, the offered packs it names, the ids skipped", back.title === "My Mix" && back.packs.map((e) => e.id).join() === "one,two" &&
+    back.packs[0] === got.offered.get("one") && back.skipped.join() === "nowhere", JSON.stringify({ ...back, packs: back.packs.map((e) => e.id) }));
+  check("a try link: a pack still being worked on is skipped, an id twice taken once", tryFromHash("#try/x/wip/one/One/one", got).packs.map((e) => e.id).join() === "one" &&
+    tryFromHash("#try/x/wip/one/One/one", got).skipped.join() === "wip");
+  const bad = tryFromHash("#try/%E0%A4/one/%ZZ/two", got);
+  check("a try link with a bad percent-encoding: those parts skipped without a word, the title 'shared bundle'", bad.title === "shared bundle" && bad.packs.map((e) => e.id).join() === "one,two" &&
+    bad.skipped.length === 0, JSON.stringify(bad.skipped));
+  const ctl = tryFromHash("#try/" + encodeURIComponent("\u0007 Hié‮ there\n ") + "/" + encodeURIComponent("o\u0000ne") + "/" + encodeURIComponent("☃") + "/" + encodeURIComponent("x".repeat(20)), got);
+  check("a try link with control characters and others: dropped, trimmed, ids cut to 15, empty ones dropped", ctl.title === "Hi there" && ctl.packs.map((e) => e.id).join() === "one" &&
+    ctl.skipped.join() === "x".repeat(15) && [ctl.title, ...ctl.skipped].every((t) => typeof t === "string" && /^[\x20-\x7e]*$/.test(t)), JSON.stringify(ctl.title) + " " + ctl.skipped.join());
+  const forty = tryFromHash(tryHash("big", Array.from({ length: 40 }, (_, n) => "id" + n)), got);
+  check("a try link with 40 ids: 32 taken", forty.packs.length + forty.skipped.length === 32 && forty.skipped[31] === "id31");
+  const renamed = readListing({ ...data, packs: [...packs, entry("new name", { formerly: "old name" })] }, "1.7.3");
+  check("a try link naming a renamed pack by the id it had finds it", tryFromHash("#try/x/OLD%20NAME/new%20name", renamed).packs.map((e) => e.id).join() === "new name");
+  check("a try link: none for any other hash, nothing thrown for any text", tryFromHash("#try", got) === null && tryFromHash("#bundle/x", got) === null && tryFromHash(null, got) === null &&
+    tryFromHash("#try/", got).title === "shared bundle" && tryFromHash("#try/" + "%".repeat(5000) + "/" + "/".repeat(5000), null).packs.length === 0 && tryFromHash("#try/a/one", null).skipped.join() === "one");
+  // the name a link carries is the name its receiver reads: cleaned as tryFromHash cleans it, never half of a character
+  const sent = (name) => { try { return tryHash(name, ["one", "two"]); } catch (e) { return "thrown: " + e.message; } };
+  const roundTrip = (name) => { const h = sent(name); return h.startsWith("#try/") ? tryFromHash(h, got).title : h; };
+  const emoji = "a".repeat(23) + "\u{1F600}";
+  check("a try link of 23 letters and an emoji: no throw, the letters alone", sent(emoji) === "#try/" + "a".repeat(23) + "/one/two" && roundTrip(emoji) === "a".repeat(23) && bundleName(emoji) === "a".repeat(23), sent(emoji));
+  check("a try link of a lone surrogate: no throw, 'my bundle'", sent("\uD83D") === "#try/my%20bundle/one/two" && sent("x\uDC00y") === "#try/xy/one/two", sent("\uD83D"));
+  check("a try link of an accented name: the accent dropped, as the receiver reads it", sent("Café ödl") === "#try/Caf%20dl/one/two" && roundTrip("Café ödl") === "Caf dl", roundTrip("Café ödl"));
+  check("a try link's name round trip: what is sent is what is shown", ["My Mix", " spaced  out ", "x".repeat(30), "a/b%c#d?", "", "é", " " + "y".repeat(24) + " z"].every((n) => roundTrip(n) === bundleName(n)),
+    ["My Mix", " spaced  out ", "x".repeat(30), "a/b%c#d?", "", "é"].map(roundTrip).join("|"));
+  check("the characters a name keeps: printable ASCII alone", nameKept("aé\u{1F600}\u0007b ~") === "ab ~" && nameKept(null) === "");
+
+  const listed = [{ id: "b", listed: "2026-11-03" }, { id: "A", listed: "2026-11-03" }, { id: "c" }, { id: "d", listed: "2026-12-01" }, { id: "e", listed: "2026-02-30" }, { id: "f", formerly: "old f", listed: "2026-10-01" }];
+  const ids = (list) => list.map((e) => e.id).join();
+  const likes = new Map([["b", 2], ["A", 2], ["c", 5], ["old f", 3], ["f", 99]]);
+  check("the orders", ORDERS.join() === "new,liked,az");
+  check("new: newest first, no day last, a day's own by id whatever its capitals", ids(inOrder(listed, "new", likes)) === "d,A,b,f,c,e", ids(inOrder(listed, "new", likes)));
+  check("liked: most first by like key, ties by id, none cut off", ids(inOrder(listed, "liked", likes)) === "c,f,A,b,d,e", ids(inOrder(listed, "liked", likes)));
+  check("liked with no counts, and any other order: as they came", ids(inOrder(listed, "liked", null)) === ids(listed) && ids(inOrder(listed, "other", likes)) === ids(listed));
+  check("az: by id whatever its capitals, a new list each time", ids(inOrder(listed, "az", null)) === "A,b,c,d,e,f" && inOrder(listed, "az") !== listed && ids(listed) === "b,A,c,d,e,f");
+
+  check("the words to share a bundle", shareWords("My Mix", ["one", "two"], "https://x.example/#try/My%20Mix/one/two") === "My Mix, an open-field bundle: one, two\nhttps://x.example/#try/My%20Mix/one/two");
+  const form = "https://forms.example/issues/new";
+  check("the link to suggest a bundle: the new-issue form's address given, filled in",
+    suggestLink(form, "My Mix", ["one", "a b"], "https://x.example/#try/a") === form + "?template=bundle.yml&title=bundle%3A%20My%20Mix&name=My%20Mix&packs=one%0Aa%20b&link=https%3A%2F%2Fx.example%2F%23try%2Fa",
+    suggestLink(form, "My Mix", ["one", "a b"], "https://x.example/#try/a"));
+  // the page's markup carries open-field's new-issue form as the "suggest it" link's address, read at load
+  check("the page's suggest link: open-field's new-issue form, opened in a new tab",
+    /<a id="mkSuggest" href="https:\/\/github\.com\/LaP0573\/open-field\/issues\/new" [^>]*target="_blank" rel="noopener"/.test(readFileSync(join(here, "index.html"), "utf8")));
+}
+
+// The likes of the packs (catalog.mjs, the like counter of likes/): the counter's address, its answers read, the "liked"
+// order, a button's words and its state after an answer, and the two requests, on a counter of the test's own.
 async function likesChecks() {
   const site = "https://open-field-likes.someone.workers.dev";
   check("the page's like counter is open-field's deployed one or none, and with none set there are no likes",
@@ -1003,20 +1096,12 @@ async function likesChecks() {
     throws("counts out of form are refused: " + what, () => readCounts(data), /^not \{"counts"|^the count of /);
   }
 
-  const packs = [{ id: "a", listed: "2026-11-01" }, { id: "B", listed: "2026-11-20" }, { id: "c", listed: "2026-11-20" }, { id: "d" }, { id: "e", listed: "2026-10-01" },
-    { id: "f", listed: "2026-11-02" }, { id: "g" }, { id: "h", listed: "2026-11-03" }, { id: "i", listed: "2026-11-04" }, { id: "j", listed: "2026-11-05" },
-    { id: "k", listed: "2026-11-06" }, { id: "l", listed: "2026-11-07" }, { id: "none", listed: "2026-12-01" }];
-  const counts = new Map([["a", 5], ["B", 3], ["c", 3], ["d", 3], ["e", 3], ["f", 1], ["g", 1], ["h", 1], ["i", 1], ["j", 1], ["k", 1], ["l", 1], ["none", 0], ["unlisted", 50]]);
-  check("the top tab: the ten with the most likes, most first, a tie by the later day, a pack with no day after those with one, then by id",
-    TOP === 10 && topLiked(packs, counts).map((e) => e.id).join() === "a,B,c,e,d,l,k,j,i,h", topLiked(packs, counts).map((e) => e.id).join());
-  check("the top tab: no pack without a like, none from the counts alone, none without counts",
-    topLiked(packs, counts, 20).map((e) => e.id).join() === "a,B,c,e,d,l,k,j,i,h,f,g" && topLiked(packs, new Map()).length === 0 && topLiked(packs, null).length === 0);
   // a pack with a new name (made up): its likes are counted under the id it had before, its own id's none
   const renamedPack = { id: "new name", formerly: "old name", listed: "2026-12-01" };
   check("a pack's like key: the id it had before a new name, else its own", likeKey(renamedPack) === "old name" && likeKey({ id: "a" }) === "a" && likeKey({ id: "a", formerly: "" }) === "a");
-  check("the top tab counts a renamed pack's likes under its former id",
-    topLiked([...packs, renamedPack], new Map([...counts, ["old name", 4], ["new name", 9]])).map((e) => e.id).slice(0, 2).join() === "a,new name" &&
-    topLiked([renamedPack], new Map([["new name", 9]])).length === 0);
+  check("the liked order counts a renamed pack's likes under its former id",
+    inOrder([{ id: "a" }, renamedPack], "liked", new Map([["a", 5], ["old name", 7], ["new name", 9]])).map((e) => e.id).join() === "new name,a" &&
+    inOrder([renamedPack, { id: "a" }], "liked", new Map([["a", 1], ["new name", 9]])).map((e) => e.id).join() === "a,new name");
 
   check("a like button: the heart and the count, a full heart when liked here, the heart alone for none",
     likeWords(12, false) === "♡ 12" && likeWords(13, true) === "♥︎ 13" && likeWords(0, false) === "♡" && likeWords(0, true) === "♥︎");

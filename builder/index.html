@@ -165,8 +165,8 @@
   .log li.mark { display: block; padding: 8px 0 7px; font: 11px var(--mono); color: var(--blue); }
   .log li.mark .dot { margin-right: 8px; }
   .tile .meta .chg { font: inherit; color: var(--ink); }
-  .base .side .linkish { font: 11px var(--mono); color: var(--mid); }
   .rail #railNew { display: block; margin-top: 6px; font-size: 12px; color: var(--mid); }
+  #specNew { display: none; margin-left: 10px; font-size: 12px; color: var(--mid); }   /* the rail's "what's new", where the rail is hidden */
   dialog.sheet { width: min(620px, calc(100vw - 32px)); max-height: min(720px, calc(100vh - 48px)); padding: 0; border: 1px solid var(--ink); background: var(--paper); color: var(--ink); overflow: auto; }
   dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
   dialog.sheet header { display: flex; align-items: baseline; gap: 14px; padding: 18px 22px 12px; border-bottom: 1px solid var(--ink); position: sticky; top: 0; background: var(--paper); }
@@ -250,28 +250,123 @@
   .filters button { background: none; border: 0; border-bottom: 1px solid transparent; padding: 2px 0; font: inherit; color: var(--mid); cursor: pointer; }
   .filters button.on { color: var(--ink); border-bottom-color: var(--ink); }
   .filters button sup { font: 10px var(--mono); margin-left: 3px; }
-  /* the search, at the row's end: a line to write on, the × to clear it */
-  .filters .find { margin-left: auto; display: inline-flex; align-items: center; border-bottom: 1px solid var(--line); }
-  .filters .find:focus-within { border-bottom-color: var(--ink); }
-  .filters .find input { -webkit-appearance: none; appearance: none; width: 150px; min-width: 0; background: none; border: 0; border-radius: 0; padding: 2px 0;
+  .filters { align-items: center; }
+  .filters .tabs { display: contents; }
+  .filters .tabs button { white-space: nowrap; }
+  /* the bundles tab: set apart as the one filled tab; selected, it also gets the row's underline */
+  .filters button.bnd { position: relative; padding: 2px 9px; border-radius: 10px; background: var(--ink); color: var(--on-ink); border-bottom-color: transparent; }
+  .filters button.bnd.on { border-bottom-color: transparent; }
+  .filters button.bnd.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -5px; height: 1px; background: var(--ink); }
+  /* the list's own head, just above the tiles: how many packs, their order, and the search (a line to write on, the × to clear it) */
+  .listhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin: 0 0 12px; }
+  .listhead h4 { margin: 0; font: 500 12px var(--mono); color: var(--mid); }
+  /* the order: drawn as the theme's switch, with a class of its own (the theme's script presses every .theme button) */
+  .listhead .orderctl, .listhead .orderctl .ol { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--soft); }
+  .listhead .orderctl::before { content: "order"; margin-right: 5px; font: 12px var(--mono); color: var(--mid); }
+  .listhead .orderctl button { background: none; border: 0; border-bottom: 1px solid transparent; padding: 2px 0; font: inherit; color: var(--mid); cursor: pointer; }
+  .listhead .orderctl button.on { color: var(--ink); border-bottom-color: var(--ink); }
+  .listhead .find { margin-left: 0; align-self: center; display: inline-flex; align-items: center; border-bottom: 1px solid var(--line); }
+  .listhead .find:focus-within { border-bottom-color: var(--ink); }
+  .listhead .find input { -webkit-appearance: none; appearance: none; width: 150px; min-width: 0; background: none; border: 0; border-radius: 0; padding: 2px 0;
     font: inherit; color: var(--ink); outline: none; }
-  .filters .find input::placeholder { color: var(--mid); opacity: 1; }
-  .filters .find input::-webkit-search-cancel-button, .filters .find input::-webkit-search-decoration { -webkit-appearance: none; display: none; }
-  .filters .find button { padding: 2px 0 2px 8px; line-height: 1; }
-  .filters .find button:hover { color: var(--ink); }
+  .listhead .find input::placeholder { color: var(--mid); opacity: 1; }
+  .listhead .find input::-webkit-search-cancel-button, .listhead .find input::-webkit-search-decoration { -webkit-appearance: none; display: none; }
+  .listhead .find button { background: none; border: 0; font: inherit; color: var(--mid); cursor: pointer; padding: 2px 0 2px 8px; line-height: 1; }
+  .listhead .find button:hover { color: var(--ink); }
+  /* a bundle's card: one grid column, a box; its picture on a knob colour (--bc, set by its place in the listing) */
+  .bcards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-left: 1px solid var(--ink); border-top: 1px solid var(--ink); }
+  .bcard { min-width: 0; display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--ink); border-bottom: 1px solid var(--ink); cursor: pointer; outline: none; color: var(--ink); }
+  .bcard:hover, .bcard:focus-visible { background: var(--white); }
+  .bfig { display: flex; align-items: center; justify-content: center; }
+  .bcard .bfig { height: 150px; }
+  .bfig img.pic { object-fit: contain; }
+  .bcard .bfig .pic { width: 150px; height: 120px; display: block; }
+  .bbody { display: flex; flex-direction: column; flex: 1 1 auto; padding: 12px 18px 14px; min-width: 0; }
+  .bkick { height: 16px; font: 11px var(--mono); color: var(--mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bcard h3 { margin: 0; height: 29px; font-size: 26px; font-weight: 400; letter-spacing: -.03em; line-height: 29px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bcard p { margin: 6px 0 0; height: 36px; font-size: 13px; line-height: 18px; color: var(--mid); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .bfoot { margin-top: auto; padding-top: 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; white-space: nowrap; }
+  .bhave { flex: 1 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 11px var(--mono); color: var(--mid); }
+  .bhave .dot { margin-right: 5px; }
+  .bfoot .act { flex: none; }
+  .bcard:hover .bfoot .act, .bcard:focus-visible .bfoot .act { background: var(--ink); color: var(--on-ink); }
+  /* the blocks keep the knobs' lighter values in both themes: the picture on them is drawn in dark lines, as for the light
+     page (the id outweighs the dark theme's flip of img.pic) */
+  .bfig { --blue: #7AA4CC; --ochre: #C9A271; --grey: #B9BCAF; --red: #FF5B3B; background: var(--bc, var(--grey)); }
+  #sec-packs .bfig img.pic { filter: none; mix-blend-mode: multiply; }
+  #sec-packs .bfig svg.pic { stroke: #111111; }
+  #sec-packs .bfig svg.pic .sl { stroke: rgba(17, 17, 17, .45); }
+  /* the bundles band on "all": a head line, then one row of cards */
+  .band { margin: 0 0 36px; }
+  .bandh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 0 0 12px; }
+  .bandh h4 { margin: 0; font: 500 12px var(--mono); color: var(--mid); }
+  .bandh .sub { font-size: 13px; color: var(--mid); }
+  .bandh .linkish { margin-left: auto; font-size: 13px; color: var(--ink); text-decoration: none; }
+  .bandh .linkish:hover, .bandh .linkish:focus-visible { text-decoration: underline; }
+  /* an open bundle: the way back above and below, its panel on top of its packs' tiles */
+  .backrow { margin: -6px 0 22px; font-size: 13px; }
+  .backrow .linkish { text-decoration: none; color: var(--ink); }
+  .backrow .linkish:hover { text-decoration: underline; }
+  .backfoot { margin: 20px 0 0; font-size: 13px; }
+  .bhead { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: center; border: 1px solid var(--ink); border-bottom: 0; background: var(--panel); padding: 18px 22px 18px 18px; }
+  .bhead .bfig { width: 220px; height: 176px; }
+  .bhead .bfig .pic { width: 180px; height: 144px; display: block; }
+  .bhead .kicker { margin: 0 0 6px; font: 11px var(--mono); color: var(--mid); }
+  .bhead h3 { margin: 0; font-size: 32px; line-height: 36px; font-weight: 300; letter-spacing: -.03em; color: var(--ink); }
+  .bhead .lead { margin: 6px 0 0; font-size: 15px; line-height: 21px; color: var(--ink2); }
+  .bhead .tip { margin: 12px 0 0; padding-left: 10px; border-left: 2px solid var(--ochre); max-width: 62ch; font-size: 13px; line-height: 19px; color: var(--ink2); }
+  .bhead .tip .tiplabel { margin-right: 8px; font: 11px var(--mono); color: var(--mid); }
+  .bmono { margin-top: 10px; font: 11px var(--mono); color: var(--mid); white-space: nowrap; display: flex; align-items: center; }
+  .bmono .dot { margin-right: 5px; }
+  .bhead .leftout { margin: 6px 0 0; font: 11px var(--mono); color: var(--mid); }
+  .bhead .go { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+  .bhead .go .btn { height: 40px; white-space: nowrap; }
+  .bhead .go .btn.done { background: transparent; color: var(--mid); border-color: var(--line); cursor: default; }
+  .bhead .go .linkish { font-size: 12px; color: var(--mid); }
+  .bhead .go .cant { margin: 0; flex-basis: 100%; font-size: 13px; color: var(--mid); }
+  /* where copying is refused: the two lines to copy by hand, by the button */
+  .copyhand { box-sizing: border-box; flex-basis: 100%; width: 100%; max-width: 460px; height: 44px; margin: 0; padding: 4px 6px; resize: none; border: 1px solid var(--line); border-radius: 0; background: var(--paper); color: var(--ink); font: 11px/1.4 var(--mono); }
+  /* the storage line: in the packs heading's aside, under the legend */
+  .sec-h .aside.hasroom { row-gap: 8px; }
+  .roomline { flex-basis: 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px; font-size: 12px; color: var(--mid); }
+  .roomline .linkish { color: var(--mid); }
+  .roomline .act { height: 24px; padding: 0 10px; font-size: 12px; color: var(--mid); border-color: var(--mid); }
+  .roomline .act:hover, .roomline .act:focus-visible { color: var(--ink); border-color: var(--ink); }
+  /* making a bundle of one's own: the card on the bundles tab, the line under the heading, the links under an open
+     bundle's buttons, the bar */
+  .bcard.own .bfig { background: var(--panel); outline: 1px dashed var(--line); outline-offset: -10px; }
+  #sec-packs .bcard.own .bfig svg.pic { stroke: var(--ink); }
+  #sec-packs .bcard.own .bfig svg.pic .sl { stroke: var(--mid); }
+  .makenote { margin: -14px 0 20px; font-size: 13px; color: var(--mid); }
+  .bhead .more { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
+  .bhead .more .linkish { color: var(--mid); }
+  .bhead .more .linkish:hover, .bhead .more .linkish:focus-visible { color: var(--ink); }
+  body.making { padding-bottom: 70px; }
+  body.making .totop { --bar-h: 70px; }
+  .mkbar .in { gap: 18px; position: relative; }
+  .mkbar .mklab { flex: none; font: 500 11px var(--mono); white-space: nowrap; }
+  .mkbar .mkname { flex: none; width: 190px; min-width: 0; background: none; border: 0; border-bottom: 1px solid var(--bar-mid); border-radius: 0; padding: 2px 0;
+    font: 15px var(--sans); color: var(--bar-ink); outline: none; }
+  .mkbar .mkname:focus { border-bottom-color: var(--bar-ink); }
+  .mkbar .mkname::placeholder { color: var(--bar-mid); opacity: 1; }
+  .mkbar .mkcount { flex: none; color: var(--bar-ink); white-space: nowrap; }
+  .mkbar .mkcount:disabled { color: var(--bar-mid); text-decoration: none; cursor: default; }
+  .mkbar .chg { display: block; flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mkbar .chg span { margin-right: 18px; }
+  .mkbar .chg.few { font-family: var(--sans); color: var(--bar-mid); }
+  .mkbar .brk { display: none; }
+  .mkbar .btn { flex: none; margin-left: 0; }
+  .mkbar a.btn { text-decoration: none; }
+  .mkbar a.btn[aria-disabled="true"] { opacity: .4; cursor: default; pointer-events: none; }
+  .mkbar #mkCancel { margin-left: auto; }
+  .mkbar .btn.mkcopy { background: var(--bar-ink); border-color: var(--bar-ink); color: var(--bar); }
+  /* in the bar, the field to copy by hand stands above it */
+  .mkbar .copyhand.above { position: absolute; right: 32px; bottom: calc(100% + 8px); width: 460px; max-width: calc(100% - 64px); border-color: var(--bar-edge); }
   .pic { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .pic .fb { fill: var(--blue); stroke: none; } .pic .fo { fill: var(--ochre); stroke: none; } .pic .fr { fill: var(--red); stroke: none; }
   .pic .fi { fill: var(--ink); stroke: none; } .pic .fp { fill: var(--paper); }
   .pic .sb { stroke: var(--blue); stroke-width: 2.2; } .pic .sr { stroke: var(--red); stroke-width: 1.8; } .pic .so { stroke: var(--ochre); stroke-width: 2.2; }
   .pic .sl { stroke: var(--line); stroke-width: 1; }
-  .base { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 22px; align-items: center; border: 1px solid var(--ink); border-bottom: 0;
-    padding: 12px 20px 12px 16px; background: var(--panel); }
-  .base svg { width: 84px; height: 67px; display: block; }
-  .base .pic .fp { fill: var(--panel); }
-  .base h3 { margin: 0; font-size: 20px; font-weight: 400; letter-spacing: -.02em; }
-  .base p { margin: 2px 0 0; font-size: 13px; color: var(--mid); }
-  .base .by { margin-top: 5px; font: 11px var(--mono); color: var(--mid); }
-  .base .side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
   .src { font: 11px var(--mono); color: var(--ink); text-decoration: underline; text-decoration-color: var(--soft); text-underline-offset: 3px; white-space: nowrap; }
   .src:hover { text-decoration-color: var(--ink); }
   .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-left: 1px solid var(--ink); border-top: 1px solid var(--ink); }
@@ -467,8 +562,9 @@
     .ucompact dl.spec dd { text-align: left; padding-right: 24px; }
     .top nav { gap: 22px; }
   }
-  @media (max-width: 1200px) { .page { grid-template-columns: minmax(0, 1fr); } .rail { display: none; } .totop { left: auto; right: 32px; bottom: calc(var(--bar-h, 0px) + 20px); } }
-  @media (max-width: 1060px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .strip li { padding: 9px 9px; gap: 6px; } }
+  @media (max-width: 1200px) { .page { grid-template-columns: minmax(0, 1fr); } .rail { display: none; } #specNew { display: inline; } .totop { left: auto; right: 32px; bottom: calc(var(--bar-h, 0px) + 20px); } }
+  @media (max-width: 1060px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .strip li { padding: 9px 9px; gap: 6px; }
+    .bcards { grid-template-columns: repeat(3, minmax(0, 1fr)); } .band .bcards > :nth-child(n+4) { display: none; } }
   @media (min-width: 781px) and (max-width: 960px) { .top nav a.coffee { display: none; } }   /* too tight for it on one line; the footer keeps it */
   @media (max-width: 900px) {
     .unit { grid-template-columns: minmax(0, 1fr); gap: 24px; }
@@ -493,15 +589,17 @@
     .ucompact dl.spec dd { padding-right: 0; text-align: right; }
     .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .tile { min-height: 0; }
-    .base { grid-template-columns: 64px minmax(0, 1fr); gap: 8px 16px; }
-    .base svg { width: 64px; height: 51px; }
-    .base .side { grid-column: 2; align-items: flex-start; }
+    .bcards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .band .bcards > :nth-child(n+3) { display: none; }
     .sec-h h2 { font-size: 38px; }
     .sec-h .aside { margin-left: 0; width: 100%; }
     .now h3 { font-size: 28px; }
-    .filters { gap: 4px 16px; }
-    .filters .find { margin-left: 0; width: 100%; }
-    .filters .find input { flex: 1; width: auto; }
+    .filters { gap: 4px 16px; flex-wrap: wrap; }
+    /* the tabs in one row that scrolls sideways, fading out at its end */
+    .filters .tabs { display: flex; flex-wrap: nowrap; gap: 4px 16px; width: 100%; overflow-x: auto; scrollbar-width: none; padding: 0 24px 6px 0;
+      -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+    .filters .tabs::-webkit-scrollbar { display: none; }
+    .listhead .find input { width: 140px; }
     .install-h h3 { font-size: 28px; }
     .news .row { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 14px; } .news .row > .log, .news .row > .none { grid-column: 1 / -1; grid-row: 2; }
     .log > li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
@@ -510,6 +608,16 @@
     .wrap { padding: 0 16px; }
     .grid { grid-template-columns: minmax(0, 1fr); }
     .tile svg.pic, .tile img.pic { width: 130px; height: 104px; }
+    .bcards { grid-template-columns: minmax(0, 1fr); }
+    .band .bcards > :nth-child(n+5) { display: none; }   /* a phone's rows are short: four of them, not one */
+    .bcard { display: grid; grid-template-columns: 96px minmax(0, 1fr); }
+    .bcard .bfig { width: 96px; height: auto; align-self: stretch; }
+    .bcard .bfig .pic { width: 84px; height: 67px; }
+    .bbody { padding: 10px 14px 12px; }
+    .bcard h3 { font-size: 22px; height: 26px; line-height: 26px; }
+    .bfoot { padding-top: 10px; }
+    .bhead { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; }
+    .listhead .find input { width: 120px; }
     .sec-h { gap: 12px; } .sec-h h2 { font-size: 32px; }
     .now h3, .step h3, .install-h h3 { font-size: 24px; }
     .strip, .strip.five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -522,6 +630,15 @@
     .totop { right: 16px; bottom: calc(var(--bar-h, 0px) + 16px); height: 36px; border-radius: 18px; padding: 0 15px 0 13px; }
     .btn { padding: 0 18px; }
     pre.cmd { font-size: 12px; }
+    body.making { padding-bottom: 104px; }
+    body.making .totop { --bar-h: 104px; }
+    .mkbar .in { flex-wrap: wrap; gap: 8px 12px; }
+    .mkbar .mklab { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .mkbar .mkname { flex: 1 0 120px; width: auto; }
+    .mkbar .chg { display: none; }
+    .mkbar .brk { display: block; flex: 0 0 100%; height: 0; }
+    .mkbar .btn { margin-left: 0; height: 34px; padding: 0 12px; }
+    .mkbar #mkCancel { margin-left: auto; }
   }
 </style>
 </head>
@@ -717,7 +834,7 @@
             <p class="say warn" id="changeSay"></p>
           </div>
           <div>
-            <dl class="spec"><dt>OS</dt><dd id="specOs">1.7.3</dd><dt>open-field</dt><dd id="specRelease"></dd><dt>packs</dt><dd id="specPacks"></dd><dt>at its last start</dt><dd id="specStart"></dd></dl>
+            <dl class="spec"><dt>OS</dt><dd id="specOs">1.7.3</dd><dt>open-field</dt><dd><span id="specRelease"></span><button type="button" class="linkish hidden" id="specNew">what's new</button></dd><dt>packs</dt><dd id="specPacks"></dd><dt>at its last start</dt><dd id="specStart"></dd></dl>
             <p class="note hidden" id="roomNote" data-m="ours update packs"></p>
             <button type="button" class="linkish note" id="reinstall">reinstall or go back to the original firmware</button>
           </div>
@@ -872,20 +989,25 @@
         <div class="sec-h">
           <span class="n">2</span><h2>packs</h2>
           <span class="aside" data-m="connect found other back asks install">new features, one file each · <span id="offerCount">none listed yet</span></span>
-          <span class="aside" data-m="ours update loader packs"><span><span class="dot" style="--c:var(--blue)"></span>on your OP-1</span><span><span class="dot" style="--c:var(--ochre)"></span>update out</span><span><span class="dot" style="--c:var(--grey)"></span>not on it</span><span><span class="dot" style="--c:var(--red)"></span>coming off</span></span>
+          <span class="aside hasroom" data-m="ours update loader packs"><span><span class="dot" style="--c:var(--blue)"></span>on your OP-1</span><span><span class="dot" style="--c:var(--ochre)"></span>update out</span><span><span class="dot" style="--c:var(--grey)"></span>not on it</span><span><span class="dot" style="--c:var(--red)"></span>coming off</span><span class="roomline hidden" id="roomLine"></span></span>
         </div>
-        <div class="filters" id="filters"><span class="find hidden" id="packFind"><input type="search" id="packFindText" placeholder="search" aria-label="search the packs" autocomplete="off" spellcheck="false"><button type="button" class="hidden" id="packFindClear" aria-label="clear the search" title="clear the search">×</button></span></div>
-        <p class="also-beta hidden" id="alsoBeta"></p>
+        <!-- the base's own words where nothing else says them: a unit with a base this page didn't bring, or with none -->
+        <p class="note hidden" id="baseNote"></p>
+        <p class="makenote hidden" id="makeNote">Making a bundle: press + bundle on the packs you want.</p>
         <div class="room hidden" id="roomBox" data-m="ours update loader packs"></div>
 
-        <div class="base" id="baseRow">
-          <svg class="pic" viewBox="0 0 120 96" aria-hidden="true"><path d="M6 82H114"/><path d="M22 82L58 24l36 58"/><path d="M58 24l-5-9M58 24l5-9"/><path class="fi" d="M58 42L47 82h22z"/><path d="M102 82V56"/><path class="fr" d="M102 56l11 4.5-11 4.5z"/><path d="M11 82l2-5M15 82l1-4M80 82l-1-4"/></svg>
-          <div><h3>base</h3><p>Every other pack runs on top of this one. It's part of open-field, so it comes with the install and updates along with it.</p>
-            <div class="by">by open-field · <a class="src" href="https://github.com/LaP0573/open-field" target="_blank" rel="noopener">docs + source ↗</a></div></div>
-          <div class="side"><span class="st" id="baseState"><span class="dot" style="--c:var(--grey)"></span>comes with the install</span><button type="button" class="linkish hidden" id="baseNew">what's new</button><span id="baseAct"></span></div>
-        </div>
+        <!-- the way back from an open bundle; the tabs; the bundles band on "all"; the list's head; an open bundle's panel -->
+        <div class="backrow hidden" id="backRow"><button type="button" class="linkish" id="backAll">← all packs</button></div>
+        <div class="filters" id="filters"><div class="tabs" id="tabs"></div></div>
+        <div class="band hidden" id="band"></div>
+        <div class="listhead hidden" id="listHead"><h4 id="listCount"></h4><span class="orderctl" id="orderCtl" role="group" aria-label="order"><button type="button" data-o="new">new</button><span class="ol" id="orderLiked">/<button type="button" data-o="liked">liked</button></span>/<button type="button" data-o="az">a–z</button></span><span class="find" id="packFind"><input type="search" id="packFindText" placeholder="search" aria-label="search the packs" autocomplete="off" spellcheck="false"><button type="button" class="hidden" id="packFindClear" aria-label="clear the search" title="clear the search">×</button></span></div>
+        <p class="also-beta hidden" id="alsoBeta"></p>
+        <div class="bhead hidden" id="bhead"></div>
+
         <div class="betahead hidden" id="betaHead"><p><b>Packs still being worked on.</b> Try them early and tell their makers what breaks. A beta updates whenever its maker pushes a build, and nobody reviews those builds. If your OP-1 won't start, hold the help key while you switch it on.</p><span class="side" id="betaCount"></span></div>
         <div class="grid" id="grid"></div>
+        <div class="bcards hidden" id="bundleGrid"></div>
+        <div class="backfoot hidden" id="backFoot"><button type="button" class="linkish" id="backAll2">← back to all packs</button></div>
         <!-- the last tile of the beta tab -->
         <template id="betaYours"><article class="tile yours ask"><a class="plus" href="https://github.com/LaP0573/open-field/blob/main/docs/catalog.md#a-beta" target="_blank" rel="noopener" aria-label="how to list a beta">+</a><b>your beta here</b><span>A pack that isn't ready? List it as a beta, then every push to your branch reaches your testers. <a class="src" href="https://github.com/LaP0573/open-field/blob/main/docs/catalog.md#a-beta" target="_blank" rel="noopener">how ↗</a></span></article></template>
         <input type="file" id="pickPacks" class="hidden" accept=".pack" multiple>
@@ -916,7 +1038,7 @@
   </footer>
 </div>
 
-<div class="bar" data-m="packs">
+<div class="bar" id="bar" data-m="packs">
   <div class="in">
     <b id="barCount">no changes</b>
     <span class="chg" id="barLines"></span>
@@ -924,6 +1046,21 @@
     <span class="problem" id="barProblem"></span>
     <button type="button" class="btn line small" id="undoAll">cancel</button>
     <button type="button" class="btn" id="send">send to your OP-1</button>
+  </div>
+</div>
+
+<!-- making one's own bundle: its name, its packs, and three ways out; it stands in the place of the bar above.
+     "suggest it" opens open-field's new-issue form, filled in by the script (catalog.mjs's suggestLink) -->
+<div class="bar mkbar hidden" id="mkBar">
+  <div class="in">
+    <b class="mklab" id="mkLab">your bundle</b>
+    <input class="mkname" id="mkName" type="text" maxlength="24" placeholder="name your bundle" title="letters, digits and plain signs only" spellcheck="false" autocomplete="off" aria-label="your bundle's name: letters, digits and plain signs only">
+    <span class="brk"></span>
+    <button type="button" class="linkish mkcount" id="mkCount">0 packs</button>
+    <span class="chg" id="mkLines"></span>
+    <button type="button" class="btn line small" id="mkCancel">cancel</button>
+    <a id="mkSuggest" href="https://github.com/LaP0573/open-field/issues/new" class="btn line small" target="_blank" rel="noopener">suggest it ↗</a>
+    <button type="button" class="btn small mkcopy" id="mkCopy">copy the link</button>
   </div>
 </div>
 
@@ -1603,10 +1740,11 @@
   import * as P from "./packs-live.mjs";
   import * as R from "./room.mjs";
   import { readListing, listingNote, knownVersions, fileName, download, downloadFile, filesOf, pictureOf, pictureLink, downloadPicture, checkPickedFile,
-    listedWords, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince, changesOf, changesPath, downloadChanges, changesSince, changeDate,
+    listedWords, searchWords, matchesSearch, readSeen, seenNow, marksSince, changesOf, changesPath, downloadChanges, changesSince, changeDate,
     manualPath, downloadManual, downloadManualPicture,
-    LIKES_NOTE, likesAddress, likeCounts, sendLike, readLiked, likeAfter, likeWords, topLiked, likeKey,
-    isStage, betaTab, betaFrom, betaCountWords, betaMatches, betaMatchWords, betaFromHash, reportLink, entryForSha } from "./catalog.mjs";
+    LIKES_NOTE, likesAddress, likeCounts, sendLike, readLiked, likeAfter, likeWords, likeKey,
+    isStage, betaTab, betaFrom, betaCountWords, betaMatches, betaMatchWords, betaFromHash, reportLink, entryForSha,
+    bundleHash, bundleFromHash, tryHash, tryFromHash, bundleName, nameKept, inOrder, shareWords, suggestLink, MAKE_HASH, BUNDLE_NAME_MOST, BUNDLE_PACKS_MOST } from "./catalog.mjs";
 
   const $ = (id) => document.getElementById(id);
   const FW = window.openFieldFirmware;               // the firmware this page is for, from the install's own script
@@ -1617,19 +1755,29 @@
   let files = null, listing = null, known = new Map(), base = null;
   let unit = null, rowsNow = null, choices = null, resolved = null, filter = "all", onlyMine = false;
   let lastCounts = null;
-  // the packs section's browsing: the "new" tab (a key no category can have), the search as typed, and the marks of
-  // this visit (catalog.mjs's marksSince: id -> "new" or "updated"), against what the last visit kept (read once a load)
-  const NEW_TAB = Symbol("new");
+  // the packs section's browsing: the bundles tab (a key no category can have), the order of a stable tab's tiles
+  // (catalog.mjs's ORDERS), the search as typed, and the marks of this visit (catalog.mjs's marksSince: id -> "new" or
+  // "updated"), against what the last visit kept (read once a load)
+  const BUNDLES_TAB = Symbol("bundles");
+  let order = "new";
+  // an open bundle, a view of the page: null, or { shared, id, title, description, tip, picture, standin, place, packs
+  // (offered entries, in its order), skipped (the ids it names that aren't offered) }; where it was opened from ("bundles"
+  // or "list", for the way back's words); and what its "add these" press ticked ({ title, keys }), for its undo
+  let openB = null, openedFrom = "list", pressedB = null;
+  // one's own bundle in the making: null, or { picks (stable ids, in the order picked), name (as typed) }; previewing:
+  // that bundle opened as its receiver will see it (openB is then that view); the storage box open under the line
+  let making = null, previewing = false, roomOpen = false;
+  // where "suggest it" leads: open-field's new-issue form, as the page's markup names it (read once, before it is filled)
+  const SUGGEST_FORM = document.getElementById("mkSuggest").getAttribute("href");
   const BETA_TAB = Symbol("beta");      // the packs still being worked on and the stable packs' beta lines (catalog.mjs's betaTab)
   const SEEN_KEY = "open-field-seen-" + FW;          // with its firmware, as the page's other keys
   let query = "", visitMarks = new Map(), visitBefore;
   // likes: the like counter the page asks (catalog.mjs's likesAddress, "" for none); its counts once they came (null:
-  // none, so no like buttons and no "top" tab); the packs this browser liked, kept with the firmware as the page's other
+  // none, so no like buttons and no "liked" order); the packs this browser liked, kept with the firmware as the page's other
   // keys; the likes on their way, and the words of a counter's last answer for a button's title, by like key (a pack's
   // likeKey: its id, or the id it had before a new name, so that the likes and the hearts given here carry over)
   const LIKES_AT = likesAddress(location.hostname, location.search);
   const LIKED_KEY = "open-field-liked-" + FW;
-  const TOP_TAB = Symbol("top");
   let likesNow = null;
   const likedHere = (() => { try { return readLiked(store() ? store().getItem(LIKED_KEY) : null); } catch (e) { return new Set(); } })();
   const likeBusy = new Set(), likeNotes = new Map();
@@ -2068,6 +2216,7 @@
     for (const s of (rec && rec.sent) || []) if (s.id && Number.isInteger(s.version) && !known.has(s.sha256)) known.set(s.sha256, { id: s.id, version: s.version });
     render();
     showBetaFromHash();
+    showBundleFromHash();
   }
 
   // A link to the beta tab, "#beta" or "#beta/<id>" (catalog.mjs's betaHash): the tab opened, at that pack's tile, the
@@ -2076,6 +2225,7 @@
     const id = listing ? betaFromHash(location.hash, listing) : null;
     if (id === null) return;
     filter = BETA_TAB;
+    openB = null;
     if (id) { onlyMine = false; query = ""; $("packFindText").value = ""; $("packFindClear").classList.add("hidden"); }
     render();
     if (filter !== BETA_TAB) return;
@@ -2083,6 +2233,286 @@
     (tile || $("sec-packs")).scrollIntoView({ block: tile ? "center" : "start" });
   }
   window.addEventListener("hashchange", showBetaFromHash);
+
+  // ---------- an open bundle in the address: "#bundle/<id>", "#try/<name>/<id>/…"; the browser's Back closes it ----------
+
+  // The address is a nicety: where the browser refuses a change of it (a preview frame, a sandboxed viewer), the page
+  // keeps the open bundle in memory alone and every way back works from memory. During an install the first script owns
+  // the address ("#install"): it is left alone then.
+  let addrOk = true;           // false once a change of the address was refused
+  function safeRead(f, none) { try { const v = f(); return v === undefined || v === null ? none : v; } catch (e) { return none; } }
+  const here = () => safeRead(() => location.pathname + location.search, "");
+  const curHash = () => safeRead(() => location.hash, "");
+  const curState = () => (addrOk ? safeRead(() => history.state, null) : null);
+  const installing = () => document.body.dataset.moment === "install";
+  const bundleAddress = (hash) => /^#(bundle|try)\//.test(hash);
+  function setAddress(kind, st, url) {
+    if (installing()) return false;
+    try { history[kind](st, "", url); addrOk = true; } catch (e) { addrOk = false; }
+    return addrOk;
+  }
+  // extra: more in the entry's state ({ preview: 1 } for one's own bundle seen as its receiver will)
+  function pushAddress(hash, extra) { return setAddress("pushState", Object.assign({ bundle: 1 }, extra), here() + hash); }
+  // a bundle's address or the making's taken off the page's, any other left as it is (a beta link, the install's)
+  function clearAddress() { const h = curHash(); return bundleAddress(h) || h === MAKE_HASH ? setAddress("replaceState", null, here()) : false; }
+  // our own address entry is on top: the browser's Back pops it (popstate draws); else false, and memory does it
+  function backAddress() {
+    const st = curState();
+    if (installing() || !addrOk || !st || !st.bundle) return false;
+    try { history.back(); return true; } catch (e) { addrOk = false; return false; }
+  }
+  // The page's own address, to share a bundle's link from: its origin and path (a page opened from a file has no origin)
+  function pageLink() {
+    const o = safeRead(() => location.origin, "");
+    return o && o !== "null" ? o + safeRead(() => location.pathname, "") : safeRead(() => location.href.split("#")[0], "");
+  }
+
+  // An open bundle as the view draws it, from a listed bundle (its place in the listing gives its knob colour) or from a
+  // shared link (tryFromHash: a stranger's words, cleaned there, shown with textContent alone)
+  function listedOpen(b) {
+    return { shared: false, id: b.id, title: b.id, description: b.description, tip: b.tip, picture: b.picture, standin: b.standin,
+      place: listing.bundles.indexOf(b), packs: b.packs, skipped: b.missing };
+  }
+  function sharedOpen(hash) {
+    const t = tryFromHash(hash, listing);
+    return t ? { shared: true, id: null, title: t.title, description: "", tip: "", picture: null, standin: null, place: -1, packs: t.packs, skipped: t.skipped } : null;
+  }
+  // The same bundle: its name, shared or listed, and its packs, in order
+  const packKey = (b) => b.packs.map((e) => e.id).join("/");
+  const sameBundle = (a, b) => !!a && !!b && a.title === b.title && a.shared === b.shared && packKey(a) === packKey(b);
+  // What an address opens: a listed bundle, a shared one, or null (any other address, or a bundle not in the listing)
+  function bundleOfAddress(hash) {
+    if (!listing) return null;
+    const id = bundleFromHash(hash, listing);
+    if (id) return listedOpen(listing.bundles.find((b) => b.id === id));
+    return /^#try\//.test(hash) ? sharedOpen(hash) : null;
+  }
+  // A page opened on a bundle's address opens it once the listing is read (again when the listing is read again, then
+  // without moving the page)
+  function showBundleFromHash() {
+    if (installing()) return;
+    // a page opened on "#make" begins making one's own bundle, with nothing picked yet
+    if (curHash() === MAKE_HASH) {
+      if (making) return;
+      startMake([], "");
+      return;
+    }
+    const b = bundleOfAddress(curHash());
+    if (!b) return;
+    const again = sameBundle(openB, b);
+    if (!again) openedFrom = "list";
+    openB = b;
+    onlyMine = false;
+    render();
+    if (!again) $("sec-packs").scrollIntoView();
+  }
+  // the browser's Back and Forward: the address says which bundle is open, if any, or that one's own is in the making
+  // (its picks kept while one comes back to it from its preview, forgotten once one leaves it)
+  window.addEventListener("popstate", () => {
+    if (installing() || !listing) return;
+    const h = curHash(), st = curState() || {};
+    // an address of none of the page's own (the header's links to its parts, the unit drawing's): nothing changes
+    if (h && h !== MAKE_HASH && h !== "#install" && !/^#(bundle|try|beta)(\/|$)/.test(h)) return;
+    previewing = false;
+    if (h === MAKE_HASH) {
+      if (!making) making = { picks: [], name: "" };    // one in the making keeps its picks and name
+      $("mkName").value = making.name;
+      openB = null;
+    } else if (making && st.preview && /^#try\//.test(h)) {
+      previewing = true;
+      openB = sharedOpen(h);
+    } else {
+      making = null;
+      const b = bundleOfAddress(h);
+      if (b && !openB) openedFrom = filter === BUNDLES_TAB ? "bundles" : "list";
+      if (!(b && sameBundle(openB, b))) openB = b;   // the bundle already open stays as it is
+      if (b) onlyMine = false;
+    }
+    render();
+  });
+  // A bundle's card pressed: its view, in the address so that Back closes it
+  function openBundle(b) {
+    openedFrom = !openB && !onlyMine && filter === BUNDLES_TAB ? "bundles" : "list";
+    openB = listedOpen(b);
+    onlyMine = false;
+    pushAddress(bundleHash(b.id));
+    render();
+    $("sec-packs").scrollIntoView();
+  }
+  // The way back: by the browser's Back when our own address entry is on top, else from memory; back where it was opened
+  function goBack() {
+    if (previewing && making) {   // from one's own bundle's preview: back to the picking, everything kept
+      if (bundleAddress(curHash()) && backAddress()) return;   // popstate draws
+      previewing = false;
+      openB = null;
+      setAddress("replaceState", { make: 1 }, here() + MAKE_HASH);
+      render();
+      return;
+    }
+    if (openB && bundleAddress(curHash()) && backAddress()) return;   // popstate draws
+    if (openB && openedFrom === "bundles") filter = BUNDLES_TAB;
+    openB = null;
+    previewing = false;
+    making = null;
+    clearAddress();
+    render();
+  }
+  function showBundles() { filter = BUNDLES_TAB; onlyMine = false; render(); }
+
+  // ---------- making a bundle of one's own: picked on the stable tiles, named in the bar, shared by its link ----------
+
+  // A stable pack of the listing, by id: the one kind a bundle can hold (a pack still being worked on cannot be picked)
+  const pickable = (id) => !!listing && listing.stable.some((e) => e.id === id && !isStage(e));
+  // The name a bundle goes by: the one typed, trimmed and cut as its link cuts it, "my bundle" for none
+  const makeTitle = () => bundleName(making.name);
+  // its link, on this page's own address
+  const makeLink = () => pageLink() + tryHash(making.name, making.picks);
+  // Making begins with these packs (those that can be picked, BUNDLE_PACKS_MOST at most) and this name, at "#make" so
+  // that the browser's Back leaves it; from its own preview, back to the picking with everything kept
+  function startMake(ids, name) {
+    if (!listing) return;
+    if (previewing && making) { goBack(); return; }
+    making = { picks: [...new Set(ids)].filter(pickable).slice(0, BUNDLE_PACKS_MOST), name: nameKept(name).slice(0, BUNDLE_NAME_MOST) };
+    openB = null;
+    previewing = false;
+    roomOpen = false;     // the storage box shut, so that it does not sit above the tiles being picked; its line stays
+    if (filter === BUNDLES_TAB || filter === BETA_TAB) filter = "all";
+    if (curHash() !== MAKE_HASH) pushAddress(MAKE_HASH);
+    $("mkName").value = making.name;
+    render();
+    $("sec-packs").scrollIntoView();
+  }
+  // "cancel": making left, the picks forgotten, back to all packs
+  function cancelMake() {
+    if (curHash() === MAKE_HASH && backAddress()) return;   // popstate forgets the picks
+    making = null;
+    previewing = false;
+    openB = null;
+    clearAddress();
+    render();
+  }
+  // a tile's "+ bundle" and "in your bundle ✓": picked or unpicked, the order of picking kept
+  function togglePick(id) {
+    if (!making) return;
+    const i = making.picks.indexOf(id);
+    if (i >= 0) making.picks.splice(i, 1);
+    else if (making.picks.length < BUNDLE_PACKS_MOST && pickable(id)) making.picks.push(id);
+    render();
+  }
+  // The bar's count pressed: the bundle as its receiver will see it, by the same path as a shared link's address
+  function openPreview() {
+    if (!making || !making.picks.length) return;
+    const hash = tryHash(making.name, making.picks);
+    const b = sharedOpen(hash);
+    if (!b) return;
+    openB = b;
+    previewing = true;
+    pushAddress(hash, { preview: 1 });
+    render();
+    $("sec-packs").scrollIntoView();
+  }
+  // The bar of one's own bundle, in the place of the bar of changes while picking (not during the preview): the name,
+  // the count that opens the preview, the ids picked, and the ways out. Fewer than two picks: no link to share yet.
+  function renderMakeBar() {
+    const on = !!making && !previewing;
+    document.body.classList.toggle("making", on);
+    $("mkBar").classList.toggle("hidden", !on);
+    $("makeNote").classList.toggle("hidden", !on);
+    const field = $("mkCopy")._field;
+    if (field && !on) field.classList.add("hidden");
+    if (!on) return;
+    const n = making.picks.length, enough = n >= 2;
+    $("mkCount").textContent = packsWord(n);
+    $("mkCount").disabled = n === 0;
+    const lines = $("mkLines");
+    lines.classList.toggle("few", !enough);
+    if (enough) lines.replaceChildren(...making.picks.map((id) => el("span", "", id)));
+    else lines.textContent = "pick at least 2 packs";
+    lines.title = enough ? making.picks.join(", ") : "";
+    const sug = $("mkSuggest");
+    if (enough) {
+      sug.href = suggestLink(SUGGEST_FORM, makeTitle(), making.picks, makeLink());
+      sug.removeAttribute("aria-disabled");
+      sug.removeAttribute("tabindex");
+    } else {
+      sug.removeAttribute("href");
+      sug.setAttribute("aria-disabled", "true");
+      sug.tabIndex = -1;
+    }
+    $("mkCopy").disabled = !enough;
+  }
+  $("mkName").addEventListener("input", () => {
+    if (!making) return;
+    // the field keeps only what the link will carry (bundleName's characters); the caret moved only when it changed
+    const f = $("mkName"), was = f.value, kept = nameKept(was).slice(0, BUNDLE_NAME_MOST);
+    if (kept !== was) {
+      const at = nameKept(was.slice(0, f.selectionStart ?? was.length)).length;
+      f.value = kept;
+      try { f.setSelectionRange(Math.min(at, kept.length), Math.min(at, kept.length)); } catch (e) { /* a field that takes no caret */ }
+    }
+    making.name = kept;
+    const field = $("mkCopy")._field;
+    if (field) field.classList.add("hidden");    // the words to copy by hand were the old name's
+    renderMakeBar();
+  });
+  $("mkCount").addEventListener("click", () => openPreview());
+  $("mkCancel").addEventListener("click", () => cancelMake());
+  // "copy the link": the bundle's words and link; where copying is refused, the field to copy by hand above the bar
+  $("mkCopy").addEventListener("click", () => {
+    if (!making || making.picks.length < 2) return;
+    const b = $("mkCopy"), lab = $("mkLab"), text = shareWords(makeTitle(), making.picks, makeLink());
+    copyText(text).then((done) => {
+      clearTimeout(b._t);
+      if (!done) {
+        handField(b, text).classList.add("above");
+        b._t = setTimeout(() => { b.textContent = "copy the link"; }, 4000);
+        return;
+      }
+      b.textContent = "link copied ✓";
+      lab.textContent = "copied: paste it on Discord, the forum, anywhere";
+      b._t = setTimeout(() => { b.textContent = "copy the link"; lab.textContent = "your bundle"; }, 2000);
+    }, () => {});
+  });
+
+  // After the last bundle of the bundles tab, a card to make one's own: the page's parcel on a dashed panel
+  function ownCard() {
+    const card = el("article", "bcard own");
+    card.tabIndex = 0;
+    card.setAttribute("role", "link");
+    const fig = el("div", "bfig"), body = el("div", "bbody"), foot = el("div", "bfoot");
+    fig.append(parcel());
+    foot.append(el("span", "bhave"), el("span", "act", "make a bundle →"));
+    const say = "Pick the packs you like together, name it, share the link.";
+    const p = el("p", "", say);
+    p.title = say;
+    body.append(el("div", "bkick", "yours"), el("h3", "", "your own bundle"), p, foot);
+    card.append(fig, body);
+    card.addEventListener("click", () => startMake([], ""));
+    card.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); startMake([], ""); } });
+    return card;
+  }
+
+  // The storage line, in the packs heading's aside while a unit is read: the pack files and the room they use and
+  // leave (after the changes waiting, when some are), "details" that opens the room's box below, and "share my
+  // set-up", which begins a bundle of the listed stable packs on the unit
+  function renderRoomLine(live, fig) {
+    const line = $("roomLine");
+    line.replaceChildren();
+    line.classList.toggle("hidden", !live);
+    if (!live) { roomOpen = false; return; }
+    if (fig) {
+      const s = fig.after || fig.now, count = fig.after ? fig.files.after : fig.files.now;
+      const least = s.unknown.length ? "at least " : "";
+      const free = fig.room.bytes - s.bytes;
+      const words = (fig.after ? "after your changes: " : "") + count + (count === 1 ? " pack file" : " pack files") + " · " + least + kb(s.bytes) + " used · " +
+        (free >= 0 ? kb(free) + " free" : "too big by " + kb(-free));
+      line.append(el("span", "", words), linkish(roomOpen ? "hide" : "details", () => { roomOpen = !roomOpen; render(); }));
+    }
+    const mine = listing ? listing.stable.filter((e) => !isStage(e) && haveOf([e], live)).map((e) => e.id) : [];
+    if (mine.length) line.append(act("share my set-up", "", () => startMake(mine, "my OP-1")));
+  }
+  $("backAll").addEventListener("click", () => goBack());
+  $("backAll2").addEventListener("click", () => { goBack(); $("sec-packs").scrollIntoView(); });
 
   // ---------- reading the unit ----------
 
@@ -2107,7 +2537,8 @@
       catch (err) { if (err instanceof D.DoorError && ["name", "status"].includes(err.kind)) placed.push({ path: to, error: err.message }); else throw err; }
     }
     unit = { hello: client.hello, files: onUnit, placed };
-    rowsNow = listing ? P.readRows({ listing, base, unit, known }) : null;
+    pressedB = null;      // a bundle's "add these" press is forgotten once the unit is read again: nothing left to undo
+    rowsNow =listing ? P.readRows({ listing, base, unit, known }) : null;
     // packs-live.mjs rule 14: the rest of the last change, while it still waits (the unit went away during its go, say,
     // and the page connected again), comes ticked again, and is said
     const rest = D.loadRecord(store(), FW);
@@ -2321,19 +2752,26 @@
     const live = liveNow();
     if (live && !resolved) resolved = P.resolve(rowsNow, choices, listing, base, picked);
     if (!live) resolved = null;
+    // a pack of a bundle's press unticked since (its tile's button, the change bar's cancel) leaves the press, and comes
+    // back into it no more; the press is forgotten once none is left
+    if (pressedB) pressedB.keys = choices ? pressedB.keys.filter((k) => choices.ticked.has(k)) : [];
+    if (pressedB && !pressedB.keys.length) pressedB = null;
     renderFilters(live);
     const fig = live ? roomFigures() : null;
     // what's new: the rows with an update out, their notes files asked for once
     newsNow = live && listing ? P.newsRows(rowsNow, notesKnown()) : [];
     for (const n of newsNow) wantNotes(n.key);
-    renderBase(live);
-    renderTiles(live);
+    renderBaseNote(live);
+    renderPacks(live);
     renderNews(live);
     if (sheetKey !== null && $("sheet").open) fillSheet(sheetKey);
     if (manualKey !== null && $("manual").open) { wantManual(manualKey); fillManual(manualKey); }
     renderAlso(live);
     renderBar(live, fig);
+    renderMakeBar();
     renderRoom(fig);
+    $("roomBox").classList.toggle("hidden", !fig || !roomOpen);    // shut until the storage line's "details" opens it
+    renderRoomLine(live, fig);
     if (live) renderHeader();
     if (!leaving && live && !["asks", "back", "install"].includes(document.body.dataset.moment)) setMoment(momentFor());
     logsLink();
@@ -2342,50 +2780,317 @@
 
   function liveNow() { return !!(unit && rowsNow && client.protocol >= 3); }
 
-  // the filters: all, the newest, the most liked, each category, and what is on your OP-1, then the beta tab after a
-  // divider, then the search at the row's end (kept as it is, so that typing in it goes on); each tab counts the
-  // listing's packs, whatever the search. The stable tabs count the stable packs alone (listing.stable).
+  // the tabs: all, the bundles (the one filled tab, when the listing has bundles), each category, and what is on your
+  // OP-1, then the beta tab after a divider; each tab counts the listing's packs, whatever the search. The stable tabs
+  // count the stable packs alone (listing.stable). The order and the search are in the list's own head (renderListHead).
   function renderFilters(live) {
-    const fl = $("filters"), find = $("packFind");
-    for (const c of [...fl.children]) if (c !== find) c.remove();
-    find.classList.toggle("hidden", !listing);
+    const tabs = $("tabs");
+    tabs.replaceChildren();
     if (!listing) return;
-    const button = (on, label, count, press, cls) => { const b = el("button", [on ? "on" : "", cls || ""].filter(Boolean).join(" "), label); b.type = "button"; b.append(el("sup", "", String(count))); b.addEventListener("click", press); fl.insertBefore(b, find); };
+    const button = (on, label, count, press, cls) => { const b = el("button", [on ? "on" : "", cls || ""].filter(Boolean).join(" "), label); b.type = "button"; b.append(el("sup", "", String(count))); b.addEventListener("click", press); tabs.append(b); };
     const add = (key, label, count, cls) => button(key === filter, label, count, () => { filter = key; render(); }, cls);
-    const stable = listing.stable;
-    const latest = newest(stable);
-    const top = likesNow ? topLiked(stable, likesNow) : [];
+    const stable = listing.stable, bundles = listing.bundles || [];
     const betas = betaTab(listing);
-    if (filter === NEW_TAB && !latest.length) filter = "all";
-    if (filter === TOP_TAB && !top.length) filter = "all";
+    // "on my OP-1" lists packs, never bundles: with it on, the bundles tab gives way to all
+    // while one's own bundle is in the making, the list is of packs alone: no bundles tab
+    if (filter === BUNDLES_TAB && (!bundles.length || (live && onlyMine) || making)) filter = "all";
     add("all", "all", stable.length);
-    if (latest.length) add(NEW_TAB, "new", latest.length);
-    if (top.length) add(TOP_TAB, "top", top.length);
+    if (bundles.length && !making) button(filter === BUNDLES_TAB, "bundles", bundles.length, () => showBundles(), "bnd");
     // a tab counts every pack it shows: a pack is drawn under its first category, but found under each it names
     for (const c of listing.categories) add(c.key, c.label, stable.filter((e) => e.categories.includes(c.key)).length);
-    if (live) button(onlyMine, "on my OP-1", rowsNow.listed.filter((r) => r.unit).length, () => { onlyMine = !onlyMine; render(); });
+    if (live) button(onlyMine, "on my OP-1", rowsNow.listed.filter((r) => r.unit).length, () => { onlyMine = !onlyMine; if (onlyMine && filter === BUNDLES_TAB) filter = "all"; render(); });
     // the beta tab is always there, empty too: its strip says what a beta is, its last tile how a maker lists one
-    fl.insertBefore(el("span", "sep"), find);
+    tabs.append(el("span", "sep"));
     add(BETA_TAB, "beta", betas.length, "beta");
   }
 
-  function renderBase(live) {
-    const st = $("baseState"), a = $("baseAct");
-    a.replaceChildren();
-    // the base's notes, when the listing has them: "what's new" in the rail and under the base's state
+  // The base's row is gone: its update is in "what's new for your OP-1", its notes behind the rail's "what's new". Two
+  // rare states keep a line of their own, at the top of the packs: a base this page didn't bring, and none at all.
+  function renderBaseNote(live) {
     const baseNotes = !!listing && changesOf(listing.base).length > 0;
     $("railNew").classList.toggle("hidden", !baseNotes);
-    $("baseNew").classList.toggle("hidden", !baseNotes);
-    if (!live) { st.innerHTML = '<span class="dot" style="--c:var(--grey)"></span>comes with the install' + (base ? " · open-field " + base.release : ""); return; }
-    const r = rowsNow.base;
-    const colour = r.state === P.STATE.update ? "var(--ochre)" : r.state === P.STATE.absent ? "var(--grey)" : "var(--blue)";
-    st.innerHTML = "";
-    st.append(Object.assign(el("span", "dot"), { style: "--c:" + colour }), document.createTextNode(P.baseWords(rowsNow) + (r.unit && r.unit.size ? " · " + kb(r.unit.size) : "")));
-    const u = baseUpdate();
-    if (u) a.append(updateAct(u, "update to " + (base ? base.release : "?") + " ↑", "update queued ↑"));
+    $("specNew").classList.toggle("hidden", !baseNotes);    // the same, beside the unit's release, where the rail is hidden
+    const r = live ? rowsNow.base : null;
+    const odd = !!r && (r.state === P.STATE.different || r.state === P.STATE.absent);
+    const note = $("baseNote");
+    note.textContent = odd ? P.baseWords(rowsNow) : "";
+    note.classList.toggle("hidden", !odd);
   }
 
-  // ---------- the update buttons, one rule for a row wherever its button is: its tile or the base row, what's new, the panel ----------
+  // ---------- the packs section: the tabs, the bundles band, the list's head, an open bundle, the tiles ----------
+
+  // The order the tiles are drawn in: the one chosen, but "new" while the like counts haven't come for "liked"
+  const shownOrder = () => (order === "liked" && !likesNow ? "new" : order);
+  const packsWord = (n) => n + (n === 1 ? " pack" : " packs");
+  const dotOf = (colour) => Object.assign(el("span", "dot"), { style: "--c:" + colour });
+  const keyOf = (entry) => fileName(entry).toLowerCase();
+  const rowOf = (key) => (rowsNow ? rowsNow.listed.find((r) => r.key === key) : null) || null;
+  // how many of a bundle's packs are on the unit read (none when no unit is)
+  const haveOf = (entries, live) => (live ? entries.filter((e) => { const r = rowOf(keyOf(e)); return !!(r && r.unit); }).length : 0);
+  const BUNDLE_COLOURS = ["blue", "ochre", "grey", "red"];      // a bundle's colour, by its place in the listing, again after four
+
+  function renderPacks(live) {
+    const isOpen = !!openB && !!listing;
+    const onBundles = !isOpen && !!listing && filter === BUNDLES_TAB;
+    // the way back names where the bundle was opened from: the bundles tab, the packs, or one's own bundle in the making
+    const fromTab = isOpen && openedFrom === "bundles";
+    $("backAll").textContent = previewing ? "← back to your bundle" : fromTab ? "← all bundles" : "← all packs";
+    $("backAll2").textContent = previewing ? "← back to your bundle" : fromTab ? "← back to all bundles" : "← back to all packs";
+    $("backRow").classList.toggle("hidden", !isOpen);
+    $("backFoot").classList.toggle("hidden", !isOpen);
+    $("filters").classList.toggle("hidden", isOpen);
+    renderBand(live, isOpen);
+    renderListHead(!listing || isOpen || onBundles);
+    renderBundleHead(live);
+    $("grid").classList.toggle("hidden", onBundles);
+    renderBundleGrid(live, onBundles);
+    renderTiles(live);
+  }
+
+  // The list's head: how many packs the grid shows (renderTiles writes it), their order, the search. The beta tab keeps
+  // its own order (newest build first), so it has no order to choose; "liked" is there once the like counts have come.
+  function renderListHead(hidden) {
+    $("listHead").classList.toggle("hidden", hidden);
+    $("orderCtl").classList.toggle("hidden", filter === BETA_TAB);
+    $("orderLiked").classList.toggle("hidden", !likesNow);
+    const now = shownOrder();
+    for (const b of document.querySelectorAll("#orderCtl button")) b.classList.toggle("on", b.dataset.o === now);
+  }
+  for (const b of document.querySelectorAll("#orderCtl button")) b.addEventListener("click", () => { order = b.dataset.o; render(); });
+
+  // The bundles band on "all", above the list: with no unit read or one with none of the listed packs, nothing searched,
+  // "on my OP-1" off. A unit with packs on it has the bundles tab alone.
+  function renderBand(live, isOpen) {
+    const band = $("band");
+    band.replaceChildren();
+    const bundles = listing ? listing.bundles || [] : [];
+    const hasPacks = live && rowsNow.listed.some((r) => r.unit);
+    const shown = bundles.length > 0 && !isOpen && !making && filter === "all" && !(live && onlyMine) && !searchWords(query).length && !hasPacks;
+    band.classList.toggle("hidden", !shown);
+    if (!shown) return;
+    const head = el("div", "bandh");
+    head.append(el("h4", "", "bundles"), el("span", "sub", "ready-made sets of packs that go well together"), linkish("all " + bundles.length + " bundles →", () => showBundles()));
+    const row = el("div", "bcards");
+    for (const b of bundles) row.append(bundleCard(b, live));
+    band.append(head, row);
+  }
+
+  // The bundles tab: a card for each bundle of the listing, then the card to make one's own (ownCard)
+  function renderBundleGrid(live, shown) {
+    const g = $("bundleGrid");
+    g.replaceChildren();
+    g.classList.toggle("hidden", !shown);
+    if (!shown) return;
+    for (const b of listing.bundles || []) g.append(bundleCard(b, live));
+    g.append(ownCard());
+  }
+
+  // A bundle's picture on its knob colour: its own picture beside the page (bundles/<file>, its name checked by
+  // catalog.mjs), else its stand-in pack's picture as a tile draws it; a shared bundle has the page's parcel on grey
+  function bundleFig(o) {
+    const f = el("div", "bfig");
+    f.style.setProperty("--bc", o.place >= 0 ? "var(--" + BUNDLE_COLOURS[o.place % BUNDLE_COLOURS.length] + ")" : "var(--grey)");
+    let p;
+    if (o.picture) {
+      p = Object.assign(document.createElement("img"), { className: "pic", alt: "", decoding: "async" });
+      const img = p;
+      img.onerror = () => { if (img.isConnected) img.replaceWith(o.standin ? picFor(o.standin) : parcel()); };
+      img.src = "./bundles/" + o.picture;
+    } else p = o.standin ? picFor(o.standin) : parcel();
+    if (p.tagName === "IMG") p.alt = "";
+    f.append(p);
+    return f;
+  }
+
+  // A bundle's card: its picture, "bundle · N packs", its name, its sentence, how many are on the unit, and the pill
+  function bundleCard(b, live) {
+    const o = listedOpen(b);
+    const card = el("article", "bcard");
+    card.tabIndex = 0;
+    card.setAttribute("role", "link");
+    const have = haveOf(o.packs, live), haveEl = el("span", "bhave"), foot = el("div", "bfoot"), body = el("div", "bbody");
+    if (have) haveEl.append(dotOf("var(--blue)"), document.createTextNode(have + " on your OP-1"));
+    foot.append(haveEl, el("span", "act", "see the bundle →"));
+    const p = el("p", "", o.description);
+    p.title = o.description;
+    body.append(el("div", "bkick", "bundle · " + packsWord(o.packs.length)), el("h3", "", o.title), p, foot);
+    card.append(bundleFig(o), body);
+    card.addEventListener("click", () => openBundle(b));
+    card.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); openBundle(b); } });
+    return card;
+  }
+
+  // An open bundle's panel, on top of its packs' tiles: its picture, what it is, its name, its sentence, its tip (a
+  // listed bundle's alone), how many are on the unit, the ids left out, then its buttons
+  function renderBundleHead(live) {
+    const h = $("bhead");
+    h.replaceChildren();
+    const b = listing ? openB : null;
+    h.classList.toggle("hidden", !b);
+    if (!b) return;
+    const mid = el("div", "mid"), go = el("div", "go");
+    mid.append(el("p", "kicker", b.shared ? "shared by someone · not an open-field bundle" : "bundle · " + packsWord(b.packs.length)));
+    mid.append(el("h3", "", b.title));
+    if (b.description) mid.append(el("p", "lead", b.description));
+    // a listed bundle may carry one tip: something to do once on the unit after adding it
+    if (b.tip && !b.shared) { const t = el("p", "tip"); t.append(el("span", "tiplabel", "tip"), document.createTextNode(b.tip)); mid.append(t); }
+    const have = haveOf(b.packs, live);
+    if (have) { const m = el("div", "bmono"); m.append(dotOf("var(--blue)"), document.createTextNode(have + " already on your OP-1")); mid.append(m); }
+    if (b.skipped.length) {
+      const n = b.skipped.length, one = n === 1;
+      const why = b.shared ? (one ? " is not listed any more and was left out: " : " are not listed any more and were left out: ")
+        : (one ? " isn't offered on this page and was left out: " : " aren't offered on this page and were left out: ");
+      mid.append(el("p", "leftout", n + " of " + packsWord(n + b.packs.length) + why + b.skipped.join(", ")));
+    }
+    const ids = b.packs.map((e) => e.id);
+    // a shared link none of whose packs this page offers: nothing to add or share, one plain line; the way back stays
+    if (!ids.length) {
+      go.append(el("p", "cant", "None of this bundle's packs are on this page."));
+      mid.append(go);
+      h.append(bundleFig(b), mid);
+      return;
+    }
+    const text = shareWords(b.title, ids, pageLink() + (b.shared ? tryHash(b.title, ids) : bundleHash(b.id)));
+    if (!live && !("requestMIDIAccess" in navigator)) {
+      // a browser that can't reach the unit (it has no USB MIDI at all; this only looks, the access itself is asked
+      // through the page's one MidiFrame): the link, to open on a computer with the OP-1 plugged in
+      go.append(el("p", "cant", "Adding packs needs a computer with your OP-1 plugged in."), copyButton("copy the link", text));
+    } else {
+      go.append(...addButtons(b, live), copyButton("share", text));
+    }
+    // under the buttons, a row of links: a shared bundle's "suggest it for the catalogue ↗" (open-field's new-issue
+    // form, filled in), and "make your own version", which begins making with this bundle's packs and no name
+    const more = el("div", "more");
+    if (b.shared && ids.length >= 2) {
+      const sug = Object.assign(el("a", "linkish", "suggest it for the catalogue ↗"), { target: "_blank", rel: "noopener" });
+      sug.href = suggestLink(SUGGEST_FORM, b.title, ids, pageLink() + tryHash(b.title, ids));
+      more.append(sug);
+    }
+    more.append(linkish("make your own version", () => startMake(ids, "")));
+    const locked = lockedLine(b, live);
+    mid.append(go, ...(locked ? [locked] : []), more);
+    h.append(bundleFig(b), mid);
+  }
+
+  // The panel's main button: with no unit read, connect; with one, add the bundle's packs not on it in one press, then
+  // "added ✓" with an undo of that press; all on it already, said so
+  function addButtons(b, live) {
+    if (!live) {
+      const c = el("button", "btn line", "connect to add these");
+      c.type = "button";
+      c.addEventListener("click", () => connectFromBundle());
+      return [c];
+    }
+    const keys = b.packs.map(keyOf);
+    const notOn = keys.filter((k) => { const r = rowOf(k); return !(r && r.unit); });
+    const left = notOn.filter((k) => !choices.ticked.has(k));
+    const free = addable(b);         // what the press ticks: its count is the button's
+    const done = (words) => { const d = el("button", "btn line done", words); d.tabIndex = -1; return d; };
+    // "undo" only while it can undo something: one of the packs that press ticked still ticked and not on the unit
+    const mine = pressedB && pressedB.shared === b.shared && pressedB.title === b.title && pressedB.packs === packKey(b) ? pressedB : null;
+    const undoable = !!mine && mine.keys.some((k) => { const r = rowOf(k); return choices.ticked.has(k) && !(r && r.unit); });
+    let main;
+    if (!notOn.length) main = done("all on your OP-1 ✓");
+    else if (free.length) {
+      main = el("button", "btn", "add these " + free.length);
+      main.addEventListener("click", () => addBundle(b));
+    } else if (!left.length || undoable) main = done("added ✓");
+    else { main = el("button", "btn", "add these"); main.disabled = true; const v = resolved ? resolved.view.get(left[0]) : null; main.title = (v && v.why) || ""; }
+    main.type = "button";
+    const out = [main];
+    if (!free.length && undoable) out.push(linkish("undo", () => undoBundle()));
+    return out;
+  }
+  // Under the buttons, with a unit read: how many of the bundle's packs one press cannot tick (not on the unit, not
+  // ticked, their buttons locked), their tiles saying why; null for none
+  function lockedLine(b, live) {
+    if (!live || !choices) return null;
+    const free = addable(b);
+    const n = b.packs.map(keyOf).filter((k) => { const r = rowOf(k); return !(r && r.unit) && !choices.ticked.has(k) && !free.includes(k); }).length;
+    if (!n) return null;
+    return el("p", "leftout", n === 1 ? "1 of its packs can't be added now: its tile below says why." : n + " of its packs can't be added now: their tiles below say why.");
+  }
+  // the bundle's packs one press ticks: not on the unit, not ticked, with a view whose buttons aren't locked
+  function addable(b) {
+    if (!choices || !resolved) return [];
+    return b.packs.map(keyOf).filter((k) => {
+      const r = rowOf(k), v = resolved.view.get(k);
+      return !!r && !r.unit && !!v && !v.locked && !choices.ticked.has(k);
+    });
+  }
+  // one press, one change: every pack the bundle adds ticked as a tile's "add +" does; kept for its undo
+  function addBundle(b) {
+    if (!liveNow()) return;
+    const keys = addable(b);
+    if (!keys.length) return;
+    pressedB = { title: b.title, shared: b.shared, packs: packKey(b), keys };
+    choose(() => { for (const k of keys) choices.ticked.add(k); });
+  }
+  // the undo takes back exactly what that press ticked, as a tile's "added ✓" does
+  function undoBundle() {
+    const p = pressedB;
+    pressedB = null;
+    if (!p || !choices) return;
+    choose(() => { for (const k of p.keys) P.untick(choices, k); });
+  }
+  // "connect to add these": to the page's own connect button, pressed, when connect is what the page offers now; in
+  // any other moment, to the top section alone
+  function connectFromBundle() {
+    const c = $("connect");
+    if (document.body.dataset.moment === "connect" && !c.disabled) { c.scrollIntoView({ block: "center" }); c.click(); }
+    else $("sec-unit").scrollIntoView();
+  }
+
+  // ---------- copying a bundle's link ----------
+
+  // A button that copies `text`, says so for two seconds, and where copying is refused shows the text to copy by hand
+  function copyButton(label, text) {
+    const b = el("button", "btn line", label);
+    b.type = "button";
+    b.addEventListener("click", () => flash(b, "link copied ✓", label, text));
+    return b;
+  }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) {
+      let done = false;
+      try {
+        const ta = Object.assign(document.createElement("textarea"), { value: text });
+        document.body.append(ta);
+        ta.select();
+        try { done = !!document.execCommand("copy"); } catch (e2) { done = false; }
+        ta.remove();
+      } catch (e3) { done = false; }
+      return done;
+    }
+  }
+  // where copying is refused: the two lines in a small read-only field by the button, selected, to copy by hand
+  function handField(button, text) {
+    let f = button._field;
+    if (!f) {
+      f = el("textarea", "copyhand");
+      f.readOnly = true;
+      f.rows = 2;
+      f.spellcheck = false;
+      f.setAttribute("aria-label", "the link, to copy by hand");
+      button._field = f;
+      button.after(f);
+    }
+    f.value = text;
+    f.classList.remove("hidden");
+    try { f.focus(); f.select(); } catch (e) { /* nothing to select */ }
+    button.textContent = "copy it from here ↓";
+    return f;
+  }
+  function flash(button, words, back, text) {
+    copyText(text).then((done) => {
+      clearTimeout(button._t);
+      if (done) { button.textContent = words; button._t = setTimeout(() => { button.textContent = back; }, 2000); return; }
+      handField(button, text);
+      button._t = setTimeout(() => { button.textContent = back; }, 4000);
+    }, () => {});
+  }
+
+  // ---------- the update buttons, one rule for a row wherever its button is: a pack's tile, what's new for your OP-1, the panel ----------
 
   // The base's update: { queued, disabled, title, press }, or null when none is offered.
   function baseUpdate() {
@@ -2767,38 +3472,54 @@
   $("manual").addEventListener("close", () => { manualKey = null; });
   closeOutside($("manual"));
   $("railNew").addEventListener("click", () => openSheet(P.BASE));
-  $("baseNew").addEventListener("click", () => openSheet(P.BASE));
+  $("specNew").addEventListener("click", () => openSheet(P.BASE));
 
   function renderTiles(live) {
     const g = $("grid");
     g.replaceChildren();
-    const onBeta = !!listing && filter === BETA_TAB;
+    const onBeta = !!listing && !openB && filter === BETA_TAB;
     g.classList.toggle("nounit", !live);
     $("betaHead").classList.toggle("hidden", !onBeta);
-    $("baseRow").classList.toggle("hidden", onBeta);
     const more = $("alsoBeta");
     more.replaceChildren();
     more.classList.add("hidden");
     if (!listing) return;
     const rowsByKey = new Map(live ? rowsNow.listed.map((r) => [r.key, r]) : []);
-    // each pack keeps its number in the listing's order, whichever stable tab shows it; the "new" tab shows the newest
-    // first, the "top" tab the most liked first. The beta tab numbers its own, b1 onwards, newest build first, the quiet
-    // ones last (catalog.mjs's betaTab)
     const all = listing.categories.flatMap((category) => category.entries.map((entry) => ({ entry, label: category.label })));
-    all.forEach((x, i) => { x.n = String(i + 1).padStart(2, "0"); });
-    const onNew = filter === NEW_TAB, onTop = filter === TOP_TAB && !!likesNow;
-    const of = (entries) => entries.map((e) => all.find((x) => x.entry === e));
-    const betas = betaTab(listing).map((b, i) => ({ entry: b.entry, label: listing.labels.get(b.entry.categories[0]) || "", n: "b" + (i + 1), quiet: b.quiet }));
+    const num = (i) => String(i + 1).padStart(2, "0");
+    const tileOf = (x, head) => {
+      const key = fileName(x.entry).toLowerCase();
+      const r = rowsByKey.get(key), v = live && resolved ? resolved.view.get(key) : null;
+      return packTile(x, { live, key, r, v, head });
+    };
+    // an open bundle: its packs as normal tiles, in its order, numbered 01 onwards, with nothing after them
+    if (openB) {
+      openB.packs.forEach((e, i) => {
+        const x = all.find((y) => y.entry.id === e.id) || { entry: e, label: listing.labels.get(e.categories[0]) || "" };
+        g.append(tileOf({ entry: x.entry, n: num(i) }, el("span", "", x.label)));
+      });
+      return;
+    }
+    if (filter === BUNDLES_TAB) return;      // the bundles tab draws its cards in its own grid
+    // a stable tab's packs in the order chosen (catalog.mjs's inOrder), numbered by their rank there; the head says what
+    // the order goes by: the day listed, the likes, or the category for a–z. The beta tab numbers its own, b1 onwards,
+    // newest build first, the quiet ones last (catalog.mjs's betaTab)
+    const ord = shownOrder();
+    const betas = betaTab(listing).map((b, i) => ({ entry: b.entry, label: listing.labels.get(b.entry.categories[0]) || "", n: "b" + (i + 1), quiet: b.quiet, beta: true }));
     const mine = live && onlyMine;
     let tab;
     if (onBeta) {
       $("betaCount").textContent = betaCountWords(betas.length);
       tab = betas;
-    } else tab = onNew ? of(newest(all.map((x) => x.entry))) : onTop ? of(topLiked(all.map((x) => x.entry), likesNow))
-      : all.filter((x) => filter === "all" || x.entry.categories.includes(filter));
+    } else {
+      const inTab = all.filter((x) => filter === "all" || x.entry.categories.includes(filter));
+      const byEntry = new Map(inTab.map((x) => [x.entry, x]));
+      tab = inOrder(inTab.map((x) => x.entry), ord, likesNow).map((e, i) => ({ ...byEntry.get(e), n: num(i) }));
+    }
+    const headOf = (x) => (x.beta ? el("span", "", x.label) : ord === "liked" ? likesLabel(likeKey(x.entry)) : el("span", "", ord === "new" ? listedWords(x.entry.listed) : x.label));
     // "on my OP-1" is what is on the unit: on "all" and on a category's tab, a pack still being worked on that is on it
     // shows too, after the stable ones, with its beta number, mark and row (its count is every pack on the unit)
-    if (mine && !onBeta && !onNew && !onTop) tab = [...tab, ...betas.filter((x) => isStage(x.entry) && (filter === "all" || x.entry.categories.includes(filter)))];
+    if (mine && !onBeta) tab = [...tab, ...betas.filter((x) => isStage(x.entry) && (filter === "all" || x.entry.categories.includes(filter)))];
     const words = searchWords(query);
     // a stable tab's search: the packs still being worked on that answer it too, in one line that opens the beta tab
     // (not while "on my OP-1" shows the unit's own, those among them)
@@ -2811,18 +3532,19 @@
     let shown = 0;
     for (const x of tab) {
       if (!matchesSearch(x.entry, words, listing.labels)) continue;
-      const key = fileName(x.entry).toLowerCase();
-      const r = rowsByKey.get(key), v = live && resolved ? resolved.view.get(key) : null;
+      const r = rowsByKey.get(fileName(x.entry).toLowerCase());
       if (live && onlyMine && !(r && r.unit)) continue;
       shown++;
-      g.append(packTile(x, { live, key, r, v, head: onTop ? likesLabel(likeKey(x.entry)) : el("span", "", onNew ? listedWords(x.entry.listed) : x.label) }));
+      g.append(tileOf(x, headOf(x)));
     }
     if (words.length && !shown) g.append(el("p", "none", "no pack matches"));
+    $("listCount").textContent = packsWord(shown);     // the list's own head: how many the grid shows
     if (onBeta) {
       // after the betas, the tile that tells a maker how to list one
       g.append($("betaYours").content.firstElementChild.cloneNode(true));
       return;
     }
+    if (making) return;      // a bundle holds listed packs alone: no picked files, no "add your own" while making one
     for (const p of picked) g.append(pickedTile(p, live));
     // the + tile: the computer's own file picker, for pack files the list doesn't have
     const yours = el("article", "tile yours");
@@ -2837,7 +3559,7 @@
   // A listed pack's tile, every row in its place whether it has something to say or not: its head (its number and
   // `head`), picture, name (with the beta mark for a pack still being worked on), description, state, its one "why"
   // line, version row, beta row, author and like, buttons. live: a unit is read; r its row, v its view.
-  function packTile({ entry, n, quiet }, { live, key, r, v, head }) {
+  function packTile({ entry, n, quiet, beta }, { live, key, r, v, head }) {
     const t = el("article", "tile" + (quiet ? " quiet" : ""));
     t.dataset.id = entry.id;
     const hd = el("div", "hd");
@@ -2885,7 +3607,15 @@
     who.title = who.textContent;
     by.append(who);
     if (likesNow) by.append(likeButton(entry));
-    if (live && r && v) {
+    if (making && !previewing) {
+      // one thing to press while making a bundle: pick it or unpick it; a pack still being worked on (the beta tab's)
+      // has nothing to press, and past BUNDLE_PACKS_MOST picks "+ bundle" waits
+      if (!beta && pickable(entry.id)) {
+        const inIt = making.picks.includes(entry.id), full = !inIt && making.picks.length >= BUNDLE_PACKS_MOST;
+        acts.append(inIt ? act("in your bundle ✓", "q", () => togglePick(entry.id))
+          : act("+ bundle", "", () => togglePick(entry.id), full, full ? "a bundle holds " + BUNDLE_PACKS_MOST + " packs at most" : ""));
+      }
+    } else if (live && r && v) {
       const lockWhy = v.locked ? v.why : "";
       if (v.picked) acts.append(pickedAct(v));
       else if (r.unit) {
@@ -2899,7 +3629,8 @@
       }
     }
     ft.append(by, acts);
-    t.append(hd, picFor(entry), h3, p, st, why, meta, betaRow(entry, live, r, v), ft);
+    // while making a bundle, the beta row's switch is not pressed either (it is drawn as with no unit read)
+    t.append(hd, picFor(entry), h3, p, st, why, meta, betaRow(entry, live && !(making && !previewing), r, v), ft);
     return t;
   }
 
@@ -2977,7 +3708,7 @@
   // The one button of a row whose place a picked file takes: nothing to press there, the picked file's own tile has it.
   function pickedAct(v) { return act(v.action === P.ACTION.picked ? "your file goes in ↑" : "same as your file ✓", v.action === P.ACTION.picked ? "q" : "on", null, true, v.why); }
 
-  // ---------- likes: a listed pack's heart, and its count on the "top" tab ----------
+  // ---------- likes: a listed pack's heart, and its count in the "liked" order ----------
 
   // a pack's heart, counted under its likeKey and named by its id
   function likeButton(entry) {
@@ -3014,7 +3745,7 @@
 
   // A click: the button changes at once and the like (or its taking back) goes to the counter; its answer then sets the
   // count, and the liked state where the counter says what it holds (likeAfter). With no answer the button goes back.
-  // The tiles stay where they are, on the "top" tab too: only the tabs are drawn again.
+  // The tiles stay where they are, in the "liked" order too: only the tabs are drawn again.
   async function like(id) {
     if (!likesNow || likeBusy.has(id)) return;
     const before = { liked: likedHere.has(id), count: likesNow.get(id) || 0 };
@@ -3032,9 +3763,7 @@
     if (after.note) likeNotes.set(id, after.note);
     keepLiked();
     paintLikes(id);
-    const onTop = filter === TOP_TAB;
     renderFilters(liveNow());
-    if (onTop && filter !== TOP_TAB) render();     // the last like taken back on the "top" tab: it is gone, all is shown
   }
 
   // A file picked on the computer, as a tile: what its header says, where it goes on the unit, and its button to leave it out again.
@@ -3088,7 +3817,9 @@
   function renderAlso(live) {
     const box = $("alsoBox"), rowsEl = $("alsoRows");
     rowsEl.replaceChildren();
-    const others = live ? rowsNow.others : [];
+    // shown on the pack tabs alone: not under an open bundle, the bundles tab, nor while one's own bundle is made
+    const away = (!!openB && !!listing) || filter === BUNDLES_TAB || !!making;
+    const others = live && !away ? rowsNow.others : [];
     box.classList.toggle("hidden", !others.length);
     for (const r of others) {
       const v = resolved.view.get(r.key);
@@ -3120,6 +3851,7 @@
       " of the " + kb(fig.room.bytes) + " room your OP-1 keeps for packs, so it would refuse the change. Untick one or two." : "";
     $("barProblem").textContent = live ? [...resolved.problems, tooBig].filter(Boolean).join(" ") : "";
     $("send").disabled = !live || !lines.length || resolved.problems.length > 0 || running;
+    $("bar").classList.toggle("hidden", !!making && !previewing);   // the bar of one's own bundle stands in its place
   }
 
   // ---------- the room for packs: what the pack files take of the loader's room, as room.mjs places them ----------
@@ -3654,7 +4386,8 @@
   // whatever that bar's height. Pressed, the page goes up (at once for a reader who asked for less motion) and the
   // keyboard's place moves to the name at the top.
   (function () {
-    var pill = document.getElementById("toTop"), bar = document.querySelector(".bar"), brand = document.querySelector(".brand");
+    // two bars stand at the foot, one at a time: the bar of changes and the bar of one's own bundle in the making
+    var pill = document.getElementById("toTop"), bars = document.querySelectorAll(".bar"), brand = document.querySelector(".brand");
     var calm = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : null, shown = false;
     function look() {
       var far = window.scrollY > Math.max(480, window.innerHeight);
@@ -3663,7 +4396,10 @@
     window.addEventListener("scroll", look, { passive: true });
     window.addEventListener("resize", look, { passive: true });
     look();
-    if (bar && window.ResizeObserver) new ResizeObserver(function () { pill.style.setProperty("--bar-h", bar.offsetHeight + "px"); }).observe(bar);
+    if (bars.length && window.ResizeObserver) {
+      var tall = new ResizeObserver(function () { var h = 0; bars.forEach(function (b) { h = Math.max(h, b.offsetHeight); }); pill.style.setProperty("--bar-h", h + "px"); });
+      bars.forEach(function (b) { tall.observe(b); });
+    }
     pill.addEventListener("click", function () {
       window.scrollTo({ top: 0, behavior: calm && calm.matches ? "auto" : "smooth" });
       if (brand) brand.focus({ preventScroll: true });
