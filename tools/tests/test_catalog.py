@@ -2711,6 +2711,7 @@ class TheListingHeldToBuiltFiles(unittest.TestCase):
         the_listing = tree_listing()[0]
         # a listed pack's file is built in its own repository: .github/workflows/listing.yml downloads and holds it
         the_listing["packs"] = [entry for entry in the_listing["packs"] if entry["status"] != "listed"]
+        the_listing.pop(check.BUNDLES, None)                # a bundle names listed packs alone: they leave with them
         said, in_order = run(copy.deepcopy(the_listing), folders=built_folders())
         self.assertTrue(in_order, said)
         self.assertEqual(said.count("its file held"), sum(1 for e in the_listing["packs"] if e.get("sha256") and e["status"] != "retired"))
