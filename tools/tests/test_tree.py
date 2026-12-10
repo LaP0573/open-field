@@ -941,6 +941,41 @@ class ThePageSStorage(unittest.TestCase):
         self.assertNotIn("innerHTML", branch)
 
 
+class TheIssueForms(unittest.TestCase):
+    """GitHub reads .github/ISSUE_TEMPLATE/*.yml as YAML and offers no form whose file it cannot read: the install
+    page's "suggest it" link would then open no form. No YAML reader is at hand here, so the fault a sentence invites
+    is held: a value written plainly (no quotes, no block) that holds ": " or " #", ends in ":" or begins with a sign
+    YAML reads."""
+
+    def forms(self):
+        return sorted(name for name in os.listdir(os.path.join(ROOT, ".github", "ISSUE_TEMPLATE")) if name.endswith((".yml", ".yaml")))
+
+    def test_a_plain_value_holds_nothing_yaml_reads_as_structure(self):
+        self.assertIn("bundle.yml", self.forms())
+        for name in self.forms():
+            block = None                                    # the indent of a key whose value is a `|` or `>` block: its lines are text
+            for number, line in enumerate(text(".github", "ISSUE_TEMPLATE", name).splitlines(), 1):
+                indent = len(line) - len(line.lstrip(" "))
+                if block is not None and (not line.strip() or indent > block):
+                    continue
+                block = None
+                found = re.match(r"^ *(?:- )?[A-Za-z_-]+:(?: (.*))?$", line)
+                value = (found.group(1) or "").strip() if found else ""
+                if value[:1] in ("|", ">") and len(value) <= 2:
+                    block = indent
+                elif value and value[0] not in "\"'[":
+                    where = "%s, line %d: put this value in quotes" % (name, number)
+                    self.assertNotRegex(value, r": | #|:$", where)
+                    self.assertNotIn(value[0], "*&!|>%@`{}#,]", where)
+
+    def test_the_bundle_form_has_the_fields_the_install_page_s_link_fills(self):
+        ids = re.findall(r"(?m)^ +id: ([a-z-]+)$", text(".github", "ISSUE_TEMPLATE", "bundle.yml"))
+        link = re.search(r"\?template=bundle\.yml&title=.*\n.*", text("builder", "catalog.mjs")).group(0)       # suggestLink
+        self.assertEqual(re.findall(r"&([a-z]+)=", link), ["title", "name", "packs", "link"])
+        for field in ("name", "packs", "link"):
+            self.assertIn(field, ids)
+
+
 class TheCheckByForm(unittest.TestCase):
     def test_the_part_of_the_check_that_needs_no_firmware_finds_nothing(self):
         """The whole check needs the maintainer's own firmware files and runs before every commit (docs/checking.md).
