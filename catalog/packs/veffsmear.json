@@ -7,19 +7,13 @@
   ],
   "description": "A spectral smear, ported from the OP-XY: the spectrum held and blurred, with spread and a darkening tone, in the unit's lists of effects.",
   "repository": "https://github.com/galfaroth/open-field-veff",
-  "commit": "ffe4e0f81a4bb83e17d406c9d1b05a1b369a1615",
+  "follow": "main",
   "path": "veffsmear.pack",
-  "sha256": "9659a8f736cfc7404d7fefd81d6cba66b66172c7f43e8d0c2e01e4787a41ed6d",
-  "bytes": 16822,
   "version": 1,
   "firmware": "1.7.3",
-  "places": 0,
   "needs": [],
-  "level": 10,
   "folders": [],
   "picture": {
-    "path": "thumbs/veffsmear.png",
-    "sha256": "bf882503bbe37fda1f0b7f46b6c538cdee6f086a93f6f76d53238e061825ddbc",
-    "bytes": 1986
+    "path": "thumbs/veffsmear.png"
   }
 }
