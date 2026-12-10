@@ -46,8 +46,8 @@ def block():
 
 
 def first_block():
-    """The header's block of base 66, a sound that goes first: from its first line to the header's end."""
-    return between(load("module", "build_r6e_card.h"), "// Base 66: a sound that goes first", "#endif")
+    """The header's block of base 66, a sound that goes first: from its first line to the next part's, or the header's end."""
+    return between(load("module", "build_r6e_card.h"), "// Base 66: a sound that goes first", "\n// Base ")     # to the next part, or the end
 
 
 def section():
@@ -367,7 +367,7 @@ class ExtraSounds(unittest.TestCase):
 
     def test_the_header_and_the_pages_name_every_export(self):
         """Each exported name is declared in its own block under its own name, base 59's nine in base 59's block and
-        op1f_extra_first in "Base 66: a sound that goes first" (to the header's end); neither block declares a name the
+        op1f_extra_first in "Base 66: a sound that goes first" (to the next part's); neither block declares a name the
         base does not export; docs/base.md's section names each, and docs/packs.md names the mark."""
         for text, names in ((block(), NAMES), (first_block(), FIRST)):
             for name in names:
