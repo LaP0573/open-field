@@ -210,7 +210,153 @@ export function readListing(data, firmware) {
   const stable = [...offered.values()].filter((e) => !isStage(e)), staged = [...offered.values()].filter(isStage);
   for (const entry of stable) categories.find((c) => c.key === entry.categories[0]).entries.push(entry);
   const labels = new Map(categories.map((c) => [c.key, c.label]));
-  return { base, offered, categories: categories.filter((c) => c.entries.length), labels, otherFirmware, problems, stable, staged };
+  const bundles = readBundles(data, stable, problems);
+  return { base, offered, categories: categories.filter((c) => c.entries.length), labels, otherFirmware, problems, stable, staged, bundles };
+}
+
+// ---- bundles: a named list of packs, offered in one press ----
+
+export const BUNDLE_NAME_MOST = 24, BUNDLE_PACKS_MOST = 32;     // the longest bundle name, the most packs a bundle names
+const BUNDLE_DESCRIPTION_LONGEST = 140, BUNDLE_TIP_LONGEST = 160;
+const BUNDLE_PICTURE = /^[a-z0-9-]+\.png$/;                     // a picture beside the page, in bundles/
+
+// A bundle's name: 1 to BUNDLE_NAME_MOST printable ASCII characters, none a file name refuses, no space or dot at an end.
+function bundleIdOk(id) {
+  return typeof id === "string" && id.length >= 1 && id.length <= BUNDLE_NAME_MOST && /^[\x20-\x7e]+$/.test(id) && !/[\\/:*?"<>|]/.test(id) && !/^[ .]|[ .]$/.test(id);
+}
+
+// Whether a listing's bundle is in form: {id, description, packs, tip?, standin?, picture?} within their limits.
+function bundleInForm(b) {
+  if (!b || typeof b !== "object" || Array.isArray(b)) return false;
+  if (!bundleIdOk(b.id) || typeof b.description !== "string" || b.description.length > BUNDLE_DESCRIPTION_LONGEST) return false;
+  if (!Array.isArray(b.packs) || b.packs.length < 2 || b.packs.length > BUNDLE_PACKS_MOST || !b.packs.every(idOk)) return false;
+  if (b.tip !== undefined && (typeof b.tip !== "string" || b.tip.length > BUNDLE_TIP_LONGEST)) return false;
+  if (b.standin !== undefined && !(idOk(b.standin) && b.packs.some((p) => p.toLowerCase() === b.standin.toLowerCase()))) return false;
+  if (b.picture !== undefined && (typeof b.picture !== "string" || !BUNDLE_PICTURE.test(b.picture))) return false;
+  return true;
+}
+
+// The listing's bundles as the page offers them, in its order: each {id, description, tip, picture, standin, packs,
+// missing}, its packs the stable entries offered now (found by id whatever the capitals), `missing` the ids it names that
+// are not (another firmware, a followed file not taken, a pack still being worked on, a pack taken off). A bundle out of
+// form, named twice, or with fewer than 2 of its packs offered is left out and named in `problems`.
+function readBundles(data, stable, problems) {
+  if (data.bundles === undefined) return [];
+  if (!Array.isArray(data.bundles)) { problems.push("the bundles are not a list, left out"); return []; }
+  const byId = new Map(stable.map((e) => [e.id.toLowerCase(), e]));
+  const out = [], seen = new Set();
+  for (const b of data.bundles) {
+    const said = "bundle " + (b && typeof b.id === "string" ? b.id : "(no name)");
+    if (!bundleInForm(b)) { problems.push(said + ": not in form, left out"); continue; }
+    if (seen.has(b.id.toLowerCase())) { problems.push(said + ": named twice, left out"); continue; }
+    seen.add(b.id.toLowerCase());
+    const packs = [], missing = [];
+    for (const id of b.packs) {
+      const e = byId.get(id.toLowerCase());
+      if (!e) missing.push(id);
+      else if (!packs.includes(e)) packs.push(e);
+    }
+    if (packs.length < 2) { problems.push(said + ": fewer than 2 of its packs are offered, left out"); continue; }
+    const named = b.standin === undefined ? undefined : byId.get(b.standin.toLowerCase());
+    out.push({ id: b.id, description: b.description, tip: b.tip ?? "", picture: b.picture ?? null, standin: named && packs.includes(named) ? named : packs[0], packs, missing });
+  }
+  return out;
+}
+
+// The link to a bundle, "#bundle/<id>", and back: the bundle's name as the listing writes it (found whatever the
+// hash's capitals), "" for "#bundle" alone, a malformed hash or a bundle not in the listing, null for any other hash.
+export const bundleHash = (id) => "#bundle/" + encodeURIComponent(id);
+export function bundleFromHash(hash, listing) {
+  const m = /^#bundle(?:\/(.*))?$/.exec(String(hash ?? ""));
+  if (!m) return null;
+  let id;
+  try { id = decodeURIComponent(m[1] ?? ""); } catch { return ""; }
+  if (!id) return "";
+  const all = listing && Array.isArray(listing.bundles) ? listing.bundles : [];
+  const hit = all.find((b) => b.id === id) || all.find((b) => b.id.toLowerCase() === id.toLowerCase());
+  return hit ? hit.id : "";
+}
+
+// The page's hash that opens the making of one's own bundle.
+export const MAKE_HASH = "#make";
+
+// A text from a link, made safe to show: control characters and anything outside printable ASCII dropped, trimmed, cut
+// to `most` characters.
+function cleaned(text, most) {
+  return String(text).replace(/[^\x20-\x7e]/g, "").trim().slice(0, most).trim();
+}
+
+// The characters a shared bundle's name keeps, as its link carries them (printable ASCII); the name as the link
+// carries it: cleaned exactly as tryFromHash reads it, "my bundle" when nothing is left.
+export const nameKept = (text) => String(text ?? "").replace(/[^\x20-\x7e]/g, "");
+export const bundleName = (name) => cleaned(name ?? "", BUNDLE_NAME_MOST) || "my bundle";
+
+// The link to try one's own bundle on another's page: "#try/<name>/<id>/<id>...", each part encoded; the name as
+// bundleName gives it, so that what is sent is what the receiver reads, and never half of a character. Never throws.
+export function tryHash(name, ids) {
+  const title = bundleName(name);
+  return "#try/" + [title, ...ids].map(encodeURIComponent).join("/");
+}
+
+// What a "#try/" link offers, null for any other hash: {title, packs, skipped}. The link is a stranger's, so it is read
+// with care: the title and ids cleaned (cleaned), BUNDLE_PACKS_MOST ids at most, each of 15 characters at most, none
+// twice; `packs` the stable entries offered that they name (by id or former id, whatever the capitals), in the link's
+// order; `skipped` the ids that name none. A part not decoded is skipped without a word. Never throws.
+export function tryFromHash(hash, listing) {
+  const text = typeof hash === "string" ? hash : "";
+  if (!text.startsWith("#try/")) return null;
+  const decode = (part) => { try { return decodeURIComponent(part); } catch { return null; } };
+  const parts = text.slice(5).split("/");
+  const head = decode(parts[0]);
+  const title = (head === null ? "" : cleaned(head, BUNDLE_NAME_MOST)) || "shared bundle";
+  const stable = listing && Array.isArray(listing.stable) ? listing.stable : [];
+  const packs = [], skipped = [], seen = new Set();
+  for (const part of parts.slice(1, 1 + BUNDLE_PACKS_MOST)) {
+    const raw = decode(part);
+    if (raw === null) continue;
+    const id = cleaned(raw, 15), low = id.toLowerCase();
+    if (!id || seen.has(low)) continue;
+    seen.add(low);
+    const e = stable.find((x) => x.id.toLowerCase() === low) || stable.find((x) => typeof x.formerly === "string" && x.formerly.toLowerCase() === low);
+    if (!e) skipped.push(id);
+    else if (!packs.includes(e)) packs.push(e);
+  }
+  return { title, packs, skipped };
+}
+
+// The orders the packs can be shown in: newest first, most liked first, by name.
+export const ORDERS = ["new", "liked", "az"];
+// The entries in one of ORDERS, as a new list, none cut off. "new": by day of listing, newest first, those with no day
+// last, a day's own by id; "liked": by `counts` (readCounts's, read by likeKey), most first, then by id, as they came
+// with no counts; "az": by id; any other order as they came. Ids are compared whatever their capitals.
+export function inOrder(entries, order, counts) {
+  const list = [...entries];
+  const id = (e) => e.id.toLowerCase();
+  const byId = (a, b) => (id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0);
+  if (order === "new") {
+    const day = (e) => listedDate(e.listed) || "";
+    return list.sort((a, b) => (day(a) !== day(b) ? (day(a) < day(b) ? 1 : -1) : byId(a, b)));
+  }
+  if (order === "liked") {
+    if (!counts) return list;
+    const likes = (e) => counts.get(likeKey(e)) || 0;
+    return list.sort((a, b) => likes(b) - likes(a) || byId(a, b));
+  }
+  if (order === "az") return list.sort(byId);
+  return list;
+}
+
+// The words to share a bundle with: its name, its packs and its link.
+export function shareWords(name, ids, link) {
+  return name + ", an open-field bundle: " + ids.join(", ") + "\n" + link;
+}
+
+// Where a bundle is suggested for the listing: a new issue of open-field's, filled in from the bundle (the issue form
+// bundle.yml). `address` is the new-issue form's, which the page's markup carries (no other site's address lives in the
+// page's modules). The page only links to it; nothing is sent.
+export function suggestLink(address, name, ids, link) {
+  return address + "?template=bundle.yml&title=" + encodeURIComponent("bundle: " + name) + "&name=" + encodeURIComponent(name) +
+    "&packs=" + encodeURIComponent(ids.join("\n")) + "&link=" + encodeURIComponent(link);
 }
 
 // Why an offered entry's `beta` block is not a beta line the page can offer, or null: the line as resolveFollowed took
@@ -234,7 +380,7 @@ export function listingNote(arrived, listing) {
   return listing.otherFirmware ? listing.otherFirmware + " pack(s) of the listing are for another OS version and aren't shown." : "";
 }
 
-// ---- browsing the listing: the day a pack was listed, the newest, a search, and what changed since a last visit ----
+// ---- browsing the listing: the day a pack was listed, a search, and what changed since a last visit ----
 
 // A day of the listing, "YYYY-MM-DD" and a day of the calendar, as it is; anything else null.
 export function listedDate(text) {
@@ -248,14 +394,6 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 // A day of the listing as a tile says it: "listed 28 Nov"; "" for none.
 export function listedWords(day) {
   return listedDate(day) ? "listed " + Number(day.slice(8)) + " " + MONTHS[Number(day.slice(5, 7)) - 1] : "";
-}
-
-export const NEWEST = 10;          // the packs the "new" tab shows
-// The entries listed last, among those with a day: newest first, a day's own by id; `count` of them at most.
-export function newest(entries, count = NEWEST) {
-  const id = (e) => e.id.toLowerCase();
-  return [...entries].filter((e) => e && listedDate(e.listed)).sort((a, b) =>
-    a.listed !== b.listed ? (a.listed < b.listed ? 1 : -1) : id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0).slice(0, count);
 }
 
 // The words of a search as typed: in small letters, split at spaces; none for an empty box.
@@ -1018,8 +1156,8 @@ export function changeDate(date, today = new Date()) {
 
 // ---- likes: the like counter of likes/, the page's one other site ----
 //
-// A pack's tile has a like button, and the "top" tab the packs with the most likes, when the page has a like counter to
-// ask: LIKES, a Cloudflare Worker's site (https://<name>.<account>.workers.dev, nothing else); on a page served from
+// A pack's tile has a like button, and the packs can be put in order of their likes ("liked"), when the page has a like
+// counter to ask: LIKES, a Cloudflare Worker's site (https://<name>.<account>.workers.dev, nothing else); on a page served from
 // this computer, ?likes=http://localhost:<port> may stand in for it (likes/dev.mjs). The counter gets no pack and no
 // file: the page asks it for the counts once when it opens (GET /counts) and sends it a like or its taking back when a
 // heart is clicked (POST /like). No cookie goes with either.
@@ -1028,7 +1166,6 @@ const LIKES_SITE = /^https:\/\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+workers\
 const LIKES_HERE = /^http:\/\/(localhost|127\.0\.0\.1)(:[0-9]{1,5})?$/;
 export const LIKES_WAIT = 5000;          // how long the page waits for the counts, in milliseconds
 export const LIKE_WAIT = 10000;          // and for the answer to a like
-export const TOP = 10;                   // the packs the "top" tab shows
 export const LIKES_NOTE = "Likes are counted by open-field's like counter, which keeps a scrambled code of your network's address, never the address.";
 
 // The like counter the page asks: `set` (LIKES) when it is a workers.dev site; on a page served from this computer
@@ -1058,17 +1195,6 @@ export function readCounts(data) {
 // `formerly`, docs/catalog.md), so that its likes and the hearts given carry over; its own id when it has none.
 export function likeKey(entry) {
   return typeof entry.formerly === "string" && entry.formerly ? entry.formerly : entry.id;
-}
-
-// The packs with the most likes (`counts`, readCounts's, by likeKey): `count` of them at most, most first; a tie by the
-// later day of listing (one without a day after those with one), then by id whatever its capitals. A pack with no like
-// is left out.
-export function topLiked(entries, counts, count = TOP) {
-  const likes = (e) => (counts && counts.get(likeKey(e))) || 0;
-  const day = (e) => listedDate(e.listed) || "";
-  const id = (e) => e.id.toLowerCase();
-  return [...entries].filter((e) => e && likes(e) > 0).sort((a, b) => likes(b) - likes(a) ||
-    (day(a) !== day(b) ? (day(a) < day(b) ? 1 : -1) : id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0)).slice(0, count);
 }
 
 // What a like button says: the heart and the count, a full heart when this browser liked the pack, the heart alone for
