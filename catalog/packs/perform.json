@@ -9,7 +9,7 @@
   "repository": "https://github.com/hasis/field-packs-releases",
   "path": "packs/perform.pack",
   "follow": "main",
-  "version": 10,
+  "version": 11,
   "firmware": "1.7.3",
   "needs": [
     "markers"
