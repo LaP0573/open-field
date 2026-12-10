@@ -84,6 +84,9 @@ typedef int (*RenameFn)(const char* from, const char* to);
 typedef int (*RemoveFn)(const char* path);
 typedef int (*MakeFoldersFn)(const char* path);
 typedef void (*FileCopyFn)(const FwString* destination, const FwString* source);
+typedef void (*KindFn)(u32 kind);
+typedef void (*TypeFn)(u32 type);
+typedef void (*IndexFn)(u32 index);
 
 // Base 55, the save: the base's other units (module/build_r6d_cards.cpp, module/build_r6b_keeps.cpp).
 extern "C" u32 op1f_cards_calling() OP1F_NAMED("op1f_cards_calling");
@@ -99,7 +102,8 @@ extern "C" int op1f_keeps_set_type(const char* path, u32 slot, char* type, u32 r
 // The harness's: STOCK_LOG, STOCK_POST_SYNTH, STOCK_POST_DRUM, STOCK_STRING_CTOR, STOCK_FREE, STOCK_FILE_SIZE,
 // STOCK_CONSUMER, STOCK_FLAG_SYNTH, STOCK_FLAG_DRUM, STOCK_WAKE, STOCK_SCREEN, the bracket's STOCK_APPLY_BEGIN,
 // STOCK_APPLY_STATE, STOCK_APPLY_MODE, STOCK_SYNTH_VOICES, STOCK_SYNTH_RECORD_APPLY, STOCK_SYNTH_VOICES_MOVE,
-// STOCK_SYNTH_VOICES_DONE, STOCK_DRUM_RECORD_APPLY, STOCK_DRUM_DONE, STOCK_APPLY_END, STOCK_VOICES_REST,
+// STOCK_SYNTH_VOICES_DONE, STOCK_DRUM_RECORD_APPLY, STOCK_DRUM_DONE, STOCK_APPLY_END, the apply's STOCK_SYNTH_LFO_CLEAR,
+// STOCK_DRUM_LFO_CLEAR, STOCK_SYNTH_LFO_SET, STOCK_DRUM_LFO_SET, STOCK_SYNTH_ENGINE_SET, STOCK_DRUM_ENGINE_SET, STOCK_VOICES_REST,
 // STOCK_SCREEN_OF_TYPE, the save's STOCK_JSON_WRITE to STOCK_FILE_COPY, CYCLES_NOW, SLOW_NOW, RD32, RD8, MASK_OFF, MASK_ON,
 // BARRIER, op1f_path.
 #else
@@ -128,6 +132,17 @@ extern "C" void op1f_log(int level, const char* file, int line, const char* form
 #define STOCK_APPLY_END ((VoidFn)0x8d504134u)                  // B[0x11902dfc] = 0
 #define STOCK_VOICES_REST ((VoidFn)0x8f009260u)                // the six synth voices' envelopes to rest (the pick's)
 #define STOCK_SCREEN_OF_TYPE ((TypeAnswerFn)0x8fc274acu)       // a synth type's engine page (the screen picker's map)
+// What a sound's apply makes of the objects the audio plays, each called from one place of the apply, whose call is
+// ours (the base table; see build_passed): the effect member's clear of the effect pointer of index 0 (0x8d4f6372
+// synth, 0x8d4f4e42 drum), the LFO member's clear of its instrument's LFO pointers (0x8d4f64d6, 0x8d4f4fa6) and its
+// build of them (0x8d4f65d8, 0x8d4f50a8), and the engine's build at the record's end (0x8f008ca4, 0x8f008d6c).
+#define STOCK_EFFECT_CLEAR ((IndexFn)0x8f008dbcu)              // (0): the effect pointer of index 0 to 0
+#define STOCK_SYNTH_LFO_CLEAR ((VoidFn)0x8f008e94u)            // the synth's lane and six voice LFO pointers to 0
+#define STOCK_DRUM_LFO_CLEAR ((VoidFn)0x8f008ebcu)             // the drum's lane and eight
+#define STOCK_SYNTH_LFO_SET ((KindFn)0x8f008ea8u)              // (LFO kind): the synth's lane and six voice LFOs
+#define STOCK_DRUM_LFO_SET ((KindFn)0x8f008ed0u)               // (LFO kind): the drum's lane and eight voice LFOs
+#define STOCK_SYNTH_ENGINE_SET ((TypeFn)0x8d505344u)           // (engine type): the synth's engine objects, its built slot
+#define STOCK_DRUM_ENGINE_SET ((TypeFn)0x8d505368u)            // (engine type): the drum's, its built slot
 // The save (base 55).
 #define STOCK_JSON_WRITE ((JsonWriteFn)0x8c053168u)            // a document written to a file (the firmware's string of its path)
 #define STOCK_JSON_DESTROY ((JsonDestroyFn)0x8c0844e0u)
@@ -269,6 +284,9 @@ static struct {
     // a row since that count last moved with no list job of the slot seen (up to LIST_CLEAR), and the count it last saw.
     volatile u32 touched[2][SLOTS];
     u32 touched_seen[2][SLOTS], calm[2][SLOTS];
+    // The key thread's: listed slots left for a later turn while the unit goes to another instrument or slot (settled);
+    // the display thread wakes the key loop for them at its next frame.
+    volatile u32 held_back;
 } sounds;
 
 extern "C" const unsigned op1f_sounds_1 = 1;
@@ -791,6 +809,10 @@ extern "C" void op1f_sounds_frame() {
         sounds.stall_woken = stamp;
         STOCK_WAKE();
     }
+    if (sounds.held_back) {                           // listed slots the key turn left while the unit was between two
+        sounds.held_back = 0;
+        STOCK_WAKE();
+    }
 }
 
 // The busy byte, for the save (the display thread): set holds the save, except when it has stood set with no job
@@ -1211,20 +1233,104 @@ extern "C" int op1f_sound_busy(int kind, int slot) {
     return 0;
 }
 
-// One slot applied as the consumer applies the slot of a flag (its bracket, read in 0x8c0b1ef8).
+// The engine, effect and LFO objects the audio plays live in one pool for both instruments (from 0x119062d8: the engine
+// objects, the effect object of index 0 at 0x11906918, the LFO objects from 0x11906d18). A sound's apply builds its own
+// instrument's objects there, whichever instrument plays and whichever slot it applies: its effect member clears the
+// effect pointer of index 0 (and builds the effect again only for the shown slot of the instrument that plays: the
+// firmware's own test), its LFO member clears its instrument's LFO pointers and builds its LFOs with the slot's kind,
+// its end builds the engine of the slot's type for its instrument's built slot. The unit's own applies are made only on
+// the instrument it plays and its built slot (its start builds the instrument it starts on after applying every slot),
+// so that what it builds is what plays. The base applies any slot of either instrument (a pack's load): the voices of
+// the instrument that plays go on sounding through it, and a build of the other instrument's objects under them stops
+// the unit at its next block (a voice render or an LFO start on a word that is no table, or the drum's midi LFO's apply
+// asking the drum sampler for a knob of the synth's: drum_sampler_param.cpp:72), as LFO pointers cleared under them
+// would; an effect pointer cleared leaves the playing sound dry. So the clears and builds are called through ours, and
+// while the base applies a slot that is not, at that moment, the built slot of the instrument that plays, ours passes
+// them by: the pool and the pointers keep the playing sound's objects all through, and the slot's own are built when
+// the unit goes to it, as after its start. Base 63 built the playing sound again after such an apply instead, which
+// left it on the other's objects from the build to the rebuild.
+static volatile u32 applying;                   // 1 + the kind of the slot the base applies, 0 outside its applies
+static volatile u32 applying_slot;
+
+static int build_passed(u32 kind) {
+    if (applying != kind + 1u) return 0;        // the firmware's own apply (or another kind's, which never comes)
+    return kind != RD32(ACTIVE_A) || applying_slot != RD32(kind == (u32)DRUM ? LIVE_DRUM : LIVE_SYNTH);
+}
+
+extern "C" void op1f_sounds_synth_effect_clear(u32 index) OP1F_NAMED("op1f_sounds_synth_effect_clear");
+extern "C" void op1f_sounds_synth_effect_clear(u32 index) {
+    if (!build_passed(SYNTH)) STOCK_EFFECT_CLEAR(index);
+}
+extern "C" void op1f_sounds_drum_effect_clear(u32 index) OP1F_NAMED("op1f_sounds_drum_effect_clear");
+extern "C" void op1f_sounds_drum_effect_clear(u32 index) {
+    if (!build_passed(DRUM)) STOCK_EFFECT_CLEAR(index);
+}
+extern "C" void op1f_sounds_synth_lfo_clear() OP1F_NAMED("op1f_sounds_synth_lfo_clear");
+extern "C" void op1f_sounds_synth_lfo_clear() {
+    if (!build_passed(SYNTH)) STOCK_SYNTH_LFO_CLEAR();
+}
+extern "C" void op1f_sounds_drum_lfo_clear() OP1F_NAMED("op1f_sounds_drum_lfo_clear");
+extern "C" void op1f_sounds_drum_lfo_clear() {
+    if (!build_passed(DRUM)) STOCK_DRUM_LFO_CLEAR();
+}
+extern "C" void op1f_sounds_synth_lfo_set(u32 kind) OP1F_NAMED("op1f_sounds_synth_lfo_set");
+extern "C" void op1f_sounds_synth_lfo_set(u32 kind) {
+    if (!build_passed(SYNTH)) STOCK_SYNTH_LFO_SET(kind);
+}
+extern "C" void op1f_sounds_drum_lfo_set(u32 kind) OP1F_NAMED("op1f_sounds_drum_lfo_set");
+extern "C" void op1f_sounds_drum_lfo_set(u32 kind) {
+    if (!build_passed(DRUM)) STOCK_DRUM_LFO_SET(kind);
+}
+extern "C" void op1f_sounds_synth_engine_set(u32 type) OP1F_NAMED("op1f_sounds_synth_engine_set");
+extern "C" void op1f_sounds_synth_engine_set(u32 type) {
+    if (!build_passed(SYNTH)) STOCK_SYNTH_ENGINE_SET(type);
+}
+extern "C" void op1f_sounds_drum_engine_set(u32 type) OP1F_NAMED("op1f_sounds_drum_engine_set");
+extern "C" void op1f_sounds_drum_engine_set(u32 type) {
+    if (!build_passed(DRUM)) STOCK_DRUM_ENGINE_SET(type);
+}
+
+// Whether the unit stands on one instrument and one slot of it: the audio's instrument word is the keys', and the
+// built slot of the instrument that plays is its shown slot. Between two, the audio builds the sound it goes to in its
+// own block (0x11a05f90 drum, 0x11a05fe8 synth, from 0x11a0603a a slot): a build of ours must not run beside it. The
+// firmware's own consumer applies only then too (0x8c0b1ef8).
+static int settled() {
+    u32 a = RD32(ACTIVE_A);
+    if (a != RD32(ACTIVE_B)) return 0;
+    if (a == (u32)SYNTH) return RD32(LIVE_SYNTH) == RD32(SHOWN_SYNTH);
+    if (a == (u32)DRUM) return RD32(LIVE_DRUM) == RD32(SHOWN_DRUM);
+    return 1;
+}
+
+// One slot applied as the consumer applies the slot of a flag (its bracket, read in 0x8c0b1ef8), the builds of a slot
+// that does not play passed by (build_passed). The steps after the record that take the held notes over (the synth's
+// count before and after, its move and its end; the drum's end, 0x8f0082dc) walk the one list of held notes with the
+// applied instrument's objects: made for the instrument that plays alone, as the firmware makes them; on the other's
+// they would run on objects that are not built (the drum's: Core.cpp:1508 s_drum_producers[instance] on a unit started
+// on the synth). The lock of a record's apply is one for both instruments: a synth note let go during a drum sound's
+// apply is not ended, so the synth's voices are put to rest after it (the pick's own call), as base 63's build again
+// ended them.
 static void apply(u32 kind, u32 slot) {
+    u32 plays = kind == RD32(ACTIVE_A) ? 1u : 0u;
     STOCK_APPLY_BEGIN();
     STOCK_APPLY_STATE(0, 2);
     STOCK_APPLY_MODE(1);
+    applying_slot = slot;
+    applying = kind + 1u;
     if (kind == (u32)DRUM) {
         STOCK_DRUM_RECORD_APPLY(RECORDS_DRUM + RECORD_BYTES * slot);
-        STOCK_DRUM_DONE();
+        applying = 0;
+        if (plays) STOCK_DRUM_DONE();
+        else if (RD32(ACTIVE_A) == (u32)SYNTH) STOCK_VOICES_REST();
     } else {
-        u32 before = STOCK_SYNTH_VOICES(slot);
+        u32 before = plays ? STOCK_SYNTH_VOICES(slot) : 0u;
         STOCK_SYNTH_RECORD_APPLY(RECORDS_SYNTH + RECORD_BYTES * slot);
-        u32 after = STOCK_SYNTH_VOICES(slot);
-        STOCK_SYNTH_VOICES_MOVE((int)(after - before));
-        STOCK_SYNTH_VOICES_DONE();
+        applying = 0;
+        if (plays) {
+            u32 after = STOCK_SYNTH_VOICES(slot);
+            if (slot == RD32(LIVE_SYNTH)) STOCK_SYNTH_VOICES_MOVE((int)(after - before));   // the held notes, by the playing slot's octave alone
+            STOCK_SYNTH_VOICES_DONE();
+        }
     }
     STOCK_APPLY_MODE(0);
     STOCK_APPLY_END();
@@ -1251,7 +1357,9 @@ extern "C" void op1f_sounds_key_turn() {
 
     post_queued();
 
-    // The listed slots: the instrument not active first, then the active one; in each, its playing slot last.
+    // The listed slots: the instrument not active first, then the active one; in each, its playing slot last. None
+    // while the unit goes to another instrument or slot (settled).
+    sounds.held_back = 0;
     u32 active = active_a == 1u ? (u32)DRUM : (u32)SYNTH;
     u32 order[2] = { active == (u32)DRUM ? (u32)SYNTH : (u32)DRUM, active };
     int shown_applied = 0;
@@ -1264,6 +1372,10 @@ extern "C" void op1f_sounds_key_turn() {
                 if ((slot == live) != (pass == 1u)) continue;
                 u32 now = sounds.flagged[kind][slot];
                 if (now == sounds.applied[kind][slot]) continue;
+                if (!settled()) {                                // for a later turn: the frame wakes the key loop
+                    sounds.held_back = 1;
+                    continue;
+                }
                 u32 jobs = now - sounds.applied[kind][slot];
                 sounds.applied[kind][slot] = now;
                 apply(kind, slot);

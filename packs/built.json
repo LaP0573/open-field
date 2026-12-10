@@ -2,9 +2,9 @@
  "about": "What a build of this tree gives: the size and the SHA-256 of base.pack (the shared pack every other relies on), of the loader (our piece inside the firmware file, as linked and as the file the installer's builder uses) and of the example packs. base.pack's are the released base's, the one the install page serves from builder/, and beside them `inputs` is the SHA-256 over the files its build read (tools/build_all.py, base_inputs()): a build whose base.pack differs from other files has sources ahead of the release, and from the same files is a fault. tools/build_all.py holds its results to these; its option --update writes them anew after a change that is meant to change them, and the release of the base (--update --base-version N --release X.Y) writes base.pack's.",
  "files": {
   "base.pack": {
-   "bytes": 495213,
-   "sha256": "5f04ca2f54f93c1b80c7eba7d2cecda54b4604c5c0ba9919f59d7bf57062ce25",
-   "inputs": "a9ea83723babab79efd995862c4883b6306bf1709f2196127cacce2b8a07f728"
+   "bytes": 542097,
+   "sha256": "5e8851b2b432553494755ea3b1792dcdc52c9172522e347f8b926525bc364b55",
+   "inputs": "baf2e6bad4b554430a62d8bc392fbb0400a00521833d32addd472d2f8c8b7ff0"
   },
   "loader.bin": {
    "bytes": 25876,
@@ -69,6 +69,10 @@
   "examples/duet.pack": {
    "bytes": 4184,
    "sha256": "51dd50b6abedf50fda0f20cea91059c30572dea6c7cacd25cd692cd63107c6bb"
+  },
+  "examples/thump.pack": {
+   "bytes": 1000,
+   "sha256": "bb239748d43214369855171a427a4d0080128eaab7072fc7887bb5c23bbca920"
   }
  }
 }

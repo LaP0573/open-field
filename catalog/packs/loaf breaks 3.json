@@ -1,13 +1,13 @@
 {
   "id": "loaf breaks 3",
   "author": "mdunlap",
-  "status": "listed",
+  "status": "retired",
   "categories": [
     "library"
   ],
-  "description": "24 more breaks for loaf from LOAF BREAKER's library by FLEXOR (part 2 of 3): records and Amens, by tempo.",
+  "description": "24 breaks from LOAF BREAKER's library by FLEXOR for loaf versions 1 to 11; from version 12 loaf brings them itself.",
   "repository": "https://github.com/mdunlap/loaf",
-  "commit": "c3c837d6f647e594357827205592436ac533f7ce",
+  "commit": "c3e06f165a0c489ad4d15c7e3eb5cb61d97f2778",
   "path": "out/loaf breaks 3.pack",
   "sha256": "9338b3e5c162bdb708af78a2f5015a1d72608cec64fcade7036a6a40cdec4f58",
   "bytes": 1558628,

@@ -30,7 +30,9 @@ import { RAW, NOTICE, readListing, listingNote, LISTING_READING, LISTING_MISSING
   readManual, MANUAL_LARGEST, MANUAL_CARDS_MOST, MANUAL_BLOCKS_MOST, MANUAL_PICTURES_MOST, MANUAL_PICTURE_LARGEST, MANUAL_PICTURE_SIDE_MOST,
   MANUAL_TABLE_COLUMNS_MOST, MANUAL_TABLE_ROWS_MOST, manualPath, manualLink, downloadManual, manualPictureLink, downloadManualPicture,
   listedDate, listedWords, NEWEST, newest, searchWords, matchesSearch, readSeen, seenNow, marksSince,
-  LIKES, LIKES_NOTE, TOP, likesAddress, readCounts, topLiked, likeWords, readLiked, readLikeAnswer, likeAfter, likeCounts, sendLike, likeKey } from "./catalog.mjs";
+  LIKES, LIKES_NOTE, TOP, likesAddress, readCounts, topLiked, likeWords, readLiked, readLikeAnswer, likeAfter, likeCounts, sendLike, likeKey,
+  downloadFile, isStage, isBeta, entryForSha, BETA_QUIET_DAYS, betaDay, betaTab, buildDayWords, betaFrom, betaCountWords, betaMatches, betaMatchWords, betaHash, betaFromHash,
+  reportLink } from "./catalog.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const IMAGE_BYTES = 2104908;      // the size of image N1's firmware file for OS 1.7.3, the page's own until 2026-11-26 (v1's output; v2's, image N2, is 2103304; image M4's for 1.7.0 was 2096140, image L5's 2217628 until 2026-11-18)
@@ -520,6 +522,7 @@ async function selfChecks() {
     (e) => check("kept bytes that changed are refused", /SHA-256 differs/.test(e.message) && calls.length === before, e.message));
   await download(followed(), host).then(() => check("a followed entry not checked at load is not downloaded by the tick", false),
     (e) => check("a followed entry not checked at load is not downloaded by the tick", /was not checked when the page opened/.test(e.message) && calls.length === before, e.message));
+  await betaChecks({ COMMIT, data, entry, followed });
 
   // a pack's picture: the same repository at the same commit, held to its size, its SHA-256 and the PNG signature
   const png = new Uint8Array(64); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -827,6 +830,149 @@ async function selfChecks() {
     (e) => check("a helper that does not wait gets no plan", /not waiting/.test(e.message), e.message));
 
   await likesChecks();
+}
+
+// Betas (catalog.mjs; docs/catalog.md, "A beta"), with made-up entries on a host of the test's own: a pack still being
+// worked on (`stage`) resolved as a followed entry, offered, kept out of every stable view and read with its notes; a
+// stable pack's beta line resolved beside its entry with its files and notes from its branch, dropped without a word
+// when not ahead, dropped and named when refused; the beta tab's order, its quiet ones, its words, its link, a report.
+async function betaChecks({ COMMIT, data, entry, followed }) {
+  const base = { id: "base", author: "open-field", status: "bundled", categories: ["tools"], description: "The base.", path: "builder/base.pack", firmware: "1.7.3", offers_level: 5 };
+  const notes = (list) => new TextEncoder().encode(JSON.stringify({ changes: list.map(([version, date]) => ({ version, ...(date ? { date } : {}), items: ["Build " + version + "."] })) }));
+  const bank = (n) => new Uint8Array(20).fill(n);
+  const at = (repo, branch, path) => RAW + "someone/" + repo + "/refs/heads/" + branch + "/" + path;
+  const served = new Map([
+    [at("grain", "beta", "grain.pack"), packFile({ name: "grain", version: 4 })], [at("grain", "beta", "changes.json"), notes([[5, "2026-12-07"], [4, "2026-12-05"], [3, null]])],
+    [at("drift", "next", "drift.pack"), packFile({ name: "drift", version: 2 })], [at("drift", "next", "bank.msb"), bank(7)], [at("drift", "next", "changes.json"), notes([[2, "2026-12-06"], [1, "2026-11-01"]])],
+    [at("still", "next", "still.pack"), packFile({ name: "still", version: 1 })], [at("still", "next", "bank.msb"), bank(8)],
+    [at("wrong", "next", "wrong.pack"), packFile({ name: "other", version: 5 })],
+    [at("nofile", "next", "nofile.pack"), packFile({ name: "nofile", version: 2 })],
+    [at("flow", "main", "flow.pack"), packFile({ name: "flow", version: 3 })], [at("flow", "next", "flow.pack"), packFile({ name: "flow", version: 4 })],
+    [at("flat", "main", "flat.pack"), packFile({ name: "flat", version: 3 })], [at("flat", "next", "flat.pack"), packFile({ name: "flat", version: 3 })],
+    [at("same", "main", "same.pack"), packFile({ name: "same", version: 2 })], [at("quiet", "dev", "quiet.pack"), packFile({ name: "quiet", version: 2 })],
+  ]);
+  const calls = [];
+  const host = async (url, options) => { calls.push(url); const b = served.get(url); return { ok: !!b, status: b ? 200 : 404, arrayBuffer: async () => (b ? b.buffer.slice(b.byteOffset, b.byteOffset + b.length) : new ArrayBuffer(0)) }; };
+  const folders = [{ name: "notes", place: "notes" }], needs = ["base", "helper"];
+  const pinned = (id, more = {}) => entry(id, { repository: "https://github.com/someone/" + id, path: id + ".pack", needs, folders, ...more });
+  const stage = (id, more = {}) => followed({ id, repository: "https://github.com/someone/" + id, path: id + ".pack", follow: "beta", stage: "beta", version: 1, ...more });
+  const bankFile = { path: "bank.msb", sha256: "b".repeat(64), bytes: 10, to: "notes/bank.msb" };
+  const withBetas = { ...data, listed: { grain: "2026-12-01", drift: "2026-11-01" }, packs: [base, entry("one"),
+    stage("grain", { description: "A granular engine.", changes: { path: "changes.json" }, report: "https://example.org/grain/tell" }),
+    pinned("drift", { files: [bankFile], changes: { path: "changes.json" }, beta: { follow: "next" } }),
+    pinned("still", { version: 2, files: [bankFile], beta: { follow: "next" } }),
+    pinned("wrong", { beta: { follow: "next" } }), pinned("nofile", { files: [bankFile], beta: { follow: "next" } }),
+    pinned("shape", { beta: { follow: "next", note: "x" } }),
+    followed({ id: "flow", repository: "https://github.com/someone/flow", path: "flow.pack", beta: { follow: "next" } }),
+    followed({ id: "flat", repository: "https://github.com/someone/flat", path: "flat.pack", beta: { follow: "next" } }),
+    followed({ id: "same", repository: "https://github.com/someone/same", path: "same.pack", beta: { follow: "main" } }),
+    stage("quiet", { follow: "dev", changes: { path: "missing.json" } })] };
+  const got = await resolveFollowed(withBetas, "1.7.3", host);
+  const p = got.problems;
+  check("betas at load: the refused beta lines and a notes file that can't be had are named, a line not ahead is not", p.length === 5 &&
+    p.includes("wrong: its beta file on someone's branch next is refused: its name is \"other\", the listing's id is \"wrong\"") &&
+    p.some((x) => /^nofile: its file bank\.msb .*404.* \(from the beta's branch next\), the beta left out$/.test(x)) &&
+    p.includes("shape: its beta names other fields than follow and path, the beta left out") &&
+    p.includes("same: its beta follows the branch the entry follows, the beta left out") &&
+    p.some((x) => /^quiet: the notes file .*404.*, so its last build day isn't known$/.test(x)) && !p.some((x) => x.startsWith("still")), p.join(" | "));
+  const listing = readListing(got.data, "1.7.3");
+  const grain = listing.offered.get("grain"), drift = listing.offered.get("drift");
+  check("a stage entry is resolved as a followed entry and offered", !!grain && grain.followed === true && grain.version === 4 && isStage(grain) && isBeta(grain) && !isStage(drift));
+  check("a stage entry is in no stable view: not in the categories, not among the stable entries, no day of listing; among staged alone",
+    !listing.categories.some((c) => c.entries.includes(grain)) && !listing.stable.includes(grain) && listing.staged.length === 2 && listing.staged[0] === grain &&
+    !("listed" in grain) && drift.listed === "2026-11-01" && !newest(listing.stable).includes(grain) && listing.stable.length === listing.offered.size - 2,
+    listing.staged.map((e) => e.id).join());
+  check("a stage entry's notes are read at load from its branch, up to its file's version", JSON.stringify(grain.notes.map((c) => [c.version, c.date])) === '[[4,"2026-12-05"],[3,null]]' &&
+    calls.includes(at("grain", "beta", "changes.json")), JSON.stringify(grain.notes));
+  const line = drift.beta;
+  check("a beta line taken: the beta's version, SHA-256, size and bytes, from its branch", isBeta(drift) && line.version === 2 && line.follow === "next" && line.followed === true &&
+    line.kept instanceof Uint8Array && line.bytes === line.kept.length && line.sha256 === (await sha256(served.get(at("drift", "next", "drift.pack")))) && rawLink(line) === at("drift", "next", "drift.pack"));
+  check("its files with it, read from the beta's branch at the same path and place", line.files.length === 1 && line.files[0].to === "notes/bank.msb" && line.files[0].bytes === 20 &&
+    line.files[0].sha256 === (await sha256(bank(7))) && line.files[0].kept instanceof Uint8Array && drift.files[0].sha256 === "b".repeat(64), JSON.stringify(line.files.map((f) => ({ ...f, kept: undefined }))));
+  check("its notes read from its branch, up to the beta's version; the stable entry's own left as they are", JSON.stringify(line.notes.map((c) => c.version)) === "[2,1]" &&
+    calls.includes(at("drift", "next", "changes.json")) && !("notes" in drift), JSON.stringify(line.notes));
+  const before = calls.length;
+  const sent = await download(line, host), file = await downloadFile(line, line.files[0], host);
+  check("the beta line goes on with the bytes checked at load, its file too, with no second download", calls.length === before && sent.sha256 === line.sha256 && sent.name === "drift.pack" &&
+    file.sha256 === line.files[0].sha256 && file.from === at("drift", "next", "bank.msb"));
+  check("a beta line not ahead of the stable version is dropped without a word, its files never asked for", !("beta" in listing.offered.get("still")) && !calls.includes(at("still", "next", "bank.msb")));
+  check("a beta line refused is dropped, the stable entry still offered", ["wrong", "nofile", "shape", "same"].every((id) => listing.offered.has(id) && !("beta" in listing.offered.get(id))));
+  check("a beta line dropped at load, ahead or not: the pack marked with its branch, so that a beta on the unit is kept as it is",
+    ["still", "wrong", "nofile", "flat"].every((id) => listing.offered.get(id).betaOff === "next") && listing.offered.get("shape").betaOff === "next" && listing.offered.get("same").betaOff === "main" &&
+    !("betaOff" in drift) && !("betaOff" in listing.offered.get("one")) && got.data.packs.find((e) => e.id === "still").beta.dropped === true && withBetas.packs.find((e) => e.id === "still").beta.dropped === undefined);
+  check("a followed entry's beta is held to its followed file's version, not the listing's", listing.offered.get("flow").beta?.version === 4 && listing.offered.get("flow").version === 3 &&
+    !("beta" in listing.offered.get("flat")));
+  check("a stage entry whose notes file is missing: no notes ([], quiet, not 'late'), so it has no build day, and it is still offered", Array.isArray(listing.offered.get("quiet").notes) &&
+    listing.offered.get("quiet").notes.length === 0 && betaDay(listing.offered.get("quiet")) === null);
+  check("the page's listing names no beta problem of a line already dropped at load", !listing.problems.some((x) => /beta/.test(x)), listing.problems.join(" | "));
+  const known = knownVersions(got.data, "1.7.3");
+  check("a beta file is a version the page recognises, marked as the beta's", known.get(line.sha256)?.id === "drift" && known.get(line.sha256)?.version === 2 && known.get(line.sha256)?.line === "beta");
+  check("the entry or beta line of a SHA-256, for its download", entryForSha(listing, line.sha256) === line && entryForSha(listing, grain.sha256) === grain && entryForSha(listing, "0".repeat(64)) === null);
+  // read without the resolver, or forged in the listing: no beta line, no stage entry
+  const raw = readListing(withBetas, "1.7.3");
+  check("a beta block not read at load: the line is dropped and named, the stable entry offered", raw.offered.has("drift") && !("beta" in raw.offered.get("drift")) &&
+    raw.problems.includes("drift: its beta file on someone's branch next was not read and checked when the page opened, the beta left out") && !raw.offered.has("grain") &&
+    raw.offered.get("drift").betaOff === "next", raw.problems.join(" | "));
+  check("a mark the listing gives itself is not taken", !("betaOff" in readListing({ ...data, packs: [entry("one", { betaOff: "next" })] }, "1.7.3").offered.get("one")));
+  const forged = readListing({ ...data, packs: [pinned("drift", { beta: { ...line, kept: [...line.kept] } }), pinned("past", { version: 3, beta: { ...line, id: "past" } }),
+    pinned("elsewhere", { beta: { ...line, id: "elsewhere", repository: "https://github.com/other/elsewhere" } })] }, "1.7.3");
+  check("a beta line with kept bytes the listing gave, not above the stable version, or from another repository, is dropped and named",
+    ["drift", "past", "elsewhere"].every((id) => forged.offered.has(id) && !("beta" in forged.offered.get(id)) && forged.problems.some((x) => x.startsWith(id + ": ") && x.endsWith(", the beta left out"))), forged.problems.join(" | "));
+  const odd = readListing({ ...data, packs: [entry("pinstage", { stage: "beta" }), { ...grain, id: "alpha", stage: "alpha" }, { ...grain, id: "both", beta: { follow: "next" } }] }, "1.7.3");
+  check("a stage entry pinned, of another stage, or with a beta line of its own is left out", odd.offered.size === 0 && ["pinstage", "alpha", "both"].every((id) => odd.problems.includes(id + ": not in form, left out")), odd.problems.join(" | "));
+  const late = await resolveFollowed({ ...data, packs: [base, pinned("slowb", { beta: { follow: "next" } })] }, "1.7.3", (url) => (url.includes("/slowb/") ? new Promise(() => {}) : host(url)), 30);
+  check("a beta file that does not come in time is dropped and named", late.data.packs[1].beta.dropped === true && late.problems.join() === "slowb: its beta file on someone's branch next did not come within 0.03 s, the beta left out", late.problems.join(" | "));
+  // one wait for everything an entry brings, all asked for at once: its file and files, its notes, its beta's file, files and notes
+  const slowly = (ms, never = () => false) => async (url, options) => (never(url) ? new Promise(() => {}) : new Promise((done) => setTimeout(() => done(host(url, options)), ms)));
+  const together = { ...data, packs: [base, stage("grain", { changes: { path: "changes.json" } }), pinned("drift", { files: [bankFile], changes: { path: "changes.json" }, beta: { follow: "next" } }),
+    followed({ id: "flow", repository: "https://github.com/someone/flow", path: "flow.pack", beta: { follow: "next" } })] };
+  let started = Date.now();
+  const fast = await resolveFollowed(together, "1.7.3", slowly(150), 400);
+  const took = Date.now() - started, fastListing = readListing(fast.data, "1.7.3");
+  check("each beta's file, files and notes, and a stage entry's notes, come within the entry's one wait, asked for at once", fast.problems.length === 0 && took < 390 &&
+    fastListing.offered.get("grain").notes.length === 2 && fastListing.offered.get("drift").beta?.notes.length === 2 && fastListing.offered.get("drift").beta.files[0].bytes === 20 &&
+    fastListing.offered.get("flow").beta?.version === 4, took + " ms; " + fast.problems.join(" | "));
+  started = Date.now();
+  const over = await resolveFollowed({ ...together, packs: [base, together.packs[2]] }, "1.7.3", slowly(250), 400);
+  check("a beta whose file and then files take longer together than the one wait is dropped, the whole entry within that wait",
+    over.data.packs[1].beta.dropped === true && over.problems.join() === "drift: its beta file on someone's branch next: its files did not come within 0.4 s, the beta left out" && Date.now() - started < 600,
+    (Date.now() - started) + " ms; " + over.problems.join(" | "));
+  const mute = await resolveFollowed(together, "1.7.3", slowly(0, (url) => url.endsWith("/changes.json")), 100);
+  const muteListing = readListing(mute.data, "1.7.3");
+  check("notes that do not come drop neither the pack nor the line: their build day is not known, and said", muteListing.offered.get("grain").notes === null &&
+    muteListing.offered.get("drift").beta?.notes === null && muteListing.offered.get("drift").beta.version === 2 &&
+    mute.problems.includes("grain: its notes did not come within 0.1 s, so its last build day isn't known") &&
+    mute.problems.includes("drift: its beta file on someone's branch next: its notes did not come within 0.1 s, so its last build day isn't known"), mute.problems.join(" | "));
+  // the beta tab: newest build first, quiet ones last (90 days, or no date), each day's by id
+  const today = new Date(2026, 11, 8);
+  const made = (id, date, beta = false) => {
+    const n = date === undefined ? [] : date === "unread" ? null : [{ version: 2, date, release: null, items: ["x"] }];
+    return beta ? { id, author: "someone", beta: { follow: "next", followed: true, kept: new Uint8Array(1), notes: n } } : { id, author: "someone", stage: "beta", follow: "dev", notes: n };
+  };
+  const tabListing = { offered: new Map([made("a", "2026-12-05"), made("C", "2026-12-06", true), made("b", "2026-12-06"), made("old", "2026-09-08"), made("edge", "2026-09-09", true),
+    made("nodate", null), made("empty"), made("unread", "unread"), made("unknown", "unread", true), { id: "plain", author: "someone" }, { id: "untaken", beta: { follow: "next" } }].map((e) => [e.id, e])) };
+  const tab = betaTab(tabListing, today);
+  check("the beta tab: stage entries and beta lines, newest build first, a day's own by id; then those whose notes did not come, not quiet; then the quiet ones, those with no day last",
+    BETA_QUIET_DAYS === 90 && tab.map((x) => x.entry.id).join() === "b,C,a,edge,unknown,unread,old,empty,nodate" &&
+    tab.map((x) => x.quiet).join() === "false,false,false,false,false,false,true,true,true", tab.map((x) => x.entry.id + ":" + x.quiet).join());
+  check("a beta's day is its newest note's date", tab[0].day === "2026-12-06" && tab.find((x) => x.entry.id === "nodate").day === null && betaDay(made("C", "2026-12-06", true)) === "2026-12-06");
+  check("a beta's day in words: this year's without the year, another's with it", buildDayWords("2026-12-05", today) === "5 Dec" && buildDayWords("2025-09-02", today) === "2 Sep 2025" && buildDayWords(null, today) === "");
+  const fromOf = (date) => betaFrom({ id: "grain", author: "hollowpine", follow: "beta", stage: "beta", notes: date === undefined ? [] : date === "unread" ? null : [{ version: 4, date, items: ["x"] }] }, today);
+  check("a stage tile's beta row: whose branch, its day; quiet since its day; quiet with none; no day and not quiet when its notes did not come",
+    fromOf("2026-12-05").text === "hollowpine's beta · 5 Dec" && !fromOf("2026-12-05").quiet && fromOf("unread").text === "hollowpine's beta" && !fromOf("unread").quiet &&
+    fromOf("2026-09-02").text === "hollowpine's beta · quiet since 2 Sep" && fromOf("2026-09-02").quiet && fromOf().text === "hollowpine's beta · quiet" &&
+    fromOf().tip === "This file comes straight from hollowpine's branch beta as it stands today: its new builds reach this page without a review.", fromOf("2026-09-02").text);
+  check("the beta tab's strip counts it", betaCountWords(6) === "6 in beta · newest build first" && betaCountWords(0) === "none yet");
+  check("a stable search counts the matches in beta: the stage entries alone", betaMatches(listing, searchWords("granular")) === 1 && betaMatches(listing, searchWords("drift")) === 0 &&
+    betaMatches(listing, searchWords("someone")) === 2 && betaMatches(listing, []) === 0);
+  check("a stable search's line for them", betaMatchWords(1) === "1 more match in beta: show it there" && betaMatchWords(3) === "3 more matches in beta: show them there" && betaMatchWords(0) === "");
+  check("a link to a beta's tile, and back", betaHash("8 tracks") === "#beta/8%20tracks" && betaFromHash("#beta/GRAIN", listing) === "grain" && betaFromHash(betaHash("drift"), listing) === "drift" &&
+    betaFromHash("#beta", listing) === "" && betaFromHash("#beta/", listing) === "" && betaFromHash("#beta/one", listing) === "" && betaFromHash("#beta/%E0", listing) === "" &&
+    betaFromHash("#install", listing) === null && betaFromHash("", listing) === null);
+  check("where testers report: the entry's own address, else its repository's issues", reportLink(grain) === "https://example.org/grain/tell" && reportLink(drift) === "https://github.com/someone/drift/issues" &&
+    reportLink(entry("one", { report: "https://example.org/x" })) === "https://github.com/someone/packs/issues" &&
+    [" https://example.org/x", "https://example.org/a b", "http://example.org/x", "https://example.org/" + "x".repeat(281)].every((r) => reportLink({ ...grain, report: r }) === "https://github.com/someone/grain/issues") &&
+    reportLink({ ...grain, report: "https://example.org/" + "x".repeat(280) }).length === 300);
 }
 
 // The likes of the packs (catalog.mjs, the like counter of likes/): the counter's address, its answers read, the "top"

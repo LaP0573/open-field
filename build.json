@@ -70,6 +70,10 @@
       "recipe": "examples/pluck/recipe.json"
     },
     {
+      "name": "thump",
+      "recipe": "examples/thump/recipe.json"
+    },
+    {
       "name": "sketch",
       "recipe": "examples/sketch/recipe.json"
     },

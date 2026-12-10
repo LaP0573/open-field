@@ -1,6 +1,58 @@
 {
   "changes": [
     {
+      "version": 67,
+      "release": "0.46",
+      "date": "2026-12-09",
+      "items": [
+        "Turning a knob on a sound's UFO page (lfo pack) no longer flashes the OP-1's own LFO page for a moment.",
+        "The same holds when the sound also has an effect or an engine from a pack on it."
+      ]
+    },
+    {
+      "version": 66,
+      "release": "0.45",
+      "date": "2026-12-09",
+      "items": [
+        "A melody played by maestro or another pack on its own sound no longer drops out under heavy chords and a bass: the oldest fading notes end a moment early.",
+        "Notes you're holding are never cut, and packs that play on other sounds now cost less processor time, so more notes get through when the OP-1 is busy.",
+        "For pack makers: op1f_extra_first marks the one sound of your pack that must be heard first when the sound gets full."
+      ]
+    },
+    {
+      "version": 65,
+      "release": "0.44",
+      "date": "2026-12-09",
+      "items": [
+        "Playing while tape recall loads a tape's sounds no longer stops the unit, and no note is left ringing on its own after the change.",
+        "The OP-1's own LFO page (T4) reaches a pack sound's extra values: turn the red knob past the last parameter, and the page shows the value's name.",
+        "The page has a beta tab: new packs still being worked on, and the next version of a stable pack in test, kept apart from the stable list.",
+        "For pack makers: an engine, an effect or a drum engine can offer up to 64 more values beside its knobs. LFOs move them and sounds save them."
+      ]
+    },
+    {
+      "version": 64,
+      "release": "0.43",
+      "date": "2026-12-08",
+      "items": [
+        "Up to 128 packs can now go on or come off in one go (32 before).",
+        "A bigger change still takes one send: the page splits it into goes and sends each next one after your OP-1 restarts. Press T1 for each go.",
+        "For pack makers: finding a named part of a pack's picture is now answered from a table, so a page with many parts opens much faster.",
+        "For pack makers: the build now refuses a pack that needs a name the loader can't give it (memset and the like), instead of the unit leaving it out at start."
+      ]
+    },
+    {
+      "version": 63,
+      "release": "0.42",
+      "date": "2026-12-08",
+      "items": [
+        "Changing tapes with tape recall, or any pack loading a sound onto a slot you're not playing, no longer stops the unit at your next note.",
+        "maestro and other packs that play on other sounds drop fewer notes, so a melody gets through beside heavy chords more often.",
+        "For pack makers: a pack can play notes on up to four more synth or drum sounds at once (two before), and each costs about half as much processor time.",
+        "For pack makers: a drum engine can play the drum sound's eight voices itself, in place of the drum sampler."
+      ]
+    },
+    {
       "version": 62,
       "release": "0.41",
       "date": "2026-12-07",

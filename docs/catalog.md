@@ -57,6 +57,9 @@ Each entry lives in `catalog/packs/<id>.json`, named identically to its `id`. Ex
 | `changes` | Optional notes on what is new in each version, shown on the install page: `{"path": "<file>.json"}`, a file in your repository that you change without a pull request here (the base's entry has none: open-field's own notes are `catalog/changes.json`). See [What's new](#whats-new). |
 | `manual` | Optional manual for `listed` entries, shown in a panel on the install page: `{"path": "<file>.md"}`, a Markdown file in your repository that you change without a pull request here. See [A manual](#a-manual). |
 | `formerly` | Optional, for a pack that takes a new name: the `id` of the `retired` entry it replaces. See [A new name](#a-new-name). |
+| `stage` | Optional, for a pack still being worked on: `"beta"`, its one value, on a `listed` entry that follows a branch and names `changes`. See [A beta](#a-beta). |
+| `beta` | Optional, for a stable pack's next version in test: `{"follow": "<branch>"}`, plus `"path"` when the file lies elsewhere on that branch. Only on a `listed` entry without `stage`, which names `changes`. See [A beta](#a-beta). |
+| `report` | Optional, only with `stage` or `beta`: where testers tell you what breaks, one `https://` address of at most 300 characters with no spaces. Without it, the page links `<repository>/issues`. |
 
 `base.pack`'s entry uses `offers_level` instead of `level` to advertise the highest base level it provides. Entries requiring a higher level are rejected.
 
@@ -291,17 +294,19 @@ The eleven card-based examples (`wink`, `yoyo`, `list`, `sketch`, `echo`, `duet`
 
 ## On the install page
 
-During GitHub Pages deployment (`.github/workflows/pages.yml`), `catalog/` is merged into a single `packs.json` alongside `index.html`. That file also carries a `listed` map from each listed pack's `id` to the date it was first listed, read from `main`'s git history; the page's "new" tab uses it to show the newest packs. The install page displays:
+During GitHub Pages deployment (`.github/workflows/pages.yml`), `catalog/` is merged into a single `packs.json` alongside `index.html`. That file also carries a `listed` map from each listed pack's `id` to the date it was first listed, read from `main`'s git history; the page's "new" tab uses it to show the newest packs. A pack with `stage` has no date there; once it drops `stage`, its date is the first day `main` lists it without one. The install page displays:
 
 - `base.pack` (always installed; not toggleable).
 - All `listed` entries matching the unit's firmware, grouped under their first category with description, author, version, dependencies, size, and selection toggle.
 - A `latest from <author>'s <branch>` badge on branch-tracking entries.
+- A `beta` tab, last in the row: the packs with `stage`, and the stable packs whose `beta` has a build ahead of them, newest build first ([A beta](#a-beta)). A pack with `stage` is in that tab alone.
 - What is new ([What's new](#whats-new)): with a unit connected, the notes of every version between the unit's and the newest, for the base and for each pack with an update out; and each pack's whole history behind the version number on its tile. A pack's notes file is fetched from its repository when it is first needed: the head of the followed branch, or of the default branch for a pinned pack. The base's notes come with the listing.
 - The security notice: **a pack is a program that can read and write the files on your unit: take packs only from people you trust**.
 
 **Downloads and verification:**
 - **Pinned entries**: fetched on selection from `https://raw.githubusercontent.com/<owner>/<repo>/<commit>/<path>` and verified against `bytes` and `sha256`. Mismatches are rejected and deselected. Required dependencies are auto-selected.
 - **Branch-tracking entries**: fetched once on page load from `https://raw.githubusercontent.com/<owner>/<repo>/refs/heads/<branch>/<path>` and validated against the rules in [Following a branch](#following-a-branch). The validated bytes are reused on install without a second fetch. Entries that fail validation are hidden and logged.
+- **A stable entry's `beta`**: fetched on page load the same way, from the head of the beta's branch, and held to its entry ([A beta](#a-beta)). A beta file that fails is left out and logged, and the stable pack is still offered. One that is not ahead of the stable version is left out quietly.
 - **Memory calculation**: the page also downloads listed packs currently installed on the device (matched by SHA-256) to inspect their memory footprint (branch-tracking packs reuse their already-fetched bytes).
 
 These `raw.githubusercontent.com` fetches are the page's only external requests for packs (enforced by `tools/tests/test_tree.py`, `ThePagesOnAHost`). The one other site the page talks to is the like counter (`LIKES` in `builder/catalog.mjs`, [likes/README.md](../likes/README.md)): it reads the like counts on load and sends a pack's id when a visitor presses its like button. Its counts give the "top" tab, the ten packs with the most likes.
@@ -360,6 +365,66 @@ Users see the badge `latest from <author>'s <branch>` with the tooltip: *"This f
 
 Pinned entries avoid all of these trade-offs because every update is reviewed and hash-locked.
 
+## A beta
+
+A beta lets owners try your pack before it is stable. The install page shows betas in a tab of their own, `beta`, and tells owners that nobody reviews a beta's builds. A beta is one of two kinds.
+
+**A pack still being worked on.** Its entry is listed with `"stage": "beta"`. It follows a branch, as in [Following a branch](#following-a-branch), and names its notes:
+
+```json
+{
+  "id": "grain",
+  "author": "your-github-name",
+  "status": "listed",
+  "stage": "beta",
+  "categories": ["synths"],
+  "description": "A granular engine: it plays small pieces of the sample under your keys.",
+  "repository": "https://github.com/your-github-name/grain-pack",
+  "follow": "beta",
+  "path": "grain.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [{"name": "grain", "place": "grain"}],
+  "changes": {"path": "changes.json"},
+  "report": "https://github.com/your-github-name/grain-pack/issues"
+}
+```
+
+Owners can install it, keep it updated and like it, but it shows in the `beta` tab alone: not in `all`, `new`, `top` or the categories.
+
+**The next version of a stable pack.** The entry stays as it is, pinned or following a branch, and adds a `beta`: the branch your test builds go to.
+
+```json
+"changes": {"path": "changes.json"},
+"beta": {"follow": "next"}
+```
+
+The pack keeps its place on the page and shows in the `beta` tab too. Its tile gets a switch, `stable v12 | beta v13`, and the owner picks which one goes on their unit. Add a `path` to the `beta` only when the file lies at another path on that branch: `"beta": {"follow": "next", "path": "build/drift.pack"}`.
+
+The beta's file keeps to the entry the way a followed file does (the eight checks of [Following a branch](#following-a-branch)): its name is the `id`, it is built for the entry's `firmware`, and it needs no pack and asks for no folder that the entry does not name. The entry's `files` go with it, read from the beta's branch at the same `path` and `to`. Its manual is the stable one's.
+
+**How a build reaches testers.** Push a new `.pack` with a higher `version` to the branch. No pull request here: the page reads the head of the branch each time it opens. A stable pack's beta is offered only while its version is above the stable one, which is the entry's `version` for a pinned pack and the followed file's for a followed one. Once the stable version catches up, the beta is not offered until your next build. That is not an error: `catalog_check.py --fetch` says `not ahead` and passes.
+
+**Notes.** A beta names `changes`; one without it is refused. Push each build's note with the build, and give it a `date`. The `beta` tab puts the newest builds first, by the `date` of each beta's newest note. A beta whose newest note is older than 90 days, or has no date, shows as quiet: dimmed, and last. A stable pack's beta reads your notes file as it stands on the beta's branch.
+
+**Going stable.** Open a pull request that drops `stage` (and `report`, unless the entry adds a `beta` for its next version). The same pull request may pin a commit in place of `follow`. A pack goes that way only: an entry listed without `stage` never gains it, while a new entry may come with it. If you retire a beta, drop `stage` in the same pull request. In the `new` tab, the pack's date is the day it went stable.
+
+**Numbering.** Give the stable release a version above every beta build. A unit with a beta build on it then sees the stable release as an update.
+
+**`report`.** Where testers tell you what breaks: one `https://` address of at most 300 characters, with no spaces. Only an entry with `stage` or `beta` has one. Without it, the page links your repository's issues, `<repository>/issues`.
+
+**The review.** A beta's listing is reviewed for the listing check and for harm to the unit, not for how well the pack works: finding that out is what testers are for. Later builds are not reviewed at all.
+
+The rules, held by `catalog_check.py`:
+
+- `stage` is only on a `listed` entry, and its one value is `"beta"`. That entry follows a branch (a pinned beta is refused), names `changes`, and has no `beta`.
+- `beta` is only on a `listed` entry without `stage`, pinned or followed, and that entry names `changes`. It holds `follow`, under the rules of `follow`, and when the entry follows a branch itself, another one. It holds `path` only when the file lies elsewhere on that branch, under the rules of `path`. No other key.
+- `report` is only on an entry with `stage` or `beta`.
+- An entry listed without `stage` never gains it. Dropping it is going stable.
+
+`catalog_check.py --fetch` holds a `stage` entry as any followed entry. For a `beta`, it downloads the file at the head of the beta's branch and holds it as a followed file, with its version above the stable one; it holds the beta's files and notes from the same branch.
+
 ## One firmware for each entry
 
 Each pack ID has one catalog entry targeting one OS version. Because `.pack` files embed a target firmware hash, the loader skips packs built for a different OS version.
@@ -408,5 +473,7 @@ A pack's notes ([What's new](#whats-new)) and its manual ([A manual](#a-manual))
 ## Security notice
 
 Packs run native code inside the firmware with no sandboxing. Maintainer review checks source code and tests on hardware at the time of listing, but is not a security guarantee—and subsequent pushes to branch-tracking packs are completely unreviewed.
+
+A beta's builds are pushes to a branch too, whether the pack has `stage` or a stable pack names a `beta`: nobody reviews them, as any followed branch's ([A beta](#a-beta)).
 
 A pack's "what's new" notes and its manual are its author's words, read from their repository when the page shows them, shown as text and never treated as HTML. Nobody here reviews them.

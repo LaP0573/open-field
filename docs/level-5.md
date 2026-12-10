@@ -170,7 +170,7 @@ Both helpers also transmit MIDI according to the unit's MIDI settings unless `fl
 
 Octave keys do not transpose notes your pack already started. If you want sounding notes to follow octave shifts, stop and restart them in your `octave` callback.
 
-**Notes on other sounds (base 59).** A sequencer, or a pack that hears the notes, may also play on up to two sounds other than the one the unit is on, with `op1f_extra_note_on` and `op1f_extra_note_off`. They only put the note on the base's list and return, so they may be called from `tick`, `key`, `run`, `octave` and a `note` listener alike. Call `op1f_extra_stop` from `run(OP1F_RUN_STOP)` so that the notes your pack has on the extras end with the sequencer. See [extra sounds](base.md#base-59-extra-sounds).
+**Notes on other sounds (base 59).** A sequencer, or a pack that hears the notes, may also play on up to four sounds other than the one the unit is on, with `op1f_extra_note_on` and `op1f_extra_note_off`. They only put the note on the base's list and return, so they may be called from `tick`, `key`, `run`, `octave` and a `note` listener alike. Call `op1f_extra_stop` from `run(OP1F_RUN_STOP)` so that the notes your pack has on the extras end with the sequencer. See [extra sounds](base.md#base-59-extra-sounds).
 
 ## Four more helpers
 

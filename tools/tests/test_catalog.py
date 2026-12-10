@@ -1713,6 +1713,271 @@ class AFormerId(unittest.TestCase):
         self.assertTrue(in_order, said)                                 # named before: held then
 
 
+REPORT = "https://github.com/someone/some-pack/issues"
+AT_PIN = "https://raw.githubusercontent.com/someone/some-pack/%s/" % COMMIT
+AT_HEAD = "https://raw.githubusercontent.com/someone/some-pack/HEAD/"
+AT_NEXT = "https://raw.githubusercontent.com/someone/some-pack/refs/heads/next/"
+STABLE_NOTES = json.dumps({"changes": [{"version": 2, "date": "2026-12-01", "items": ["The first."]}]}).encode("utf-8")
+BETA_NOTES = json.dumps({"changes": [{"version": 3, "date": "2026-12-08", "items": ["Next."]},
+                                     {"version": 2, "date": "2026-12-01", "items": ["The first."]}]}).encode("utf-8")
+
+
+def stage_entry(data=None, **change):
+    """A pack still being worked on, made up: a listed entry with the stage beta that follows its branch beta, with
+    its notes and where its testers tell its maker."""
+    entry = followed_for(data or pack(), follow="beta", stage="beta", changes=dict(NOTES), report=REPORT)
+    entry.update(change)
+    return entry
+
+
+def served(files, asked):
+    """A download answered from memory: `files` maps each link to its bytes, and a link it does not hold does not
+    answer. Each link asked is added to `asked`."""
+    def get(url):
+        asked.append(url)
+        if url not in files:
+            raise OSError("nobody home")
+        return files[url]
+    return get
+
+
+class ABeta(unittest.TestCase):
+    """A beta (docs/catalog.md, "A beta"): a pack still being worked on (`stage`), or a stable pack's next version in
+    test on a branch of its own (`beta`), and where its testers tell its maker (`report`). The entries and files are
+    made up, and the downloads answered from memory."""
+
+    def faults(self, entry):
+        return "\n".join(check.entry_faults(entry, {"tools": "tools"}, FIRMWARES))
+
+    def refused(self, entry, words, **options):
+        said, in_order = run(listing(entry), **options)
+        self.assertFalse(in_order, said)
+        self.assertIn(words, said)
+
+    def stable(self, **change):
+        """(its file, the entry): a stable pinned pack of version 2 with a card and its folder, a file for that
+        folder, its notes, and a beta on the branch next."""
+        data = card_pack(version=2)
+        entry = entry_for(data, level=3, places=pb.parse(data)[0]["entries"], folders=[{"name": "notes", "place": "notes"}],
+                          changes=dict(NOTES), beta={"follow": "next"}, report=REPORT,
+                          files=[{"path": "data/start.txt", "sha256": hashlib.sha256(b"stable").hexdigest(), "bytes": 6, "to": "notes/start.txt"}])
+        entry.update(change)
+        return data, entry
+
+    def served_files(self, data, beta=None):
+        """What its repository answers: the stable file and its file at the commit, its notes at HEAD, and the beta's
+        file (`beta`, version 3 by default), a newer file and the beta's notes at the head of next."""
+        return {AT_PIN + "build/tester.pack": data, AT_PIN + "data/start.txt": b"stable", AT_HEAD + "notes/changes.json": STABLE_NOTES,
+                AT_NEXT + "build/tester.pack": card_pack(version=3) if beta is None else beta,
+                AT_NEXT + "data/start.txt": b"a newer start", AT_NEXT + "notes/changes.json": BETA_NOTES}
+
+    # 1.1: stage, a pack still being worked on
+
+    def test_a_stage_is_beta_on_a_listed_entry_that_follows_a_branch_and_names_its_notes(self):
+        entry = stage_entry()
+        self.assertEqual(self.faults(entry), "")
+        self.assertEqual(self.faults({key: value for key, value in entry.items() if key != "report"}), "")   # a report is optional
+        said, in_order = run(listing(entry))
+        self.assertTrue(in_order, said)
+        self.assertIn("ok: tester (listed, a beta, follows beta)", said)
+        for stage in ("Beta", "alpha", "", True, ["beta"], None):
+            with self.subTest(stage=stage):
+                self.refused(stage_entry(stage=stage), 'its stage is not "beta", its one value')
+        for other in (dict(entry, status="retired"), dict(reserved("later"), stage="beta")):
+            with self.subTest(status=other["status"]):
+                self.refused(other, "only a listed entry has a stage")
+
+    def test_a_pinned_beta_is_refused(self):
+        self.refused(entry_for(pack(), stage="beta", changes=dict(NOTES)), "its stage is beta and it follows no branch")
+
+    def test_a_beta_with_no_notes_is_refused(self):
+        entry = stage_entry()
+        del entry["changes"]
+        self.refused(entry, "its stage is beta and it names no changes")
+
+    def test_a_stage_entry_has_no_beta_block(self):
+        self.refused(stage_entry(beta={"follow": "next"}), "its stage is beta and it has a beta")
+
+    def test_a_stage_entry_is_fetched_as_a_followed_one(self):
+        data = pack(version=3)
+        at = "https://raw.githubusercontent.com/someone/some-pack/refs/heads/beta/"
+        notes = json.dumps({"changes": [{"version": 3, "date": "2026-12-08", "items": ["x"]}]}).encode("utf-8")
+        asked = []
+        said, in_order = run(listing(stage_entry(data, version=2)), download=True,
+                             get=served({at + "build/tester.pack": data, at + "notes/changes.json": notes}, asked))
+        self.assertTrue(in_order, said)
+        self.assertIn("ok: tester (listed, a beta, follows beta, its file held, its changes held)", said)
+        self.assertEqual(asked, [at + "build/tester.pack", at + "notes/changes.json"])
+        for other, words in ((pack(name="other", version=3), 'the file\'s name is "other", the entry\'s id is "tester"'),
+                             (pack(version=1), "the file's version is 1, the listing takes 2 or higher")):
+            with self.subTest(words=words):
+                self.refused(stage_entry(data, version=2), words, download=True,
+                             get=served({at + "build/tester.pack": other, at + "notes/changes.json": notes}, []))
+
+    def test_a_beta_goes_one_way_to_stable(self):
+        """With the listing before: an entry owners had with no stage never gains one; dropping it is going stable,
+        and may pin a commit in the same change; a beta that is retired drops it in that change."""
+        beta = stage_entry(version=2)
+        gone_stable = {key: value for key, value in beta.items() if key not in ("stage", "report")}
+        for old in (followed_for(pack(), version=2), entry_for(pack(version=2)), dict(gone_stable, status="listed"),
+                    dict(followed_for(pack(), version=2), status="retired")):
+            with self.subTest(old=old):
+                said, in_order = run(listing(beta), before=listing(old))
+                self.assertFalse(in_order, said)
+                self.assertIn("REFUSED: tester: it gained a stage, and it was %s without one: a beta goes one way, to stable" % old["status"], said)
+        for new, old in ((beta, None),                                  # a new entry may come with it
+                         (beta, reserved("tester")),                    # and a reserved one's first listing
+                         (beta, beta), (gone_stable, beta),
+                         (entry_for(pack(version=2), changes=dict(NOTES)), beta),                       # going stable, pinned at once
+                         (entry_for(pack(version=3), changes=dict(NOTES), beta={"follow": "next"}), beta)):
+            with self.subTest(new=new, old=old):
+                said, in_order = run(listing(new), before=listing(*([old] if old else [])))
+                self.assertTrue(in_order, said)
+        self.refused(dict(beta, status="retired"), "only a listed entry has a stage", before=listing(beta))
+        retired = {key: value for key, value in gone_stable.items() if key != "changes"}
+        said, in_order = run(listing(dict(retired, status="retired")), before=listing(beta))
+        self.assertTrue(in_order, said)
+
+    # 1.2: beta, a stable pack's next version in test
+
+    def test_a_beta_block_s_form_on_a_listed_entry_pinned_or_followed(self):
+        data = pack()
+        for made in (entry_for, followed_for):
+            with self.subTest(entry=made.__name__):
+                entry = made(data, changes=dict(NOTES), beta={"follow": "next"}, report=REPORT)
+                self.assertEqual(self.faults(entry), "")
+                self.assertEqual(self.faults(dict(entry, beta={"follow": "next", "path": "next/tester.pack"})), "")
+                said, in_order = run(listing(entry))
+                self.assertTrue(in_order, said)
+                for beta, words in (("next", "its beta is not an object"),
+                                    ({}, "its beta names no branch to follow"),
+                                    ({"path": "next/tester.pack"}, "its beta names no branch to follow"),
+                                    ({"follow": "next", "sha256": "0" * 64}, "its beta has keys a beta does not know: sha256"),
+                                    ({"follow": "next", "version": 3, "commit": COMMIT}, "its beta has keys a beta does not know: commit, version"),
+                                    ({"follow": "a/b"}, "its beta's follow is not a branch's name"),
+                                    ({"follow": 5}, "its beta's follow is not a branch's name"),
+                                    ({"follow": "next", "path": "build/tester.pack"}, "its beta's path is the entry's own"),
+                                    ({"follow": "next", "path": "../tester.pack"}, "its beta's path is not a plain path inside the repository"),
+                                    ({"follow": "next", "path": "tester.zip"}, "its beta's path does not end in .pack"),
+                                    ({"follow": "next", "path": 5}, "its beta's path is not one to two hundred plain characters")):
+                    with self.subTest(beta=beta):
+                        self.refused(dict(entry, beta=beta), words)
+                self.refused({key: value for key, value in entry.items() if key != "changes"}, "it has a beta and names no changes")
+                self.refused(dict(entry, status="retired"), "only a listed entry has a beta")
+        self.refused(followed_for(data, changes=dict(NOTES), beta={"follow": "main"}),
+                     'its beta follows "main", the branch the entry itself follows: a beta\'s builds lie on another branch')
+        self.assertEqual(self.faults(entry_for(data, changes=dict(NOTES), beta={"follow": "main"})), "")   # a pinned entry follows none
+
+    def test_a_stable_entry_s_beta_is_downloaded_from_the_head_of_its_branch_and_held(self):
+        data, entry = self.stable()
+        asked = []
+        said, in_order = run(listing(entry), download=True, get=served(self.served_files(data), asked))
+        self.assertTrue(in_order, said)
+        self.assertIn("ok: tester (listed, its file held, its changes held, 1 of its files held, its beta held: version 3 from next, "
+                      "1 of its beta's files held, its beta's changes held)", said)
+        self.assertEqual(asked, [AT_PIN + "build/tester.pack", AT_HEAD + "notes/changes.json", AT_PIN + "data/start.txt",
+                                 AT_NEXT + "build/tester.pack", AT_NEXT + "data/start.txt", AT_NEXT + "notes/changes.json"])
+        elsewhere = dict(entry, beta={"follow": "next", "path": "next/tester.pack"})
+        files = self.served_files(data)
+        files[AT_NEXT + "next/tester.pack"] = files.pop(AT_NEXT + "build/tester.pack")
+        asked = []
+        said, in_order = run(listing(elsewhere), download=True, get=served(files, asked))
+        self.assertTrue(in_order, said)
+        self.assertIn(AT_NEXT + "next/tester.pack", asked)
+
+    def test_its_beta_s_file_is_held_as_a_followed_file_against_the_entry(self):
+        data, entry = self.stable()
+        large = card_pack(version=3)
+        for beta, words in ((large + bytes(check.LARGEST + 1 - len(large)), "its beta: the file has 2097153 bytes, and a pack has at most 2097152"),
+                            (b"no pack at all, " * 8, "its beta: the file is no pack the loader takes"),
+                            (card_pack(name="other", version=3), 'its beta: the file\'s name is "other", the entry\'s id is "tester"'),
+                            (pack(version=3, target_os=0x12345678), "its beta: the file's firmware is one this repository has no profile for"),
+                            (pack(version=3, works=[("base", 2, True)]), 'its beta: the file needs "base", which the entry\'s needs do not name'),
+                            (pack(version=3, imports=[("op1f_level_4", True)]), "its beta: the file needs level 4 of the base, and the listing's base offers 3"),
+                            (card_pack(version=3, folders=[("notes", "notes"), ("more", "kept")]),
+                             'its beta: the file\'s card asks for the folder {"name": "more", "place": "kept"}, which the entry\'s folders do not name')):
+            with self.subTest(words=words):
+                self.refused(entry, words, download=True, get=served(self.served_files(data, beta), []))
+        files = self.served_files(data)
+        del files[AT_NEXT + "build/tester.pack"]
+        self.refused(entry, "its beta's file could not be downloaded from %sbuild/tester.pack: nobody home" % AT_NEXT,
+                     download=True, get=served(files, []))
+        said, in_order = run(listing(entry), download=True, get=served(self.served_files(data, pack(version=3)), []))
+        self.assertTrue(in_order, said)                                 # fewer folders than the entry names: within them
+
+    def test_a_beta_not_above_the_stable_version_is_not_ahead_and_no_fault(self):
+        """Its maker's branch between two rounds: not offered, nothing else read from it."""
+        data, entry = self.stable()
+        for beta in (card_pack(version=2), card_pack(version=1), card_pack(name="other", version=2)):
+            with self.subTest(beta=beta):
+                asked = []
+                said, in_order = run(listing(entry), download=True, get=served(self.served_files(data, beta), asked))
+                self.assertTrue(in_order, said)
+                self.assertIn("its beta not ahead: version %d on next, the stable 2" % pb.parse(beta)[0]["version"], said)
+                self.assertEqual(asked[3:], [AT_NEXT + "build/tester.pack"])
+
+    def test_a_followed_entry_s_stable_version_is_its_file_s(self):
+        data = pack(version=5)
+        entry = followed_for(data, version=3, changes=dict(NOTES), beta={"follow": "next"})
+        at_main = "https://raw.githubusercontent.com/someone/some-pack/refs/heads/main/"
+        notes = json.dumps({"changes": [{"version": 6, "items": ["x"]}, {"version": 5, "items": ["y"]}]}).encode("utf-8")
+        for version, words in ((4, "its beta not ahead: version 4 on next, the stable 5"),
+                               (5, "its beta not ahead: version 5 on next, the stable 5"),
+                               (6, "its beta held: version 6 from next, its beta's changes held")):
+            with self.subTest(version=version):
+                files = {at_main + "build/tester.pack": data, at_main + "notes/changes.json": STABLE_NOTES,
+                         AT_NEXT + "build/tester.pack": pack(version=version), AT_NEXT + "notes/changes.json": notes}
+                said, in_order = run(listing(entry), download=True, get=served(files, []))
+                self.assertTrue(in_order, said)
+                self.assertIn("ok: tester (listed, follows main, its file held, its changes held, %s)" % words, said)
+
+    def test_its_beta_s_files_and_notes_are_read_from_its_branch_as_a_followed_entry_s(self):
+        data, entry = self.stable()
+        with mock.patch.object(check, "FILES_LARGEST", 10):           # no size or SHA-256 of the branch's: the largest a file may be
+            self.refused(entry, "REFUSED: tester: its beta: the file data/start.txt has more than 10 bytes", download=True,
+                         get=served(self.served_files(data), []))
+        ahead = json.dumps({"changes": [{"version": 4, "items": ["x"]}]}).encode("utf-8")
+        for path, answer, words in (
+                ("notes/changes.json", ahead, "its beta: its changes file: its changes' note 1's version is 4, above the pack file's version 3"),
+                ("notes/changes.json", b"not json", "its beta: its changes file is not JSON in UTF-8"),
+                ("notes/changes.json", None, "its beta's changes could not be downloaded from %snotes/changes.json" % AT_NEXT),
+                ("data/start.txt", None, "its beta's file could not be downloaded from %sdata/start.txt" % AT_NEXT)):
+            with self.subTest(words=words):
+                files = self.served_files(data)
+                if answer is None:
+                    del files[AT_NEXT + path]
+                else:
+                    files[AT_NEXT + path] = answer
+                self.refused(entry, words, download=True, get=served(files, []))
+
+    def test_with_the_listing_before_a_beta_is_downloaded_when_it_is_new_or_changed(self):
+        data, entry = self.stable()
+        plain = {key: value for key, value in entry.items() if key not in ("beta", "report")}
+        for old, links in ((entry, 0), (plain, 6), (dict(entry, beta={"follow": "other"}), 6)):
+            with self.subTest(old=old.get("beta")):
+                asked = []
+                said, in_order = run(listing(entry), before=listing(old), download=True, get=served(self.served_files(data), asked))
+                self.assertTrue(in_order, said)
+                self.assertEqual(len(asked), links, asked)
+
+    # 1.3: report, where testers tell the maker
+
+    def test_a_report_is_one_https_address_on_a_beta(self):
+        data = pack()
+        for entry in (stage_entry(), entry_for(data, changes=dict(NOTES), beta={"follow": "next"}, report=REPORT)):
+            with self.subTest(entry=entry):
+                for good in (REPORT, "https://" + "a" * 292, "https://example.com/report?pack=tester&v=2#form"):
+                    self.assertEqual(self.faults(dict(entry, report=good)), "", good)
+                for bad in ("http://github.com/someone/some-pack/issues", "https://", "https://" + "a" * 293,
+                            "https://example.com/two words", "https://example.com/\ttab", "https://example.com/\x7f",
+                            "github.com/someone", "mailto:someone@example.invalid", 5, None, [REPORT]):
+                    with self.subTest(report=bad):
+                        self.refused(dict(entry, report=bad), "its report is not one https:// address of at most 300 characters with no spaces")
+        for other in (entry_for(data), followed_for(data), entry_for(data, changes=dict(NOTES))):
+            with self.subTest(other=other):
+                self.refused(dict(other, report=REPORT), "it has a report and no stage or beta")
+
+
 class TheFolder(unittest.TestCase):
     """The listing is a folder: listing.json, what the packs share, and one file a pack, packs/<id>.json, so that a
     pull request that lists a pack adds a file of its own. The check joins them into one listing (check.join), as the
@@ -2064,6 +2329,8 @@ class TheDatesOfListing(unittest.TestCase):
     NAME, EMAIL = "open-field tests", "tests@example.invalid"
     ALPHA, GONE, DELTA = entry_for(pack("alpha")), entry_for(pack("gone")), entry_for(pack("delta"))
     BRAVO, CHARLIE = entry_for(pack("bravo")), entry_for(pack("charlie"))
+    HOTEL, INDIA, JULIET = stage_entry(pack("hotel")), stage_entry(pack("india")), entry_for(pack("juliet"))   # in a folder of their own, beta/catalog
+    HOTEL_STABLE = {key: value for key, value in HOTEL.items() if key not in ("stage", "report")}
 
     @classmethod
     def git(cls, *words, given=None, where=None):
@@ -2093,6 +2360,7 @@ class TheDatesOfListing(unittest.TestCase):
         def text(value):
             return check.joined_text(value).encode("utf-8")
         old_form = {"catalog/" + path: data for path, data in files_of(listing(cls.ALPHA, cls.BRAVO, reserved("charlie"), cls.GONE)).items()}
+        betas = {"beta/catalog/" + path: data for path, data in files_of(listing(cls.HOTEL, cls.INDIA, cls.JULIET)).items()}
         commits = (    # (mark, branch, committed, its first parent, the one it merges, the files it writes, or deletes with None)
             (1, "main", "2026-11-18T21:50:00+00:00", None, None,
              {"catalog/packs.json": text(listing(cls.ALPHA, reserved("bravo"), cls.GONE)),
@@ -2103,7 +2371,9 @@ class TheDatesOfListing(unittest.TestCase):
             (4, "main", "2026-11-27T09:00:00+00:00", 3, None,
              {"catalog/packs/charlie.json": text(cls.CHARLIE), "catalog/packs/gone.json": text(dict(cls.GONE, status="retired"))}),
             (5, "side", "2026-11-28T09:00:00+00:00", 4, None, {"catalog/packs/delta.json": text(cls.DELTA)}),
-            (6, "main", "2026-11-30T09:00:00+00:00", 4, 5, {"catalog/packs/delta.json": text(cls.DELTA)}))
+            (6, "main", "2026-11-30T09:00:00+00:00", 4, 5, {"catalog/packs/delta.json": text(cls.DELTA)}),
+            (7, "main", "2026-12-01T10:00:00+00:00", 6, None, betas),                       # hotel and india listed as betas
+            (8, "main", "2026-12-03T10:00:00+00:00", 7, None, {"beta/catalog/packs/hotel.json": text(cls.HOTEL_STABLE)}))
         stream = b""
         for mark, branch, committed, parent, merged, files in commits:
             stream += b"commit refs/heads/%s\nmark :%d\ncommitter %s <%s> %s\ndata 1\n%d\n" % (
@@ -2135,6 +2405,24 @@ class TheDatesOfListing(unittest.TestCase):
         later; delta listed on a side branch and dated by the merge into main. Nothing outside the folder is read."""
         self.assertEqual(check.listed_dates(self.catalog), ({"alpha": "2026-11-18", "gone": "2026-11-18", "bravo": "2026-11-20",
                                                              "charlie": "2026-11-27", "delta": "2026-11-30"}, None))
+
+    def test_a_beta_has_no_date_until_it_drops_its_stage(self):
+        """hotel and india listed as betas on the 1st, hotel gone stable on the 3rd, juliet listed stable on the 1st:
+        a beta has no date, and one that went stable the first day it is listed without its stage."""
+        catalog = os.path.join(self.repository, "beta", "catalog")
+        dates = {"hotel": "2026-12-03", "juliet": "2026-12-01"}
+        self.assertEqual(check.listed_dates(catalog), (dates, None))
+        answer, said, joined = self.join(catalog)
+        self.assertEqual(answer, 0, said)
+        self.assertTrue(said.endswith(": 4 entries, 2 of its 2 listed dated from git's history\n"), said)
+        self.assertEqual(joined[check.LISTED], dates)
+        lines, in_order = check.check(joined, FIRMWARES)
+        self.assertTrue(in_order, "\n".join(lines))
+        self.assertEqual(check.with_dates(joined, dict(dates, india="2026-12-01"))[check.LISTED], dates)
+        lines, in_order = check.check(dict(joined, **{check.LISTED: dict(dates, india="2026-12-01")}), FIRMWARES)
+        self.assertFalse(in_order)
+        self.assertIn('REFUSED: the listing: its listed names "india", a beta (its stage): a beta has no date of listing until it '
+                      "drops its stage", lines)
 
     def test_the_joined_file_dates_its_listed_entries_alone_and_its_check_takes_them(self):
         answer, said, joined = self.join(self.catalog)                  # gone is retired, base reserved: no date

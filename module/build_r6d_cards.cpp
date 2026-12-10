@@ -528,7 +528,8 @@
 //       screen, and stops the unit for a screen without a document or for no id, so
 //       both are held here before it is called. It is handed the screen of the 85 that holds the document, which is
 //       the call our units make; for a document no screen holds (a pack's own picture) it is handed four words of
-//       which the second is the document.
+//       which the second is the document. Base 64: a document a card made is answered from a table of its named
+//       parts made at its first lookup (module/build_b64_nodes.h): the same answers, without a walk from the top each time.
 //     a part's display byte stands at its +0x5c; 0x8c03dbbe(part, matrix) sets its matrix from nine words.
 //     the base constructor 0x8fc26398(object, number, name) registers a screen of the base class (the train's unit
 //       makes its own the same way); the screen request 0x8c0b2554() asks the current controller and our call.
@@ -545,6 +546,13 @@
 #include "build_q_quiet.h"
 #include "build_r9_hold.h"                             // R9 (base 33): the rule of a page that holds its picture
 #include "build_r12_parts.h"                           // R12 (base 36): the parts to hide while a held page's rectangles are drawn again
+#include "build_b64_nodes.h"                           // base 64: the table of a pack picture's named parts, for op1f_node
+
+// Base 64: with this set to 1, every answer op1f_node gives from a table is also asked of the firmware's lookup, and
+// the answers that differ are counted and said once a second (for a round on an emulated unit). 0 in every release.
+#ifndef OP1F_NODES_CHECK
+#define OP1F_NODES_CHECK 0
+#endif
 
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -569,6 +577,11 @@ static inline u32 stack_here() { return (u32)_AddressOfReturnAddress(); }   // M
 #define MASK_OFF(mask) ((void)(mask = 0))
 #define MASK_ON(mask) ((void)(mask))
 extern "C" { u32 op1f_hold_screen; u32 op1f_fill_left; }    // R9 (base 33): the stub's two words (module/build_r6d_popups.s), which no stub keeps on the PC
+#ifndef STOCK_HEAP_ALLOC                               // base 64: the node tables' memory, where the PC's header gives none
+#include <stdlib.h>
+#define STOCK_HEAP_ALLOC(bytes) malloc(bytes)
+#define STOCK_HEAP_GIVE(memory) free(memory)
+#endif
 #else
 extern "C" void op1f_log(int level, const char* file, int line, const char* format, ...) asm("op1f_log");
 #define STOCK_LOG op1f_log                             // R32: the log's room (module/build_r32_logroom.cpp) before the firmware's logger
@@ -578,6 +591,11 @@ extern "C" void op1f_log(int level, const char* file, int line, const char* form
 #define STOCK_SHIFT ((ShiftFn)0x8fc24ca4u)
 #define STOCK_SCREEN_CTOR ((ScreenCtorFn)0x8fc26398u)
 #define STOCK_REQUEST_SCREEN ((RequestScreenFn)0x8c0b2554u)
+// Base 64: the OS heap's allocator and its free, as the folders and logs units use them: the node tables' memory.
+typedef void* (*HeapAllocFn)(u32 bytes);                                    // 0x8d4e63bc: never 0 (no room: a top-up from the reserve, or a stop)
+typedef void (*HeapGiveFn)(void* memory);                                   // 0x8d4e63cc
+#define STOCK_HEAP_ALLOC ((HeapAllocFn)0x8d4e63bcu)
+#define STOCK_HEAP_GIVE ((HeapGiveFn)0x8d4e63ccu)
 // R4c: the unit's own popups the base draws over a pack's page: each one's table, the word at its object's +0, and its
 // render, the table's +0xc, called as the firmware's render loop calls it.
 #define STOCK_NOTICE_TABLE 0x848d8660u                 // R4c: the sequencer's "off" notice, seq_popup.svg, screen 59
@@ -615,6 +633,8 @@ static const u32 DISK_OPEN = 0x84d25bccu;              // M3: not 0 while the di
 enum { CARD_3_BYTES = OP1F_CARD_LEVEL_3_BYTES, FOLDER_BYTES = 36, FOLDERS_MOST = OP1F_FOLDERS_MOST, DOCS = 8 };   // M3
 enum { CALLING_REACH = 8192 };                         // M3: how far below the frame call's stack a call from inside a frame function may stand (a task's stack is 32 KB)
 enum { FIRST_SCREEN = 1, LAST_SCREEN = 85, SCREEN_DOCUMENT = 1, NODE_DISPLAY = 0x5c, PAGE_SCREEN = 77, SCREEN_WORDS = 16 };
+// Base 64: a node's id (OP1F_NODE_ID, OP1F_NODE_ID_LENGTH, OP1F_NODE_ID_ROOM) and children (OP1F_NODE_CHILDREN,
+// OP1F_NODE_CHILDREN_END) stand in module/build_b64_nodes.h, read from the firmware's lookup by name as it reads them.
 enum { PERIOD_FRAMES = 256, CYCLES_PER_MS = 400000, SLOW_US = 1000 };
 enum { CARD_BYTES = OP1F_CARD_LEVEL_1_BYTES, CARD_2_BYTES = OP1F_CARD_LEVEL_2_BYTES, CARD_NAME = 16, MOST = OP1F_SLOTS_MOST };   // R20 (base 42): a table a slot of op1f_cards_2
 enum { ART_MAGIC = 0x31545241, ART_NAME = 24, ART_PACK = 16, ART_PATH = 48, ART_HEAD_BYTES = 80, ART_ENTRY_BYTES = 36, ART_MOST = 0xffff, NAMES_SAID = 16 };
@@ -734,6 +754,22 @@ extern "C" void __attribute__((weak)) op1f_options_frame() OP1F_NAMED("op1f_opti
 extern "C" int __attribute__((weak)) op1f_options_down(unsigned key) OP1F_NAMED("op1f_options_down");
 #ifndef OP1F_BUILD_R6E_CARD_H
 enum { OP1F_ASK_OPTIONS = 10 };
+#endif
+
+// Base 65: the LFO page's red knob and red tap into a pack's more values (module/build_b65_lfo_walk.cpp), asked after
+// the base's top page and after the packs (none took the event, or none takes input), before the hosted page: not 0
+// when taken, and a taken down's up is taken too. Weak: away, the firmware has them.
+#if defined(OP1F_HOST)
+static int (*const b65_none_lfo_more_turn)(int knob, int turn) = 0;
+#define op1f_lfo_more_turn (*b65_none_lfo_more_turn)
+static int (*const b65_none_lfo_more_down)(const unsigned* record, int shifted) = 0;
+#define op1f_lfo_more_down (*b65_none_lfo_more_down)
+static int (*const b65_none_lfo_more_up)(int key) = 0;
+#define op1f_lfo_more_up (*b65_none_lfo_more_up)
+#else
+extern "C" int op1f_lfo_more_turn(int knob, int turn) OP1F_NAMED("op1f_lfo_more_turn") __attribute__((weak));
+extern "C" int op1f_lfo_more_down(const unsigned* record, int shifted) OP1F_NAMED("op1f_lfo_more_down") __attribute__((weak));
+extern "C" int op1f_lfo_more_up(int key) OP1F_NAMED("op1f_lfo_more_up") __attribute__((weak));
 #endif
 
 // R5: the effects unit's (base 28's effects unit): its frame work, once a frame on the display thread behind the
@@ -1100,6 +1136,7 @@ static struct {
     u32 asked_hosted;                                   // R22 (base 44): this frame's answer is a hosted page, in a layer's place
     u32 placed_hosted;                                  // R22 (base 44): the stand-in placed is a hosted page
     volatile u32 hosted_up;                             // R22 (base 44): op1f_effects_hosted_up was told 1 (the key thread reads it)
+    u32 followed;                                       // the entry held ready is an LFO layer's that followed its moved screen by the LFO unit's own answer (effect_off_top)
 } fx;
 
 // R6d: the base's own page for an engine away, of its picture away.svg. The display thread's.
@@ -2097,6 +2134,7 @@ static OP1F_APART void entry_drop() {
     u32 held = fx.held, mask;
     fx.held = 0;
     fx.ready = 0;
+    fx.followed = 0;
     if (held == 0) return;
     volatile unsigned* at = &op1f_stand_screens[2u * (held - 1u)];                 // the pair: {mode + 1, screen}
     MASK_OFF(mask);
@@ -2821,7 +2859,17 @@ static OP1F_APART int ahead_of(u32 mode, Op1fStanding* out, u32* screen) {
     return m == mode && head_of(out->slot, out->ask) != 0 ? 1 : 0;
 }
 
-// The effect's page shown taken off. Where only the screen moved (the place the owner sees still rides that effect,
+// The LFO unit's answer alone for the place the owner sees, whatever screen is asked: ahead_of asks the effects and the
+// engines units first, and they answer for a place that rides an effect (fx train's "train") or an engine card as well
+// as an LFO layer.
+static OP1F_APART int ahead_lfo(u32 mode, Op1fStanding* out, u32* screen) {
+    fx.ahead_engine = 0;
+    fx.ahead_away = 0;
+    return lfo_ahead(mode, out, screen);
+}
+
+// The page shown taken off, an effect's or a layer's (an engine's, the drum engine's, an LFO layer's), placed by an entry
+// of the table of screens. Where only the screen moved (the place the owner sees still rides that effect,
 // op1f_effects_ahead says), or the unit went to another mode, where it cannot be asked (with op1f_effects_ahead
 // offered), its entry and its document under 77 stay, kept ready for the screen asked again; else the entry is taken
 // back, then the document of before goes back. The firmware's screen asked again either way.
@@ -2830,6 +2878,12 @@ static OP1F_APART int ahead_of(u32 mode, Op1fStanding* out, u32* screen) {
 // type, with no pick in the unit's list to write the entry first), the entry follows it: written for the new screen,
 // masked as entry_write writes it, and kept ready with the page's document, the layer's own whatever type is under it.
 // So the firmware's request of the new screen answers 77, and no frame of that type's own page is drawn.
+// An LFO layer's page the same (its screen is the screen of the LFO kind under the place, op1f_lfos_ahead: a pack that
+// writes the kind moves it), with its own entry 3. An engine's and the drum engine's screen move only with the engine,
+// and so with the card that rides it: left as they were. Where the place rides an effect or an engine card as well, the
+// answer ahead is theirs: the LFO unit is asked itself (ahead_lfo), and its entry follows a moved screen alone (a page
+// left for the place's other screens is taken back as before, so that the effect's page is kept ready); ready_frame
+// keeps that entry by the same answer (fx.followed) until the page stands in again.
 static OP1F_APART void effect_off_top(u32 mode) {
     Op1fStanding a;
     u32 screen = 0;
@@ -2838,10 +2892,15 @@ static OP1F_APART void effect_off_top(u32 mode) {
     if (!keep && ahead_of(mode, &a, &screen) && a.slot == stand.slot && a.ask == stand.ask && fx.held_mode1 == mode + 1u &&
         fx.ahead_engine == fx.placed_engine) {                                      // R6: and of the same kind
         if (fx.held_screen == screen) keep = 1;
-        else if (fx.held != 0 && fx.placed_engine == 0) {                           // base 54: an effect's, its screen moved: the entry follows it
-            entry_write(mode, screen, 0);
+        else if (fx.held != 0 && (fx.placed_engine == 0 || fx.placed_engine == (u32)BY_LFOS)) {   // base 54: an effect's (or an LFO layer's), its screen moved: the entry follows it
+            entry_write(mode, screen, fx.placed_engine);                            // its kind's entry
             keep = 1;
         }
+    } else if (!keep && fx.held != 0 && fx.placed_engine == (u32)BY_LFOS && ahead_lfo(mode, &a, &screen) && a.slot == stand.slot &&
+               a.ask == stand.ask && fx.held_mode1 == mode + 1u && fx.ahead_engine == (u32)BY_LFOS && fx.held_screen != screen) {
+        entry_write(mode, screen, BY_LFOS);                                         // an LFO layer's on a place that rides an effect or an engine card too: its screen moved
+        keep = 1;
+        fx.followed = 1;                                                            // after entry_write, which may drop (and so clear) first
     }
     if (keep && fx.held != 0) {
         fx.ready = 1;
@@ -2922,17 +2981,20 @@ static OP1F_APART void ready_frame(u32 mode, u32 screen) {
     if (fx.placed || top.shown) return;
     Op1fStanding a;
     u32 at = 0;
-    int ahead = ahead_of(mode, &a, &at);
+    u32 lfo = fx.followed && fx.held == (u32)STAND_LFO + 1u && fx.held_mode1 == mode + 1u ? 1u : 0u;   // an LFO layer's entry that followed its moved screen (effect_off_top), in its own mode: another mode's ride is ahead_of's
+    int ahead = lfo ? ahead_lfo(mode, &a, &at) : ahead_of(mode, &a, &at);           // kept by the LFO unit's own answer, as it was written
     if (fx.held != 0) {
         u32 other = fx.ready && state.screen != 0 && fx.held_mode1 != mode + 1u ? 1u : 0u;   // R6b: held for another mode than the unit is in
         u32 mine = fx.ready && state.screen != 0 && (void*)state.screen[SCREEN_DOCUMENT] == fx.ready_document ? 1u : 0u;
         if (other) mine = 1u;                                                       // R6b: kept whatever document that mode puts under 77
-        if (mine && fx.held_mode1 == mode + 1u) mine = ahead && at == fx.held_screen && a.slot == fx.ready_slot && a.ask == fx.ready_ask ? 1u : 0u;
+        if (mine && fx.held_mode1 == mode + 1u) mine = ahead && at == fx.held_screen && a.slot == fx.ready_slot && a.ask == fx.ready_ask &&
+                                                       (!lfo || fx.ahead_engine == (u32)BY_LFOS) ? 1u : 0u;
         else if (mine && ahead) mine = 0;                                           // the mode the unit is in has a ride of its own
         if (mine) return;
         u32 answered = fx.held_mode1 == mode + 1u && op1f_screen_asked == fx.held_screen ? 1u : 0u;   // the last request answered 77 by it
         entry_drop();
         if (answered && state.shown == 0 && stand.on == (u32)STAND_NONE) request_screen();   // the firmware's own screen back
+        if (lfo) ahead = ahead_of(mode, &a, &at);                                   // the place's own answer for the page kept ready next
     }
     if (!ahead || screen == (u32)PAGE_SCREEN) return;
     if (state.shown != 0 || pages.count != 0 || stand.on != (u32)STAND_NONE || away.slot1 != 0 || op1f_page_screen_mode != 0 || op1f_page_aside_mode != 0) return;
@@ -3029,6 +3091,7 @@ static OP1F_APART void stand_frame(u32 frame, u32 mode, int holds, const Op1fSta
     stand.document = document;
     stand.named = named;
     ++stand.placed;
+    fx.followed = 0;                                                                // an entry that followed its screen is the stand-in's, or another's, now
     fx.placed = fx.asked;                                                           // R5
     fx.placed_engine = fx.asked ? fx.asked_engine : 0u;                             // R6
     fx.placed_hosted = fx.asked ? fx.asked_hosted : 0u;                             // R22 (base 44)
@@ -3452,11 +3515,13 @@ extern "C" int op1f_input_down(const u32* record, int shifted) {
     count(&input.down);                                                             // M3: masked for the instant
     if (top_input(shifted ? (u32)OP1F_DOWN_SHIFT : (u32)OP1F_DOWN, key, 0, record)) return 1;   // S1: the base's top page
     if (&op1f_options_down != 0 && op1f_options_down(key)) return 1;               // R8 (base 32): T1 back to the list of packs
-    if (!checked() || !op1f_slot_any(&state.inputs)) return 0;
+    if (!checked() || !op1f_slot_any(&state.inputs))
+        return &op1f_lfo_more_down != 0 && op1f_lfo_more_down(record, shifted) ? 1 : 0;   // base 65: the LFO page's red tap
     Op1fInput e;
     event_of(&e, shifted ? (u32)OP1F_DOWN_SHIFT : (u32)OP1F_DOWN, key, 0, record);
     u32 who = offer(&e);
     if (who == 0) {
+        if (&op1f_lfo_more_down != 0 && op1f_lfo_more_down(record, shifted)) return 1;   // base 65: the LFO page's red tap, its up taken there too
         if (key >= (u32)HELD_KEYS || !hosted_takes(&e)) return 0;                  // R22 (base 44): a knob's click or press under the hosted page
         input.held[key] = (u8)HOSTED_HELD;                                          // its up taken too
         return 1;
@@ -3474,10 +3539,11 @@ extern "C" int op1f_input_up(int key) {
     input.last_up_ms = state.ms;
     count(&input.up);                                                               // M3: masked for the instant
     if (top_input(OP1F_UP, (u32)key, 0, 0)) return 1;                               // S1: the base's top page took its down
-    if ((u32)key >= (u32)HELD_KEYS || !checked()) return 0;
+    if ((u32)key >= (u32)HELD_KEYS || !checked())
+        return &op1f_lfo_more_up != 0 && op1f_lfo_more_up(key) ? 1 : 0;           // base 65: the LFO page's red tap took its down
     u32 who = input.held[key];
     tell_watchers((u32)key, who);                                                   // R1: those that watched its down first
-    if (who == 0) return 0;                                                         // the firmware had the down
+    if (who == 0) return &op1f_lfo_more_up != 0 && op1f_lfo_more_up(key) ? 1 : 0;   // the firmware had the down, or base 65's red tap
     input.held[key] = 0;
     if (who == (u32)HOSTED_HELD) return 1;                                          // R22 (base 44): the hosted page took the down
     if (who <= state.seen && op1f_slot_test(&state.inputs, (who - 1))) {
@@ -3496,11 +3562,15 @@ extern "C" int op1f_input_turn(int knob, int turn) OP1F_NAMED("op1f_input_turn")
 extern "C" int op1f_input_turn(int knob, int turn) {
     count(&input.turns);                                                            // M3: masked for the instant
     if (top_input(OP1F_TURN, (u32)knob, turn, 0)) return 1;                         // S1: the base's top page
-    if (!checked() || !op1f_slot_any(&state.inputs)) return 0;
+    if (!checked() || !op1f_slot_any(&state.inputs))
+        return &op1f_lfo_more_turn != 0 && op1f_lfo_more_turn(knob, turn) ? 1 : 0; // base 65: the LFO page's red knob
     Op1fInput e;
     event_of(&e, OP1F_TURN, (u32)knob, turn, 0);
     u32 who = offer(&e);
-    if (who == 0) return hosted_takes(&e);                                          // R22 (base 44): a knob's turn under the hosted page
+    if (who == 0) {
+        if (&op1f_lfo_more_turn != 0 && op1f_lfo_more_turn(knob, turn)) return 1;  // base 65: the LFO page's red knob
+        return hosted_takes(&e);                                                    // R22 (base 44): a knob's turn under the hosted page
+    }
     count(&input.took_turn[who - 1]);
     count(&input.taken);
     return 1;
@@ -4059,9 +4129,15 @@ extern "C" void op1f_cards_late_call(unsigned slot, LateFn fn, const Op1fFrame* 
 extern "C" void op1f_cards_frame() OP1F_NAMED("op1f_cards_frame");
 static inline void places_ready();                          // R4: pictures that take a place, below
 static OP1F_APART void said_passed();
+#if OP1F_NODES_CHECK
+static OP1F_APART void nodes_check_frame();                 // base 64: below, beside op1f_node
+#endif
 extern "C" void op1f_cards_frame() {
     release_left_77();                                      // issue #62: the shapes of a document that left 77 given back
     places_ready();                                         // R4: the check, and the places after it
+#if OP1F_NODES_CHECK
+    nodes_check_frame();                                    // base 64: the node tables' check, once a second
+#endif
     u32 cycles = stamp();
     if (state.started) {
         state.cycle_acc += cycles - state.last_cycles;
@@ -4671,18 +4747,213 @@ extern "C" void* op1f_screen(int number) {
     return screen ? (void*)screen[SCREEN_DOCUMENT] : 0;
 }
 
-// A part of a document by its name: 0 when the document has none of that name, and for no document or no name.
-extern "C" void* op1f_node(void* document, const char* name) {
-    if (document == 0 || name == 0) return 0;               // stock's lookup stops the unit on either
-    u32* screens = STOCK_SCREENS();
-    if (screens) {
-        for (int number = FIRST_SCREEN; number <= (int)LAST_SCREEN; ++number) {
-            u32* screen = (u32*)screens[number];
-            if (screen != 0 && (void*)screen[SCREEN_DOCUMENT] == document) return STOCK_FIND_NODE(screen, name, 1);
+// Base 64: the tables of the pack pictures' named parts (module/build_b64_nodes.h). A document a card made gets one at
+// its first lookup by a name that is not empty from inside a frame function (op1f_cards_calling: never from an input
+// function on another thread), from one walk; op1f_node answers the parts it holds from it after. A name the table does
+// not hold is asked of the firmware's lookup as before (its line for a name it cannot find stays), and when that finds a
+// part (one added since), the table is made again at the next lookup. At most NODES_TABLES documents, NODES_BYTES_MOST
+// bytes of the OS heap for all of them together (a table of OP1F_NODES_MOST elements takes 160 KiB, maestro's 1,782
+// about 37 KiB), and only while the heap keeps NODES_HEAP_KEPT free beyond the block in a piece that holds it: the
+// heap's allocator never answers 0 (with no room it is topped up from the base's reserve, or the unit stops), so the room
+// is read first (op1f_heap_room, module/build_r31_heap.cpp). A document whose table cannot be made (too many elements,
+// too deep, no room) keeps the firmware's lookup, as does any other document: a screen's, the base's own, a part handed
+// in place of one. Documents are never freed (op1f_picture), so neither are the tables but to be made larger.
+enum { NODES_TABLES = 16, NODES_BYTES_MOST = 256 * 1024, NODES_SLACK = 16, NODES_SAID = 32, NODES_HEAP_KEPT = 1 << 20 };
+enum { NODES_NO_ROOM = 4, NODES_LOW_HEAP = 5 };             // why a table is not made, past the walk's own reasons
+#ifdef OP1F_HOST
+#ifndef OP1F_HEAP_ROOM_THERE                           // the PC's header may give the heap unit's measure; else a heap with room
+static unsigned op1f_heap_room(unsigned* largest) { *largest = 64u << 20; return 64u << 20; }
+#endif
+#define HEAP_ROOM_THERE 1
+#else
+extern "C" unsigned op1f_heap_room(unsigned* largest) OP1F_NAMED("op1f_heap_room") __attribute__((weak));
+#define HEAP_ROOM_THERE (&op1f_heap_room != 0)
+#endif
+struct NodesKept {
+    Op1fNodeTable table;                                    // table.document 0: a free place
+    u32 bytes;                                              // its memory's, 0 for none
+    u32 refused;                                            // the document keeps the firmware's lookup
+    u32 stale;                                              // to be made again at the next lookup
+    u32 made;                                               // times made
+};
+static NodesKept nodes_kept[NODES_TABLES];
+static u32 nodes_bytes, nodes_said;
+static const char* const NODES_WHY[6] = { "", "more elements than a table holds", "its groups lie deeper than a table follows",
+                                          "a group holds a child that is 0", "the tables' memory is taken",
+                                          "the heap would keep less than 1 MiB beyond it" };
+
+static const char* nodes_pack(const void* document) {
+    int slot = op1f_cards_document(document);
+    return slot >= 0 ? op1f_cards_2.slots[slot].card->name : "?";
+}
+
+// The table made, or made again: the elements counted by one walk, memory found for them, the entries written by a
+// second walk, the ids indexed. 0 when it cannot be: the document keeps the firmware's lookup from then on.
+static OP1F_APART Op1fNodeTable* nodes_make(NodesKept* k, const void* document) {
+    u32 began = stamp();
+    Op1fNodeTable* t = &k->table;
+    u32 count = 0, named = 0;
+    u32 why = op1f_nodes_walk(document, 0, 0, &count, &named);
+    if (why == (u32)OP1F_NODES_MADE && (k->bytes == 0 || count > t->room)) {
+        if (k->bytes != 0) {
+            STOCK_HEAP_GIVE(t->entry);
+            nodes_bytes -= k->bytes;
+            k->bytes = 0;
+        }
+        u32 room = count + (u32)NODES_SLACK;
+        if (room > (u32)OP1F_NODES_MOST) room = (u32)OP1F_NODES_MOST;
+        u32 bytes = op1f_nodes_bytes(room);
+        unsigned largest = 0;
+        unsigned room_free = nodes_bytes + bytes <= (u32)NODES_BYTES_MOST && HEAP_ROOM_THERE ? op1f_heap_room(&largest) : 0u;
+        if (nodes_bytes + bytes > (u32)NODES_BYTES_MOST) why = NODES_NO_ROOM;
+        else if (room_free < bytes + (u32)NODES_HEAP_KEPT || largest < bytes + (u32)NODES_HEAP_KEPT) why = NODES_LOW_HEAP;
+        else {
+            k->bytes = bytes;
+            nodes_bytes += bytes;
+            t->entry = (Op1fNodeEntry*)STOCK_HEAP_ALLOC(bytes);
+            t->room = room;
+            t->first = (unsigned short*)(t->entry + room);
+            t->mask = op1f_nodes_places(room) - 1u;
         }
     }
-    u32 held[4] = { 0, (u32)document, 0, 0 };               // no screen holds it: the lookup reads the word at +4 and nothing else
-    return STOCK_FIND_NODE(held, name, 1);
+    t->document = document;
+    k->stale = 0;
+    if (why == (u32)OP1F_NODES_MADE) why = op1f_nodes_walk(document, t->entry, t->room, &t->count, &t->named);   // nothing ran between the two walks
+    if (why == (u32)OP1F_NODES_MADE) op1f_nodes_index(t);
+    u32 took = stamp() - began;
+    ++k->made;
+    if (nodes_said < (u32)NODES_SAID) {
+        ++nodes_said;
+        if (why == (u32)OP1F_NODES_MADE)
+            STOCK_LOG(3, LOG_FILE, 54, "nodes: '%s' looked up a part of its picture: a table of its %u named parts made from %u elements in %u cycles%s",
+                      nodes_pack(document), t->named, t->count, took, k->made > 1u ? ", again after a change" : "");
+        else
+            STOCK_LOG(2, LOG_FILE, 55, "nodes: '%s' looked up a part of its picture of %u elements: it keeps the firmware's lookup: %s",
+                      nodes_pack(document), count, NODES_WHY[why]);
+    }
+    if (why == (u32)OP1F_NODES_MADE) return t;
+    k->refused = 1;
+    if (k->bytes != 0) {
+        STOCK_HEAP_GIVE(t->entry);
+        nodes_bytes -= k->bytes;
+        k->bytes = 0;
+    }
+    t->entry = 0;
+    t->count = 0;
+    return 0;
+}
+
+// The firmware's lookup for a document no screen holds: handed four words of which the second is the document (it
+// reads the word at +4 and nothing else). The words are written one by one into volatile words: an array set with an
+// initialiser may be compiled into a call of memset, which no unit links and the loader offers nobody.
+static OP1F_APART void* find_held(void* document, const char* name) {
+    volatile u32 held[4];
+    held[0] = 0;
+    held[1] = (u32)document;
+    held[2] = 0;
+    held[3] = 0;
+    return STOCK_FIND_NODE((void*)held, name, 1);
+}
+
+// The kept table of a document, or 0.
+static NodesKept* nodes_of(const void* document) {
+    for (u32 i = 0; i < (u32)NODES_TABLES; ++i) {
+        if (nodes_kept[i].table.document == document) return &nodes_kept[i];
+    }
+    return 0;
+}
+
+#if OP1F_NODES_CHECK
+static struct { u32 asked, differed, said_asked, said_ms, missed, added; char first[24]; } nodes_check;
+
+static OP1F_APART void nodes_check_answer(void* document, const char* name, void* answer) {
+    void* stock = find_held(document, name);
+    ++nodes_check.asked;
+    if (stock == answer) return;
+    if (nodes_check.differed++ == 0) {
+        u32 n = 0;
+        for (; name[n] && n + 1u < sizeof nodes_check.first; ++n) nodes_check.first[n] = name[n];
+        nodes_check.first[n] = 0;
+    }
+}
+
+// Once a second, while lookups are answered from the tables.
+static OP1F_APART void nodes_check_frame() {
+    if (state.ms - nodes_check.said_ms < 1000u) return;
+    nodes_check.said_ms = state.ms;
+    if (nodes_check.asked == nodes_check.said_asked) return;
+    nodes_check.said_asked = nodes_check.asked;
+    STOCK_LOG(3, LOG_FILE, 56, "nodes check: %u lookups answered from the tables since the start, %u not as the firmware's lookup answers them%s%s; "
+              "%u names they do not hold asked of the firmware's lookup, %u found there", nodes_check.asked, nodes_check.differed,
+              nodes_check.differed ? ", the first for " : "", nodes_check.first, nodes_check.missed, nodes_check.added);
+}
+#endif
+
+// A table's answer for a name that is not empty: 1 with the part in `node`; 0 when the firmware's lookup is to answer:
+// the document keeps it, or its table holds no part of that name (then `missed` names the table).
+static OP1F_APART int nodes_answer(void* document, const char* name, void** node, NodesKept** missed) {
+    NodesKept* k = nodes_of(document);
+    if (k == 0) {
+        if (op1f_cards_document(document) < 0) return 0;    // a document a card made, and no other
+        k = nodes_of(0);
+        if (k == 0) return 0;                               // every place taken
+        k->refused = 0;
+        k->made = 0;
+        if (nodes_make(k, document) == 0) return 0;
+    }
+    if (k->refused) return 0;
+    if (k->stale && nodes_make(k, document) == 0) return 0;
+    int found = op1f_nodes_find(&k->table, name, node);
+    if (found == OP1F_NODES_STALE) {                        // a part replaced since, by some other code: made again
+        if (nodes_make(k, document) == 0) return 0;
+        found = op1f_nodes_find(&k->table, name, node);
+        if (found == OP1F_NODES_STALE) return 0;
+    }
+    if (found != OP1F_NODES_FOUND) {                        // the firmware's lookup answers, and says so when it finds none
+        *missed = k;
+        return 0;
+    }
+#if OP1F_NODES_CHECK
+    nodes_check_answer(document, name, *node);
+#endif
+    return 1;
+}
+
+// Base 64: from the text unit (module/build_r6d_text.cpp), right after the firmware's label maker replaced a part of a
+// document with a label (it deletes the part with everything inside it): the document's table takes them out, or is
+// made again at the next lookup when it does not hold the part. A document with no table is passed by. Display thread.
+extern "C" void op1f_cards_nodes_forget(const void* document, const void* part) OP1F_NAMED("op1f_cards_nodes_forget");
+extern "C" void op1f_cards_nodes_forget(const void* document, const void* part) {
+    NodesKept* k = document != 0 ? nodes_of(document) : 0;
+    if (k == 0 || k->refused) return;
+    if (op1f_nodes_forget(&k->table, part) == 0) k->stale = 1;
+}
+
+// A part of a document by its name: 0 when the document has none of that name, and for no document or no name.
+// Base 64: from a frame function, a document a card made answers the parts its table holds from it (above), the same
+// answers; any other name is the firmware's lookup's, and a part it finds there has the table made again.
+extern "C" void* op1f_node(void* document, const char* name) {
+    if (document == 0 || name == 0) return 0;               // stock's lookup stops the unit on either
+    void* node = 0;
+    NodesKept* missed = 0;
+    if (name[0] != 0 && op1f_cards_calling() != 0 && nodes_answer(document, name, &node, &missed)) return node;
+    u32* screens = STOCK_SCREENS();
+    u32* holder = 0;
+    if (screens) {
+        for (int number = FIRST_SCREEN; number <= (int)LAST_SCREEN && holder == 0; ++number) {
+            u32* screen = (u32*)screens[number];
+            if (screen != 0 && (void*)screen[SCREEN_DOCUMENT] == document) holder = screen;
+        }
+    }
+    node = holder != 0 ? STOCK_FIND_NODE(holder, name, 1) : find_held(document, name);   // no screen holds it: four words
+    if (missed != 0) {
+        if (node != 0) missed->stale = 1;                   // a part the table does not hold: added since it was made
+#if OP1F_NODES_CHECK
+        ++nodes_check.missed;
+        if (node != 0) ++nodes_check.added;
+#endif
+    }
+    return node;
 }
 
 // A part shown or hidden, with what is inside it. R9 (base 33): a part whose display byte changes is a change of its
