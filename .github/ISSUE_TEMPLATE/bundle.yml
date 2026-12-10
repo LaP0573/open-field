@@ -12,7 +12,7 @@ body:
     id: name
     attributes:
       label: The bundle's name
-      description: Up to 24 characters, none of / \ : * ? " < > |
+      description: 'Up to 24 characters, none of / \ : * ? " < > |'
       placeholder: "tape studio"
     validations:
       required: true
