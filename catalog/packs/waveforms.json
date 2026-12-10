@@ -5,13 +5,13 @@
   "categories": [
     "tape"
   ],
-  "description": "Shows clip waveforms on the selected Tape track, with cut markers, a red active clip, and a live recording waveform.",
-  "repository": "https://github.com/ha1dcre/waveforms",
-  "commit": "fec8e78b893dcbb655b83d8493e039e284b51bc7",
-  "path": "waveforms.pack",
-  "sha256": "5e1dcdf30fb57f44ca22376556549dbd53857486c2b6389e1acf411d5efd9356",
-  "bytes": 18192,
-  "version": 2,
+  "description": "Clip waveforms, cut markers, and live recording with Normal or Tall zoom for the selected Tape track.",
+  "repository": "https://github.com/ha1dcre/field-packs",
+  "commit": "4cb491d511d8e61d417e1376881801156d763e03",
+  "path": "waveforms/waveforms.pack",
+  "sha256": "1266f5586ebae8c0aa3fbfcb39e3976d6250bb78c67e8310c30bfa022045ada7",
+  "bytes": 21028,
+  "version": 3,
   "firmware": "1.7.3",
   "places": 0,
   "needs": [],
@@ -23,11 +23,11 @@
     }
   ],
   "picture": {
-    "path": "picture.png",
+    "path": "waveforms/picture.png",
     "sha256": "4aab0784177d25fe9c6b3ac447265ad7b56a7e654723839eeab4201fa0fb5416",
     "bytes": 16803
   },
   "manual": {
-    "path": "README.md"
+    "path": "waveforms/README.md"
   }
 }
