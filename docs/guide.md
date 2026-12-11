@@ -179,7 +179,7 @@ Three options, from temporary to complete:
 2. **Indefinite stock behavior without flashing**: delete all files in `packs/`. Only the inert loader remains in firmware, scanning an empty folder and exposing `packs/`. (On macOS, this requires an MTP client or another computer because the web page does not remove `base.pack`.)
 3. **Complete removal**: flash your backed-up stock `os.ldr` (rule 1). On the install page, click **connect**, then **reinstall or go back to the original firmware**, and choose **my backup of the original firmware** in step 5. No patching occurs and no packs are copied; the helper places your stock `os.ldr` on the unit and you flash it using the same bootloader keys. Afterward, the boot screen shows plain `1.7.3` (or `1.7.3+1`).
 
-An official Teenage Engineering update also restores stock firmware: it overwrites the patched firmware, loader included, with the version that update contains (possibly a later OS version, which open-field does not support yet). Any `.pack` files left on disk become inert.
+An official Teenage Engineering update also restores stock firmware: it overwrites the patched firmware, loader included, with the version that update contains (possibly a later OS version, which open-field does not support yet; never take 1.7.6 if you may want open-field back, since its bootloader keeps open-field off your unit for good). Any `.pack` files left on disk become inert.
 
 Option 3 carries the same flashing risk as initial installation and has not been tested on a non-booting unit.
 
@@ -190,13 +190,13 @@ Option 3 carries the same flashing risk as initial installation and has not been
 - **Flashing aborts with small text (`rsi.c`...).** See [Write](#write). The active firmware is untouched, though the spare firmware slot is cleared.
 - **The device does not boot after flashing.** Hold **COM** while powering on—the bootloader is separate from the OS and should still open. From there, restore your backed-up stock `os.ldr` using option 3 above. (This recovery path has not been tested on a non-booting unit.)
 - **macOS/Linux helper cannot open the USB device.** Another program has claimed it. On macOS, quit Image Capture, Photos, OpenMTP, and Android File Transfer. On Linux, unmount the OP-1 in your file manager; if permissions fail, add the udev rule printed by the helper. Then re-run the helper command.
-- **Linux with KDE Plasma: the helper still cannot open the USB device.** Plasma's media service grabs the OP-1 as soon as it appears, so the helper cannot have it. The fix an owner reported: a udev rule that keeps the desktop's MTP services off the OP-1, then stopping `kiod6`. Put this line into `/etc/udev/rules.d/71-op1-no-desktop-mtp.rules`:
+- **Linux with KDE Plasma: the helper still cannot open the USB device.** Plasma's media service grabs the OP-1 as soon as it appears, so the helper cannot have it. The fix an owner reported: a udev rule that keeps the desktop's MTP services off the OP-1, then stopping `kiod6` (`kiod5` on Plasma 5). This command writes the rule to `/etc/udev/rules.d/71-op1-no-desktop-mtp.rules`:
 
   ```
-  ACTION=="add|change", SUBSYSTEM=="usb", ATTR{idVendor}=="2367", ATTR{idProduct}=="0102", ENV{ID_MTP_DEVICE}="", ENV{ID_MEDIA_PLAYER}=""
+  echo 'ACTION=="add|change", SUBSYSTEM=="usb", ATTR{idVendor}=="2367", ATTR{idProduct}=="0102", ENV{ID_MTP_DEVICE}="", ENV{ID_MEDIA_PLAYER}=""' | sudo tee /etc/udev/rules.d/71-op1-no-desktop-mtp.rules
   ```
 
-  Then run `sudo udevadm control --reload` and `kquitapp6 kiod6 || pkill kiod6`, unplug the cable and plug it in again, and re-run the helper command.
+  Then run `sudo udevadm control --reload` and `kquitapp6 kiod6 || pkill kiod6` (on Plasma 5: `kquitapp5 kiod5 || pkill kiod5`), unplug the cable and plug it in again, and re-run the helper command.
 - **The helper stops with an error.** Errors print in red and halt all writes. Re-run the command from step 4 (each new step 1 generates a new command) to restart cleanly.
 - **A pack misbehaves.** Boot with **help** held, delete the pack, and reboot.
 - **Boot screen shows `stock (4 need base)`.** `base.pack` is missing from `packs/`. Copy `builder/base.pack` into `packs/` (or re-run the install on macOS) and reboot.

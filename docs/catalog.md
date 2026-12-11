@@ -475,7 +475,7 @@ Fetch and verify every listed entry from GitHub:
 python -I tools/catalog_check.py --fetch
 ```
 
-Each entry prints `ok` or `REFUSED` with a reason; exit code `0` means all checks passed. An entry whose file was read also prints an `info` line with what its card declares: each stage's, effect's and engine's cycles, and its memory. That line is information only and never refuses an entry: what a pack declares within the base's limits is its maker's choice.
+Each entry prints `ok` or `REFUSED` with a reason; exit code `0` means all checks passed. An entry whose file was read also prints an `info` line when its card declares cycles or memory, in an ask for a stage, memory, an effect, an engine, a drum engine that sounds or an LFO layer with a wave: the line names each of them with its cycles and its bytes. A card with none of those asks, or a file not read as the entry's, gets no line. That line is information only and never refuses an entry: what a pack declares within the base's limits is its maker's choice.
 
 ## What is held, and what is not
 

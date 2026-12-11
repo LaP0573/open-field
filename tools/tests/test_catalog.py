@@ -1209,16 +1209,17 @@ class ABaseOfVersion32ForOptions(unittest.TestCase):
                     self.assertIn(self.SAID % version, said)
 
 
-def stage_pack(name="tester", version=2, cycles=40000, point="master_out", memory_bytes=1048576):
+def stage_pack(name="tester", version=2, cycles=40000, point="master_out", memory_bytes=1048576, pad=0, imports=()):
     """A pack file made up for the tests, with a card of level 6 whose asks are a memory ask and a stage that needs it,
-    as the base reads them; the stage's process four bytes of zeros in the pack's own body."""
+    as the base reads them; the stage's process four bytes of zeros in the pack's own body, then `pad` bytes of zeros,
+    and `imports` among the names it needs."""
     link, at = pb.ROOM_START, 4
     asks = at + pb.CARD_4_BYTES
     memory_size, stage_size = pb.TABLE_BYTES_6[4], pb.TABLE_BYTES_6[3]
     memory = asks + pb.ASK.size * 2                             # the memory ask's table, then the stage's, then its process
     stage = memory + memory_size
     process = stage + stage_size
-    body = bytearray(process + 4)
+    body = bytearray(process + 4 + pad)
     pb.CARD_4.pack_into(body, at, pb.CARD_MARK, pb.CARD_4_BYTES, 6, version, name.encode("ascii"), 0, 0, 0, 0, 0, 0, link + asks, 2)
     pb.ASK.pack_into(body, asks, 4, memory_size, link + memory)
     pb.KIND_HEAD.pack_into(body, memory, memory_size, b"lines", 0, 0)
@@ -1229,7 +1230,7 @@ def stage_pack(name="tester", version=2, cycles=40000, point="master_out", memor
     places = [(at + pb.CARD_3_BYTES, pb.KIND_WORD, None, link + asks), (asks + 8, pb.KIND_WORD, None, link + memory),
               (asks + pb.ASK.size + 8, pb.KIND_WORD, None, link + stage), (stage + 40, pb.KIND_WORD, None, link + process)]
     return pb.make3(bytes(body), link, len(body), 0, name, OS_173, (link, link), version=version,
-                    imports=[("op1f_level_6", True)], places=places, card_place=at, no_table=True)
+                    imports=[("op1f_level_6", True)] + list(imports), places=places, card_place=at, no_table=True)
 
 
 class WhatAPackDeclares(unittest.TestCase):
@@ -1260,6 +1261,30 @@ class WhatAPackDeclares(unittest.TestCase):
                 self.assertEqual([said_line for said_line in said.splitlines() if said_line != line], said_without.splitlines())
         said, in_order = run(dict(listing(), packs=[base_entry(6), right]))     # its file not read: no line
         self.assertTrue(in_order, said)
+        self.assertNotIn("info:", said)
+
+    def test_a_file_too_large_with_a_long_name_or_not_the_entry_s_is_not_read_and_the_answer_stays(self):
+        told = check.declared(stage_pack())
+        large = stage_pack(pad=check.LARGEST)
+        long = stage_pack(imports=[("a" * (check.NAME_MOST + 1), False)] * 50)       # one long name mentioned many times
+        for data, words in ((large, "the file has %d bytes, and a pack has at most %d" % (len(large), check.LARGEST)),
+                            (long, "a name in its lists is longer than %d characters" % check.NAME_MOST)):
+            with self.subTest(words=words):
+                with mock.patch.object(check, "LARGEST", 2 * len(large)), mock.patch.object(check, "NAME_MOST", 2 * check.NAME_MOST):
+                    self.assertEqual(check.declared(data), told)        # a card that declares: only the guard leaves it unread
+                self.assertIsNone(check.declared(data))
+                listed = dict(listing(), packs=[base_entry(6), followed_for(data)])
+                said, in_order = run(listed, download=True, get=lambda url: data)
+                with mock.patch.object(check, "declared", return_value=None):          # the answer without the line
+                    self.assertEqual(run(listed, download=True, get=lambda url: data), (said, in_order))
+                self.assertFalse(in_order, said)
+                self.assertIn("REFUSED: tester: ", said)
+                self.assertIn(words, said)
+                self.assertNotIn("info:", said)
+        other = stage_pack(cycles=9000)                                 # a pinned entry's file of another SHA-256: not the entry's
+        said, in_order = self.held(other, dict(entry_for(stage_pack(), level=6), path="build/tester.pack"), base_entry(6))
+        self.assertFalse(in_order, said)
+        self.assertIn("the file's SHA-256 is %s, not the entry's" % hashlib.sha256(other).hexdigest(), said)
         self.assertNotIn("info:", said)
 
 

@@ -333,7 +333,10 @@ def declared(data):
     and an LFO layer's wave say their cycles, an effect and an engine their memory too, a memory ask its bytes. None
     for a file whose card declares none of these or cannot be read; an ask not in order is left out (the card's
     faults say it). The check prints it for information only: what a pack declares within the base's limits is its
-    maker's choice, so it never refuses an entry."""
+    maker's choice, so it never refuses an entry. A file too large, or with a name that would cost its reading dear,
+    is not read, as followed_faults reads none: its faults say why."""
+    if len(data) > LARGEST or long_name(data):
+        return None
     try:
         card = pack_build.card_in(data)
         tables = pack_build.ask_tables(data) if card is not None and card["level"] >= PLACES_KIND else []
@@ -1462,7 +1465,9 @@ def check(listing, known_firmwares, before=None, folders=(), download=False, get
             elif data is not None:
                 faults += file_faults(entry, data, known_firmwares, base)
                 held = ", its file held"
-            told = declared(data) if data is not None else None
+            # only a file read as the entry's: a followed one, or a pinned one of the entry's SHA-256 (file_faults reads no other)
+            if data is not None and (followed or hashlib.sha256(data).hexdigest() == entry.get("sha256")):
+                told = declared(data)
             if PICTURE in entry:
                 picture, shown = entry[PICTURE], None
                 if entry["status"] == "bundled":
