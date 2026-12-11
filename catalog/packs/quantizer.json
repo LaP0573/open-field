@@ -6,7 +6,7 @@
   "categories": [
     "sequencing"
   ],
-  "description": "Note repeater, scale quantizer, strum, and arp sequencer with 5 swing styles and velocity accents.",
+  "description": "Note repeater, scale quantizer, strum, and arp sequencer with 5 swing styles.",
   "repository": "https://github.com/matmat3001/op1f-packs",
   "follow": "main",
   "path": "quantizer/quantizer.pack",

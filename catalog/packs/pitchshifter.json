@@ -6,7 +6,7 @@
   "categories": [
     "effects"
   ],
-  "description": "Formant-preserving pitch shifter and vintage classic engine.",
+  "description": "Formant-preserving pitch shifter with stereo detune and vintage classic engine.",
   "repository": "https://github.com/matmat3001/op1f-packs",
   "follow": "main",
   "path": "pitchshifter/pitchshifter.pack",

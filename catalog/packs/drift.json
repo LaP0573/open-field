@@ -6,7 +6,7 @@
   "categories": [
     "sequencing"
   ],
-  "description": "16-row polyrhythmic step sequencer with per-row swing, micro-timing drift, and 5 swing styles.",
+  "description": "Polyrhythmic step sequencer with per-row swing in 5 styles and micro-timing drift.",
   "repository": "https://github.com/matmat3001/op1f-packs",
   "follow": "main",
   "path": "drift/drift.pack",

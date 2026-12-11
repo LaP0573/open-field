@@ -7,7 +7,7 @@
     "effects",
     "tools"
   ],
-  "description": "Mid/Side and stereo imaging utility.",
+  "description": "Mid/Sides/Left/Right stereo imaging, mono bass maker, and width utility.",
   "repository": "https://github.com/matmat3001/op1f-packs",
   "follow": "main",
   "path": "otherside/otherside.pack",

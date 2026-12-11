@@ -4,10 +4,11 @@
   "status": "listed",
   "stage": "beta",
   "categories": [
+    "synths",
     "effects",
     "tools"
   ],
-  "description": "Ring The Alarm-inspired Dub Siren synth engine with built-in tape dub delay and spring reverb.",
+  "description": "Dub siren synth engine with built-in tape dub delay and spring reverb.",
   "repository": "https://github.com/matmat3001/op1f-packs",
   "follow": "main",
   "path": "dubsiren/dubsiren.pack",
