@@ -104,7 +104,7 @@ With open-field on, the start screen shows the OS version and your release, for 
 - A USB cable that carries data.
 - Chrome or Edge on Windows, Chrome on a Mac, a Chromium browser on Linux. A Mac or Linux needs a few more tools, and [the guide](docs/guide.md#what-you-need) lists them.
 
-You can easily [switch back to stock firmware](docs/guide.md#the-way-back-to-the-original-firmware) with an official firmware file: the install saves a copy of your own, so keep it somewhere safe. An official update puts stock firmware back too, and it may move you to a later OS version that open-field doesn't support yet, so skip updates while you want to keep it.
+You can easily [switch back to stock firmware](docs/guide.md#the-way-back-to-the-original-firmware) with an official firmware file: the install saves a copy of your own, so keep it somewhere safe. An official update puts stock firmware back too, and it may move you to a later OS version that open-field doesn't support yet, so skip updates while you want to keep it. Never take OS 1.7.6: it changes the bootloader for good, and a unit that has been on it can't take open-field at all.
 
 What has been tried, and on which setups, is in [what's tested](docs/tested.md).
 

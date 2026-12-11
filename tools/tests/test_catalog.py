@@ -1209,6 +1209,60 @@ class ABaseOfVersion32ForOptions(unittest.TestCase):
                     self.assertIn(self.SAID % version, said)
 
 
+def stage_pack(name="tester", version=2, cycles=40000, point="master_out", memory_bytes=1048576):
+    """A pack file made up for the tests, with a card of level 6 whose asks are a memory ask and a stage that needs it,
+    as the base reads them; the stage's process four bytes of zeros in the pack's own body."""
+    link, at = pb.ROOM_START, 4
+    asks = at + pb.CARD_4_BYTES
+    memory_size, stage_size = pb.TABLE_BYTES_6[4], pb.TABLE_BYTES_6[3]
+    memory = asks + pb.ASK.size * 2                             # the memory ask's table, then the stage's, then its process
+    stage = memory + memory_size
+    process = stage + stage_size
+    body = bytearray(process + 4)
+    pb.CARD_4.pack_into(body, at, pb.CARD_MARK, pb.CARD_4_BYTES, 6, version, name.encode("ascii"), 0, 0, 0, 0, 0, 0, link + asks, 2)
+    pb.ASK.pack_into(body, asks, 4, memory_size, link + memory)
+    pb.KIND_HEAD.pack_into(body, memory, memory_size, b"lines", 0, 0)
+    struct.pack_into("<2I", body, memory + pb.KIND_HEAD.size, memory_bytes, 4)
+    pb.ASK.pack_into(body, asks + pb.ASK.size, 3, stage_size, link + stage)
+    pb.KIND_HEAD.pack_into(body, stage, stage_size, b"dub", 0, 0)
+    struct.pack_into("<4I", body, stage + pb.KIND_HEAD.size, pb.STAGE_POINTS[point], cycles, 1, link + process)   # the memory of ask 1
+    places = [(at + pb.CARD_3_BYTES, pb.KIND_WORD, None, link + asks), (asks + 8, pb.KIND_WORD, None, link + memory),
+              (asks + pb.ASK.size + 8, pb.KIND_WORD, None, link + stage), (stage + 40, pb.KIND_WORD, None, link + process)]
+    return pb.make3(bytes(body), link, len(body), 0, name, OS_173, (link, link), version=version,
+                    imports=[("op1f_level_6", True)], places=places, card_place=at, no_table=True)
+
+
+class WhatAPackDeclares(unittest.TestCase):
+    """The check prints what a file it reads declares of the unit's processor and memory, one line of information an
+    entry: never a fault, and never a change of the check's answer."""
+
+    held = ABaseOfTheVersionACardNeeds.held
+
+    def test_a_read_file_s_cycles_and_memory_are_printed_and_change_no_answer(self):
+        data = stage_pack()
+        self.assertEqual([wrong for _kind, _size, _what, _ask, wrong in pb.ask_tables(data)], [None, None])   # asks in order
+        told = "memory 'lines' 1048576 bytes; stage 'dub' 40000 cycles a block"
+        self.assertEqual(check.declared(data), told)
+        self.assertEqual(check.declared(stage_pack(point="instrument", cycles=9000)),
+                         "memory 'lines' 1048576 bytes; stage 'dub' 9000 cycles a block, counted twice (the synth and the drum)")
+        for nothing in (pack(), card_pack(), places_pack(), options_pack(), b"no pack at all"):
+            self.assertIsNone(check.declared(nothing))
+        line = check.DECLARES % ("tester", told)
+        right = entry_for(data, level=6)
+        for entry, in_order_then in ((right, True), (dict(right, version=3), False)):     # in order, and refused for its version
+            with self.subTest(in_order=in_order_then):
+                said, in_order = self.held(data, entry, base_entry(6))
+                self.assertEqual(in_order, in_order_then, said)
+                self.assertIn(line, said.splitlines())
+                with mock.patch.object(check, "declared", return_value=None):
+                    said_without, in_order_without = self.held(data, entry, base_entry(6))
+                self.assertEqual(in_order_without, in_order)
+                self.assertEqual([said_line for said_line in said.splitlines() if said_line != line], said_without.splitlines())
+        said, in_order = run(dict(listing(), packs=[base_entry(6), right]))     # its file not read: no line
+        self.assertTrue(in_order, said)
+        self.assertNotIn("info:", said)
+
+
 class TheFormOfAnEntry(unittest.TestCase):
     def refused(self, entry, words):
         said, in_order = run(listing(entry))
