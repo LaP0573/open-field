@@ -101,6 +101,7 @@ Starting with base 33, new capabilities are added without incrementing the level
 | 69 | [`op1f_note_on_at` on the drum](level-5.md#four-more-helpers): plays the pad of the loaded kit at the nearest whole semitone to `cents`, the kit untouched, ended by `op1f_note_off` of the same pad; a base 51 to 68 returns `0` on the drum | `op1f_note_at_drum_1` |
 | 70 | [A pack left out, named on the screen](level-6.md#the-lines-the-base-writes): when the base leaves a pack's sound stage or working memory aside, or switches a stage off, a red box at the top left names the pack and why for 8 seconds, and the packs that hold the most of what ran out; the log lines are as before. Requires nothing of a pack | none |
 | 71 | [The tape's place and a capture](#base-71-the-tapes-place-and-a-capture): `op1f_tape_now` reads where the tape is, where its loop's ends are and what it does; `op1f_tape_capture` takes what the master hears of one of tracks 1 to 4, after the master effect, into a buffer of the pack's, frame by frame as the tape plays the range once in real time | `op1f_tape_capture_1` (imported weak) |
+| 72 | [A write into a tape track](#base-72-a-write-into-a-tape-track): `op1f_tape_write` puts frames of the pack's over a range of one of tracks 1 to 4, the tape stopped, as one step of the unit's own undo: the tape key held with the left arrow brings back what the track held there, the right arrow the write again. A capture's buffer (base 71) goes back as it came | `op1f_tape_write_1` (imported weak) |
 
 A pack with a card does not need to list `base` in its recipe's `works_with`—the level mark handles that dependency. The four packs in [open-field-packs](https://github.com/LaP0573/open-field-packs) (`8 tracks`, `fx train`, `lfo`, and `sidechain`) only list each other in `works_with` for symbols they exchange directly (`8 tracks` with `sidechain`, and `fx train` with `lfo`).
 
@@ -304,7 +305,7 @@ if (!late) my_marks(now);            // an older base, or a full list: paint her
 
 ### Base 71: the tape's place and a capture
 
-A pack that bounces a track, prints an effect or follows the loop needs two things the stock tape does not hand out: the tape's exact place and the loop's ends, and the sound of one track as the master plays it, after the master effect, frame by frame. This part gives both. The base only listens: the pack plays the tape itself, or leaves that to the owner. Writing back into the tape is not part of this base; it is a later part.
+A pack that bounces a track, prints an effect or follows the loop needs two things the stock tape does not hand out: the tape's exact place and the loop's ends, and the sound of one track as the master plays it, after the master effect, frame by frame. This part gives both. The base only listens: the pack plays the tape itself, or leaves that to the owner. Writing back into the tape is not part of this base; it is [base 72](#base-72-a-write-into-a-tape-track)'s.
 
 - **The tape now.** `op1f_tape_now(now)` fills an `Op1fTapeNow` record and answers 0. It may be called from any thread, the audio thread included: it reads a few words, takes no lock and calls nothing. The caller sets `now->bytes` to the record's size, 32 or more; the base fills at most that many bytes and sets `bytes` to what it filled. It answers not 0, and writes nothing, when `now` is 0 or `bytes` is under 32. The record holds `place` (the first frame of the block the tape reads next; while the loop is on and the tape goes back to its start at its end, `place` is inside the loop as the tape plays it, below `loop_out`: a place at or past `loop_out` is given as `loop_in + (place - loop_out)` modulo the loop's length), `fraction` (the place's sixty-fourths of a frame, 0 to 63; 0 whenever the tape stands on a whole frame, and after the loop's return; after a stop the tape plays between two frames, `fraction` not 0, until the loop's return or a jump), `loop_in` and `loop_out` (the loop plays `loop_in` to `loop_out - 1`, and the frame after `loop_out - 1` is `loop_in`), `flags`, `track` (the selected track, 0 to 3 for tracks 1 to 4) and `blocks` (the 64-frame blocks the tape has read since the start; it grows while the tape moves). `flags` holds `OP1F_TAPE_LOOP` (the loop is on), `OP1F_TAPE_PLAYS`, `OP1F_TAPE_RECORDS`, `OP1F_TAPE_WINDS`, `OP1F_TAPE_REVERSE` `OP1F_TAPE_NORMAL` (it moves forward at normal speed, one frame a frame) and `OP1F_TAPE_MOVES` (it moves at all: it plays, winds, or still slows down after the stop key; clear once it stands still). The values are read one after the other: on a thread other than the audio thread, `place` and `blocks` may belong to two blocks 1.5 ms apart.
 - **Real time only.** A capture is taken while the tape plays the range once, forward at normal speed, in real time: there is no faster way. It works on tracks 1 to 4 (`track` 0 to 3). A range of `frames` frames needs 8 bytes a frame (352,800 bytes a second), so a 32 MiB ask of working memory holds about 95 seconds; a longer range is captured in pieces, one pass each: each piece is a capture of its own, taken once the one before is done, with the next `from` and the buffer further on (or the same buffer once the pack has read it out).
@@ -346,6 +347,52 @@ if (&op1f_tape_capture_1 != 0 && &op1f_tape_capture != 0) {
         int st = op1f_tape_capture_state(&my_card, &got);
         if (st == OP1F_TAPE_CAPTURE_DONE) { use(my_buffer, got); op1f_tape_capture_end(&my_card); taken = 0; }
         else if (st < 0) { op1f_tape_capture_end(&my_card); taken = 0; }   // the tape stopped, jumped, recorded...
+    }
+}
+```
+
+### Base 72: a write into a tape track
+
+A pack that bounces a track takes a capture of it ([base 71](#base-71-the-tapes-place-and-a-capture)), works on it or not, and puts it back over the same range; a pack that prints an effect or renders a part of its own does the same with frames it made. This part makes that write. The pack hands the base a buffer of frames, and the base puts them into one of tape tracks 1 to 4 over the range, as one step of the unit's own undo: the tape key held with the left arrow brings back what the track held there, as after the unit's own edits, and the right arrow brings the write back again. A capture's buffer goes back as it came, in the same layout. It also carries what the capture heard (base 71, "What a frame holds"): the track's level and pan in the mixer, the master effect and the stages after it are in the frames, and the track written back plays through them again.
+
+- **The tape stands.** A write is made only while the tape stands: it does not play, record or wind, and it no longer slows down after the stop key. The tape slows down for about two seconds after the stop key; it stands once `op1f_tape_now` (base 71) no longer shows `OP1F_TAPE_MOVES`. A tape must be loaded and the disk mode shut.
+- **Taking a write.** From its frame function, a pack calls `op1f_tape_write(card, write)` with an `Op1fTapeWrite`: `bytes` (the record's size, 24 or more), `track` (0 to 3: tracks 1 to 4), `from` (the first frame written), `frames` (how many: `from` to `from + frames - 1`), `buffer` (`2 x frames` words, left then right, Q1.31, as a stage's block and as a capture's buffer comes; on 4 bytes) and `flags` (0: this base knows none). The base keeps a copy of the record, so the pack may reuse the record at once; the buffer it reads later (below). It answers 0 when taken.
+- **Refused.** It answers `OP1F_TAPE_WRITE_REFUSED` (1), with a line in the log that says why and nothing changed, when there is no card or record, `bytes` is under 24, `track` is over 3, `frames` is 0, `from + frames` is past the tape's end (`OP1F_TAPE_FRAMES`, 15,876,000 frames), `buffer` is 0 or not on 4 bytes, `flags` names a flag this base does not know, the tape records, winds, plays or still slows down after the stop key, the disk mode is open, no tape is loaded, or eight other packs keep the state of a write of theirs (below, "Ending it"). It answers `OP1F_TAPE_WRITE_BUSY` (2), with a line in the log too, while a write, this card's or another's, or a capture (base 71) waits or runs: one at a time on the unit. For the same reason, from base 72 on a capture taken while a write waits or runs answers `OP1F_TAPE_CAPTURE_BUSY`, with the line `tape capture: '<pack>' refused: a write waits or runs`.
+- **The write.** A taken write waits for the key thread's next turn, which the base asks for at once: it comes within milliseconds. There the whole write is made in one go. Words `2 x (f - from)` (left) and the next (right) of `buffer` replace what the track holds at frame `f`, for every frame from `from` to `from + frames - 1`, as they are: no level and no fade at the range's ends. A fade there, if the pack wants one, is in its buffer.
+- **The buffer.** The buffer is the base's to read while the state is `OP1F_TAPE_WRITE_WAITING`. Keep it as it is until the state is something else; then free it or change it.
+- **Done.** `op1f_tape_write_state` answers `OP1F_TAPE_WRITE_DONE` (2), and the track plays the new frames from then on. The tape key held with the left arrow brings back what the track held, and the right arrow the write again, as for the unit's own edits. Like them, the write may let the oldest undo steps go to make its room, and after a restart the unit offers no undo of it: the written frames stay. Nothing else changes: the other tracks, the track outside the range, the clips, the mixer, the effects and the unit's clipboard stay as they were. Until the unit has saved the tape, which it does by itself once it is idle, a power cut leaves the track as it was.
+- **Not written.** Each of these comes with a line in the log, and leaves the track as it was: `OP1F_TAPE_WRITE_UNIT_BUSY` (-1: the unit's own edits were at work or one was queued, the tape still held audio the unit had not yet saved, which it does by itself once it is idle, or another pack's edit holds the undo step; ask again later), `OP1F_TAPE_WRITE_MOVED` (-2: the tape played, recorded or wound before the turn), `OP1F_TAPE_WRITE_ROOM` (-3: the tape has not room enough for the write even with every older undo step let go; the base then lets none go), `OP1F_TAPE_WRITE_FAILED` (-4: the write itself failed and was undone) and `OP1F_TAPE_WRITE_LEFT` (-5: another tape was loaded, or the disk mode opened).
+- **After a failed write.** After `OP1F_TAPE_WRITE_FAILED` the track is as it was, but until the next edit the unit's redo (the tape key held with the right arrow) would bring back the part written before the write stopped. Tell the owner on the pack's page not to press it.
+- **The state.** `op1f_tape_write_state(card)`, from any thread, answers the card's state: `OP1F_TAPE_WRITE_NONE` (0: never taken, or ended), `_WAITING` (1: taken, made at the key thread's next turn), `_DONE` (2), or one of the five above (`_UNIT_BUSY` -1, `_MOVED` -2, `_ROOM` -3, `_FAILED` -4, `_LEFT` -5). A done or unwritten write keeps its state until the card ends it or takes a new one.
+- **Ending it.** `op1f_tape_write_end(card)`, from the pack's frame function, puts the card's state back to `OP1F_TAPE_WRITE_NONE`, and a write that still waits is withdrawn: nothing is written. When the key thread has already begun it, it runs to its end, and the state stays `OP1F_TAPE_WRITE_WAITING` until then (a fraction of a second), then becomes `OP1F_TAPE_WRITE_NONE`: here too, free or change the buffer only once the state is not `_WAITING`. The base keeps the states of eight packs' writes at most, so a pack ends its write once it has read the state.
+- **The log.** The lines start `tape write:`. One line when a write is taken (`tape write: '<pack>' taken: track 1, frames 0 to 44099`) or refused, a busy answer included (`tape write: '<pack>' refused: the tape moves`); one when it is done, not written (its state's number and why, the range as it was), failed (undone, and the redo that would bring the part back), or withdrawn before its turn.
+
+A pack that uses this part still runs on an older base if it declares the names as weak imports and checks the mark first; on an older base `op1f_tape_write` is 0 and nothing is written:
+
+```cpp
+extern "C" const char op1f_tape_write_1 OP1F_NAMED("op1f_tape_write_1") __attribute__((weak));
+extern "C" int op1f_tape_write(const Op1fCard* card, const Op1fTapeWrite* write) OP1F_NAMED("op1f_tape_write") __attribute__((weak));
+extern "C" int op1f_tape_write_state(const Op1fCard* card) OP1F_NAMED("op1f_tape_write_state") __attribute__((weak));
+extern "C" void op1f_tape_write_end(const Op1fCard* card) OP1F_NAMED("op1f_tape_write_end") __attribute__((weak));
+// op1f_tape_now and the capture's names: declared weak as in base 71's example
+
+// in the frame function: a capture of track 1, my_from to my_from + my_frames - 1, is done into my_buffer (base 71's
+// example), and the pack has worked on it (bounce = 1). Put it back over the same range once the tape stands.
+if (&op1f_tape_write_1 != 0 && &op1f_tape_write != 0 && bounce) {
+    if (!writing) {
+        Op1fTapeNow now = { sizeof now };
+        if (op1f_tape_now(&now) == 0 && (now.flags & OP1F_TAPE_MOVES) == 0) {   // stands: no longer slowing down
+            Op1fTapeWrite w = { sizeof w, 0, my_from, my_frames, my_buffer, 0 };
+            writing = (op1f_tape_write(&my_card, &w) == 0);
+        }
+    } else {
+        int st = op1f_tape_write_state(&my_card);
+        if (st != OP1F_TAPE_WRITE_WAITING) {          // until then my_buffer is the base's to read: keep it as it is
+            if (st == OP1F_TAPE_WRITE_FAILED) dont_press_redo = 1;   // the track as it was: the page tells the owner not to press tape + right arrow
+            op1f_tape_write_end(&my_card);
+            writing = 0;
+            bounce = 0;                               // done, or not written (after UNIT_BUSY the pack may ask again later)
+        }
     }
 }
 ```

@@ -97,6 +97,8 @@ extern "C" int op1f_keeps_sound_document(u32 host, u32 slot, void* json, char* t
 extern "C" int op1f_keeps_sound_set(u32 host, void* json, char* types, u32 room) OP1F_NAMED("op1f_keeps_sound_set");
 // Base 58: element [slot] of a set: its type into `type` (`room` bytes); 1 an object, -1 none (module/build_r6b_keeps.cpp).
 extern "C" int op1f_keeps_set_type(const char* path, u32 slot, char* type, u32 room) OP1F_NAMED("op1f_keeps_set_type");
+// Base 72: the tape write's turn, at the end of every key turn (module/build_b72_tape_write.cpp).
+extern "C" void op1f_tape_write_turn(void) OP1F_NAMED("op1f_tape_write_turn");
 
 #ifdef OP1F_HOST
 // The harness's: STOCK_LOG, STOCK_POST_SYNTH, STOCK_POST_DRUM, STOCK_STRING_CTOR, STOCK_FREE, STOCK_FILE_SIZE,
@@ -1397,6 +1399,7 @@ extern "C" void op1f_sounds_key_turn() {
         STOCK_LOG(3, LOG_FILE, 3, "sounds: %u draw(s) of an engine page kept its knob words: the slot's engine is not the page's", kept - sounds.pages_said);
         sounds.pages_said = kept;
     }
+    op1f_tape_write_turn();
 }
 
 // The knob words' read, at its entry (the display thread): the read's own vector, to be handed back as it stands,

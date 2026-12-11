@@ -3312,4 +3312,78 @@ extern "C" int op1f_tape_capture_state(const Op1fCard* card, unsigned* frames) O
 // The card's capture ends, in any state (rule 6). From the pack's frame function.
 extern "C" void op1f_tape_capture_end(const Op1fCard* card) OP1F_NAMED("op1f_tape_capture_end");
 
+// Base 72: a write into a tape track (module/build_b72_tape_write.cpp). Up to here every word is the earlier bases'
+// (base 71's tape place and capture last); this part only adds behind it. No new level or kind of ask.
+//
+// A pack writes frames of its own into one of tape tracks 1 to 4 over a range, as one step of the unit's own undo:
+// tape and the undo key bring back what the track held there, as after the unit's own edits. A capture's buffer
+// (base 71) goes back as it came.
+//
+// The rules.
+//   1. op1f_tape_write(card, write), from the pack's frame function. 0: taken. OP1F_TAPE_WRITE_REFUSED, with a line
+//      in the log that says why, and nothing changed: no card or no record, `bytes` under 24, `track` over 3, `frames`
+//      0, from + frames past the tape's end (OP1F_TAPE_FRAMES), `buffer` 0 or not on 4 bytes, a flag this base does
+//      not know, the tape records, winds, plays or still slows down after the stop key (about two seconds: until
+//      op1f_tape_now no longer shows OP1F_TAPE_MOVES), the disk mode is open, no tape is loaded, or eight other packs keep the
+//      state of a write of theirs (rule 6). OP1F_TAPE_WRITE_BUSY, with a line: a write, this card's or another's, or a
+//      capture (base 71) waits or runs: one at a time on the unit. So, from base 72 on, a capture taken while a write
+//      waits or runs answers OP1F_TAPE_CAPTURE_BUSY too. The base keeps a copy of the record, so the pack may reuse the
+//      record at once; the buffer it reads later (rule 2).
+//   2. Once taken the write waits for the key thread's next turn, which the base asks for at once: it comes within
+//      milliseconds. There the whole write is made in one go: the frames of `buffer`, word 2 x (frame - from) left and
+//      the next right, Q1.31 as a stage's block, replace what the track holds over frames from to from + frames - 1,
+//      as they are: no level, no fade at the range's ends. Keep the buffer as it is while the state is
+//      OP1F_TAPE_WRITE_WAITING.
+//   3. Done (OP1F_TAPE_WRITE_DONE): the track plays the new frames from then on. Tape and the undo key bring back
+//      what it held, the redo key the write again, as for the unit's own edits; like them, the write may let the
+//      oldest undo steps go to make its room. Nothing else changes: the other tracks, the track outside the range,
+//      the clips, the mixer, the effects, the unit's clipboard. Until the unit has saved the tape, which it does by
+//      itself once it is idle, a power cut leaves the track as it was.
+//   4. Not written, each with a line in the log, the track as it was: OP1F_TAPE_WRITE_UNIT_BUSY (the unit's own edits
+//      were at work or one was queued, the tape still held audio the unit had not yet saved, which it does by itself
+//      once idle, or another pack's edit holds the undo step: ask again later), OP1F_TAPE_WRITE_MOVED (the tape
+//      played, recorded or wound before the turn), OP1F_TAPE_WRITE_ROOM (the tape has not room enough for the write
+//      even with every older undo step let go: the base then lets none go), OP1F_TAPE_WRITE_FAILED (the write itself
+//      failed and was undone; until the next edit, the unit's redo key would bring back the part written: tell the
+//      owner not to press it), OP1F_TAPE_WRITE_LEFT (another tape was loaded, or the disk mode opened).
+//   5. op1f_tape_write_state(card), from any thread: the card's state (OP1F_TAPE_WRITE_NONE and the rest below). A
+//      done or failed write keeps its state until the card ends it or takes a new one.
+//   6. op1f_tape_write_end(card), from the pack's frame function: the card's state goes back to OP1F_TAPE_WRITE_NONE,
+//      and a write that still waits is withdrawn: nothing is written. When the key thread has already begun it, it
+//      runs to its end and the state stays OP1F_TAPE_WRITE_WAITING until then (a fraction of a second), then NONE:
+//      free or change the buffer once the state is not WAITING. The base keeps the states of eight packs' writes at
+//      most: a pack ends its write once it has read the state.
+//   7. The log: one line when a write is taken or refused (and why), one when it is done, not written or withdrawn.
+//
+// A pack that uses it takes these names as optional (weak) ones on its own declarations, so it still runs on an older
+// base, where op1f_tape_write is 0 and nothing is written. The mark's address is not 0 on base 72 on.
+extern "C" const char op1f_tape_write_1 OP1F_NAMED("op1f_tape_write_1");
+
+struct Op1fTapeWrite {
+    unsigned bytes;      // 24 or more
+    unsigned track;      // 0 to 3: tape track 1 to 4
+    unsigned from;       // the first frame written
+    unsigned frames;     // how many: from to from + frames - 1
+    const int* buffer;   // 2 x frames words: left, right, left, right... Q1.31, as a capture's buffer came
+    unsigned flags;      // 0: none yet
+};                       // 24 bytes
+// What op1f_tape_write answers (0: taken).
+enum { OP1F_TAPE_WRITE_REFUSED = 1, OP1F_TAPE_WRITE_BUSY = 2 };
+// The states op1f_tape_write_state answers.
+enum { OP1F_TAPE_WRITE_NONE = 0,                       // the card has no write (never taken, or ended)
+       OP1F_TAPE_WRITE_WAITING = 1,                    // taken: the key thread writes it at its next turn
+       OP1F_TAPE_WRITE_DONE = 2,                       // the track holds the frames, as one step of the unit's undo
+       OP1F_TAPE_WRITE_UNIT_BUSY = -1,                 // the unit's own edits were at work or queued, the tape's audio not yet saved, or another pack's edit holds the undo step
+       OP1F_TAPE_WRITE_MOVED = -2,                     // the tape played, recorded or wound before the turn
+       OP1F_TAPE_WRITE_ROOM = -3,                      // the tape has not room enough
+       OP1F_TAPE_WRITE_FAILED = -4,                    // the write failed and was undone
+       OP1F_TAPE_WRITE_LEFT = -5 };                    // another tape was loaded, or the disk mode opened
+
+// A write taken (rules 1 and 2). From the pack's frame function: 0 taken, else OP1F_TAPE_WRITE_REFUSED or _BUSY.
+extern "C" int op1f_tape_write(const Op1fCard* card, const Op1fTapeWrite* write) OP1F_NAMED("op1f_tape_write");
+// The card's state (rule 5). Any thread.
+extern "C" int op1f_tape_write_state(const Op1fCard* card) OP1F_NAMED("op1f_tape_write_state");
+// Back to OP1F_TAPE_WRITE_NONE, a waiting write withdrawn (rule 6). From the pack's frame function.
+extern "C" void op1f_tape_write_end(const Op1fCard* card) OP1F_NAMED("op1f_tape_write_end");
+
 #endif
