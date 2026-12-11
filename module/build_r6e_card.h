@@ -3386,4 +3386,53 @@ extern "C" int op1f_tape_write_state(const Op1fCard* card) OP1F_NAMED("op1f_tape
 // Back to OP1F_TAPE_WRITE_NONE, a waiting write withdrawn (rule 6). From the pack's frame function.
 extern "C" void op1f_tape_write_end(const Op1fCard* card) OP1F_NAMED("op1f_tape_write_end");
 
+// Base 73: paint under the unit's notices (module/build_b73_under.cpp). Up to here every word is the earlier bases'
+// (base 72's write into a tape track last); this part only adds behind it. No new level or kind of ask.
+//
+// On a screen of the unit's, a frame function paints after the unit has drawn the whole picture, its popups and
+// notices included (the octave, the count-in, undo, save, help, the sequencer's notice, the countdown to switch off):
+// what it paints lies over them. An under function is called before they are drawn, so they lie over its paint as
+// over the unit's own screen.
+//
+// The rules.
+//   1. A pack joins once, from its frame function: op1f_under_join(card, fn). 1 when fn is on the list for that card
+//      (joined now, or already: a second call with the same card and function changes nothing); 0 when card or fn is
+//      0, the card is not one of the cards the base serves, or the list holds OP1F_UNDER_JOINS functions. There is no
+//      leave: a function with nothing to paint in a frame returns at once.
+//   2. Each frame, on any screen (the unit's own included), after the unit has drawn the screen and before every
+//      card's frame function, the base calls each joined function, in the order joined, with the same Op1fFrame the
+//      frame functions get; but only for a card whose frame function is called in this frame: a card switched off or
+//      left out is passed by, and so is every card in a frame in which the base calls no frame function. A function
+//      joined during these calls is called from the next frame on.
+//   3. The order of a frame on a screen of the unit's: the screen, the under functions, the unit's own popups and
+//      notices, the frame functions, the late functions (base 61), so frame and late functions still paint over the
+//      popups there. While a card whose function joined has its frame function called, the base holds the unit's
+//      popups and notices back on every screen and draws them after the under functions; the screen shown itself is
+//      never held back. The hold is asked at the end of a frame for the next one, so in the first frame of a card
+//      switched on, its function's paint may lie over a popup once. Over a pack's page (77) the order stays the one
+//      the base keeps there: the page, the under functions, the frame functions, the late functions, then the base's
+//      notice and the unit's popups over them all.
+//   4. Inside it everything a frame function may do holds the same way: the paint helpers on the frame's canvas, the
+//      text, the files, the log, the page's calls. The base counts the call as one of the card's own, as for its frame
+//      function, and adds its time to the card's frame call in the base's measure (the log's "frame call" line), so
+//      every rule the base keeps per card holds. Two under functions paint in the order they joined: the later one's
+//      marks lie over the earlier one's, and every frame function's over both.
+//   5. Display thread only: op1f_under_join from the pack's frame function; fn is called on the display thread, and
+//      must return promptly as a frame function must.
+//   6. The log: one line when a card's function joins, one the first time the list is found full; the first eight
+//      times each of the unit's popups is drawn over the paint under it, one line of the base's.
+//
+// A pack that uses it takes these names as optional (weak) ones on its own declarations, so it still runs on an older
+// base, where op1f_under_join is 0 and the pack paints from its frame function instead. The mark's address is not 0 on
+// base 73 on.
+extern "C" const char op1f_under_1 OP1F_NAMED("op1f_under_1");
+
+enum { OP1F_UNDER_JOINS = 16 };
+
+// A pack's under function: this frame's paint under the unit's popups and notices, with the frame's record (rule 2).
+typedef void (*Op1fUnderFn)(const Op1fFrame* frame);
+
+// A pack's function joins the list (rule 1). From the pack's frame function (the display thread).
+extern "C" int op1f_under_join(const Op1fCard* card, Op1fUnderFn fn) OP1F_NAMED("op1f_under_join");
+
 #endif
