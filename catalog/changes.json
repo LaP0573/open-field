@@ -1,6 +1,17 @@
 {
   "changes": [
     {
+      "version": 72,
+      "release": "0.48",
+      "date": "2026-12-11",
+      "items": [
+        "Nothing changes on its own: this is for packs like Bounce, which play a track's loop through the master effect and put the result back on that track.",
+        "Such a write is one step of the OP-1's own undo: tape + left arrow brings the old audio back, tape + right arrow the new.",
+        "For pack makers: op1f_tape_now gives the tape's place and loop ends; op1f_tape_capture records a track as the master hears it. Its mark: op1f_tape_capture_1.",
+        "For pack makers: op1f_tape_write puts audio over part of one track once the tape stands, as one undo step. Its mark: op1f_tape_write_1."
+      ]
+    },
+    {
       "version": 70,
       "release": "0.47",
       "date": "2026-12-11",
