@@ -23,6 +23,10 @@
 //   - a refusal's reason is kept for the unit that asked (op1f_memory_refusal), so that its line says the same.
 // A pack's asks are as before.
 //
+// Base 70: where a line says that a pack's ask is left aside or refused at the start, the lost-place unit is told which
+// pack and why (op1f_lost_add), and each block given to a pack tells it what the pack holds (op1f_lost_hold), so that the
+// screen names the pack (module/build_b70_lost.cpp). Every line is as before; the base's own asks tell it nothing.
+//
 // Base 41 (step R19): the memory comes first from the unit's spare memory, then from the heap as before (below), and the
 // limits are wider: one ask at most BYTES_MOST (32 MiB), MOST asks of the packs (64), MORE of the base's own (16 a
 // session up to base 45, 144 (16 + one an engine) in base 46, 224 held at once in bases 47 and 48, 448 from base 49, for 128
@@ -71,6 +75,7 @@
 // memory's gives no spare memory, and every ask goes to the heap.
 
 #include "build_r5_base.h"
+#include "build_b70_lost.h"                            // base 70: a pack's memory that loses its place, named on the screen
 
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -387,14 +392,17 @@ static void enrol() {
             const char* name = plain ? table->head.name : "?";
             if (why == NOT_A_NAME) {
                 op1f_log(2, LOG_FILE, 3, "memory: '%s' of '%s' is left aside: %s", name, card->name, "its name is not one the log can show");
+                op1f_lost_add(i, card->name, OP1F_LOST_FORM);
                 continue;
             }
             if (why == NOT_IN_ORDER) {
                 op1f_log(2, LOG_FILE, 4, "memory: '%s' of '%s' is left aside: its table is not in order (%u, %u)", name, card->name, a, b);
+                op1f_lost_add(i, card->name, OP1F_LOST_FORM);
                 continue;
             }
             if (unit.packs == (u32)MOST) {
                 op1f_log(1, LOG_FILE, 2, "memory: '%s' of '%s' is refused %u bytes: %s", name, card->name, table->bytes, "it would be the sixty-fifth");
+                op1f_lost_add(i, card->name, OP1F_LOST_MEMORY);
                 continue;
             }
             Memory* m = &memories[n];
@@ -404,6 +412,8 @@ static void enrol() {
             m->cleared = 0;
             for (u32 c = 0; c < (u32)NAME; ++c) m->name[c] = table->head.name[c];
             m->block = take(m->name, card->name, table->bytes, table->align);
+            if (m->block == 0) op1f_lost_add(i, card->name, OP1F_LOST_MEMORY);       // base 70: refused, its line said
+            else op1f_lost_hold(i, card->name, 0, m->bytes);                         // base 70: what its pack holds of the memory
             m->early = m->block != 0 ? early(m->bytes) : 0u;
             m->state = m->block != 0 ? (u32)CLEARING : (u32)REFUSED;
             BARRIER();                                                              // the record is whole before the word that counts it
