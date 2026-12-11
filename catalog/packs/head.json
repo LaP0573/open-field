@@ -1,0 +1,36 @@
+{
+  "id": "head",
+  "author": "ha1dcre",
+  "status": "listed",
+  "categories": [
+    "tape"
+  ],
+  "description": "Independent playheads for all four or eight Tape tracks, with speed, pitch, reverse, loops, grains and Free Run.",
+  "repository": "https://github.com/ha1dcre/field-packs",
+  "commit": "867a8f197ca131ace00d2df25cacec429f005b87",
+  "path": "head/head.pack",
+  "sha256": "9057b0d1a151efd5b15aa332a3f840b85f614990dbb4c0c40d65bc2e6e91de5f",
+  "bytes": 52147,
+  "version": 1,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 7,
+  "folders": [
+    {
+      "name": "head",
+      "place": "heads"
+    }
+  ],
+  "picture": {
+    "path": "head/picture.png",
+    "sha256": "0cde9b4d81d7605ecbd3d0d6820ef2b76b97c27d1addf02f20691a3ac4ec5456",
+    "bytes": 3530
+  },
+  "changes": {
+    "path": "head/changes.json"
+  },
+  "manual": {
+    "path": "head/manual.md"
+  }
+}
