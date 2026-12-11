@@ -211,6 +211,10 @@
 //   L3  0x8d4ec1f4 (0x8d4ec1f4)  the drum's list job, its CALL.a of the plain reader       -> op1f_keeps_read_list_drum
 //   L4  0x8d4ec2c6 (0x8d4ec2c6)  the drum's list job, its call of the drum's put with a store of the job's own to its
 //                                stack before it -> op1f_keeps_put_drum
+// Base 74: two places more, OS 1.7.3, each the CALL.a of the check of a sound copied onto the disk as the unit takes it
+// in, called straight from the base's table with the registers as they came (module/build_b74_import.h):
+//   I1  0x8fcc1246  the synth sound's import                                        -> op1f_keeps_import_check
+//   I2  0x8fcc1734  the drum kit's import                                           -> op1f_keeps_import_check
 
 typedef unsigned int u32;
 typedef unsigned short u16;
@@ -239,9 +243,14 @@ typedef int (*FileSizeFn)(const char* path);
 typedef void* (*SaverFn)();
 typedef void (*NotifyFn)(void* saver);
 typedef void (*PutFn)(void* record, int slot, void* json, int flag);   // R6b: a slot's put (its answer is not read)
+typedef int (*SoundCheckFn)(void* json, int kind, int word);           // base 74: the check of a sound taken in
 
 #ifdef OP1F_HOST
 #include "mock_keeps_r6b.h"                            // the PC's stand-ins: base 28's (for tests this tree does not hold) and the two puts (R6b)
+#ifndef STOCK_SOUND_CHECK                              // base 74: a harness that does not model the check of a sound taken in: a refusal
+static int b74_none_sound_check(void* json, int kind, int word) { (void)json; (void)kind; (void)word; return -1; }
+#define STOCK_SOUND_CHECK b74_none_sound_check
+#endif
 #define MASK_OFF(mask) ((void)((mask) = mock_mask()))
 #define MASK_ON(mask) mock_unmask(mask)
 #define BARRIER() ((void)0)
@@ -274,6 +283,9 @@ static inline u32 cycles_now() { return mock_cycles(); }
 // the list jobs (L2, L4), the unit's save, the start's load of the slots files.
 #define STOCK_SYNTH_PUT ((PutFn)0x8d4f6c3cu)
 #define STOCK_DRUM_PUT ((PutFn)0x8d4f6748u)
+// Base 74: the check of a sound copied onto the disk as the unit takes it in, (document, 0 synth or 1 drum): 0 when it
+// takes the sound, the document then holding only the members the unit's own files use (module/build_b74_import.h).
+#define STOCK_SOUND_CHECK ((SoundCheckFn)0x8d4f89ccu)
 #define MASK_OFF(mask) asm volatile("cli %0;" : "=d"(mask) : : "memory")
 #define MASK_ON(mask) asm volatile("sti %0;" : : "d"(mask) : "memory")
 #define BARRIER() asm volatile("" : : : "memory")
@@ -376,11 +388,8 @@ enum {
     KEEP_ALL = KEEP_PLACES | OP1F_KEEP_MASTER, BITS = (NAMES_ROOM + 31) >> 5,
     KEYS = OP1F_KEYS_MOST, TABLE_BYTES = 324, CARD_4_BYTES = OP1F_CARD_LEVEL_4_BYTES, CARDS = OP1F_SLOTS_MOST,
     MARK = 48, STORE_MOST = 48 << 10, STORE_ROOM = STORE_MOST + 16, KIND_NAME = OP1F_KIND_NAME, TAPE_DB = 2,
-    WRITTEN_SAID = 16, QUEUE = 16, KEEPS_MOST = OP1F_SLOTS_MOST,
-    // the walk of an object's members, as the library lays them out: the object's word -> its tree; the tree's head
-    // at +4; a node's left +0, parent +4, right +8, its name's characters at +0xc, its value at +0x14, its "is the
-    // head" byte at +0x21
-    TREE_HEAD = 4, NODE_LEFT = 0, NODE_PARENT = 4, NODE_RIGHT = 8, NODE_NAME = 0xc, NODE_VALUE = 0x14, NODE_IS_HEAD = 0x21
+    WRITTEN_SAID = 16, QUEUE = 16, KEEPS_MOST = OP1F_SLOTS_MOST
+    // the walk of an object's members, as the library lays them out: module/build_b74_import.h (base 74)
 };
 static const u32 HALF_SECOND = 200000000u;            // the processor's cycles, at 400,000,000 a second
 static_assert(sizeof(Op1fKeeps) == TABLE_BYTES && sizeof(Op1fKeptKey) == 36, "the table of the values kept is 324 bytes at level 7");
@@ -741,6 +750,14 @@ static u32 value_span(const u8* at, u32 n) {
     return i <= n ? i : 0;
 }
 
+// ---------------------------------------------------------------- an object's members; a sound taken in (base 74)
+
+// The walk of an object's members (members_head, members_first, members_next), which from_value below makes, and the
+// members of the base and of packs kept through the check of a sound copied onto the disk as the unit takes it in
+// (op1f_keeps_import_check, said by import_frame): module/build_b74_import.h, which the PC's test of it takes in too.
+static int name_of_the_unit(const char* name);
+#include "build_b74_import.h"
+
 // ---------------------------------------------------------------- a document's value into tokens (any thread)
 
 // 0 when the value was put whole; WHY_KIND for a kind the base cannot keep; WHY_ROOM when the room is short.
@@ -770,33 +787,15 @@ static u32 from_value(const void* value, Out* o, u32 depth) {
         if (depth >= (u32)DEPTH_MOST) return WHY_KIND;
         put_byte(o, T_OBJECT);
         // The members walked in the order of their names, as the library keeps them, with nothing allocated.
-        u32 tree = *(const volatile u32*)value;
-        u32 head = tree ? *(const volatile u32*)(tree + (u32)TREE_HEAD) : 0;
+        u32 head = members_head(value);
         if (head) {
-            u32 node = *(const volatile u32*)(head + (u32)NODE_LEFT);
             u32 steps = 0;
-            while (node != head && !o->full) {
-                if (++steps > 0x10000u) return WHY_KIND;                            // a tree that does not end: never made by the library
-                const char* key = *(const char* const volatile*)(node + (u32)NODE_NAME);
+            for (u32 node = members_first(head); node != head && !o->full; node = members_next(node)) {
+                if (++steps > (u32)MEMBERS_MOST) return WHY_KIND;                   // a tree that does not end: never made by the library
+                const char* key = member_name(node);
                 if (key == 0 || !put_text(o, T_KEY, key, length_of(key, 0xffffu))) return WHY_ROOM;
-                u32 why = from_value((const void*)(node + (u32)NODE_VALUE), o, depth + 1u);
+                u32 why = from_value(member_value(node), o, depth + 1u);
                 if (why) return why;
-                u32 right = *(const volatile u32*)(node + (u32)NODE_RIGHT);
-                if (*(const volatile u8*)(right + (u32)NODE_IS_HEAD) == 0) {      // down the right, then all the way left
-                    node = right;
-                    for (;;) {
-                        u32 left = *(const volatile u32*)(node + (u32)NODE_LEFT);
-                        if (*(const volatile u8*)(left + (u32)NODE_IS_HEAD) != 0) break;
-                        node = left;
-                    }
-                } else {                                                            // up while the node is its parent's right
-                    u32 parent = *(const volatile u32*)(node + (u32)NODE_PARENT);
-                    while (*(const volatile u8*)(parent + (u32)NODE_IS_HEAD) == 0 && *(const volatile u32*)(parent + (u32)NODE_RIGHT) == node) {
-                        node = parent;
-                        parent = *(const volatile u32*)(node + (u32)NODE_PARENT);
-                    }
-                    node = parent;
-                }
             }
         }
         put_byte(o, T_OBJECT_END);
@@ -2301,6 +2300,7 @@ extern "C" void op1f_keeps_frame() {
         more_taken(MASTER);                                                         // and of the master
     }
     say_queue();
+    import_frame();                                                                 // base 74: the sounds taken in, said
     for (u32 index = 0; index < (u32)HOLDERS; ++index) {
         u32 mask;
         MASK_OFF(mask);

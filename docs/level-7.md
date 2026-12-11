@@ -317,6 +317,7 @@ A slot whose load the user replaced (a pick from the sound list on that slot) is
 
 - **Pack uninstalled.** The base preserves unknown pack keys across preset re-saves and tapes for all active asks plus up to 64 key names remembered from earlier boots.
 - **Base absent** (booted with help held, or open-field uninstalled). Stock firmware parses its files normally and ignores unrecognized JSON members; no stock data is affected.
+- **A sound copied onto the unit's disk** (base 74). A synth sound or drum kit (an `.aif` file) copied onto the unit over disk mode or MTP is checked by the unit as it takes the file in, and the check keeps only the members the unit knows. The base puts every other member at the top of the sound back as the file held it: the base's own (`op1f_engine`, `op1f_effect`, `op1f_lfo`, `op1f_more`) and your pack's, even while your pack is away. A member with a name the unit's own files use stays as the unit's check left it. Before base 74 such a sound arrived without them.
 - **Safe writes.** The base never creates, edits, or deletes stock firmware keys. It writes only declared pack keys from validated JSON, and if a write cannot complete cleanly it aborts the write entirely and logs the failure.
 
 One rare race condition to be aware of: if the firmware is already in the middle of saving the old tape at the exact moment a tape switch begins, a value from the old tape can land in the new tape's file. If the new tape has its own value for that key, the base corrects it automatically; if the new tape had none, the stray value persists until your pack writes that key again, and the base logs a warning. Writing your pack's current values after every load (as `dub` does) ensures this has no lasting effect.
@@ -351,6 +352,7 @@ op1f_page_show(&op1f_card_mine, document, OP1F_PAGE_STAYS);
 | `keeps: the tape loaded as a new tape or a copy` | `OP1F_KEPT_MADE`, including how many pack values were present |
 | `keeps: '<name>' of '<pack>' of the tape before may have reached the tape loaded during its save` | The rare save-during-switch race described above |
 | `keeps: <n> slot(s) of sounds with values read from the base's file, <n> let go` | Boot summary of slot values restored vs. dropped |
+| `keeps: <n> sound(s) taken in kept <n> member(s) the unit's check leaves out` | Base 74: sounds copied onto the unit's disk and taken in since the last such line, and how many members of the base and of packs were put back in them |
 | `page: '<pack>' stays with mode <n> while the unit is in mode <n>` | Persistent page waiting for its mode |
 | `page: '<pack>' shown again in mode <n>, as it stayed` | Persistent page restored upon returning to its mode |
 | `page: '<pack>' set aside while another page takes the screen in mode <n>` | Persistent page temporarily shelved while another page is active in another mode |

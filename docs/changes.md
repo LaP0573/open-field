@@ -4,7 +4,7 @@ Every place where the loader and the base of open-field change OS 1.7.3+0 of the
 
 It holds addresses and our own words. It quotes no instruction of the firmware and gives none of its bytes. For each place the profile keeps a checksum of the firmware's own bytes there, so that the loader can tell the place before it changes it; a unit with another firmware is left as it is.
 
-There are 102 places. 2 of them are changed in the firmware file, by the builder, on the owner's own computer. The others are changed in the running firmware, in memory, at every start: 100 changes in 3 tables. A pack's places are not on this page: it names them in a profile of its own (for `8 tracks`, `fx train`, `lfo` and `sidechain`, `profile.json` in each one's folder in [open-field-packs](https://github.com/LaP0573/open-field-packs)).
+There are 104 places. 2 of them are changed in the firmware file, by the builder, on the owner's own computer. The others are changed in the running firmware, in memory, at every start: 102 changes in 3 tables. A pack's places are not on this page: it names them in a profile of its own (for `8 tracks`, `fx train`, `lfo` and `sidechain`, `profile.json` in each one's folder in [open-field-packs](https://github.com/LaP0573/open-field-packs)).
 
 ## In the firmware file, by the builder
 
@@ -27,7 +27,7 @@ The loader's own three changes: the loader is our small piece inside the firmwar
 | `0x8fcafc0a` | a call | `op1f_base_populate_stub` | In the function that builds the disk mode's folder tree: the call that makes the last of the firmware's own folders, with the step behind it. | A call to our stub, which makes the firmware's folder as before, then the folder `packs` with the pack files in it, then the folders a pack has of its own. |
 | `0x8c0b43e4` | a call | `op1f_base_text_stub` | In the start-up, where the version text is drawn on the start screen: the load of the frame buffer's address. | A call to our stub, which does the load and puts words behind the version text: open-field and the release base.pack offers, or that the unit starts as stock. |
 
-### The base, `base.pack` (97)
+### The base, `base.pack` (99)
 
 The pack `base`, the file base.pack: the shared pack every other pack relies on. Every unit with open-field needs it. Five of its changes, the four that hand a key or a knob's turn to the mode shown and the one that asks which screen is to show, hand keys, knobs and a screen to a pack's page (level 2).
 
@@ -130,6 +130,8 @@ The pack `base`, the file base.pack: the shared pack every other pack relies on.
 | `0x8f008d6c` | a call | `op1f_sounds_drum_engine_set` | In the end of a drum sound's apply (0x8f008d68): the call that builds the drum's engine objects for the engine type of the slot applied, for the drum's built slot, in the objects the audio plays. | A call to ours, which makes the firmware's call as it was, except while the base applies a sound to a slot that is not, at that moment, the built slot of the instrument that plays (a pack's load on another slot or on the other instrument): then it makes none, so that the engine of the sound that plays is not built over by another's; the slot's own is built when the unit goes to it. |
 | `0x8d4f6372` | a call | `op1f_sounds_synth_effect_clear` | In the synth sound's effect apply, near its start: the call that sets the pointer of the effect object of index 0, the one the playing sound runs through, to 0 (the apply builds that effect again only for the shown slot of the instrument that plays). | A call to ours, which makes the firmware's call as it was, except while the base applies a sound to a slot that is not, at that moment, the built slot of the instrument that plays (a pack's load on another slot or on the other instrument): then it makes none, so that the sound that plays keeps its effect. |
 | `0x8d4f4e42` | a call | `op1f_sounds_drum_effect_clear` | In the drum sound's effect apply, near its start: the same call, the effect pointer of index 0 set to 0. | A call to ours, which makes the firmware's call as it was, except while the base applies a sound to a slot that is not, at that moment, the built slot of the instrument that plays (a pack's load on another slot or on the other instrument): then it makes none, so that the sound that plays keeps its effect. |
+| `0x8fcc1246` | a call | `op1f_keeps_import_check` | In the taking in of a synth sound copied onto the unit's disk: the call of the check of the sound's document. | A call to ours, which makes the firmware's call with the registers as they came and, when the check takes the sound, puts back the members of the base and of packs that it left out. |
+| `0x8fcc1734` | a call | `op1f_keeps_import_check` | In the taking in of a drum kit copied onto the unit's disk: the call of the check of the sound's document. | A call to ours, which makes the firmware's call with the registers as they came and, when the check takes the sound, puts back the members of the base and of packs that it left out. |
 
 ## Words
 

@@ -565,6 +565,12 @@
    "what": "The same for a drum slot. With `flag` 0, a document the firmware's check refuses is written as an error into the log.",
    "thread": "As `synth_put`."
   },
+  "0x8d4f89cc": {
+   "name": "sound_check",
+   "group": "sounds",
+   "what": "Checks a sound's document as the unit takes in a sound file copied onto its disk: `(json, kind)`, `json` the document and `kind` 0 for a synth sound or 1 for a drum kit. It answers 0 when it takes the sound, and the document then holds only the members the unit's own files use; any other answer is a refusal, and our code then leaves the document as the check left it. It reads no third argument. The unit's import calls it at `0x8fcc1246` (synth) and `0x8fcc1734` (drum); our code calls it in place of those two calls, with the registers as they came, and leaves the caller's usual 12 bytes for arguments under it (base 74).",
+   "thread": "Ours: the thread that takes the file in, in place of the import's own call."
+  },
   "0x8d4f3b9c": {
    "name": "set_params",
    "group": "sounds",
