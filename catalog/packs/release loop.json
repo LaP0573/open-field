@@ -7,7 +7,7 @@
   ],
   "description": "In the sampler, shift + grey click keeps the loop playing after you let go of a key, instead of playing on to the sample's end.",
   "repository": "https://github.com/misterairplane/open-field-release-loop",
-  "commit": "0bea45c4acc085909229d5a7a9e18ee82f12c36e",
+  "commit": "8212e9fa9008bcf0971b326eea73f6246dd3c765",
   "path": "release-loop.pack",
   "sha256": "032e426d9472a7a57d297fc23e2aba842bc432a07343414a093bdab04122b7bd",
   "bytes": 2316,
@@ -16,5 +16,13 @@
   "places": 1,
   "needs": [],
   "level": 7,
-  "folders": []
+  "folders": [],
+  "picture": {
+    "path": "thumbs/release-loop.png",
+    "sha256": "7dd969673cda67068706b501d541aa0f594f08f9bb8a932514bcce8c97782c7d",
+    "bytes": 19029
+  },
+  "manual": {
+    "path": "manual.md"
+  }
 }
