@@ -118,6 +118,12 @@
 //   once a frame, with the loop's own time, as the loop would have made it. So the order of a frame with a page at 77
 //   is the loop's with 77 and the packs' painting moved before 59. The memory's notice (65), which base 27 drew a
 //   second time over a pack's page, is one of them: its second call goes. Line 36 says each popup's first times.
+//   Base 73 (module/build_b73_under.cpp): while a card whose function joined the paint under the unit's notices has
+//   its frame function called, the frame call asks the next loop (op1f_under_hold) to hand the renders over on any
+//   screen; on a screen other than 77 the loop keeps each from 59 to 85 above the screen shown but 77 (the stock hold),
+//   and the frame call makes them right after the under functions, before every frame function (under_draw). So the
+//   order of such a frame is the screen, the under functions, the popups, the frame functions, the late functions.
+//   Line 57 says each popup's first times over that paint.
 //
 //   A page set aside comes back before a ride's page (M5, found at base 28's try on a unit). A page that waits for its mode
 //   (the train) over an effect's page, set aside when the sequencer's page took 77,
@@ -577,6 +583,7 @@ static inline u32 stack_here() { return (u32)_AddressOfReturnAddress(); }   // M
 #define MASK_OFF(mask) ((void)(mask = 0))
 #define MASK_ON(mask) ((void)(mask))
 extern "C" { u32 op1f_hold_screen; u32 op1f_fill_left; }    // R9 (base 33): the stub's two words (module/build_r6d_popups.s), which no stub keeps on the PC
+extern "C" { u32 op1f_under_hold; }                          // base 73: the stub's word of the stock hold, the same
 #ifndef STOCK_HEAP_ALLOC                               // base 64: the node tables' memory, where the PC's header gives none
 #include <stdlib.h>
 #define STOCK_HEAP_ALLOC(bytes) malloc(bytes)
@@ -674,6 +681,10 @@ enum { NOTICE_SCREEN = 59, MEMORY_SCREEN = 65, ABOVE_FIRST = 78, SCREEN_DRAWN = 
 // popup's (held_draw). R6b: the screens whose renders the loop hands over while 77 is shown: 60 to 85 (but 77), at most 26; each one's line
 // said for its first eight times.
 enum { HELD_FIRST = 60, HELD_MOST = 26, HELD_SAID = 8 };
+// Base 73: the screens whose renders the loop hands over on a screen other than 77 while the paint under the unit's
+// notices asks: 59 to 85 (above the screen shown, but 77), at most 26 in a frame; each one's line said for its first eight
+// times, counted by its number from 59.
+enum { UNDER_SCREENS = LAST_SCREEN - NOTICE_SCREEN + 1 };
 typedef void (*RenderFn)(void* screen, u32 time);                          // R4c: a screen's render, the table's +0xc
 // R5: level 8.
 enum { STOOD_BY_SCREEN = 3 };                           // R5: why an effect's page no longer stands in: its screen was left, or its ride ended
@@ -902,6 +913,20 @@ static void (*const b61_none_late_frame)(const Op1fFrame* now, const Op1fSlotSet
 #else
 extern "C" void op1f_late_frame(const Op1fFrame* now, const Op1fSlotSet* called) OP1F_NAMED("op1f_late_frame") __attribute__((weak));
 #endif
+// Base 73: the paint under the unit's notices (module/build_b73_under.cpp): once a frame, before every frame function
+// and the unit's popups held back, the joined under functions of the cards whose frame function is called; and at the
+// frame's end whether the next loop is to hold the popups on any screen (op1f_under_hold). Weak: away, nothing of it,
+// and nothing is held but over a page at 77. An under function has a frame function's type, called through
+// op1f_cards_late_call.
+#if defined(OP1F_HOST)
+static void (*const b73_none_under_frame)(const Op1fFrame* now, const Op1fSlotSet* called) = 0;
+static int (*const b73_none_under_wanted)(const Op1fSlotSet* called) = 0;
+#define op1f_under_frame (*b73_none_under_frame)
+#define op1f_under_wanted (*b73_none_under_wanted)
+#else
+extern "C" void op1f_under_frame(const Op1fFrame* now, const Op1fSlotSet* called) OP1F_NAMED("op1f_under_frame") __attribute__((weak));
+extern "C" int op1f_under_wanted(const Op1fSlotSet* called) OP1F_NAMED("op1f_under_wanted") __attribute__((weak));
+#endif
 static struct {
     u32 screen;                                         // the drum sampler's screen, asked once; 0 before
 } drumpage;
@@ -1033,7 +1058,7 @@ struct HeldRender {
     void* screen;                                       // the screen's object, as the loop handed it
     u32 time;                                           // the time the loop worked out for this frame
     u32 render;                                         // the render the loop read from the screen's table
-    u32 number;                                         // the screen's number, 60 to 85
+    u32 number;                                         // the screen's number, 60 to 85 (base 73: 59 to 85 in a stock hold)
 };
 static struct {
     const u32* screens;                                 // the table of the screens by their numbers, read at the first frame
@@ -1043,6 +1068,9 @@ static struct {
     u32 on;                                             // bit n - 60: screen n was made by the base at the last frame
     u32 began[HELD_MOST], said[HELD_MOST];              // since the start: the times each began to be, its lines said
     u32 lost;                                           // renders kept by a loop whose frame call never came (none expected)
+    u32 under;                                          // base 73: the frame counter + 1 of the loop that kept its renders for the stock hold
+    u32 under_on;                                       // base 73: bit n - 59: screen n was made over the paint under it at the last frame
+    u32 under_began[UNDER_SCREENS], under_said[UNDER_SCREENS];   // base 73: since the start, as began and said
 } held;
 
 // R9 (base 33): a page that holds its picture (the rule: module/build_r9_hold.h). The two words the render loop's
@@ -1051,6 +1079,9 @@ static struct {
 // no stub runs, and the words are this unit's own (above, with the PC's stand-ins).
 extern "C" u32 op1f_hold_screen OP1F_NAMED("op1f_hold_screen");
 extern "C" u32 op1f_fill_left OP1F_NAMED("op1f_fill_left");
+// Base 73: the stub's third word, the frame call's ask for the next loop to hold the unit's popups on a screen other
+// than 77 (1) or not (0), for the paint under them (module/build_b73_under.cpp).
+extern "C" u32 op1f_under_hold OP1F_NAMED("op1f_under_hold");
 enum { HOLD_SAID = 16, HOLD_MOVES = 16, MATRIX_WORDS = 9 };
 struct HoldMove {                                       // a part op1f_move set, and the matrix it set
     void* part;
@@ -3694,6 +3725,12 @@ static inline __attribute__((always_inline)) void parts_loop(void* screen, u32 t
 extern "C" void op1f_popups_loop(void* screen, u32 time, u32 render) OP1F_NAMED("op1f_popups_loop");
 // R9 (base 33): 77's render is left out in a frame whose clearing op1f_fill_place left out (op1f_fill_left = this
 // loop's frame counter + 1): the page holds its picture, and the frame call is told (render_left).
+// Base 73: the stock hold. The stub calls this on a screen other than 77 too while op1f_under_hold asks (a card whose
+// function joined the paint under the unit's notices has its frame function called): the render of each screen from
+// 59 to 85 above the screen shown, but 77, is kept the same way, for the frame call to make after the under functions
+// (under_draw), and the frame's list is marked as the stock hold's (held.under); any other render is made at once. A
+// list is one kind's: a render that would join a list of the other kind is made at once (not expected: the screen shown
+// does not change inside a loop).
 extern "C" void op1f_popups_loop(void* screen, u32 time, u32 render) {
     u32 frame = op1f_frame_counter;
     if (held.frame != frame) {
@@ -3702,13 +3739,33 @@ extern "C" void op1f_popups_loop(void* screen, u32 time, u32 render) {
         held.frame = frame;
     }
     const u32* screens = held.screens;
+    u32 shown = RD32(CURRENT_SCREEN);
+    if (shown != (u32)PAGE_SCREEN) {                        // base 73: the stock hold
+        u32 k = held.count;
+        if (screens != 0 && op1f_under_hold != 0 && k < (u32)HELD_MOST && (k == 0 || held.under == frame + 1u)) {
+            for (u32 number = (u32)NOTICE_SCREEN; number <= (u32)LAST_SCREEN; ++number) {
+                if (screens[number] != (u32)screen) continue;
+                if (number == (u32)PAGE_SCREEN || number <= shown) break;   // the screen shown and any below it: drawn in their place
+                HeldRender* h = &held.list[k];
+                h->screen = screen;
+                h->time = time;
+                h->render = render;
+                h->number = number;
+                held.count = k + 1u;
+                held.under = frame + 1u;
+                return;
+            }
+        }
+        ((RenderFn)render)(screen, time);
+        return;
+    }
     if (op1f_hold_left(op1f_fill_left, frame + 1u) && screens != 0 && screens[PAGE_SCREEN] == (u32)screen) {
         hold.render_left = frame + 1u;                      // R9 (base 33): the page holds its picture in this frame
         parts_loop(screen, time, render, frame);            // R12 (base 36): the rectangles the page named, drawn again
         return;
     }
     u32 n = held.count;
-    if (screens != 0 && n < (u32)HELD_MOST) {
+    if (screens != 0 && n < (u32)HELD_MOST && (n == 0 || held.under != frame + 1u)) {   // base 73: never onto a list the stock hold began
         for (u32 number = (u32)HELD_FIRST; number <= (u32)LAST_SCREEN; ++number) {
             if (screens[number] != (u32)screen) continue;
             if (number == (u32)PAGE_SCREEN) break;
@@ -3728,7 +3785,11 @@ extern "C" void op1f_popups_loop(void* screen, u32 time, u32 render) {
 // the loop's order, each with the time the loop handed it: once a frame, as the loop would have made them. Each
 // popup's line when it begins to be made over a page (`page`: the slot + 1 of the pack's page on the screen, 0 for a
 // page of the base's own), for its first eight times. 2 when one was made.
+// Base 73: a list the loop kept for the stock hold is made by under_draw, below, without its lines here (the frame
+// call's early return: no under function was called in this frame).
+static OP1F_APART u32 under_draw(u32 said);
 static OP1F_APART u32 held_draw(u32 page) {
+    if (held.count != 0 && held.under == held.frame + 1u) return under_draw(0);
     u32 n = held.count, on = 0;
     held.count = 0;
     if (n > (u32)HELD_MOST) n = HELD_MOST;
@@ -3748,6 +3809,49 @@ static OP1F_APART u32 held_draw(u32 page) {
                   page != 0 ? op1f_cards_2.slots[page - 1u].card->name : "base", held.began[k]);
     }
     return n != 0 ? 2u : 0u;
+}
+
+// Base 73: the renders the loop kept in this frame for the stock hold (op1f_popups_loop), made now, after the under
+// functions and before every frame function, in the loop's order, each with the time the loop handed it: once a frame,
+// as the loop would have made them. `said` 1 from the frame call's main path, every frame, where the under functions
+// were called: each popup's line when it begins to be made over the paint under it, for its first eight times; 0 from
+// held_draw, where none was: no line, and none begun. 2 when one was made.
+static OP1F_APART u32 under_draw(u32 said) {
+    u32 n = held.under == held.frame + 1u ? held.count : 0u, on = 0;
+    if (n != 0) held.count = 0;
+    if (n > (u32)HELD_MOST) n = HELD_MOST;
+    for (u32 i = 0; i < n; ++i) {
+        const HeldRender* h = &held.list[i];
+        ((RenderFn)h->render)(h->screen, h->time);
+        on |= 1u << (h->number - (u32)NOTICE_SCREEN);
+    }
+    if (said == 0) on = 0;
+    u32 began = on & ~held.under_on;
+    held.under_on = on;
+    for (u32 k = 0; began != 0 && k < (u32)UNDER_SCREENS; ++k) {
+        if (((began >> k) & 1u) == 0) continue;
+        ++held.under_began[k];
+        if (held.under_said[k] >= (u32)HELD_SAID) continue;
+        ++held.under_said[k];
+        STOCK_LOG(3, LOG_FILE, 57, "under paint: the unit's own popup of screen %u drawn over the paint under it; %u time(s) since the start",
+                  k + (u32)NOTICE_SCREEN, held.under_began[k]);
+    }
+    return n != 0 ? 2u : 0u;
+}
+
+// Base 73: the stock hold's renders made (under_draw) and timed into the popups' cost, as held_frame times its own:
+// from the frame call's main path, every frame, right after the under functions. A popup made asks the next three
+// frames whole, as there.
+static OP1F_APART void under_frame_draw() {
+    u32 start = stamp();
+    u32 made = under_draw(1);
+    if (made == 0) return;
+    hold.covered = 1;
+    u32 spent = microseconds(stamp() - start);
+    popups.sum = popups.sum + spent;
+    if (popups.calls == 0 || spent < popups.least) popups.least = spent;
+    if (spent > popups.most) popups.most = spent;
+    popups.calls = popups.calls + 1u;
 }
 
 // R6b: the loop's renders kept for after the pages, made (held_draw) and timed: from popups_frame, last, with `counted`
@@ -4105,13 +4209,15 @@ static OP1F_APART void release_left_77() {
 }
 
 // Base 61: this frame's microseconds of each card's call: its frame function's, then its late functions' added, folded
-// into its measure after them. The display thread's; only a slot whose frame function was called in this frame is read.
+// into its measure after them (base 73: its under functions' first, then its frame function's added). The display
+// thread's; only a slot whose frame function was called in this frame is read.
 static u32 frame_took[MOST];
 
 // Base 61: from the late paint unit (module/build_b61_late.cpp), once a frame, after every frame function and before
 // the paint helpers' canvas is taken away: a card's late function called as its frame function is (whose call it
 // is, where the stack stands), its time added to this frame's call of the card. A slot that is not a card with a
-// frame function, or a call from inside another call, is passed by.
+// frame function, or a call from inside another call, is passed by. Base 73: the under paint unit
+// (module/build_b73_under.cpp) calls its under functions through it too, before every frame function.
 extern "C" void op1f_cards_late_call(unsigned slot, LateFn fn, const Op1fFrame* now) OP1F_NAMED("op1f_cards_late_call");
 extern "C" void op1f_cards_late_call(unsigned slot, LateFn fn, const Op1fFrame* now) {
     if (fn == 0 || now == 0 || slot >= state.seen || !op1f_slot_test(&state.framed, slot) || state.calling != 0) return;
@@ -4124,8 +4230,8 @@ extern "C" void op1f_cards_late_call(unsigned slot, LateFn fn, const Op1fFrame* 
 }
 
 // From the measuring unit's frame function, once a frame, after our own features' frame work and before the shared
-// screens are dressed: the clock, the page, then each used card's frame function in the list's order, then (base 61)
-// the late functions joined.
+// screens are dressed: the clock, the page, then (base 73) the under functions joined and the unit's popups held back
+// for them, then each used card's frame function in the list's order, then (base 61) the late functions joined.
 extern "C" void op1f_cards_frame() OP1F_NAMED("op1f_cards_frame");
 static inline void places_ready();                          // R4: pictures that take a place, below
 static OP1F_APART void said_passed();
@@ -4184,6 +4290,7 @@ extern "C" void op1f_cards_frame() {
         away_paint(RD32(CURRENT_SCREEN));                   // R6b: the base's page for an engine away, in such a frame too
         held_frame(0, 0);                                   // R6b: the loop's renders kept for after the pages, in such a frame too
         hold_frame(0, 0, 0);                                // R9 (base 33): no pack's page, nothing held
+        op1f_under_hold = 0;                                // base 73: no card called, no stock hold in the next loop
         return;                                             // no card asks for a call or for keys: nothing of stock is asked, nothing is said
     }
     static Handed handed;                                   // R9 (base 33): base 32's frame and two words behind it; kept out
@@ -4223,6 +4330,13 @@ extern "C" void op1f_cards_frame() {
     if (stand.named && stand_on_screen) paint_name(now.canvas, stand.slot, stand.ask, stand.how, fx.placed);   // R3: the ask's name on the blank page, while the stand-in is on the screen (R4c: the base's flag)
     if (shows.named && shows.up) paint_name(now.canvas, shows.placed - 1u, shows.ask, shows.how, 1u);         // base 57: and while the hosted page anywhere is
     away_paint(now.screen);                                                   // R6b: the base's page for an engine away
+    for (u32 i = 0; i < state.seen; ++i) {                  // base 73: this frame's call of each card begins at 0: its under functions' time first
+        if (op1f_slot_test(&state.framed, i)) frame_took[i] = 0;
+    }
+    // Base 73: the under functions, in the order they joined, of the cards called below, then the unit's popups the
+    // loop held back on a screen other than 77 for them (the stock hold), over their paint and under the frame functions.
+    if (&op1f_under_frame != 0) op1f_under_frame(&now, &state.framed);
+    under_frame_draw();
     for (u32 i = 0; i < state.seen; ++i) {
         if (!op1f_slot_test(&state.framed, i)) continue;
         const Op1fCard* card = op1f_cards_2.slots[i].card;
@@ -4231,7 +4345,7 @@ extern "C" void op1f_cards_frame() {
         state.calling = i + 1;                              // M3: whose frame function runs, for the files and the text
         card->frame(&now);
         state.calling = 0;
-        frame_took[i] = microseconds(stamp() - before);
+        frame_took[i] += microseconds(stamp() - before);
     }
     // Base 61: the late functions, in the order they joined, of the cards called above: state.framed is set once, at
     // the check, and every slot in it had its frame function called by the loop above.
@@ -4248,6 +4362,8 @@ extern "C" void op1f_cards_frame() {
     pages.canvas = 0;                                       // R1
     popups_frame(&now, page);                               // R4c: the unit's own popups over a pack's page, after every frame function
     hold_frame(page, handed.held, over);                    // R9 (base 33): the next loop's hold, after everything drawn in this frame
+    op1f_under_hold = &op1f_under_wanted != 0 && op1f_under_wanted(&state.framed) ? 1u : 0u;   // base 73: the next loop's stock hold
+    if (op1f_under_hold != 0 && held.screens == 0) held.screens = STOCK_SCREENS();              // base 73: its table of screens, where no page read it yet
     int why = quiet_popup(&state.quiet, now.popup != 0);    // the lines once more before the unit is off
     int period = --state.countdown <= 0;                    // a countdown, not a modulo: nothing is divided
     if (!period && !why) return;

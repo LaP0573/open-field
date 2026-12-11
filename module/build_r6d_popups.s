@@ -15,13 +15,16 @@
  *                      screen is behind it). The base's table writes a CALL.a to this entry over the eight bytes, so
  *                      that it returns behind them; the entry does that work and finds the render itself, the first
  *                      two lines of its code. While the screen the GUI shows is
- *                      not 77 it jumps to the render with the loop's R0 and R1 and the loop's return address in RETS:
- *                      the call the loop made, from one place
+ *                      not 77 and op1f_under_hold is 0 it jumps to the render with the loop's R0 and R1 and the loop's
+ *                      return address in RETS: the call the loop made, from one place
  *                      further. While it is 77 (a page of the base's or of a pack at 77, which the loop draws after
  *                      every screen up to 76 and the packs paint after the loop) it hands the screen, the time and the
  *                      render to op1f_popups_loop, which keeps the render of one of the unit's own popups (60 to 85,
  *                      but 77) for the frame call to make after the pages are painted, once, with that time, and makes
- *                      any other at once.
+ *                      any other at once. Base 73: while the screen shown is not 77 and op1f_under_hold is not 0, it
+ *                      hands them over the same way, and op1f_popups_loop keeps the render of each of the unit's
+ *                      popups and notices (59 to 85 above the screen shown, but 77) for the frame call to make after the
+ *                      packs' paint under them (module/build_b73_under.cpp).
  *
  * The registers. At the place the loop has just set R0, R1 and P1 for the call; R2, R3, P0 and ASTAT hold nothing it
  * keeps across the call (a render is compiled code, which may change them, and the loop sets each before it reads it
@@ -30,9 +33,14 @@
  * render it takes no stack; on the way to the base's function it pushes RETS and gives the compiled code its twelve
  * bytes of argument space (SP += -12 after the push): 16 bytes below the loop's own argument space.
  *
- * The instructions while the screen shown is not 77, from the entry to the render: eight (the loop's own two, the two
- * halves of the word's address, its load, 77 into R2, the test, the branch not taken, the jump), where the loop's own
- * way had three.
+ * The instructions while the screen shown is not 77 and nothing is held under it, from the entry to the render:
+ * fourteen (the loop's own two, the two halves of the screen word's address, its load, 77 into R2, the test, the
+ * branch not taken; base 73: the two halves of op1f_under_hold's address, its load, the test, the branch not taken;
+ * then the jump), where the loop's own way had three.
+ *
+ *   op1f_under_hold   Base 73: the frame call's ask for the next loop: 1 while a card whose function joined the paint
+ *                     under the unit's notices has its frame function called, so that the unit's popups are kept on
+ *                     any screen; 0 at the start and otherwise.
  */
 .set STOCK_CURRENT_SCREEN, 0x848d2540          /* the id of the screen the GUI shows (0x8fc23a1c sets it) */
 
@@ -50,6 +58,11 @@ op1f_popups_place:
     R2 = 77 (X);                                /* a plain number: the assembler takes a .set in a compare as 0 */
     CC = R3 == R2;
     IF CC JUMP .Lpage;
+    P0.H = op1f_under_hold;                     /* base 73: the frame call's ask to hold the unit's popups on any screen */
+    P0.L = op1f_under_hold;
+    R3 = [P0];
+    CC = R3 == 0;                               /* a plain number */
+    IF !CC JUMP .Lpage;
     JUMP (P1);                                  /* the render, with the loop's R0 and R1: it returns into the loop */
 .Lpage:
     [--SP] = RETS;
@@ -121,3 +134,8 @@ op1f_hold_screen:
 op1f_fill_left:
     .long 0
 .size op1f_fill_left, .-op1f_fill_left
+.global op1f_under_hold
+.type op1f_under_hold, STT_OBJECT
+op1f_under_hold:
+    .long 0
+.size op1f_under_hold, .-op1f_under_hold

@@ -102,6 +102,7 @@ Starting with base 33, new capabilities are added without incrementing the level
 | 70 | [A pack left out, named on the screen](level-6.md#the-lines-the-base-writes): when the base leaves a pack's sound stage or working memory aside, or switches a stage off, a red box at the top left names the pack and why for 8 seconds, and the packs that hold the most of what ran out; the log lines are as before. Requires nothing of a pack | none |
 | 71 | [The tape's place and a capture](#base-71-the-tapes-place-and-a-capture): `op1f_tape_now` reads where the tape is, where its loop's ends are and what it does; `op1f_tape_capture` takes what the master hears of one of tracks 1 to 4, after the master effect, into a buffer of the pack's, frame by frame as the tape plays the range once in real time | `op1f_tape_capture_1` (imported weak) |
 | 72 | [A write into a tape track](#base-72-a-write-into-a-tape-track): `op1f_tape_write` puts frames of the pack's over a range of one of tracks 1 to 4, the tape stopped, as one step of the unit's own undo: the tape key held with the left arrow brings back what the track held there, the right arrow the write again. A capture's buffer (base 71) goes back as it came | `op1f_tape_write_1` (imported weak) |
+| 73 | [Paint under the unit's notices](#base-73-paint-under-the-units-notices): a pack joins a function of its own that the base calls once a frame after the unit has drawn the screen and before the unit's own popups and notices, on a stock screen and a pack's page alike, so that a pack that recolours or restyles a stock screen never covers the octave, undo or power-off notices | `op1f_under_1` (imported weak) |
 
 A pack with a card does not need to list `base` in its recipe's `works_with`—the level mark handles that dependency. The four packs in [open-field-packs](https://github.com/LaP0573/open-field-packs) (`8 tracks`, `fx train`, `lfo`, and `sidechain`) only list each other in `works_with` for symbols they exchange directly (`8 tracks` with `sidechain`, and `fx train` with `lfo`).
 
@@ -395,6 +396,34 @@ if (&op1f_tape_write_1 != 0 && &op1f_tape_write != 0 && bounce) {
         }
     }
 }
+```
+
+### Base 73: paint under the unit's notices
+
+The base calls the cards' frame functions once a frame after the unit has drawn the screen. On a pack's page the unit's own popups and notices are drawn over what they paint ([level 4](level-4.md#the-units-own-popups-over-your-page)); on a stock screen what they paint lies over those notices. A pack that recolours or restyles a stock screen must never cover them. From base 73 a pack may join an under function: the base calls it once a frame after the unit has drawn the screen and before the unit's own popups and notices are drawn, on every screen, so what it paints always lies under them.
+
+- **Joining.** From its frame function, a pack calls `op1f_under_join(card, fn)` once, with `fn` an `Op1fUnderFn`, `void fn(const Op1fFrame* frame)`. It answers 1 when `fn` is on the list for that card (joined now, or already: a second call with the same card and function changes nothing), and 0 when `card` or `fn` is 0, the card is not one of the cards the base serves, or the list is full (`OP1F_UNDER_JOINS`, 16 functions). There is no leave: a function with nothing to paint in a frame returns at once.
+- **The call.** Each frame, once the unit has drawn the screen, the base calls each joined function in the order they joined, with the same `Op1fFrame` the frame functions get. It calls them before the unit's own popups and notices are drawn (octave, count-in, undo, save, help, the sequencer-off notice, the power-off countdown and the others) and before any card's frame function, on every screen: a stock screen and a pack's page alike. It calls only a function whose card's frame function is called in this frame: a card switched off or left out is passed by, and so is every card in a frame in which the base calls no frame function. A function joined in one frame is first called in the next. Two under functions paint in the order they joined, so the later one's paint lies over the earlier one's, and what the frame functions paint lies over both. What frame functions and late functions paint stays where it was: on a stock screen over the notices, on a pack's page under them. While at least one function is joined, the base holds the unit's popups on a stock screen until the joined functions have painted; with none joined, nothing changes. The hold is asked a frame ahead: in the first frame in which a joined card's frame function is called (after the card was switched on, say), its under function's paint may lie over a popup once.
+- **Inside it.** The function paints with the paint helpers on the frame's `canvas`, as a frame function does. `canvas` is 0 while the base's confirmation overlay is requested or visible: paint nothing then. `frame->screen` says which screen is shown, and the function decides itself whether it paints on that screen: the base calls it on every one. The base adds its time to the card's frame call in its measure: the log's `frame call` line counts a frame function, its late functions and its under functions together.
+- **Threads.** The display thread only: join from the frame function. Like a frame function, the under function must return promptly, because the display waits on it. A fault inside it stops the display: start the unit with the help key held to come back without packs ([packs](packs.md), "The safe start").
+- **The log.** One line when a card's function joins (`under paint: '<pack>' joined (1 of 16)`), and one warning the first time the list is found full. The first times one of the unit's own popups is drawn over the paint under it, a line says so: `under paint: the unit's own popup of screen <n> drawn over the paint under it; <k> time(s) since the start`.
+
+A pack using the under paint call still runs on an older base if it declares the names as weak imports and checks them first; on an older base it paints from its frame function instead, and on a stock screen its paint then lies over the unit's notices:
+
+```cpp
+extern "C" const char op1f_under_1 OP1F_NAMED("op1f_under_1") __attribute__((weak));
+extern "C" int op1f_under_join(const Op1fCard* card, Op1fUnderFn fn) OP1F_NAMED("op1f_under_join") __attribute__((weak));
+
+static void my_look(const Op1fFrame* now)
+{
+    if (now->canvas == 0 || now->screen != 42) return;   // the confirmation overlay, or not the tempo screen
+    /* recolour the tempo screen on now->canvas */
+}
+static int under;                    // 1 once the join answered 1: never on an older base
+
+// in the frame function:
+if (!under && &op1f_under_1 != 0 && &op1f_under_join != 0) under = op1f_under_join(&my_card, my_look);
+if (!under) my_look(now);            // an older base, or a full list: paint here, over the unit's notices
 ```
 
 ### Base 40 and the next loader

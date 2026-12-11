@@ -98,7 +98,7 @@ class LatePaint(unittest.TestCase):
         called, then each card's measure, then the canvas taken away and the unit's own popups."""
         cards = load("module", "build_r6d_cards.cpp")
         body = between(cards, "extern \"C\" void op1f_cards_frame() {", "\n}\n")
-        steps = ["card->frame(&now);", "frame_took[i] = microseconds(stamp() - before);",
+        steps = ["card->frame(&now);", "frame_took[i] += microseconds(stamp() - before);",
                  "if (&op1f_late_frame != 0) op1f_late_frame(&now, &state.framed);", "u32 took = frame_took[i];",
                  "pages.canvas = 0;", "popups_frame(&now, page);"]
         places = [body.find(s) for s in steps]

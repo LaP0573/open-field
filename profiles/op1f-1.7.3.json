@@ -1126,7 +1126,7 @@
      "address": "0x8fc2688e",
      "form": "call",
      "target": "op1f_popups_place",
-     "does": "A call to ours, which makes the firmware's call and, while a pack's page is shown, lets the unit's own popups stand over it."
+     "does": "A call to ours, which makes the firmware's call and, while a pack's page is shown or a pack paints under the unit's notices, lets the unit's own popups stand over it."
     },
     {
      "address": "0x8d4ecb42",

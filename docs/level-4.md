@@ -67,7 +67,7 @@ The base creates the blank page lazily on the first request. If creation fails, 
 
 Several stock popups appear over whatever screen is active: octave changes, count-in, undo, the sequencer-off notice, the power-off countdown, and similar overlays. **Over a pack's page, these popups appear automatically with no extra work from your pack.** The base renders them after all pack frame functions have finished painting, in the firmware's standard order: the sequencer-off notice first (which dims the page underneath; see [level 5](level-5.md), "When the unit says SEQ OFF"), the remaining popups above it, and the power-off countdown on top of everything.
 
-On your own page, stock popups always render above your drawing. When you paint over a stock screen instead, your drawing sits above everything on that screen, including popups—keep overlays on stock screens small.
+On your own page, stock popups always render above your drawing. What a frame function paints over a stock screen sits above everything on that screen, including popups—keep such overlays small. From base 73, a pack that restyles a stock screen paints from an [under function](base.md#base-73-paint-under-the-units-notices) instead, so the unit's notices stay on top of its paint.
 
 ## Painting
 
