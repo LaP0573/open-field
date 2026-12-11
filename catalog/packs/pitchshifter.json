@@ -1,0 +1,20 @@
+{
+  "id": "pitchshifter",
+  "author": "matmat3001",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "effects"
+  ],
+  "description": "Formant-preserving pitch shifter and vintage classic engine.",
+  "repository": "https://github.com/matmat3001/op1f-packs",
+  "follow": "main",
+  "path": "pitchshifter/pitchshifter.pack",
+  "version": 3,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "changes": {
+    "path": "pitchshifter/changes.json"
+  }
+}

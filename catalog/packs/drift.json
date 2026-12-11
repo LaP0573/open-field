@@ -1,0 +1,20 @@
+{
+  "id": "drift",
+  "author": "matmat3001",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "sequencing"
+  ],
+  "description": "16-row polyrhythmic step sequencer with per-row swing, micro-timing drift, and 5 swing styles.",
+  "repository": "https://github.com/matmat3001/op1f-packs",
+  "follow": "main",
+  "path": "drift/drift.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "changes": {
+    "path": "drift/changes.json"
+  }
+}

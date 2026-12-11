@@ -1,0 +1,21 @@
+{
+  "id": "dubsiren",
+  "author": "matmat3001",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "effects",
+    "tools"
+  ],
+  "description": "Ring The Alarm-inspired Dub Siren synth engine with built-in tape dub delay and spring reverb.",
+  "repository": "https://github.com/matmat3001/op1f-packs",
+  "follow": "main",
+  "path": "dubsiren/dubsiren.pack",
+  "version": 6,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "changes": {
+    "path": "dubsiren/changes.json"
+  }
+}

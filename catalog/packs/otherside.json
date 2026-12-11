@@ -1,0 +1,21 @@
+{
+  "id": "otherside",
+  "author": "matmat3001",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "effects",
+    "tools"
+  ],
+  "description": "Mid/Side and stereo imaging utility.",
+  "repository": "https://github.com/matmat3001/op1f-packs",
+  "follow": "main",
+  "path": "otherside/otherside.pack",
+  "version": 2,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "changes": {
+    "path": "otherside/changes.json"
+  }
+}
