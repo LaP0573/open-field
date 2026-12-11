@@ -42,7 +42,8 @@
 // and the real free memory after it), and the notice LOW MEMORY for NOTICE_MS by the base's clock, painted at every
 // frame over everything, in a box of the field palette's red at the fixed corner (NOTICE_LEFT, NOTICE_TOP); when it
 // ends, the cards unit is asked to draw a held page whole again (op1f_cards_redraw_whole), so that no held picture keeps
-// it.
+// it. Base 70: op1f_heap_notice_end says where the notice ends while it is up, for the lost-place box
+// (module/build_b70_lost.cpp), which stands under it then.
 //
 // The real free memory (op1f_heap_line, the `os heap:` line, at once; module/build_r2_measure.cpp calls it every 16th
 // second as its line 13): the top chunk, the designated
@@ -378,4 +379,11 @@ extern "C" void op1f_heap_frame(u16* fb) {
         return;
     }
     if (fb) paint_notice(fb);
+}
+
+// Base 70: the first row under the notice while it is up, 0 while it is not, so that the lost-place box
+// (module/build_b70_lost.cpp), painted after this unit's frame work, stands under it. The display thread.
+extern "C" int op1f_heap_notice_end() OP1F_NAMED("op1f_heap_notice_end");
+extern "C" int op1f_heap_notice_end() {
+    return shown.showing ? NOTICE_TOP + NOTICE_TALL : 0;
 }

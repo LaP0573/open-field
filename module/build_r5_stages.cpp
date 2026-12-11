@@ -14,6 +14,10 @@
 // (op1f_lfos_waves, weak), places 0 and 1 call op1f_effects_after as an effect would have them, and their words say one
 // more. With no wave registered every word, every call and every line is base 46's.
 //
+// Base 70: where a line says that a stage is left aside or switched off, the lost-place unit is told which pack and why
+// (op1f_lost_add), and each stage taken in tells it what its pack holds of the budget (op1f_lost_hold), so that the
+// screen names the pack (module/build_b70_lost.cpp). Every line is as before.
+//
 // What base 24's unit said of itself follows and holds:
 //
 // Step R4, the base pack (base.pack 24): the sound stages, level 6's first kind of ask (OS 1.7.0+0). A unit of its own,
@@ -70,6 +74,7 @@
 // through a header of the PC's own (for tests this tree does not hold).
 
 #include "build_r5_base.h"
+#include "build_b70_lost.h"                              // base 70: a stage that loses its place, named on the screen
 #ifdef __GNUC__
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"     // the gate's half for the power popup: this unit is handed no frame to see it by
@@ -362,26 +367,32 @@ static void enrol() {
             const char* name = plain ? table->head.name : "?";
             if (why == NOT_A_NAME) {
                 op1f_log(2, LOG_FILE, 2, "stage: '%s' of '%s' is left aside: %s", name, card->name, "its name is not one the log can show");
+                op1f_lost_add(i, card->name, OP1F_LOST_FORM);
                 continue;
             }
             if (why == NOT_IN_ORDER) {
                 op1f_log(2, LOG_FILE, 3, "stage: '%s' of '%s' is left aside: its table is not in order (%u, %u)", name, card->name, a, b);
+                op1f_lost_add(i, card->name, OP1F_LOST_FORM);
                 continue;
             }
             if (table->cycles < 1u || table->cycles > (u32)CYCLES_MOST) {
                 op1f_log(2, LOG_FILE, 2, "stage: '%s' of '%s' is left aside: %s", name, card->name, "its cost is not between 1 and 116000");
+                op1f_lost_add(i, card->name, OP1F_LOST_FORM);
                 continue;
             }
             u32 cost = table->point == (u32)OP1F_AT_INSTRUMENT ? table->cycles << 1 : table->cycles;   // the instrument's: the synth's call and the drum's
             if (declared + cost > (u32)CYCLES_ALL) {
                 op1f_log(2, LOG_FILE, 2, "stage: '%s' of '%s' is left aside: %s", name, card->name, "the stages would take more than 174000 cycles a block");
+                op1f_lost_add(i, card->name, OP1F_LOST_BUDGET);
                 continue;
             }
             if (n == (u32)MOST) {
                 op1f_log(2, LOG_FILE, 2, "stage: '%s' of '%s' is left aside: %s", name, card->name, "it would be the seventeenth");
+                op1f_lost_add(i, card->name, OP1F_LOST_TOO_MANY);
                 continue;
             }
             declared += cost;
+            op1f_lost_hold(i, card->name, cost, 0);                                 // base 70: what its pack holds of the budget
             Stage* s = &stages[n++];
             s->process = table->process;
             s->slot = i;
@@ -456,6 +467,7 @@ extern "C" void op1f_stages_frame() {
             } else if (memory < 0) {
                 s->state = ASIDE;
                 op1f_log(2, LOG_FILE, 2, "stage: '%s' of '%s' is left aside: %s", s->name, pack_name(s->slot), "its memory was refused");
+                op1f_lost_add(s->slot, pack_name(s->slot), OP1F_LOST_ITS_MEMORY);
             }
         } else if (s->state == (u32)OFF && !s->off_said) {
             s->off_said = 1;
@@ -465,6 +477,7 @@ extern "C" void op1f_stages_frame() {
             else
                 op1f_log(1, LOG_FILE, 6, "stage: '%s' of '%s' is switched off until the next start: %u calls in one second over twice its cost and its allowance, the most %u cycles, %u declared",
                          s->name, pack_name(s->slot), s->off_overs, s->off_cycles, s->cycles);
+            op1f_lost_add(s->slot, pack_name(s->slot), OP1F_LOST_SLOW);
         }
     }
     if (count == 0 || --unit.countdown > 0) return;
