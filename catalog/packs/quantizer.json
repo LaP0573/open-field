@@ -14,7 +14,13 @@
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
+  "picture": {
+    "path": "quantizer/picture.png"
+  },
   "changes": {
     "path": "quantizer/changes.json"
+  },
+  "manual": {
+    "path": "quantizer/README.md"
   }
 }

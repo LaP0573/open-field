@@ -15,7 +15,13 @@
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
+  "picture": {
+    "path": "otherside/picture.png"
+  },
   "changes": {
     "path": "otherside/changes.json"
+  },
+  "manual": {
+    "path": "otherside/README.md"
   }
 }

@@ -14,7 +14,13 @@
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
+  "picture": {
+    "path": "pitchshifter/picture.png"
+  },
   "changes": {
     "path": "pitchshifter/changes.json"
+  },
+  "manual": {
+    "path": "pitchshifter/README.md"
   }
 }
