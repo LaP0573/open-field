@@ -1,0 +1,21 @@
+{
+  "id": "32oz",
+  "author": "misterairplane",
+  "status": "listed",
+  "categories": [
+    "drums",
+    "synths"
+  ],
+  "description": "A PO-32-style drum synth engine: 24 sounds a kit, each with an A and a B side and a morph, choke groups and eight kits.",
+  "repository": "https://github.com/misterairplane/open-field-32oz",
+  "commit": "32712e17200e8ff4231bef559abbe7e2c4586fbc",
+  "path": "32oz.pack",
+  "sha256": "f69a27c04b62c163e131864ed977285fface095b22f08df4bb1e695b3fabf315",
+  "bytes": 74787,
+  "version": 1,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": []
+}
