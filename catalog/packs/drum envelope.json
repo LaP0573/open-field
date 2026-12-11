@@ -1,0 +1,20 @@
+{
+  "id": "drum envelope",
+  "author": "misterairplane",
+  "status": "listed",
+  "categories": [
+    "drums"
+  ],
+  "description": "Attack and release for each drum key on its own; shift + a long press of grey makes the release start when the key comes up.",
+  "repository": "https://github.com/misterairplane/open-field-drum-envelope",
+  "commit": "cf99a72ac0b7cf76b0d5ba3830aa764b4b138635",
+  "path": "drum-envelope.pack",
+  "sha256": "b0cc278094cb2c52e4c0694e08c8a51c19dc009225a58b57f91ffcd16f5ac94d",
+  "bytes": 5516,
+  "version": 1,
+  "firmware": "1.7.3",
+  "places": 6,
+  "needs": [],
+  "level": 7,
+  "folders": []
+}
