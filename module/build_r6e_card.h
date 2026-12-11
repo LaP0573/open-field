@@ -1434,9 +1434,10 @@ extern "C" int op1f_note_bend(const Op1fCard* card, unsigned note, int cents) OP
 // Level 5, from base 51. A note begun at a pitch: op1f_note_on with the note's pitch handed over, `cents` from its own
 // pitch as op1f_note_bend takes them (-4800 to 4800, beyond: the nearer of the two). The pitch goes to the unit's
 // note-on with the note, rather than behind it as a bend, which a note that did not get a free voice can lose. 0 hands
-// over the note's own pitch from the table. The same checks, list, counts and answers as op1f_note_on; on the drum it
-// answers 0 and plays nothing. The note keeps its number: end it with op1f_note_off; op1f_note_bend moves it as any
-// other. Under an older base a pack that calls it is left out ("nobody offers the name it needs").
+// over the note's own pitch from the table. The same checks, list, counts and answers as op1f_note_on; on the drum a
+// base 51 to 68 answers 0 and plays nothing, and from base 69 it plays the pad (section "Base 69"). The note keeps its
+// number: end it with op1f_note_off; op1f_note_bend moves it as any other on the synth. Under an older base a pack that
+// calls it is left out ("nobody offers the name it needs").
 extern "C" int op1f_note_on_at(const Op1fCard* card, unsigned note, unsigned velocity, unsigned flags, int cents) OP1F_NAMED("op1f_note_on_at");
 
 // The mark of a base that offers op1f_note_on_at (a constant 1), for a pack that would rather need the part by its
@@ -3156,5 +3157,22 @@ extern "C" int op1f_read_part(const Op1fCard* card, unsigned folder, const char*
 
 // The mark of a base that offers op1f_read_part (a constant 1).
 extern "C" const unsigned op1f_read_part_1 OP1F_NAMED("op1f_read_part_1");
+
+// Base 69: op1f_note_on_at on the drum. Up to here every word is the earlier bases' (base 68's part of a file last);
+// this part only adds behind it, and on the synth op1f_note_on_at plays as on base 51.
+//   On the drum, op1f_note_on_at (level 5) plays the pad `note` of the kit that is loaded, as op1f_note_on does, raised
+//   or lowered by `cents` to the nearest whole semitone (a half away from 0): the drum takes whole semitones, so -49 to
+//   49 cents play the pad as it is. The semitones are held so that with twelve for each step of the drum sound's
+//   octave (its octave keys, -4 to 4) they stay within -48 to 47: at the octave 0 the whole -48 to 47, at +2 at most
+//   23; at the top octave, +4, the pad plays as it is or lower. On an emulated unit a kit of samples followed the
+//   offset, and one of the unit's drum sounds made by an engine with no samples kept its pitch. The kit is not changed. The same checks, list, counts and answers as op1f_note_on; end the note with
+//   op1f_note_off of the same pad. op1f_note_bend still answers 0 on the drum. When a synth sound is loaded while such a
+//   note sounds, the unit begins its held notes again, and the pad then plays without the offset.
+//   From base 69 a pack that calls op1f_note_on_at while the unit is on the drum plays the pad there, where a base 51
+//   to 68 answered 0 and played nothing. A pack that needs op1f_note_on_at on the drum names the mark
+//   op1f_note_at_drum_1, so a base 51 to 68 leaves it out.
+
+// The mark of a base whose op1f_note_on_at plays on the drum too (a constant 1).
+extern "C" const unsigned op1f_note_at_drum_1 OP1F_NAMED("op1f_note_at_drum_1");
 
 #endif

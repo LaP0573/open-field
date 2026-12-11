@@ -810,7 +810,7 @@
   "0x8f008388": {
    "name": "note_on",
    "group": "notes",
-   "what": "Begins `note` at `velocity` on the instrument the unit is on, as a key does, and sends it out over MIDI. A `velocity` of -1 is taken as 127. A note above 127 stops the unit. `octave` counts on the drum only. `target` is where the MIDI goes, 0 for the unit's own settings; with `no_midi` not 0 nothing is sent. `fourth` is 0 for the note's own pitch from the table, or a pitch word as `bend` takes it, which the note begins at. Our code hands 0 for `third`, `octave` and `target`, and 0 for `fourth` except from `op1f_note_on_at`, on the synth only.",
+   "what": "Begins `note` at `velocity` on the instrument the unit is on, as a key does, and sends it out over MIDI. A `velocity` of -1 is taken as 127. A note above 127 stops the unit. `octave` counts on the drum only. `target` is where the MIDI goes, 0 for the unit's own settings; with `no_midi` not 0 nothing is sent. `fourth` is 0 for the note's own pitch from the table, or a pitch word as `bend` takes it, which the note begins at. On the drum `octave` takes whole semitones, which the note is raised by on top of twelve for each step of the drum slot's octave (the word at `0x0802be28` + 4 x the drum slot at `0x11904708`). Our code hands 0 for `third` and `target`; 0 for `fourth` except from `op1f_note_on_at` on the synth, and 0 for `octave` except from `op1f_note_on_at` on the drum (base 69), where it carries the semitones, held so that with the slot's octave they stay within -48 to 47 (at the top octave, the pad as it is or lower).",
    "thread": "Ours: from a pack's sequencer calls: the sequencer thread, the key thread, the audio thread, a MIDI handler's thread."
   },
   "0x8f008518": {
