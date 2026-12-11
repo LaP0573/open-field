@@ -161,9 +161,20 @@ static int listening_left[FRAMES], listening_right[FRAMES];   // the copy a stag
 
 // How many stages stand at each place: 0 until the registration, then written once. The stubs read it first. R5: and one
 // more at the places after the three effects (0, 1, 3) while an effect of a pack is registered.
+// Base 71: and one more at a place a capture of a tape track wants called (op1f_stages_want), while it waits or runs.
 extern "C" volatile u32 op1f_stages_at[PLACES] OP1F_NAMED("op1f_stages_at");
 volatile u32 op1f_stages_at[PLACES] = {0, 0, 0, 0};
 static u32 counts[PLACES];                             // R5: how many stages each place runs
+static u32 enrolled_words[PLACES];                     // Base 71: each place's word as the registration made it
+static u32 wanted;                                     // Base 71: bit p, place p's word one higher for a capture
+
+// Base 71: the places a capture wants called (bit p for place p), from the capture unit on the display thread: each
+// word is the registration's, and one more where wanted. Before the registration the registration's part is 0.
+extern "C" void op1f_stages_want(u32 places) OP1F_NAMED("op1f_stages_want");
+extern "C" void op1f_stages_want(u32 places) {
+    wanted = places;
+    for (u32 p = 0; p < (u32)PLACES; ++p) op1f_stages_at[p] = enrolled_words[p] + ((places >> p) & 1u);
+}
 
 static struct {
     u32 enrolled;                                      // the registration was made
@@ -207,11 +218,20 @@ static inline void account(Stage* s, u32 began, u32 took) {
 extern "C" volatile u32 op1f_extra_now OP1F_NAMED("op1f_extra_now");
 #endif
 
+// Base 71: a capture of a tape track (module/build_b71_tape_capture.cpp). Its call at the end of a place's run, after
+// every stage: at place 3 it takes the master's block, at places 0 and 1 a quiet capture zeroes the instrument's (an
+// extra's render too). Audio thread; no line. And its frame work, once a frame, from op1f_stages_frame.
+extern "C" void op1f_tape_capture_place(u32 place, int* left, int* right) OP1F_NAMED("op1f_tape_capture_place");
+extern "C" void op1f_tape_capture_frame(void) OP1F_NAMED("op1f_tape_capture_frame");
+
 // From the stubs: the stages of one place, once a block.
 extern "C" void op1f_stages_run(u32 place) OP1F_NAMED("op1f_stages_run");
 extern "C" void op1f_stages_run(u32 place) {
 #ifndef OP1F_HOST
-    if (op1f_extra_now != 0) return;                                                // Base 59: the extra's render runs no stage, tail or wave tick
+    if (op1f_extra_now != 0) {                                                      // Base 59: the extra's render runs no stage, tail or wave tick
+        if (place < 2u) op1f_tape_capture_place(place, BUFFER(INSTRUMENT_LEFT), BUFFER(INSTRUMENT_RIGHT));   // Base 71: a quiet capture's zeros
+        return;
+    }
 #endif
     if (place >= (u32)PLACES) return;
     if (op1f_stages_at[place] == 0) return;                                         // R5: the stub's word, nothing written yet
@@ -254,6 +274,7 @@ extern "C" void op1f_stages_run(u32 place) {
         s->process(&block);
         account(s, began, cycles_now() - began);
     }
+    op1f_tape_capture_place(place, left, right);                                    // Base 71: after every stage
 }
 
 // ---------------------------------------------------------------- the helper, from any thread
@@ -427,7 +448,10 @@ static void enrol() {
     BARRIER();                                                                      // the tables are whole before the words that say so
     // A place's word: its stages, and one more where the effects unit is called after the effect: at 0, 1 and 3 once an
     // effect of a pack is registered, at 0 and 1 once a wave is. Else base 46's.
-    for (u32 p = 0; p < (u32)PLACES; ++p) op1f_stages_at[p] = at[p] + ((p != 2u && effects) || (p < 2u && waves) ? 1u : 0u);
+    for (u32 p = 0; p < (u32)PLACES; ++p) {
+        enrolled_words[p] = at[p] + ((p != 2u && effects) || (p < 2u && waves) ? 1u : 0u);
+        op1f_stages_at[p] = enrolled_words[p] + ((wanted >> p) & 1u);              // Base 71: and a capture's
+    }
 }
 
 // ---------------------------------------------------------------- once a frame, on the display thread
@@ -451,6 +475,7 @@ static const char* pack_name(u32 slot) {
 
 extern "C" void op1f_stages_frame() OP1F_NAMED("op1f_stages_frame");
 extern "C" void op1f_stages_frame() {
+    op1f_tape_capture_frame();                                                      // Base 71: a capture's end said, its words taken back
     if (!unit.enrolled) {
         unit.enrolled = 1;
         unit.countdown = PERIOD_FRAMES;
