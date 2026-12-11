@@ -3201,7 +3201,8 @@ extern "C" const unsigned op1f_note_at_drum_1 OP1F_NAMED("op1f_note_at_drum_1");
 //      reuse the record at once; the buffer is the base's to write until the capture is done, failed or ended.
 //   3. Once taken the capture waits. From the next block on, while the tape moves, the base lowers the three other
 //      stock tracks to silence, after every pack's tape gain (base 56), and says 0 for tracks 5 to 8 in
-//      op1f_tape_gain()'s words; with OP1F_TAPE_CAPTURE_QUIET it also leaves out the synth's and the drum's sound
+//      op1f_tape_gain()'s words (they fall silent only when the pack that plays them applies those words: 8 tracks
+//      up to version 21 does not, so they are heard in the capture); with OP1F_TAPE_CAPTURE_QUIET it also leaves out the synth's and the drum's sound
 //      after their effects and their stages, extra sounds (base 59) included, but never while the tape records (a
 //      recording fails the capture, rule 4, and keeps the synth and the drum from its first block on). It runs when
 //      three things hold: the tape has moved OP1F_TAPE_CAPTURE_SETTLE + `lead` frames since it was taken (64 frames a
