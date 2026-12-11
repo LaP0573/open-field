@@ -160,7 +160,9 @@ enum : u32 {
     RATIOS = 0x0802be58u,               // 2,400 words, filled at the start: index 1,200 is the ratio 1
     MODE = 0x8400f978u,                 // the current controller: 7 while the sequencer's screen is up
     SCREEN = 0x848d2540u,               // the screen shown
-    POPUP = 0x84c9b3e4u                 // the power popup's byte: 1 while the countdown is on the screen
+    POPUP = 0x84c9b3e4u,                // the power popup's byte: 1 while the countdown is on the screen
+    DRUM_SLOT = 0x11904708u,            // the drum slot the unit plays, 0 to 7
+    DRUM_OCTAVE = 0x0802be28u           // a drum slot's octave, a word a slot (-4 to 4): the note-on adds twelve semitones a step
 };
 
 enum {
@@ -171,6 +173,9 @@ enum {
     STRING_TEXT = 4, STRING_LENGTH = 0x14, STRING_ROOM = 0x18, STRING_INLINE = 16,
     KEPT_MOST = 64, ASIDES_KEPT = 16, PERIOD_MS = 16384, PULSE_WRAP = 48,
     CENTS_MOST = 4800, OCTAVE_CENTS = 1200, RATIO_ONE = 1200,
+    SEMITONE_CENTS = 100, HUNDREDTH_TIMES = 5243, HUNDREDTH_SHIFT = 19, DRUM_SEMITONES_LEAST = -48, DRUM_SEMITONES_MOST = 47,
+    DRUM_SLOTS = 8,
+    OCTAVE_SEMITONES = 12,
     NO_PULSE = -1, KEPT_STILL = 64, KEPT_LINES_SAID = 64
 };
 
@@ -962,14 +967,41 @@ static int playing_for(const Op1fCard* card, u32* host) {
 
 extern "C" u32 op1f_seq_pitch(u32 note, int cents) OP1F_NAMED("op1f_seq_pitch");
 
-// A note begun, for op1f_note_on and op1f_note_on_at: with `at`, on the synth only (as the bend), its pitch handed to
-// the firmware's note-on with it, the word op1f_note_bend would make for `cents` (at 0 cents the table's own word).
+// Base 69: the semitones a drum note of op1f_note_on_at is raised by, which the firmware's note-on takes on the drum.
+// The drum takes whole semitones: `cents` (-4800 to 4800, beyond: the nearer) to the nearest one, a half away from 0;
+// then held so that, with twelve for each step of the drum slot's octave, they stay within -48 to 47 (the octave read
+// here, at the call, as the note-on reads it; one less than 48 on the way up, so that an octave key pressed between
+// this read and the note-on's own still keeps the note in range). The hold never raises a note's top below 0: at the
+// top octave, +4, a pad is played as it is or lower, as the unit's own key plays it there. A slot word out of its
+// range hands 0.
+static int drum_semitones(int cents) {
+    if (cents > (int)CENTS_MOST) cents = CENTS_MOST;
+    if (cents < -(int)CENTS_MOST) cents = -(int)CENTS_MOST;
+    // A hundredth taken without a division (which would be a library call): (n x 5243) >> 19 is n / 100 for n below
+    // 43,699, here 0 to 4,850.
+    u32 half_up = (u32)(cents >= 0 ? cents : -cents) + (u32)SEMITONE_CENTS / 2u;
+    int semitones = (int)((half_up * HUNDREDTH_TIMES) >> HUNDREDTH_SHIFT);
+    if (cents < 0) semitones = -semitones;
+    u32 slot = W32(DRUM_SLOT);
+    if (slot >= (u32)DRUM_SLOTS) return 0;
+    int octave = OCTAVE_SEMITONES * (int)W32(DRUM_OCTAVE + 4u * slot);
+    int most = DRUM_SEMITONES_MOST - octave;
+    if (most < 0) most = 0;                             // the top octave: the pad at most as it is
+    if (semitones > most) semitones = most;
+    if (semitones < DRUM_SEMITONES_LEAST - octave) semitones = DRUM_SEMITONES_LEAST - octave;
+    return semitones;
+}
+
+// A note begun, for op1f_note_on and op1f_note_on_at: with `at`, on the synth its pitch handed to the firmware's note-on
+// with it, the word op1f_note_bend would make for `cents` (at 0 cents the table's own word); on the drum (base 69) its
+// whole semitones in the note-on's fifth, the fourth 0. Each instrument leaves the other's word alone.
 static int begin(const Op1fCard* card, u32 note, u32 velocity, u32 flags, int cents, int at) {
     if (note > 127u || velocity == 0 || velocity > 127u) return 0;
     u32 host;
     int n = playing_for(card, &host);
-    if (n < 0 || (at && host != 0u)) return 0;
-    u32 pitch = at ? op1f_seq_pitch(note, cents) : 0u;
+    if (n < 0) return 0;
+    u32 pitch = at && host == 0u ? op1f_seq_pitch(note, cents) : 0u;
+    int semitones = at && host != 0u ? drum_semitones(cents) : 0;
     u32 word = note >> 5, bit = 1u << (note & 31u), mask, stopped, quiet = flags & (u32)OP1F_NOTE_NO_MIDI;
     MASK_OFF(mask);
     // Still the instrument and the sequencer checked, and the firmware not changing the instrument; nor sounding.
@@ -982,7 +1014,7 @@ static int begin(const Op1fCard* card, u32 note, u32 velocity, u32 flags, int ce
     else quiet_notes[host][word] = quiet_notes[host][word] & ~bit;
     stopped = stops[host];
     MASK_ON(mask);
-    STOCK_NOTE_ON((int)note, (int)velocity, 0, (int)pitch, 0, 0, (int)quiet);
+    STOCK_NOTE_ON((int)note, (int)velocity, 0, (int)pitch, semitones, 0, (int)quiet);
     ++counts[n][C_ONS];
     MASK_OFF(mask);
     int ended = stops[host] != stopped;                 // a stop came meanwhile: what it ended may have begun after it
@@ -1065,6 +1097,9 @@ extern "C" int op1f_note_on_at(const Op1fCard* card, unsigned note, unsigned vel
 }
 extern "C" const unsigned op1f_note_at_1 OP1F_NAMED("op1f_note_at_1");
 const unsigned op1f_note_at_1 = 1;
+// Base 69: the mark of a base whose op1f_note_on_at plays on the drum too (module/build_r6e_card.h).
+extern "C" const unsigned op1f_note_at_drum_1 OP1F_NAMED("op1f_note_at_drum_1");
+const unsigned op1f_note_at_drum_1 = 1;
 
 extern "C" int op1f_seq_restart(const Op1fCard* card) {
     u32 host;
