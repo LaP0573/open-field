@@ -1,6 +1,17 @@
 {
   "changes": [
     {
+      "version": 70,
+      "release": "0.47",
+      "date": "2026-12-11",
+      "items": [
+        "A pack left out because the sound budget or the memory is full, or switched off for running too slow, is now named in a red box at the top left, with why.",
+        "The box also names the packs taking the most, and stays 8 seconds. Before, only the log said so.",
+        "For pack makers: op1f_note_on_at plays on the drum too, pad N shifted by whole semitones, as Endless does in drum mode. Its mark: op1f_note_at_drum_1.",
+        "For pack makers: op1f_read_part reads a file of your pack's folder from an offset, a piece at a time, so a big file loads without stalling the screen."
+      ]
+    },
+    {
       "version": 67,
       "release": "0.46",
       "date": "2026-12-09",
