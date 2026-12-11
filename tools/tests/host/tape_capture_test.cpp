@@ -5,7 +5,8 @@
 // OP1F_TAPE_CAPTURE_BETWEEN (straight, another fraction, the loop's end); the first block unconfirmed (back to
 // waiting); done before a recording, the disk mode or another tape right after the last frame; no quiet zeros while
 // the tape records; STOPPED (no block, and the slowing tape), JUMPED (a jump, the loop's return inside the range),
-// SPEED, RECORDED, LEFT; an end in each state; BUSY; a done capture's state kept while another runs, and the tracks
+// SPEED, RECORDED, LEFT; an end in each state; BUSY (another capture, and a tape write of base 72, by a stand-in for
+// its op1f_tape_write_busy); a done capture's state kept while another runs, and the tracks
 // heard again. A small tape model plays blocks of 64 frames (a fraction of a frame kept until the loop's return):
 // the gain place while it moves, the synth's place and the master's after its effect by the stubs' rule (called while
 // the stages' word is not 0), each master sample numbered so that the buffer shows which sample went where. Built for
@@ -42,6 +43,8 @@ volatile unsigned char mock_tape_recording, mock_tape_loop_on, mock_tape_loop_ar
 
 static unsigned wanted;                                  // the stages' words a capture keeps one higher, bit a place
 extern "C" void op1f_stages_want(unsigned places) { wanted = places; }
+static int write_busy;                                   // the tape write's answer (base 72): 1 while a write waits or runs
+extern "C" int op1f_tape_write_busy(void) { return write_busy; }
 
 #include "../../../module/build_b56_tape_gain.cpp"
 #include "../../../module/build_b71_tape_capture.cpp"
@@ -546,6 +549,18 @@ int main() {
     CHECK(state(&a, &frames) == OP1F_TAPE_CAPTURE_DONE && frames == 100 && in_order(buffer, 7000, 100));
     run_block();
     CHECK(words_are(F, F, F, F));
+    op1f_tape_capture_end(&b);
+
+    // ---- a write (base 72) waits or runs: BUSY, a line, nothing taken; taken again once it is over
+    write_busy = 1;
+    lines = 0;
+    unsigned refused_before = op1f_tape_capture_refused;
+    CHECK(op1f_tape_capture(&b, &rb) == OP1F_TAPE_CAPTURE_BUSY && lines == 1 && strstr(last_line, "a write waits or runs"));
+    CHECK(state(&b) == OP1F_TAPE_CAPTURE_NONE && wanted == 0 && op1f_tape_capture_refused == refused_before + 1);
+    run_block();
+    CHECK(words_are(F, F, F, F));
+    write_busy = 0;
+    CHECK(op1f_tape_capture(&b, &rb) == 0 && state(&b) == OP1F_TAPE_CAPTURE_WAITING);
     op1f_tape_capture_end(&b);
 
     // ---- eight packs keep their states: a ninth is refused until one ends

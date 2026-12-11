@@ -100,6 +100,8 @@ extern "C" volatile u8 mock_tape_recording, mock_tape_loop_on, mock_tape_loop_ar
 // From the stages unit: the places whose word it keeps one higher (bit p for place p), for this unit's calls. From the
 // display thread; a few words written, no line.
 extern "C" void op1f_stages_want(u32 places) OP1F_NAMED("op1f_stages_want");
+// From the tape write (module/build_b72_tape_write.cpp, base 72): 1 while a write waits or runs. Any thread.
+extern "C" int op1f_tape_write_busy(void) OP1F_NAMED("op1f_tape_write_busy");
 
 static const char CAPTURE_LOG[] = "../src/main/op1f_tape_capture.cpp";
 enum { OWNERS = 8, BLOCK = 64, PLAYING = 2, WINDING = 3 };
@@ -404,11 +406,15 @@ extern "C" int op1f_tape_capture(const Op1fCard* card, const Op1fTapeCapture* c)
     i32 at = live;
     if (at >= 0) say_end(&owners[at]);               // a capture that ended before the frame side said so
     int answer = 0;
+    const char* busy = "a capture waits or runs";
     unsigned was = op1f_mask();
     at = live;
     int mine = owner_of(card);
     if (at >= 0 && waits_or_runs(owners[at].state)) {
         answer = OP1F_TAPE_CAPTURE_BUSY;
+    } else if (op1f_tape_write_busy()) {             // base 72: one at a time on the unit
+        answer = OP1F_TAPE_CAPTURE_BUSY;
+        busy = "a write waits or runs";
     } else {
         if (mine < 0) {
             for (u32 i = 0; i < (u32)OWNERS && mine < 0; ++i)
@@ -442,7 +448,7 @@ extern "C" int op1f_tape_capture(const Op1fCard* card, const Op1fTapeCapture* c)
     op1f_unmask(was);
     if (answer == OP1F_TAPE_CAPTURE_BUSY) {
         ++op1f_tape_capture_refused;
-        op1f_log(2, CAPTURE_LOG, 2, "tape capture: '%.16s' refused: %s", name, "a capture waits or runs");
+        op1f_log(2, CAPTURE_LOG, 2, "tape capture: '%.16s' refused: %s", name, busy);
     } else if (answer != 0) {
         ++op1f_tape_capture_refused;
         op1f_log(2, CAPTURE_LOG, 2, "tape capture: '%.16s' refused: %s", name, "eight other packs keep a capture's state");
@@ -473,6 +479,13 @@ extern "C" void op1f_tape_capture_end(const Op1fCard* card) {
     o->state = OP1F_TAPE_CAPTURE_NONE;
     o->frames = 0;
     op1f_unmask(was);
+}
+
+// Base 72: 1 while a capture waits or runs, for the tape write's take (module/build_b72_tape_write.cpp). Any thread.
+extern "C" int op1f_tape_capture_busy(void) OP1F_NAMED("op1f_tape_capture_busy");
+extern "C" int op1f_tape_capture_busy(void) {
+    i32 at = live;
+    return at >= 0 && waits_or_runs(owners[at].state) ? 1 : 0;
 }
 
 // Once a frame, from the stages unit's frame work: another tape or the disk mode fail a capture that waits or runs

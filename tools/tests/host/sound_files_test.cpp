@@ -283,6 +283,10 @@ extern "C" int op1f_path(const Op1fCard* card, unsigned folder, const char* name
     return (int)p.size();
 }
 
+// The tape write's turn (base 72), called at the end of every key turn: its own harness tests it.
+static int tape_write_turns;
+extern "C" void op1f_tape_write_turn(void) { ++tape_write_turns; }
+
 // The base's cards and keeps units, for the save: the card's place 0, its frame function called while `calling` is 1.
 extern "C" u32 op1f_cards_calling() { return calling; }
 extern "C" int op1f_cards_slot(const Op1fCard* card) { (void)card; return 0; }
