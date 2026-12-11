@@ -324,6 +324,46 @@ def base_faults(entry, data, base):
             % (needed[1], needed[0], entry["firmware"], "version %d" % base if base else "none with a file")]
 
 
+DECLARES = "info: %s declares %s"                               # a line of information, never a fault
+
+
+def declared(data):
+    """What the file's card declares of the unit's processor and memory, as one text in its asks' order: "memory
+    'lines' 1048576 bytes; stage 'dub' 40000 cycles a block". A stage, an effect, an engine, a drum engine that sounds
+    and an LFO layer's wave say their cycles, an effect and an engine their memory too, a memory ask its bytes. None
+    for a file whose card declares none of these or cannot be read; an ask not in order is left out (the card's
+    faults say it). The check prints it for information only: what a pack declares within the base's limits is its
+    maker's choice, so it never refuses an entry. A file too large, or with a name that would cost its reading dear,
+    is not read, as followed_faults reads none: its faults say why."""
+    if len(data) > LARGEST or long_name(data):
+        return None
+    try:
+        card = pack_build.card_in(data)
+        tables = pack_build.ask_tables(data) if card is not None and card["level"] >= PLACES_KIND else []
+    except UNREADABLE:
+        return None
+    kinds = pack_build.ASK_KINDS_OF_LEVEL[max(pack_build.ASK_KINDS_OF_LEVEL)]
+    said = []
+    for kind, _size, _what, ask, wrong in tables:
+        if ask is None or wrong or len(ask) < 5 or not isinstance(ask[4], dict):
+            continue
+        name, functions, extra = ask[1], ask[3], ask[4]
+        if kind == kinds["stage"]:
+            twice = ", counted twice (the synth and the drum)" if extra["point"] == pack_build.STAGE_POINTS["instrument"] else ""
+            said.append("stage '%s' %d cycles a block%s" % (name, extra["cycles"], twice))
+        elif kind == kinds["memory"]:
+            said.append("memory '%s' %d bytes" % (name, extra["bytes"]))
+        elif kind == kinds["effect"] and functions.get("process"):
+            said.append("effect '%s' %d cycles a call" % (name, extra["cycles"])
+                        + (", %d bytes an instance" % extra["state_bytes"] if extra["state_bytes"] else ""))
+        elif kind in (kinds["engine"], pack_build.DRUM_PAGE) and "cycles" in extra:
+            said.append("%s '%s' %d cycles a voice" % ("engine" if kind == kinds["engine"] else "drum engine", name, extra["cycles"])
+                        + (", %d bytes a voice" % extra["voice_bytes"] if extra["voice_bytes"] else ""))
+        elif kind == pack_build.LFO and "cycles" in extra:
+            said.append("lfo layer '%s' %d cycles a wave" % (name, extra["cycles"]))
+    return "; ".join(said) or None
+
+
 def is_int(value):
     return type(value) is int                                   # JSON's true and false are no numbers here
 
@@ -1398,7 +1438,7 @@ def check(listing, known_firmwares, before=None, folders=(), download=False, get
     for number, entry in enumerate(packs):
         label = entry.get("id", "entry %d" % (number + 1)) if isinstance(entry, dict) else "entry %d" % (number + 1)
         faults = list(each.get(number, [])) + (earlier.get(label, []) if isinstance(label, str) else [])
-        held = ""
+        held, told = "", None
         followed = number not in each and entry.get("status") == "listed" and FOLLOW in entry
         if number in with_a_file:
             data, where = None, None
@@ -1425,6 +1465,9 @@ def check(listing, known_firmwares, before=None, folders=(), download=False, get
             elif data is not None:
                 faults += file_faults(entry, data, known_firmwares, base)
                 held = ", its file held"
+            # only a file read as the entry's: a followed one, or a pinned one of the entry's SHA-256 (file_faults reads no other)
+            if data is not None and (followed or hashlib.sha256(data).hexdigest() == entry.get("sha256")):
+                told = declared(data)
             if PICTURE in entry:
                 picture, shown = entry[PICTURE], None
                 if entry["status"] == "bundled":
@@ -1494,6 +1537,8 @@ def check(listing, known_firmwares, before=None, folders=(), download=False, get
             lines += ["REFUSED: %s: %s" % (label, fault) for fault in faults]
         else:
             lines.append("ok: %s (%s%s)" % (label, entry["status"], held))
+        if told:                                                # information: it changes no answer
+            lines.append(DECLARES % (label, told))
     if looked and not at_hand:                                  # a file named otherwise than its entry would pass unread
         refused = True
         lines.append("REFUSED: the folders given (%s) hold no entry's file: a file is looked for by the last part of its entry's"

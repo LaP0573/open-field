@@ -78,9 +78,9 @@ The base profiles every call with the hardware cycle counter and enforces your d
 
 - **A stage is disabled until the next reboot** if eight calls within one second exceed *both* `2 × cycles` and `cycles + 20,000` (`OP1F_STAGE_CYCLES_SPARE`), or if any single call exceeds `290,000` cycles (half a block). Once disabled, audio bypasses the stage untouched and the base logs the pack name and which threshold tripped.
 - Measurements span call entry to return and therefore include any interrupts serviced mid-call. The 20,000-cycle margin prevents light stages from being penalized for interrupt jitter, while heavier stages are bounded to twice their declared cost.
-- Periodic log output reports each stage's call count, peak cycles, average cycles, and overrun count. Measure on hardware and set `cycles` from the observed peak with reasonable headroom.
+- Periodic log output reports each stage's call count, peak cycles, average cycles, and overrun count. Measure on hardware and set `cycles` from the observed peak with reasonable headroom. Take your peak with a computer holding the unit's USB audio open: many owners play that way, and it adds 15,000 to 30,000 cycles to the peak the base logs (measured by hooligan333 on several engines and effects). Measured with the computer's audio closed, your peak comes out that much lower.
 
-Declare accurately: setting `cycles` too low risks having your stage disabled under load, while setting it unnecessarily high consumes budget other packs need.
+Declare from your measured peak plus a margin. Too low, and your stage is disabled under load. Too high, and it takes the place of packs after it: the declared costs of all stages share the `174,000` cycles a block, so cycles a stage declares and never uses can leave a later pack's stage ignored at boot.
 
 `op1f_stage(card, ask)` returns `1` while the stage is actively running and `0` if it was ignored, is waiting for memory, had its memory refused, or was disabled. Your frame function can query this to display status on your UI.
 

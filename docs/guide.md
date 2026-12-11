@@ -22,15 +22,15 @@ Read this entire guide before starting. Flashing firmware is risky—an interrup
 - A **charged** OP-1 Field. Losing power during a firmware flash can leave the unit unable to boot.
 - About 30 uninterrupted minutes.
 
-**Units on an OS version later than `1.7.3+1` are not supported yet.** The builder requires the OS 1.7.3 image, and it is unknown whether newer OS versions can be downgraded to 1.7.3.
+**Do not update to OS 1.7.6 if you want open-field.** Teenage Engineering's OS 1.7.6 puts bootloader 1000.2.5 on your unit, and going back to 1.7.3 or `1.7.3+1` afterwards does not bring the old bootloader back. Bootloader 1000.2.5 has no developer menu entry the install uses, so a unit that has ever been on 1.7.6 cannot take open-field. Versions later than `1.7.3+1` are not supported: the builder requires the OS 1.7.3 image.
 
-**To keep open-field, do not install official updates.** Running an official update overwrites the patched firmware with stock firmware, removing open-field and potentially moving you to an unsupported OS version.
+**To keep open-field, do not install official updates.** Running an official update overwrites the patched firmware with stock firmware, removing open-field and potentially moving you to an unsupported OS version, or to 1.7.6, after which your unit cannot take open-field again.
 
 ### A unit on OS 1.7.0
 
 open-field targets OS 1.7.3 and `1.7.3+1`. If your unit is still on OS 1.7.0, first update it to OS 1.7.3 or `1.7.3+1` using Teenage Engineering's official update, then install open-field as usual. (If you previously ran open-field for 1.7.0, the official update removes the old loader.)
 
-**`1.7.3+1` includes bootloader 1000.2.0**, which is more locked down than 1000.1.1 and prevents downgrading to older OS versions. Check which OS version the updater offers before updating: a version later than `1.7.3+1` is not supported yet.
+**`1.7.3+1` includes bootloader 1000.2.0**, which is more locked down than 1000.1.1 and prevents downgrading to older OS versions. Check which OS version the updater offers before updating: take 1.7.3 or `1.7.3+1`, never 1.7.6, whose bootloader keeps open-field off your unit for good ([above](#what-you-need)).
 
 **Leftover 1.7.0 packs**: pack files are built for a specific OS version. The 1.7.3 loader skips any 1.7.0 packs and reports the count on the boot screen (e.g., `(4 left out)`). Nothing breaks, but those packs will not load. To update or clean them up:
 - Reconnect to the install page and reinstall the packs from the packs section to replace them with 1.7.3 builds (`base.pack` is updated automatically during install), or
@@ -179,7 +179,7 @@ Three options, from temporary to complete:
 2. **Indefinite stock behavior without flashing**: delete all files in `packs/`. Only the inert loader remains in firmware, scanning an empty folder and exposing `packs/`. (On macOS, this requires an MTP client or another computer because the web page does not remove `base.pack`.)
 3. **Complete removal**: flash your backed-up stock `os.ldr` (rule 1). On the install page, click **connect**, then **reinstall or go back to the original firmware**, and choose **my backup of the original firmware** in step 5. No patching occurs and no packs are copied; the helper places your stock `os.ldr` on the unit and you flash it using the same bootloader keys. Afterward, the boot screen shows plain `1.7.3` (or `1.7.3+1`).
 
-An official Teenage Engineering update also restores stock firmware: it overwrites the patched firmware, loader included, with the version that update contains (possibly a later OS version, which open-field does not support yet). Any `.pack` files left on disk become inert.
+An official Teenage Engineering update also restores stock firmware: it overwrites the patched firmware, loader included, with the version that update contains (possibly a later OS version, which open-field does not support yet; never take 1.7.6 if you may want open-field back, since its bootloader keeps open-field off your unit for good). Any `.pack` files left on disk become inert.
 
 Option 3 carries the same flashing risk as initial installation and has not been tested on a non-booting unit.
 
@@ -190,6 +190,13 @@ Option 3 carries the same flashing risk as initial installation and has not been
 - **Flashing aborts with small text (`rsi.c`...).** See [Write](#write). The active firmware is untouched, though the spare firmware slot is cleared.
 - **The device does not boot after flashing.** Hold **COM** while powering on—the bootloader is separate from the OS and should still open. From there, restore your backed-up stock `os.ldr` using option 3 above. (This recovery path has not been tested on a non-booting unit.)
 - **macOS/Linux helper cannot open the USB device.** Another program has claimed it. On macOS, quit Image Capture, Photos, OpenMTP, and Android File Transfer. On Linux, unmount the OP-1 in your file manager; if permissions fail, add the udev rule printed by the helper. Then re-run the helper command.
+- **Linux with KDE Plasma: the helper still cannot open the USB device.** Plasma's media service grabs the OP-1 as soon as it appears, so the helper cannot have it. The fix an owner reported: a udev rule that keeps the desktop's MTP services off the OP-1, then stopping `kiod6` (`kiod5` on Plasma 5). This command writes the rule to `/etc/udev/rules.d/71-op1-no-desktop-mtp.rules`:
+
+  ```
+  echo 'ACTION=="add|change", SUBSYSTEM=="usb", ATTR{idVendor}=="2367", ATTR{idProduct}=="0102", ENV{ID_MTP_DEVICE}="", ENV{ID_MEDIA_PLAYER}=""' | sudo tee /etc/udev/rules.d/71-op1-no-desktop-mtp.rules
+  ```
+
+  Then run `sudo udevadm control --reload` and `kquitapp6 kiod6 || pkill kiod6` (on Plasma 5: `kquitapp5 kiod5 || pkill kiod5`), unplug the cable and plug it in again, and re-run the helper command.
 - **The helper stops with an error.** Errors print in red and halt all writes. Re-run the command from step 4 (each new step 1 generates a new command) to restart cleanly.
 - **A pack misbehaves.** Boot with **help** held, delete the pack, and reboot.
 - **Boot screen shows `stock (4 need base)`.** `base.pack` is missing from `packs/`. Copy `builder/base.pack` into `packs/` (or re-run the install on macOS) and reboot.
