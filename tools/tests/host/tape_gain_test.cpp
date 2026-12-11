@@ -28,6 +28,8 @@ volatile int mock_tape_words[4];
 static int* before_read_word;
 static int before_read_calls;
 extern "C" void mock_before_read(int* word) { before_read_word = word; ++before_read_calls; }
+// Base 71's capture, asked first at the place: no capture here (tools/tests/host/tape_capture_test.cpp tests the two together).
+extern "C" int op1f_tape_capture_block(void) { return -1; }
 
 #include "../../../module/build_b56_tape_gain.cpp"
 

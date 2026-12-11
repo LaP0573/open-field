@@ -11,7 +11,8 @@
 // leaves that word alone), then multiplies the joined functions' gains for tracks 1 to 4 into the four words of the
 // tape's own gain for this block at 0x11905aa8 (Q1.31, tracks 1 to 4 in order). The driver sets each of those words before this call, full or 0 for a track a held track key solos
 // out, and the block's read multiplies them into the tracks' sound after it; so a gain written here lowers what is
-// heard in this block and nothing else. Nothing else of the firmware is read or written.
+// heard in this block and nothing else. Nothing else of the firmware is read or written here (base 71's capture,
+// asked at the same place, reads words of its own: module/build_b71_tape_capture.cpp).
 //
 // The list: a joiner writes the function first and the count after, one word each, inside op1f_mask's section, so two
 // joiners cannot take the same place; the audio thread reads the count once a block, then the functions below it, so
@@ -99,13 +100,26 @@ extern "C" const volatile int* op1f_tape_gain(void) {
 
 // Audio thread, once a block, at the place: the firmware's call as it was, then every joined function's gains
 // multiplied, in the order they joined, into one gain a track; tracks 1 to 4's into the tape's own gain words. With no
-// function joined it writes nothing.
+// function joined and no capture waiting or running it writes nothing.
+//
+// Base 71: a capture of one stock track (module/build_b71_tape_capture.cpp) is asked first, after the firmware's call:
+// while it waits or runs, op1f_tape_capture_block answers the track it hears, and the other three stock tracks are
+// set to 0 for this block after the joined functions' product, and tracks 5 to 8 to 0 in op1f_tape_gain's words.
+extern "C" int op1f_tape_capture_block(void) OP1F_NAMED("op1f_tape_capture_block");
+static u32 capture_lowered;                          // the last block's words carry a capture's zeros
 extern "C" void op1f_tape_gain_place(int* word) OP1F_NAMED("op1f_tape_gain_place");
 extern "C" void op1f_tape_gain_place(int* word) {
     BEFORE_READ(word);
     ++op1f_tape_gain_blocks;
+    int heard = op1f_tape_capture_block();           // Base 71: -1, or the one stock track a capture hears
     u32 count = op1f_tape_gain_joins;                // once: the functions below it are written
-    if (count == 0) return;
+    if (count == 0 && heard < 0) {
+        if (capture_lowered) {                       // a capture's zeros taken back: full, as with nothing joined
+            capture_lowered = 0;
+            for (u32 t = 0; t < (u32)TRACKS; ++t) product[t] = FULL;
+        }
+        return;
+    }
     i32 now[TRACKS];
     for (u32 t = 0; t < (u32)TRACKS; ++t) now[t] = FULL;
     for (u32 k = 0; k < count; ++k) {
@@ -119,6 +133,10 @@ extern "C" void op1f_tape_gain_place(int* word) {
             now[t] = now[t] == FULL ? g : mult_t(now[t], g);
         }
     }
+    if (heard >= 0)                                  // Base 71: the capture's track alone heard
+        for (u32 t = 0; t < (u32)TRACKS; ++t)
+            if (t != (u32)heard) now[t] = 0;
+    capture_lowered = heard >= 0 ? 1u : 0u;
     u32 lowered = 0;
     for (u32 t = 0; t < (u32)STOCK_TRACKS; ++t) {
         i32 p = now[t];

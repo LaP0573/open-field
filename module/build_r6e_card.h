@@ -3175,4 +3175,140 @@ extern "C" const unsigned op1f_read_part_1 OP1F_NAMED("op1f_read_part_1");
 // The mark of a base whose op1f_note_on_at plays on the drum too (a constant 1).
 extern "C" const unsigned op1f_note_at_drum_1 OP1F_NAMED("op1f_note_at_drum_1");
 
+// Base 71: the tape's place and a capture (module/build_b71_tape_capture.cpp). Up to here every word is the earlier
+// bases' (base 69's op1f_note_on_at on the drum last); this part only adds behind it. No new level or kind of ask.
+//
+// A pack reads where the tape is, where its loop's ends are and what it does; and it takes what the master hears of
+// one stock tape track, after the master effect, into a buffer of its own, frame by frame as the tape plays it. The
+// base only listens: the pack plays the tape itself, or leaves that to the owner.
+//
+// The rules.
+//   1. op1f_tape_now(now), from any thread, the audio thread included: it reads a few words, takes no lock and calls
+//      nothing. The caller sets now->bytes to its record's size, 32 or more; the base fills at most that many bytes
+//      and sets `bytes` to what it filled. 0 when filled; not 0 when `now` is 0 or `bytes` is under 32 (nothing is
+//      written). While the loop is on and the tape goes back to its start at its end, `place` is inside the loop as
+//      the tape plays it: a place at or past loop_out is given as loop_in + (place - loop_out) modulo the loop's
+//      length, so `place` is below loop_out then. After a stop the tape may play between two frames (`fraction` not
+//      0) until the loop's return or a jump. The values are read one after the other: on another thread than the
+//      audio thread, `place` and `blocks` may belong to two blocks 1.5 ms apart.
+//   2. op1f_tape_capture(card, capture), from the pack's frame function. 0: taken. OP1F_TAPE_CAPTURE_REFUSED, with a
+//      line in the log that says why, and nothing changed: no card or no record, `bytes` under 32, `track` over 3,
+//      `frames` 0, a flag this base does not know, from + frames past the tape's end (OP1F_TAPE_FRAMES), `buffer` 0 or
+//      not on 4 bytes, `room` under 8 x frames, the tape records, the disk mode is open, the loop is on and the range
+//      runs over the loop's end (from < loop_out < from + frames: the tape would never play it in order), or eight
+//      other packs keep the state of a capture of theirs (rule 6). OP1F_TAPE_CAPTURE_BUSY: a capture, this card's or
+//      another's, waits or runs (one at a time on the unit). The base keeps a copy of the record, so the pack may
+//      reuse the record at once; the buffer is the base's to write until the capture is done, failed or ended.
+//   3. Once taken the capture waits. From the next block on, while the tape moves, the base lowers the three other
+//      stock tracks to silence, after every pack's tape gain (base 56), and says 0 for tracks 5 to 8 in
+//      op1f_tape_gain()'s words; with OP1F_TAPE_CAPTURE_QUIET it also leaves out the synth's and the drum's sound
+//      after their effects and their stages, extra sounds (base 59) included, but never while the tape records (a
+//      recording fails the capture, rule 4, and keeps the synth and the drum from its first block on). It runs when
+//      three things hold: the tape has moved OP1F_TAPE_CAPTURE_SETTLE + `lead` frames since it was taken (64 frames a
+//      block it moves, whatever its speed), it moves forward at normal speed on a whole frame (or comes back to a
+//      whole frame at the loop's return; between two frames too with OP1F_TAPE_CAPTURE_BETWEEN), and it reaches
+//      frame `from`. Then each frame the master hears after the master effect, after every pack's stage there (as a
+//      listening stage hears it), goes into `buffer` at 2 x (frame - from), left then right, Q1.31 as a stage's
+//      block, until frame from + frames - 1. The capture follows the tape frame by frame, across the loop's return in
+//      the middle of a block too.
+//      The settle is the time the other tracks take to fade out. It does not wait for the master effect: a delay or
+//      reverb on the master still rings with what played before the take, and that ring is in the first frames. For
+//      a master effect with a long tail, give a `lead` as long as the tail.
+//      When it begins: the first time the tape reaches `from` after it has moved SETTLE + `lead` frames since the
+//      take. With the loop on and from = loop_in, that is the first pass that starts at least SETTLE + `lead` frames
+//      after the take: a take made while the tape stands at the loop's start waits one pass and takes the second (a
+//      later one when the loop is shorter than SETTLE + `lead` frames). With the loop off, the tape must be playing
+//      at least SETTLE + `lead` frames before it reaches `from`; else the capture waits until the tape comes to
+//      `from` again. To hear the loop as it sounds when it has played once already (an echo's tail from its end into
+//      its start), give a `lead` of a pass's length.
+//      Between frames: after a stop the tape plays between two frames (op1f_tape_now's `fraction` not 0) until the
+//      loop's return or a jump. Without OP1F_TAPE_CAPTURE_BETWEEN a capture does not begin there: with the loop on it
+//      begins after the loop's return, with the loop off it waits for a jump. With OP1F_TAPE_CAPTURE_BETWEEN it
+//      begins there too, and frame f of the buffer is the sample the tape reads `fraction` sixty-fourths of a frame
+//      after frame f.
+//   4. Then it is done: *frames says `frames`, and the other tracks, the synth and the drum are heard again from the
+//      block it ended. Once its last frame is written and the tape follows on (or stops) after it, it is done even
+//      when the tape records, another tape is loaded or the disk mode opens right after that last frame. It fails,
+//      keeping the frames written so far, when the tape stops or winds while it runs
+//      (OP1F_TAPE_CAPTURE_STOPPED), when the tape's place does not follow on while it runs (a jump, the loop's ends
+//      moved, the loop's return inside the range: OP1F_TAPE_CAPTURE_JUMPED), when the tape leaves normal forward speed
+//      while it runs (OP1F_TAPE_CAPTURE_SPEED), when the tape records while it waits or runs
+//      (OP1F_TAPE_CAPTURE_RECORDED), or when another tape is loaded or the disk mode opens (OP1F_TAPE_CAPTURE_LEFT).
+//      While it waits the place may go anywhere: only a running capture fails on a jump. When the place does not
+//      follow on right after the block that began the capture, it waits again, its frames forgotten. Waiting has no
+//      time limit: the pack ends it when the owner gives up.
+//   5. op1f_tape_capture_state(card, frames), from any thread: the card's state (OP1F_TAPE_CAPTURE_NONE and the rest
+//      below), and, when `frames` is not 0, the frames written into the buffer so far. A done or failed capture keeps
+//      its state until the card ends it or takes a new one.
+//   6. op1f_tape_capture_end(card), from the pack's frame function: the card's capture ends, in any state; its state
+//      is OP1F_TAPE_CAPTURE_NONE after it, and the base writes no more into its buffer. The base keeps the states of
+//      eight packs' captures at most: a pack ends its capture once it has read what it needs.
+//   7. What frame f of the buffer holds: what the master hears at the sample the tape plays frame f (a fraction of a
+//      frame later with OP1F_TAPE_CAPTURE_BETWEEN, rule 3). The tape's own playback, the track's level and pan in the
+//      mixer, any pack's tape gain on that track, the loop's crossfade at its return, the master effect and the stages
+//      after it are all in it; in the first frames, a master effect's tail of what played before the take too (rule 3).
+//   8. The log: one line when a capture is taken, one when it is refused (and why), one when it is done or fails.
+//      Nothing is said on the audio thread.
+//
+// A pack that uses it takes these names as optional (weak) ones on its own declarations, so it still runs on an older
+// base, where op1f_tape_capture is 0 and nothing is captured. The mark's address is not 0 on base 71 on.
+extern "C" const char op1f_tape_capture_1 OP1F_NAMED("op1f_tape_capture_1");
+
+enum { OP1F_TAPE_FRAMES = 15876000,                    // the tape's length in frames: 6 minutes at 44,100 a second
+       OP1F_TAPE_CAPTURE_SETTLE = 4096 };              // frames the tape moves after a take before a capture may begin: the other tracks fade out over that time (a master effect's tail may ring on: rule 3)
+
+// The tape now (rule 1). Op1fTapeNow.flags:
+enum { OP1F_TAPE_LOOP = 1,                             // the loop is on
+       OP1F_TAPE_PLAYS = 2,                            // the tape plays (or records: it moves forward under the play key)
+       OP1F_TAPE_RECORDS = 4,                          // it records
+       OP1F_TAPE_WINDS = 8,                            // it winds
+       OP1F_TAPE_REVERSE = 16,                         // it runs backwards
+       OP1F_TAPE_NORMAL = 32,                          // it moves forward at normal speed, one frame a frame
+       OP1F_TAPE_MOVES = 64 };                         // it moves: it plays, winds, or still slows down after a stop
+struct Op1fTapeNow {
+    unsigned bytes;      // in: the record's size, 32 or more; out: the bytes filled
+    unsigned place;      // the tape's place in frames: the first frame of the block the tape reads next (inside the loop, below loop_out, while the tape goes back to the loop's start at its end: rule 1)
+    unsigned fraction;   // the place's sixty-fourths of a frame, 0 to 63 (0 whenever the tape stands on a whole frame; after the loop's return it is 0)
+    unsigned loop_in;    // the loop's first frame
+    unsigned loop_out;   // the frame after the loop's last: the loop plays loop_in to loop_out - 1, and the frame after loop_out - 1 is loop_in
+    unsigned flags;      // OP1F_TAPE_LOOP and the rest above
+    unsigned track;      // the selected track: 0 to 3 for tracks 1 to 4 (4 to 7 with a pack that adds tracks)
+    unsigned blocks;     // blocks of 64 frames the tape has read since the start: it grows while the tape moves
+};                       // 32 bytes
+
+// The capture (rules 2 to 8). Op1fTapeCapture.flags:
+enum { OP1F_TAPE_CAPTURE_QUIET = 1,                   // the synth's and the drum's sound left out while it waits and runs
+       OP1F_TAPE_CAPTURE_BETWEEN = 2 };                // it may begin while the tape plays between two frames, after a stop (rule 3)
+struct Op1fTapeCapture {
+    unsigned bytes;      // 32 or more
+    unsigned track;      // 0 to 3: tape track 1 to 4
+    unsigned from;       // the first frame
+    unsigned frames;     // how many: from to from + frames - 1
+    unsigned lead;       // frames the tape moves, the other tracks lowered, before the capture may begin, beyond OP1F_TAPE_CAPTURE_SETTLE (a master effect's tail: rule 3)
+    unsigned flags;      // OP1F_TAPE_CAPTURE_QUIET, OP1F_TAPE_CAPTURE_BETWEEN
+    int* buffer;         // 2 x frames words: left, right, left, right... Q1.31, as a stage's block
+    unsigned room;       // the buffer's size in bytes: 8 x frames or more
+};                       // 32 bytes
+// What op1f_tape_capture answers (0: taken).
+enum { OP1F_TAPE_CAPTURE_REFUSED = 1, OP1F_TAPE_CAPTURE_BUSY = 2 };
+// The states op1f_tape_capture_state answers.
+enum { OP1F_TAPE_CAPTURE_NONE = 0,                     // the card has no capture (never taken, or ended)
+       OP1F_TAPE_CAPTURE_WAITING = 1,                  // taken: the other tracks are lowered; it waits for the lead and for frame `from`
+       OP1F_TAPE_CAPTURE_RUNNING = 2,                  // frames go into the buffer; *frames how many so far
+       OP1F_TAPE_CAPTURE_DONE = 3,                     // all `frames` frames are in the buffer
+       OP1F_TAPE_CAPTURE_STOPPED = -1,                 // it ran, and the tape stopped (or wound) before the last frame
+       OP1F_TAPE_CAPTURE_JUMPED = -2,                  // it ran, and the tape's place did not follow on
+       OP1F_TAPE_CAPTURE_SPEED = -3,                   // it ran, and the tape left normal forward speed
+       OP1F_TAPE_CAPTURE_RECORDED = -4,                // the tape recorded, while it waited or ran
+       OP1F_TAPE_CAPTURE_LEFT = -5 };                  // another tape was loaded, or the disk mode opened
+
+// The tape now (rule 1). Any thread.
+extern "C" int op1f_tape_now(Op1fTapeNow* now) OP1F_NAMED("op1f_tape_now");
+// A capture taken (rule 2). From the pack's frame function: 0 taken, else OP1F_TAPE_CAPTURE_REFUSED or _BUSY.
+extern "C" int op1f_tape_capture(const Op1fCard* card, const Op1fTapeCapture* capture) OP1F_NAMED("op1f_tape_capture");
+// The card's state, and the frames written so far (rule 5). Any thread.
+extern "C" int op1f_tape_capture_state(const Op1fCard* card, unsigned* frames) OP1F_NAMED("op1f_tape_capture_state");
+// The card's capture ends, in any state (rule 6). From the pack's frame function.
+extern "C" void op1f_tape_capture_end(const Op1fCard* card) OP1F_NAMED("op1f_tape_capture_end");
+
 #endif
