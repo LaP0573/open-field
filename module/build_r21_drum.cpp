@@ -199,6 +199,7 @@ static volatile u8 engine_of[SLOTS];                   // a drum slot's engine: 
 static volatile u32 member_due;                        // a bit a drum slot: its member to be written at a frame
 static volatile u32 more_due;                          // base 65: a bit a drum slot: its ride to be told as a pick at a frame
 static volatile u32 own_asked, own_given, own_said;    // a pack's own pick (own_engine): the first one's id asked and engine given, +1; said
+static volatile u32 own_kept, own_kept_said;           // the first pack's engine (+1) whose own pick was left out on a sound riding another
 static volatile u32 refused;                           // a bit a drum slot: an engine was picked on another engine
 static volatile u8 refused_of[SLOTS];                  // the engine so picked
 static volatile u32 told;                              // a bit a drum slot: a sound was loaded there, its member to read
@@ -297,8 +298,9 @@ static u32 engine_at(u32 slot, u32 n) {
 // A pick made by a pack's own code (`from`, the pick's return, inside the pack's addresses as the loader gave them in
 // op1f_cards) of any registered engine, when that pack holds exactly one drum engine: that engine, through `e`. Packs
 // of base 43's time picked their engine by its id, and took it to be 32, the first; with another pack's engine before
-// theirs (the files' names decide the order), their pick would move every sound they ask onto that engine. 1 when `e`
-// was changed. A pick from the list, MIDI or a pack that holds none or several is left as it came.
+// theirs (the files' names decide the order), their pick would move every sound they ask onto that engine. 1 when the
+// pick is such a pack's (`e` its engine now), else 0. A pick from the list, MIDI or a pack that holds none or several
+// is left as it came.
 static int own_engine(u32 from, u32 n, u32* e) {
     u32 seen = op1f_cards_2.count > (u32)CARDS ? (u32)CARDS : op1f_cards_2.count;
     for (u32 i = 0; i < seen; ++i) {
@@ -307,7 +309,7 @@ static int own_engine(u32 from, u32 n, u32* e) {
         u32 found = 0, mine = 0;
         for (u32 k = 0; k < n; ++k)
             if ((u32)drums[k].slot == i) { mine = k; ++found; }
-        if (found != 1 || mine == *e) return 0;
+        if (found != 1) return 0;
         *e = mine;
         return 1;
     }
@@ -445,9 +447,18 @@ extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot, unsigned from) {
     if (id >= (u32)ID_FIRST && id - (u32)ID_FIRST < n) {                           // any of the engines registered
         u32 e = id - (u32)ID_FIRST, again = KIT_UNKNOWN;
         u32 asked = e;
-        if (own_engine(from, n, &e) && own_asked == 0) {                              // a pack's pick of its engine by a number
-            own_asked = asked + 1u;
-            own_given = e + 1u;
+        if (own_engine(from, n, &e)) {
+            if (e != asked && own_asked == 0) {                                     // a pack's pick of its engine by a number
+                own_asked = asked + 1u;
+                own_given = e + 1u;
+            }
+            // A pack's own pick never takes a sound from another engine the owner picked there (drumchop's KITS ALL
+            // asks every drum sampler sound at every frame, and a sound riding another engine plays the drum sampler
+            // underneath): only a sound that rides none, or already rides the pack's engine.
+            if ((rides & bit) != 0 && engine_of[slot] != e) {
+                if (own_kept == 0) own_kept = e + 1u;
+                return;
+            }
         }
         MASK_OFF(mask);
         // The list sorts its rows by name, so an engine's row may stand above dbox's: the cursor on its way loads dbox
@@ -721,6 +732,13 @@ extern "C" void op1f_drum_frame() {
         if (a < n && g < n)
             op1f_log(2, LOG_FILE, 11, "drum: '%s' picked entry %u of the drum's engine list ('%s') from its own code: given its own engine, entry %u",
                      pack_of(drums[g].slot), (u32)ID_FIRST + a, drums[a].name, (u32)ID_FIRST + g);
+    }
+    if (own_kept != 0 && !own_kept_said) {                                         // once a start
+        own_kept_said = 1;
+        u32 g = own_kept - 1u;
+        if (g < n)
+            op1f_log(3, LOG_FILE, 12, "drum: '%s' picked '%s' on a drum sound riding another engine from its own code: the sound keeps its engine",
+                     pack_of(drums[g].slot), drums[g].name);
     }
     u32 picks, mask;                                                                // base 65: the rides picked since the last frame
     MASK_OFF(mask);
