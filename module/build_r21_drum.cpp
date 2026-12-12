@@ -217,6 +217,7 @@ static volatile u32 restored;                          // a bit a drum slot: its
 static volatile u32 unknown;                           // a bit a drum slot: an engine picked after previews, its own kit not known (for a line)
 static volatile u32 looked_up;                         // a bit a drum slot: its own kit taken from the firmware's answer (for a line)
 static volatile u32 restored_id[SLOTS];                // the kit asked again, for the line
+static volatile u32 via_stock;                         // a bit a drum slot: an engine picked after the list moved the sound onto dbox
 
 // ---------------------------------------------------------------- small helpers
 
@@ -449,7 +450,13 @@ extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot, unsigned from) {
             own_given = e + 1u;
         }
         MASK_OFF(mask);
-        if (RD32(DRUM_TYPES + 4u * slot) == (u32)DRUM_SAMPLER) {
+        // The list sorts its rows by name, so an engine's row may stand above dbox's: the cursor on its way loads dbox
+        // on the sound (the list's preview). When that sound's own kit is known, the pick is taken as on the drum
+        // sampler, and the sound's own kit asked again behind the preview, as behind a kit's.
+        u32 type = RD32(DRUM_TYPES + 4u * slot);
+        u32 passed = type != (u32)DRUM_SAMPLER && list && (previewed & bit) != 0 && (int)kit_kept[slot] <= 0;
+        if (type == (u32)DRUM_SAMPLER || passed) {
+            if (passed) via_stock |= bit;
             if ((rides & bit) == 0 || engine_of[slot] != e) {
                 member_due |= bit;
                 more_due |= bit;                                                    // base 65: a ride begun or moved
@@ -497,15 +504,27 @@ extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot, unsigned from) {
         else { kit_kept[slot] = id; previewed &= ~bit; }                           // by MIDI: the sound's own kit at once
         MASK_ON(mask);
     } else {
+        // An engine of the unit's (dbox). On the list's way to an engine's row it is a preview like a kit's: the
+        // sound's own kit is looked up as there (before this pick's load) and asked again at the engine's pick.
+        u8 found = 0;
+        int was = 0;
+        if (list && from == (u32)LIST_RETURN && kit_kept[slot] == KIT_UNKNOWN && (asked & bit) == 0 &&
+            RD32(DRUM_TYPES + 4u * slot) == (u32)DRUM_SAMPLER)
+            was = STOCK_DRUM_KIT_ID(slot, &found);
         MASK_OFF(mask);
+        if (found && was <= 0 && kit_kept[slot] == KIT_UNKNOWN) {
+            kit_kept[slot] = (u32)was;
+            looked_up |= bit;
+        }
         kit_now[slot] = KIT_NONE;                                                   // an engine of the unit's: no kit
-        if (list) asked |= bit;
+        if (list) { asked |= bit; previewed |= bit; }
         else { kit_kept[slot] = KIT_NONE; previewed &= ~bit; }
         MASK_ON(mask);
     }
     if ((rides & bit) != 0) {                                                       // any other pick ends the ride: the list's
         MASK_OFF(mask);                                                             // cursor left the engine's row
         rides &= ~bit;
+        via_stock &= ~bit;
         member_due |= bit;
         more_due |= bit;                                                            // base 65: told as a pick of none
         told &= ~bit;
@@ -525,8 +544,10 @@ extern "C" void op1f_drum_changed(unsigned where, unsigned which, unsigned how) 
     u32 mask, bit = 1u << which;
     MASK_OFF(mask);
     if (how == (u32)OP1F_KEPT_LOADED) loads[which] = loads[which] + 1u;
+    u32 sampler = RD32(DRUM_TYPES + 4u * which) == (u32)DRUM_SAMPLER;
     if (how == (u32)OP1F_KEPT_LOADED && (rides & bit) != 0 && (int)(grace_until[which] - frames) > 0 &&
-        RD32(DRUM_TYPES + 4u * which) == (u32)DRUM_SAMPLER) {                      // the review's mend: a sound of the drum sampler only, as the pick
+        (sampler || (via_stock & bit) != 0)) {                                      // the review's mend: a sound of the drum sampler only, as the pick
+        if (sampler) via_stock &= ~bit;                                             // (or dbox's preview landing before the kit asked again)
         member_due |= bit;                                                          // a load the list asked before the pick, or the sound's own kit
         more_due |= bit;                                                            // asked again: the ride and its engine stay, its member written
         kept |= bit;                                                                // (base 65: and the more values told as the pick's)
