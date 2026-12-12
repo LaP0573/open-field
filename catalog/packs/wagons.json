@@ -10,7 +10,7 @@
   "repository": "https://github.com/hasis/field-packs-releases",
   "path": "packs/wagons.pack",
   "follow": "main",
-  "version": 23,
+  "version": 24,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [
