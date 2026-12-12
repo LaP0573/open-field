@@ -1,6 +1,17 @@
 {
   "changes": [
     {
+      "version": 74,
+      "release": "0.49",
+      "date": "2026-12-12",
+      "items": [
+        "A synth sound or drum kit copied onto the OP-1 over the disk mode now keeps its pack engine, effect, LFOs and settings, even in a new folder.",
+        "Before, such a sound came back as a plain stock sound.",
+        "A pack that repaints a stock screen can now draw under the OP-1's own notices, so the octave, undo and power-off messages stay on top of it.",
+        "For pack makers: op1f_under_join calls your function each frame, after the OP-1 draws the screen, before its notices. Its mark: op1f_under_1."
+      ]
+    },
+    {
       "version": 72,
       "release": "0.48",
       "date": "2026-12-11",
