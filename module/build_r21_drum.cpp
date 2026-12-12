@@ -198,6 +198,7 @@ static volatile u32 rides;                             // a bit a drum slot: it 
 static volatile u8 engine_of[SLOTS];                   // a drum slot's engine: the one it rides, or last rode (its number in `drums`)
 static volatile u32 member_due;                        // a bit a drum slot: its member to be written at a frame
 static volatile u32 more_due;                          // base 65: a bit a drum slot: its ride to be told as a pick at a frame
+static volatile u32 own_asked, own_given, own_said;    // a pack's own pick (own_engine): the first one's id asked and engine given, +1; said
 static volatile u32 refused;                           // a bit a drum slot: an engine was picked on another engine
 static volatile u8 refused_of[SLOTS];                  // the engine so picked
 static volatile u32 told;                              // a bit a drum slot: a sound was loaded there, its member to read
@@ -290,6 +291,26 @@ static int engine_named(const char* name, u32 n, u32* e) {
 static u32 engine_at(u32 slot, u32 n) {
     u32 e = engine_of[slot];
     return e < n ? e : 0u;
+}
+
+// A pick made by a pack's own code (`from`, the pick's return, inside the pack's addresses as the loader gave them in
+// op1f_cards) of any registered engine, when that pack holds exactly one drum engine: that engine, through `e`. Packs
+// of base 43's time picked their engine by its id, and took it to be 32, the first; with another pack's engine before
+// theirs (the files' names decide the order), their pick would move every sound they ask onto that engine. 1 when `e`
+// was changed. A pick from the list, MIDI or a pack that holds none or several is left as it came.
+static int own_engine(u32 from, u32 n, u32* e) {
+    u32 seen = op1f_cards_2.count > (u32)CARDS ? (u32)CARDS : op1f_cards_2.count;
+    for (u32 i = 0; i < seen; ++i) {
+        const Op1fCardSlot* c = &op1f_cards_2.slots[i];
+        if (from < c->first || from >= c->end) continue;
+        u32 found = 0, mine = 0;
+        for (u32 k = 0; k < n; ++k)
+            if ((u32)drums[k].slot == i) { mine = k; ++found; }
+        if (found != 1 || mine == *e) return 0;
+        *e = mine;
+        return 1;
+    }
+    return 0;
 }
 
 static const char* pack_of(u32 card_slot) {
@@ -422,6 +443,11 @@ extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot, unsigned from) {
     u32 list = RD32(CURRENT_SCREEN) == (u32)LIST_SCREEN;
     if (id >= (u32)ID_FIRST && id - (u32)ID_FIRST < n) {                           // any of the engines registered
         u32 e = id - (u32)ID_FIRST, again = KIT_UNKNOWN;
+        u32 asked = e;
+        if (own_engine(from, n, &e) && own_asked == 0) {                              // a pack's pick of its engine by a number
+            own_asked = asked + 1u;
+            own_given = e + 1u;
+        }
         MASK_OFF(mask);
         if (RD32(DRUM_TYPES + 4u * slot) == (u32)DRUM_SAMPLER) {
             if ((rides & bit) == 0 || engine_of[slot] != e) {
@@ -667,6 +693,13 @@ extern "C" void op1f_drum_frame() {
                 ++unit.ride_lines;
                 op1f_log(3, LOG_FILE, 5, "drum: drum %u keeps '%s' over the kit loaded just after the pick", s + 1u, drums[engine_at(s, n)].name);
             }
+    }
+    if (own_asked != 0 && !own_said) {                                             // once a start: a pack picked its engine by a number
+        own_said = 1;
+        u32 a = own_asked - 1u, g = own_given - 1u;
+        if (a < n && g < n)
+            op1f_log(2, LOG_FILE, 11, "drum: '%s' picked entry %u of the drum's engine list ('%s') from its own code: given its own engine, entry %u",
+                     pack_of(drums[g].slot), (u32)ID_FIRST + a, drums[a].name, (u32)ID_FIRST + g);
     }
     u32 picks, mask;                                                                // base 65: the rides picked since the last frame
     MASK_OFF(mask);
