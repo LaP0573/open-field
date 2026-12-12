@@ -300,14 +300,13 @@ static u32 engine_at(u32 slot, u32 n) {
 
 // A kit to put under an engine picked on a sound that plays dbox (no kit of its own there): the slot's own last kit
 // when one is known, else the kit another drum sound plays (the one picked there, or the firmware's answer for a
-// sound of the drum sampler, asked only when `ask`: on the list's own pick, the key thread). KIT_UNKNOWN when none is
-// known. Not under the mask: it may ask the firmware.
-static u32 kit_for_dbox(u32 slot, u32 ask) {
+// sound of the drum sampler). KIT_UNKNOWN when none is known. Called on the list's own pick only (the key thread),
+// where the owner picked the engine: it may ask the firmware. Not under the mask.
+static u32 kit_for_dbox(u32 slot) {
     if ((int)kit_kept[slot] <= 0) return kit_kept[slot];
     for (u32 s = 0; s < (u32)SLOTS; ++s)
         if (s != slot && (int)kit_kept[s] <= 0) return kit_kept[s];
     for (u32 s = 0; s < (u32)SLOTS; ++s) {
-        if (!ask) break;
         if (s == slot || RD32(DRUM_TYPES + 4u * s) != (u32)DRUM_SAMPLER) continue;
         u8 found = 0;
         int was = STOCK_DRUM_KIT_ID(s, &found);
@@ -446,13 +445,15 @@ extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot, unsigned from) {
     u32 list = RD32(CURRENT_SCREEN) == (u32)LIST_SCREEN;
     if (id >= (u32)ID_FIRST && id - (u32)ID_FIRST < n) {                           // any of the engines registered
         u32 e = id - (u32)ID_FIRST, again = KIT_UNKNOWN;
-        // On a sound that plays dbox and was not moved there by the list on the way: a kit is loaded for the engine
-        // (the sampler it rides), when one is known (kit_for_dbox), and the ride starts as on the drum sampler. A
-        // sound the list's last preview put on dbox counts as on dbox even while that load has not landed yet.
+        // On a sound that plays dbox and was not moved there by the list on the way: when the owner picked the engine
+        // in the list, a kit is loaded for it (the sampler it rides), when one is known (kit_for_dbox), and the ride
+        // starts as on the drum sampler. A pick by MIDI or a pack's own there is refused, as before: no kit is put
+        // under a sound with no one looking. A sound the list's last preview put on dbox counts as on dbox even while
+        // that load has not landed yet.
         u32 dbox_kit = KIT_UNKNOWN;
         u32 on_dbox = RD32(DRUM_TYPES + 4u * slot) != (u32)DRUM_SAMPLER || (list && (dbox_last & bit) != 0);
-        if (on_dbox && !(list && (previewed & bit) != 0 && (int)kit_kept[slot] <= 0))
-            dbox_kit = kit_for_dbox(slot, list && from == (u32)LIST_RETURN);
+        if (on_dbox && list && from == (u32)LIST_RETURN && !((previewed & bit) != 0 && (int)kit_kept[slot] <= 0))
+            dbox_kit = kit_for_dbox(slot);
         MASK_OFF(mask);
         // The list sorts its rows by name, so an engine's row may stand above dbox's: the cursor on its way loads dbox
         // on the sound (the list's preview). When that sound's own kit is known, the pick is taken as on the drum
