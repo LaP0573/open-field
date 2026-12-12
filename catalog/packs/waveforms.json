@@ -5,13 +5,13 @@
   "categories": [
     "tape"
   ],
-  "description": "Clip waveforms, cut markers, and live recording with Normal or Tall zoom for the selected Tape track.",
+  "description": "Clip waveforms, cut markers, and live recording in five Tape views, from a taller selected lane to all tracks as big lanes.",
   "repository": "https://github.com/ha1dcre/field-packs",
-  "commit": "4cb491d511d8e61d417e1376881801156d763e03",
+  "commit": "dbce867a49ca12324c94779112228cd8cbc8e26a",
   "path": "waveforms/waveforms.pack",
-  "sha256": "1266f5586ebae8c0aa3fbfcb39e3976d6250bb78c67e8310c30bfa022045ada7",
-  "bytes": 21028,
-  "version": 3,
+  "sha256": "97fdebc86ac0860e898e01a664e1f10d0e81cab77000dcd4d238567a24b127e0",
+  "bytes": 33628,
+  "version": 4,
   "firmware": "1.7.3",
   "places": 0,
   "needs": [],
