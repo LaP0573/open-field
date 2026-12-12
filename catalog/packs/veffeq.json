@@ -15,5 +15,8 @@
   "folders": [],
   "picture": {
     "path": "thumbs/veffeq.png"
+  },
+  "manual": {
+    "path": "veffeq/MANUAL.md"
   }
 }
