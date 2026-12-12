@@ -58,7 +58,8 @@
 //   the sound's kit id (0x8d4f7ba2) takes the drum slot and a byte to write: the id the list opens its cursor on for
 //       that sound (a kit, 0 or below, or a type of `drum_types`), and 1 in the byte when the sound was found there, 0
 //       and the id 0 when not. The list calls it on the key thread as it opens; so does our code, inside the list's
-//       own pick, on the key thread
+//       own pick, on the key thread. Its entry is ours (op1f_drum_row_entry): a sound riding a pack's engine opens the
+//       list on the engine's row, and our own lookups call the firmware's function through the trampoline
 //   the drum's engine list is made from `drum_types` of the catalog (and the drum sampler's kits), as the synth's is
 //       from `synth_types`: a row the base adds there shows as the base's rows for synth engines show
 //   a drum slot's engine type, a word a slot at 0x11904734 (9 the drum sampler, 10 dbox)
@@ -88,6 +89,7 @@ typedef void (*JsonNumberFn)(void* value, int number);
 
 // The room of the pick's entry (module/build_r21_drum.s): the firmware's pick as it always was.
 extern "C" u8 op1f_drum_pick_room[] OP1F_NAMED("op1f_drum_pick_room");
+extern "C" u8 op1f_drum_row_room[] OP1F_NAMED("op1f_drum_row_room");
 
 #define RD32(a) (*(volatile u32*)(a))
 #define MASK_OFF(mask) asm volatile("cli %0;" : "=d"(mask) : : "memory")
@@ -103,7 +105,7 @@ extern "C" u8 op1f_drum_pick_room[] OP1F_NAMED("op1f_drum_pick_room");
 #define STOCK_JSON_DESTROY ((JsonDestroyFn)0x8c0844e0u)
 #define STOCK_JSON_TEXT ((JsonTextFn)0x8c084430u)
 #define STOCK_JSON_NUMBER ((JsonNumberFn)0x8c083b1cu)
-#define STOCK_DRUM_KIT_ID ((KitIdFn)0x8d4f7ba2u)
+#define STOCK_DRUM_KIT_ID ((KitIdFn)(void*)op1f_drum_row_room)  // the firmware's own answer, through the trampoline
 #define ROOM_PICK ((PickFn)(void*)op1f_drum_pick_room)
 
 // The kind of ask, as the header of base 43 (module/build_r6e_card.h) names it; this unit reads base 29's header.
@@ -535,6 +537,21 @@ extern "C" void op1f_drum_pick_do(unsigned id, unsigned slot, unsigned from) {
         MASK_ON(mask);
     }
     ROOM_PICK(id, slot);
+}
+
+// ---------------------------------------------------------------- the row the drum's list opens on
+
+// The firmware's drum_kit_id (0x8d4f7ba2), as the list asks it while it opens (the key thread): a drum sound that rides
+// a pack's engine and plays the drum sampler opens the list on the engine's row, found; any other the firmware's own
+// answer (its kit, or dbox's row). The base's own lookups of a sound's kit call the room, the firmware's function.
+extern "C" int op1f_drum_row_do(unsigned slot, u8* found) OP1F_NAMED("op1f_drum_row_do");
+extern "C" int op1f_drum_row_do(unsigned slot, u8* found) {
+    u32 n = drum_count;
+    if (slot < (u32)SLOTS && n != 0 && ((rides >> slot) & 1u) != 0 && RD32(DRUM_TYPES + 4u * slot) == (u32)DRUM_SAMPLER) {
+        if (found) *found = 1;
+        return (int)((u32)ID_FIRST + engine_at(slot, n));
+    }
+    return STOCK_DRUM_KIT_ID(slot, found);
 }
 
 // ---------------------------------------------------------------- the member, op1f_engine, of a drum sound
