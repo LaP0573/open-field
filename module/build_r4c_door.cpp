@@ -1863,6 +1863,11 @@ static u32 said_state() {
     return t == T_RECEIVING || t == T_CHECKING ? t : (u32)IDLE;
 }
 
+// The watchdog (module/build_r6d_cards.cpp) stays off while the door does anything (a hash, a transfer, the confirm
+// page, a restart asked, an apply): 1 when it is idle. Read by the cards unit once a frame.
+extern "C" int op1f_door_idle() OP1F_NAMED("op1f_door_idle");
+extern "C" int op1f_door_idle() { return said_state() == IDLE; }
+
 // hello's 44 bytes for protocol 1 (exactly build 2's, the base's version as this base has it); for `level` 2, protocol
 // 2's 60 with build 4's values; for 3, protocol 3's 68. Build 7: for 4 (hello's one
 // byte 4 or more), protocol 3's 68 and a tail of 8, 76 bytes: [68] the loader's generation, [69] 0, [70..71] the most
