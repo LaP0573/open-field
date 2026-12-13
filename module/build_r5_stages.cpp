@@ -92,6 +92,7 @@
 // Base 76: the guard of the unit's whole sound; here, before the base 75 add below, because each stage holds a part of
 // it. On the PC (OP1F_HOST) the header's stand-ins.
 #include "build_b76_guard.h"
+#include "build_crumb.h"                               // the crumb of the call that was running
 #ifdef __GNUC__
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"     // the gate's half for the power popup: this unit is handed no frame to see it by
@@ -286,9 +287,11 @@ extern "C" void op1f_stages_run(u32 place) {
         u32* calls = &s->calls_at[host == 1u ? 1 : 0];
         block.block = *calls;
         *calls = block.block + 1u;
+        crumb_set(CRUMB_AUDIO, (u32)CRUMB_AUDIO_STAGE << 16 | (s->slot + 1u));   // the crumb, outside the call's measure
         u32 began = cycles_now();
         s->process(&block);
         u32 took = cycles_now() - began;
+        crumb_set(CRUMB_AUDIO, 0);
         account(s, took);
         USAGE_ADD(s->slot, took);                                                   // base 75
         op1f_guard_add(&s->guard, took);                                            // Base 76: the guard of the unit's whole sound

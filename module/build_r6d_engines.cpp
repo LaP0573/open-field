@@ -116,6 +116,7 @@
 #include "build_b59_extra_limits.h"                     // Base 59: extra sounds: OP1F_EXTRAS, how many at once
 #include "build_b76_guard.h"                            // Base 76: the guard of the unit's whole sound: an engine's part (stand-ins on the PC)
 #include "build_b70_lost.h"                             // Base 76: the red box's reasons, for an engine switched off
+#include "build_crumb.h"                               // the crumb of the call that was running
 #ifdef __GNUC__
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"     // the gate's half for the power popup: this unit is handed no frame to see it by
@@ -776,9 +777,11 @@ static u32 voice_render(Voice* self, int* out, const u32* words) {
     block.playing = RD32(TRANSPORT) != 0 ? 1u : 0u;
     block.state = e->voice_bytes ? (void*)((x ? e->state_x[w] : e->state) + e->stride * self->voice) : 0;
     self->stereo = stereo;
+    crumb_set(CRUMB_AUDIO, (u32)CRUMB_AUDIO_ENGINE << 16 | (e->slot + 1u));   // the crumb, outside the call's measure
     u32 began = cycles_now();
     e->table->render(&block);
     u32 took = cycles_now() - began;
+    crumb_set(CRUMB_AUDIO, 0);
     USAGE_ADD(e->slot, took);                                                       // base 75: an extra's render too, to the engine's pack
     op1f_guard_add(&e->budget.guard, took);                                         // Base 76: the same, to the engine's part of the guard
     if (x == 0) account(e, took);

@@ -103,7 +103,7 @@ extern "C" int op1f_paint_text_base(void* canvas, int x, int y, const char* text
 static_assert(sizeof(void*) == 4, "the heap's words are addresses of four bytes");
 
 // The reserve and its steps.
-static const u32 MIB = 1u << 20, RESERVE_BYTES = 32u << 20, STEP = 4u << 20, FENCE = 8, FENCE_HEAD = 7;
+static const u32 MIB = 1u << 20, RESERVE_BYTES = (32u << 20) - (64u << 10), STEP = 4u << 20, FENCE = 8, FENCE_HEAD = 7;   // the reserve's last 64 KiB block is the crumb's (build_crumb.h)
 // dlmalloc 2.8.6's malloc_state (32 bits, no lock in it) and chunks, as that source lays them out.
 enum { SMALLMAP = 0x0, TREEMAP = 0x4, DV_SIZE = 0x8, TOP_SIZE = 0xc, LEAST = 0x10, TOP = 0x18, SMALL_BINS = 0x28,
        TREE_BINS = 0x130, FOOTPRINT = 0x1b0, SEGMENT_BASE = 0x1c0, SEGMENT_SIZE = 0x1c4 };

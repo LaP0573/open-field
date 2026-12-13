@@ -177,6 +177,7 @@
 #include "build_r6d_base.h"                            // R6d: base 28's shared names, level 9's and level 10's
 #include "build_b70_lost.h"                            // Base 76: a pack's effect switched off, named in the red box
 #include "build_b76_guard.h"                           // Base 76: the guard of the unit's whole sound, a part in each Budget
+#include "build_crumb.h"                               // the crumb of the call that was running
 #ifdef __GNUC__
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"     // the gate's half for the power popup: this unit is handed no frame to see it by
@@ -836,9 +837,11 @@ static u32 run(Effect* e, u32 place, int* left, int* right, const int* values, u
     usage_running = e->slot + 1u;
     guard_running = b;
     b->guard.slot = e->slot;                                                        // Base 76: the part's pack, before its add
+    crumb_set(CRUMB_AUDIO, (u32)CRUMB_AUDIO_EFFECT << 16 | (e->slot + 1u));   // the crumb, outside the call's measure
     u32 began = cycles_now();
     e->table->process(&block.block);
     u32 took = cycles_now() - began;
+    crumb_set(CRUMB_AUDIO, 0);
     usage_running = running;
     guard_running = outer;
     account(b, e, took);
