@@ -57,6 +57,7 @@ Each entry lives in `catalog/packs/<id>.json`, named identically to its `id`. Ex
 | `changes` | Optional notes on what is new in each version, shown on the install page: `{"path": "<file>.json"}`, a file in your repository that you change without a pull request here (the base's entry has none: open-field's own notes are `catalog/changes.json`). See [What's new](#whats-new). |
 | `manual` | Optional manual for `listed` entries, shown in a panel on the install page: `{"path": "<file>.md"}`, a Markdown file in your repository that you change without a pull request here. See [A manual](#a-manual). |
 | `formerly` | Optional, for a pack that takes a new name: the `id` of the `retired` entry it replaces. See [A new name](#a-new-name). |
+| `note` | Optional, `retired` entries only: one sentence (max 140 ASCII characters), what replaces the pack or what to do. The install page shows it to an owner who still has the pack's file on the unit. |
 | `stage` | Optional, for a pack still being worked on: `"beta"`, its one value, on a `listed` entry that follows a branch and names `changes`. See [A beta](#a-beta). |
 | `beta` | Optional, for a stable pack's next version in test: `{"follow": "<branch>"}`, plus `"path"` when the file lies elsewhere on that branch. Only on a `listed` entry without `stage`, which names `changes`. See [A beta](#a-beta). |
 | `report` | Optional, only with `stage` or `beta`: where testers tell you what breaks, one `https://` address of at most 300 characters with no spaces. Without it, the page links `<repository>/issues`. |
@@ -282,7 +283,7 @@ The install page counts the new entry's likes under the old `id`, so its likes a
 - **`reserved`**: reserves an `id` and folder names for an in-progress pack; omits `repository`/`commit` and is not shown on the install page.
 - **`bundled`**: binary lives in `builder/` in this repository and is installed automatically (`base.pack` only). Verified locally against `builder/base.pack`.
 - **`listed`**: published on the install page.
-- **`retired`**: delisted from the install page, while permanently keeping its `id` and folder names reserved to avoid collisions for existing users.
+- **`retired`**: delisted from the install page, while permanently keeping its `id` and folder names reserved to avoid collisions for existing users. While its file is still on a connected unit, the install page says so near the top of the packs, with the entry's `note`.
 
 Entries transition forward only and are never deleted.
 

@@ -912,6 +912,20 @@ export function otherWords(row) {
   return row.knownId + ", an example for pack authors";
 }
 
+// The retired packs whose file is on the unit, each once, as readListing's `retired` names them ({id, note}). A file
+// is a retired pack's by the name its header holds; with none read, by the pack its SHA-256 is known as; with neither,
+// by its file's name (rule 13's order). The old name of a listed pack keeps rule 13's words.
+export function retiredOnUnit(listing, rows) {
+  const found = new Set();
+  for (const row of rows.others) {
+    if (row.state !== STATE.notListed || row.formerOf) continue;
+    const name = row.unit.headerName || row.knownId || (row.key.endsWith(".pack") ? row.key.slice(0, -5) : "");
+    const entry = listing.retired.get(name.toLowerCase());
+    if (entry) found.add(entry);
+  }
+  return [...found];
+}
+
 // Where an other row's file comes from, beside otherWords: for the old name of a listed pack, that the new one takes
 // its place (it comes off with it), or that it will while it stays; one the owner takes off himself, as any other.
 export function otherSource(row, v) {

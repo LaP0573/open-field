@@ -870,6 +870,23 @@ class TheManual(unittest.TestCase):
 
 
 
+class TheNoteOfARetiredPack(unittest.TestCase):
+    """`note`: one sentence on a retired entry, which the install page shows to an owner who still has the pack."""
+
+    def test_only_a_retired_entry_has_a_note_of_one_plain_line(self):
+        entry = dict(reserved("later"), status="retired", note="Retired. Its effects are in wagons.")
+        said, in_order = run(listing(entry))
+        self.assertTrue(in_order, said)
+        for note in ("", "x" * 141, "two\nlines", 5):
+            with self.subTest(note=note):
+                said, in_order = run(listing(dict(entry, note=note)))
+                self.assertFalse(in_order, said)
+                self.assertIn("its note is not one line", said)
+        said, in_order = run(listing(dict(reserved("later"), note="soon")))
+        self.assertFalse(in_order, said)
+        self.assertIn("only a retired entry has a note", said)
+
+
 class AFollowedEntry(unittest.TestCase):
     """An entry that follows a branch of its author's repository: the install page reads its file at the head of the
     branch each time it opens, so a new version needs no pull request."""
