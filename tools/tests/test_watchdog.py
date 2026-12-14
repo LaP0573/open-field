@@ -45,6 +45,21 @@ class Watchdog(unittest.TestCase):
         self.assertLess(work.index("wdog_frame(state.ms);"), work.index("card->frame(&now);"))
         self.assertEqual(self.cards.count("wdog_frame(state.ms);"), 1)
 
+    def test_line_67_said_only_when_settled(self):
+        frame = between(self.cards, "static inline void wdog_frame(u32 ms) {", "\n}\n")
+        start = between(self.cards, "static OP1F_APART void wdog_start() {", "\n}\n")
+        self.assertIn("WDOG_SAY_MS = 1000,", self.cards)
+        self.assertNotIn('"watchdog: on', start)                              # not at every start: the door flips idle / busy
+        self.assertIn("wdog_start();\n        wdog_on_at = ms;", frame)
+        on = frame.index("if (!wdog_told && ms - wdog_on_at >= (u32)WDOG_SAY_MS) {")
+        self.assertLess(frame.index("WR32(WDOG_STAT, 0);"), on)               # the kick itself not held back
+        self.assertLess(on, frame.index('"watchdog: on'))
+        off = frame.index("if (wdog_told) {")
+        self.assertLess(frame.index("WR32(WDOG_CTL, WDOG_DISABLED);"), off)   # still off at once
+        self.assertLess(off, frame.index('"watchdog: off'))
+        self.assertEqual(frame.count('"watchdog: on'), 1)
+        self.assertEqual(frame.count('"watchdog: off'), 1)
+
     def test_the_reset_register_said_and_cleared(self):
         said = between(self.cards, "static OP1F_APART void wdog_said() {", "\n}\n")
         self.assertIn("if (rcu & RCU_SSRST) WR32(RCU_STAT, RCU_SSRST);", said)

@@ -1887,6 +1887,7 @@ enum : u32 {
     SEC_EN = 1u, SEC_FCTL_SREN = 1u << 6, SEC_FSTAT_ACT = 1u << 9, SEC_SCTL_FEN = 1u << 1, SEC_SCTL_SEN = 1u << 2, SEC_WDOG = 3,
     CGU_DIV = 0x2000200cu,
     WDOG_MS = 4000, WDOG_AFTER_MS = 15000, WDOG_COUNT = WDOG_MS * (CYCLES_PER_MS / 4),
+    WDOG_SAY_MS = 1000,                                 // line 67's on said once it has run this long; its off only after an on said
 };
 #ifndef OP1F_WDOG_TEST_SPIN
 #define OP1F_WDOG_TEST_SPIN 0                           // a test build only: 1 the display thread spins inside a pack's frame call, 2 the same with interrupts masked
@@ -1895,7 +1896,7 @@ enum : u32 {
 #ifndef OP1F_HOST
 extern "C" int op1f_door_idle() OP1F_NAMED("op1f_door_idle");
 #endif
-static u32 wdog_on, wdog_set, wdog_refused, wdog_was_reset;
+static u32 wdog_on, wdog_set, wdog_refused, wdog_was_reset, wdog_on_at, wdog_told;   // told: this run's on said (the door flips idle / busy many times a second while it installs)
 static OP1F_APART void wdog_said() {
 #ifndef OP1F_HOST
     u32 rcu = RD32(RCU_STAT);
@@ -1936,7 +1937,6 @@ static OP1F_APART void wdog_start() {
     WR32(WDOG_CNT, (u32)WDOG_COUNT);                    // while off: loads WDOG_STAT too
     WR32(WDOG_CTL, 0);                                  // WDEN 0: on
     wdog_on = 1;
-    STOCK_LOG(3, LOG_FILE, 67, "watchdog: on, %u ms (WDOG_CNT %u of SCLK0); RCU_CTL 0x%08x, RCU_BCODE 0x%08x, SEC_FCTL 0x%08x", (u32)WDOG_MS, (u32)WDOG_COUNT, RD32(RCU_CTL), RD32(RCU_BCODE), RD32(SEC_FCTL));
 #endif
 }
 static inline void wdog_frame(u32 ms) {
@@ -1949,12 +1949,20 @@ static inline void wdog_frame(u32 ms) {
     int want = ms >= (u32)WDOG_AFTER_MS && RD32(DISK_OPEN) == 0 && RD8(POWER_POPUP_SHOWN) == 0 && op1f_door_idle();
     if (wdog_on && want) {
         WR32(WDOG_STAT, 0);                             // the kick: WDOG_STAT reloaded from WDOG_CNT
+        if (!wdog_told && ms - wdog_on_at >= (u32)WDOG_SAY_MS) {
+            wdog_told = 1;
+            STOCK_LOG(3, LOG_FILE, 67, "watchdog: on, %u ms (WDOG_CNT %u of SCLK0); RCU_CTL 0x%08x, RCU_BCODE 0x%08x, SEC_FCTL 0x%08x", (u32)WDOG_MS, (u32)WDOG_COUNT, RD32(RCU_CTL), RD32(RCU_BCODE), RD32(SEC_FCTL));
+        }
     } else if (wdog_on) {
         WR32(WDOG_CTL, WDOG_DISABLED);
         wdog_on = 0;
-        STOCK_LOG(3, LOG_FILE, 67, "watchdog: off (%s)", RD32(DISK_OPEN) ? "the disk mode" : RD8(POWER_POPUP_SHOWN) ? "the power popup" : "the door is busy");
+        if (wdog_told) {
+            STOCK_LOG(3, LOG_FILE, 67, "watchdog: off (%s)", RD32(DISK_OPEN) ? "the disk mode" : RD8(POWER_POPUP_SHOWN) ? "the power popup" : "the door is busy");
+            wdog_told = 0;
+        }
     } else if (want && !wdog_refused) {
         wdog_start();
+        wdog_on_at = ms;
     }
 #else
     (void)ms;
