@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 MODULE = os.path.join(ROOT, "module")
 
 HARNESS = r"""
-#include <cstdio>
+#include <stdio.h>
 #include "build_crumb.h"
 int main() {
     unsigned v = 0;
@@ -32,7 +32,7 @@ int main() {
     op1f_crumb_on = 0;                                  // before the first frame: nothing stored
     crumb_set(CRUMB_FRAME_CALL, 5u);
     if (!crumb_get(CRUMB_FRAME_CALL, &v) || v != 0) return 4;
-    std::printf("crumb host test: ok\n");
+    printf("crumb host test: ok\n");
     return 0;
 }
 """
@@ -56,9 +56,10 @@ class CrumbOnThePc(unittest.TestCase):
                 compiler = shutil.which("clang++") or shutil.which("g++")
                 if not compiler:
                     self.skipTest("needs em++ and node, or clang++ or g++")
-                program = os.path.join(out, "crumb_test")
+                program = os.path.join(out, "crumb_test.exe" if os.name == "nt" else "crumb_test")
                 build, run = [compiler, "-std=c++11", "-I", MODULE, source, "-o", program], [program]
-            subprocess.run(build, check=True, capture_output=True)
+            built = subprocess.run(build, capture_output=True, text=True, errors="replace")
+            self.assertEqual(built.returncode, 0, "the harness does not build:\n" + built.stdout[-4000:] + built.stderr[-4000:])
             done = subprocess.run(run, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("crumb host test: ok", done.stdout)

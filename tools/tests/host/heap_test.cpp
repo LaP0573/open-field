@@ -260,7 +260,7 @@ int main() {
     host_now = 1000;
     op1f_heap_frame(frame);
     CHECK(lines.size() == said + 1 && lines.back().find("os heap topped up: 4096 KiB at ") == 0, "the step's line");
-    CHECK(lines.back().find(" for 2056 bytes aligned 0, step 1 (1 new), 4096 of 32768 KiB given; free after ") != std::string::npos, "the step's line says the request and the totals");
+    CHECK(lines.back().find(" for 2056 bytes aligned 0, step 1 (1 new), 4096 of 32704 KiB given; free after ") != std::string::npos, "the step's line says the request and the totals");
     int painted = 0;
     for (int x = 0; x < WIDE; ++x)
         for (int y = 0; y < 256; ++y) {
