@@ -1,0 +1,26 @@
+{
+  "id": "utility",
+  "author": "misterairplane",
+  "status": "listed",
+  "categories": [
+    "effects",
+    "mixer"
+  ],
+  "description": "Gain, pan, width and bass mono after Ableton's Utility, with a radar-style picture of the stereo field.",
+  "repository": "https://github.com/misterairplane/open-field-utility",
+  "follow": "main",
+  "path": "utility.pack",
+  "version": 6,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "thumbs/utility.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
