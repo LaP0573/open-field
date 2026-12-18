@@ -74,6 +74,78 @@ static void tap(u32 key, u32 ms, u32 length = 50, int plain = 1, int passed = 1)
     op1f_tape_tap(key, 0, passed, ms + length);
 }
 
+static u32 selected;
+extern "C" int op1f_tape_now(Op1fTapeNow* now) {
+    CHECK(now->bytes == sizeof *now);
+    now->track = selected;
+    return 0;
+}
+
+static Op1fTapeGainFn extra;
+static int joins, full_list;
+static int join_extra(Op1fTapeGainFn fn) {
+    CHECK(masks_open == 0);
+    ++joins;
+    if (full_list) return 0;
+    extra = fn;
+    return 1;
+}
+
+// 8 tracks calls its list after the base's place. The join must only mask the extra four
+// tracks, without applying a pack's gains again. Here a base gain halves track 6.
+static void check_extra(int track) {
+    int g[8];
+    all_to(g, F);
+    CHECK(extra != 0);
+    if (extra) extra(g);
+    for (int t = 0; t < 8; ++t)
+        CHECK(g[t] == (!track || t < 4 || t + 1 == track ? F : 0));
+}
+
+static void eight_test() {
+    op1f_track_gain_join = join_extra;
+    const u32 tape = 4, t2 = 7;
+    op1f_tape_tap(tape, 1, 0, 0);
+    selected = 1;                                    // press refused: no eight-track cache
+    tap(t2, 20); tap(t2, 140);
+    CHECK(!joins && !op1f_tape_latch_frame(1));
+    selected = 5;
+    full_list = 1;
+    tap(t2, 400); tap(t2, 520);
+    CHECK(joins == 1 && !op1f_tape_latch_frame(1));
+    full_list = 0;
+    tap(t2, 700); tap(t2, 840);
+    op1f_tape_tap(tape, 0, 0, 920);
+    CHECK(joins == 2 && op1f_tape_latch_frame(1) == 6);
+    block();
+    CHECK(words(0, 0, 0, 0) && op1f_tape_gain()[5] == HALF);
+    check_extra(6);
+    block(0, 0, 0, 0);                               // held extra track has priority
+    check_extra(0);
+    capture = 2;
+    block();
+    CHECK(words(0, 0, F, 0));
+    check_extra(0);
+    capture = -1;
+    block();
+    tap(t2, 1000); tap(t2, 1120);                    // switch banks between audio callbacks
+    CHECK(op1f_tape_latch_frame(1) == 2);
+    check_extra(6);
+    block();
+    check_extra(2);
+    op1f_tape_tap(tape, 1, 0, 1300);
+    selected = 7;
+    tap(9, 1320); tap(9, 1440);
+    CHECK(op1f_tape_latch_frame(1) == 8);
+    block();
+    check_extra(8);
+    tap(9, 1700); tap(9, 1820);
+    op1f_tape_tap(tape, 0, 0, 1900);
+    CHECK(!op1f_tape_latch_frame(1) && joins == 2);
+    block();
+    check_extra(0);
+}
+
 static void solo_test() {
     const volatile int* gains = op1f_tape_gain();
     const u32 t1 = 6, t2 = 7, t3 = 8, t4 = 9;
@@ -198,6 +270,7 @@ int main() {
     block();
     CHECK(words(exact(HALF, QUARTER), 0, F, F) && product[5] == HALF);
 
+    eight_test();
     printf("tape gain host test: %s (%d failures)\n", failures ? "FAILED" : "ok", failures);
     return failures ? 1 : 0;
 }

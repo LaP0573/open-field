@@ -3914,7 +3914,7 @@ static OP1F_APART int owed_up(u32 key, u32 to, int in_up) {
     return 1;
 }
 
-// Observe the track keys without taking them. Only a plain press that reached the unit can count.
+// Observe the track keys without taking them. Only an unshifted press that reached the unit can count.
 // The tape gain unit keeps the pair and applies the solo for the duration of this visit to Tape.
 extern "C" void op1f_tape_tap(u32 key, int down, int plain, u32 ms) OP1F_NAMED("op1f_tape_tap");
 extern "C" u32 op1f_tape_latch_frame(int tape) OP1F_NAMED("op1f_tape_latch_frame");
@@ -3945,7 +3945,7 @@ extern "C" int op1f_input_down(const u32* record, int shifted) {
         if (to != 0) owed_up(key, to, 0);
     }
     if (key < KEYS_OF_NOTES_FIRST || key > KEYS_OF_NOTES_LAST) {                     // only the key thread
-        int plain = key >= KEY_T1 && key <= KEY_T4 && !shifted && tape_visible() && !STOCK_SHIFT();
+        int plain = key >= KEY_T1 && key <= KEY_T4 && !shifted && !input.held[KEY_TAPE] && tape_visible() && !STOCK_SHIFT();
         op1f_tape_tap(key, 1, plain, state.ms);
     }
     if (top_input(shifted ? (u32)OP1F_DOWN_SHIFT : (u32)OP1F_DOWN, key, 0, record)) return 1;   // S1: the base's top page

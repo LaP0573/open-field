@@ -106,7 +106,30 @@ static struct {
     u32 held;                                        // Tape and T1..T4, including keys taken by packs
     u32 pressing, down_ms, previous, first_ms;
 } taps;
-static volatile u32 latched;                         // one word for the audio thread: 0 off, 1..4 on
+static volatile u32 latched;                         // one word for the audio thread: 0 off, 1..8 on
+
+// 8 tracks (v16+) calls its own gain list just after this base's place, before reading the block.
+// The stock words already carry the solo. Send only this block's solo to the other four tracks,
+// never the other packs' gains. A key release between the two calls cannot split the block.
+#ifdef OP1F_HOST
+static int (*op1f_track_gain_join)(Op1fTapeGainFn);
+#else
+extern "C" int __attribute__((weak)) op1f_track_gain_join(Op1fTapeGainFn fn) OP1F_NAMED("op1f_track_gain_join");
+#endif
+static u32 block_solo;                               // audio thread only
+static void solo_extra(int* gains) {
+    if (block_solo)
+        for (u32 t = STOCK_TRACKS; t < TRACKS; ++t)
+            if (t + 1u != block_solo) gains[t] = 0;
+}
+
+// Key thread. Join only on the first double tap. Never latch a partial solo if the list is full.
+static int solo_ready(u32 track) {
+    static int ready;
+    if (!op1f_track_gain_join) return track <= STOCK_TRACKS;
+    if (!ready) ready = op1f_track_gain_join(solo_extra);
+    return ready;
+}
 
 // Key thread. A turn, another control, a chord or a long press breaks the pair. Times are unsigned so
 // a pair may straddle the clock's wrap. A completed pair consumes both taps.
@@ -115,9 +138,19 @@ extern "C" void op1f_tape_tap(u32 key, int down, int plain, u32 ms) {
     u32 track = key - FIRST_TRACK_KEY < STOCK_TRACKS ? key - FIRST_TRACK_KEY + 1u : 0u;
     u32 bit = track ? 1u << track : key == TAPE_KEY ? 1u : 0u;
     if (!bit && !down) return;
+    // Keep Tape down across both taps. Count a second-bank tap only if 8 tracks actually
+    // selected that track (it may be absent, or its eight-track cache unavailable).
+    if (track && (taps.held & 1u)) {
+        track += STOCK_TRACKS;
+        if (!down && plain) {
+            Op1fTapeNow now;
+            now.bytes = sizeof now;
+            plain = op1f_track_gain_join && !op1f_tape_now(&now) && now.track == track - 1u;
+        }
+    }
     unsigned was = op1f_mask();                      // the display can cancel the gesture on leaving Tape
     if (down) {
-        taps.pressing = plain && !taps.held ? track : 0u;
+        taps.pressing = plain && !(taps.held & ~1u) ? track : 0u;
         taps.held |= bit;
         taps.down_ms = ms;
         if (!taps.pressing || taps.previous != track) taps.previous = 0;
@@ -126,8 +159,12 @@ extern "C" void op1f_tape_tap(u32 key, int down, int plain, u32 ms) {
         if (!plain || !track || taps.pressing != track || ms - taps.down_ms > TAP_MS) {
             taps.previous = 0;
         } else if (taps.previous == track && ms - taps.first_ms <= PAIR_MS) {
-            latched = latched == track ? 0u : track;
             taps.previous = 0;
+            op1f_unmask(was);                        // never call another pack with interrupts masked
+            int ready = solo_ready(track);
+            was = op1f_mask();
+            if (ready && taps.pressing == track)     // still on Tape after the call
+                latched = latched == track ? 0u : track;
         } else {
             taps.previous = track;
             taps.first_ms = taps.down_ms;
@@ -157,17 +194,19 @@ extern "C" u32 op1f_tape_latch_frame(int tape) {
 // while it waits or runs, op1f_tape_capture_block answers the track it hears, and the other three stock tracks are
 // set to 0 for this block after the joined functions' product, and tracks 5 to 8 to 0 in op1f_tape_gain's words.
 extern "C" int op1f_tape_capture_block(void) OP1F_NAMED("op1f_tape_capture_block");
-static u32 isolated;                          // the last block's words carry a capture or latch
+static u32 isolated;                                 // the last block's words carry a capture or latch
 extern "C" void op1f_tape_gain_place(int* word) OP1F_NAMED("op1f_tape_gain_place");
 extern "C" void op1f_tape_gain_place(int* word) {
     BEFORE_READ(word);
     ++op1f_tape_gain_blocks;
     int heard = op1f_tape_capture_block();           // Base 71: -1, or the one stock track a capture hears
+    block_solo = 0;
     u32 solo = latched;
     if (solo && heard < 0) {                         // a capture always gets its own track
         // A held solo has priority. The driver renews these words every block. Let packs that read
         // the solo words in their gain callback see the latch too, before their own gains go in.
         if (TAPE_WORDS[0] && TAPE_WORDS[1] && TAPE_WORDS[2] && TAPE_WORDS[3]) {
+            block_solo = solo;
             heard = (int)solo - 1;
             for (u32 t = 0; t < STOCK_TRACKS; ++t)
                 if (t != (u32)heard) TAPE_WORDS[t] = 0;
@@ -175,7 +214,7 @@ extern "C" void op1f_tape_gain_place(int* word) {
     }
     u32 count = op1f_tape_gain_joins;                // once: the functions below it are written
     if (count == 0 && heard < 0) {
-        if (isolated) {                       // the isolation's zeros taken back: full, as with nothing joined
+        if (isolated) {                              // the isolation's zeros taken back: full, as with nothing joined
             isolated = 0;
             for (u32 t = 0; t < (u32)TRACKS; ++t) product[t] = FULL;
         }
