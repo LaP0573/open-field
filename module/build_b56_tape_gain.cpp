@@ -98,24 +98,85 @@ extern "C" const volatile int* op1f_tape_gain(void) {
     return product;
 }
 
+// Two short taps of the same track key on Tape leave that track soloed. Neither press is held back:
+// the unit still selects on the first press and handles a held key (or several) itself. The cards unit
+// tells us which presses went to the unit on release. No mute, selection or recording state is written.
+enum { TAPE_KEY = 4, FIRST_TRACK_KEY = 6, TAP_MS = 150, PAIR_MS = 320 };
+static struct {
+    u32 held;                                        // Tape and T1..T4, including keys taken by packs
+    u32 pressing, down_ms, previous, first_ms;
+} taps;
+static volatile u32 latched;                         // one word for the audio thread: 0 off, 1..4 on
+
+// Key thread. A turn, another control, a chord or a long press breaks the pair. Times are unsigned so
+// a pair may straddle the clock's wrap. A completed pair consumes both taps.
+extern "C" void op1f_tape_tap(u32 key, int down, int plain, u32 ms) OP1F_NAMED("op1f_tape_tap");
+extern "C" void op1f_tape_tap(u32 key, int down, int plain, u32 ms) {
+    u32 track = key - FIRST_TRACK_KEY < STOCK_TRACKS ? key - FIRST_TRACK_KEY + 1u : 0u;
+    u32 bit = track ? 1u << track : key == TAPE_KEY ? 1u : 0u;
+    if (!bit && !down) return;
+    unsigned was = op1f_mask();                      // the display can cancel the gesture on leaving Tape
+    if (down) {
+        taps.pressing = plain && !taps.held ? track : 0u;
+        taps.held |= bit;
+        taps.down_ms = ms;
+        if (!taps.pressing || taps.previous != track) taps.previous = 0;
+    } else {
+        taps.held &= ~bit;
+        if (!plain || !track || taps.pressing != track || ms - taps.down_ms > TAP_MS) {
+            taps.previous = 0;
+        } else if (taps.previous == track && ms - taps.first_ms <= PAIR_MS) {
+            latched = latched == track ? 0u : track;
+            taps.previous = 0;
+        } else {
+            taps.previous = track;
+            taps.first_ms = taps.down_ms;
+        }
+        taps.pressing = 0;
+    }
+    op1f_unmask(was);
+}
+
+// Display thread. Keep physical holds across a change of mode (Tape itself can still be down).
+extern "C" u32 op1f_tape_latch_frame(int tape) OP1F_NAMED("op1f_tape_latch_frame");
+extern "C" u32 op1f_tape_latch_frame(int tape) {
+    if (!tape) {
+        unsigned was = op1f_mask();
+        taps.pressing = taps.previous = 0;
+        latched = 0;
+        op1f_unmask(was);
+    }
+    return latched;
+}
+
 // Audio thread, once a block, at the place: the firmware's call as it was, then every joined function's gains
 // multiplied, in the order they joined, into one gain a track; tracks 1 to 4's into the tape's own gain words. With no
-// function joined and no capture waiting or running it writes nothing.
+// function joined, no latch and no capture waiting or running it writes nothing.
 //
 // Base 71: a capture of one stock track (module/build_b71_tape_capture.cpp) is asked first, after the firmware's call:
 // while it waits or runs, op1f_tape_capture_block answers the track it hears, and the other three stock tracks are
 // set to 0 for this block after the joined functions' product, and tracks 5 to 8 to 0 in op1f_tape_gain's words.
 extern "C" int op1f_tape_capture_block(void) OP1F_NAMED("op1f_tape_capture_block");
-static u32 capture_lowered;                          // the last block's words carry a capture's zeros
+static u32 isolated;                          // the last block's words carry a capture or latch
 extern "C" void op1f_tape_gain_place(int* word) OP1F_NAMED("op1f_tape_gain_place");
 extern "C" void op1f_tape_gain_place(int* word) {
     BEFORE_READ(word);
     ++op1f_tape_gain_blocks;
     int heard = op1f_tape_capture_block();           // Base 71: -1, or the one stock track a capture hears
+    u32 solo = latched;
+    if (solo && heard < 0) {                         // a capture always gets its own track
+        // A held solo has priority. The driver renews these words every block. Let packs that read
+        // the solo words in their gain callback see the latch too, before their own gains go in.
+        if (TAPE_WORDS[0] && TAPE_WORDS[1] && TAPE_WORDS[2] && TAPE_WORDS[3]) {
+            heard = (int)solo - 1;
+            for (u32 t = 0; t < STOCK_TRACKS; ++t)
+                if (t != (u32)heard) TAPE_WORDS[t] = 0;
+        }
+    }
     u32 count = op1f_tape_gain_joins;                // once: the functions below it are written
     if (count == 0 && heard < 0) {
-        if (capture_lowered) {                       // a capture's zeros taken back: full, as with nothing joined
-            capture_lowered = 0;
+        if (isolated) {                       // the isolation's zeros taken back: full, as with nothing joined
+            isolated = 0;
             for (u32 t = 0; t < (u32)TRACKS; ++t) product[t] = FULL;
         }
         return;
@@ -133,10 +194,10 @@ extern "C" void op1f_tape_gain_place(int* word) {
             now[t] = now[t] == FULL ? g : mult_t(now[t], g);
         }
     }
-    if (heard >= 0)                                  // Base 71: the capture's track alone heard
+    if (heard >= 0)                                  // only the track being captured or soloed
         for (u32 t = 0; t < (u32)TRACKS; ++t)
             if (t != (u32)heard) now[t] = 0;
-    capture_lowered = heard >= 0 ? 1u : 0u;
+    isolated = heard >= 0 ? 1u : 0u;
     u32 lowered = 0;
     for (u32 t = 0; t < (u32)STOCK_TRACKS; ++t) {
         i32 p = now[t];

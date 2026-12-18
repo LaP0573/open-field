@@ -3914,6 +3914,23 @@ static OP1F_APART int owed_up(u32 key, u32 to, int in_up) {
     return 1;
 }
 
+// Observe the track keys without taking them. Only a plain press that reached the unit can count.
+// The tape gain unit keeps the pair and applies the solo for the duration of this visit to Tape.
+extern "C" void op1f_tape_tap(u32 key, int down, int plain, u32 ms) OP1F_NAMED("op1f_tape_tap");
+extern "C" u32 op1f_tape_latch_frame(int tape) OP1F_NAMED("op1f_tape_latch_frame");
+enum { TAPE_MODE = 2, KEY_TAPE = 4, KEY_T1 = 6, KEY_T4 = 9 };
+static inline int tape_visible() {
+    return RD32(CURRENT_MODE) == TAPE_MODE && !top.shown && !top.wanted && !page_on_screen(RD32(CURRENT_SCREEN))
+        && !RD32(DISK_OPEN) && !RD8(POWER_POPUP_SHOWN);
+}
+
+static void tape_solo_frame() {
+    u32 track = op1f_tape_latch_frame(tape_visible());
+    if (!track) return;
+    char label[] = { 'S', (char)('0' + track), 0 };
+    op1f_paint_text_base((void*)RD32(FRAME_BUFFER), 42, 10, label, OP1F_COLOUR(0xff, 0x96, 0x30), 2);
+}
+
 // From our call at the two key-down functions (M2's input stub): the firmware's record, and whether it came
 // through the shifted one. Not 0: a pack took the key, and the firmware never sees it.
 extern "C" int op1f_input_down(const u32* record, int shifted) OP1F_NAMED("op1f_input_down");
@@ -3926,6 +3943,10 @@ extern "C" int op1f_input_down(const u32* record, int shifted) {
     if (&op1f_key_pass_owed != 0 && key < (u32)HELD_KEYS) {                        // base 80: an up still owed for a press of this
         u32 to = op1f_key_pass_owed(key);                                           // key handed on goes first
         if (to != 0) owed_up(key, to, 0);
+    }
+    if (key < KEYS_OF_NOTES_FIRST || key > KEYS_OF_NOTES_LAST) {                     // only the key thread
+        int plain = key >= KEY_T1 && key <= KEY_T4 && !shifted && tape_visible() && !STOCK_SHIFT();
+        op1f_tape_tap(key, 1, plain, state.ms);
     }
     if (top_input(shifted ? (u32)OP1F_DOWN_SHIFT : (u32)OP1F_DOWN, key, 0, record)) return 1;   // S1: the base's top page
     if (&op1f_options_down != 0 && op1f_options_down(key)) return 1;               // R8 (base 32): T1 back to the list of packs
@@ -3953,6 +3974,8 @@ extern "C" int op1f_input_up(int key) {
     input.last_up = (u32)key;
     input.last_up_ms = state.ms;
     count(&input.up);                                                               // M3: masked for the instant
+    if (key == KEY_TAPE || (key >= KEY_T1 && key <= KEY_T4))
+        op1f_tape_tap((u32)key, 0, !input.held[key] && tape_visible() && !STOCK_SHIFT(), state.ms);
     if (top_input(OP1F_UP, (u32)key, 0, 0)) return 1;                               // S1: the base's top page took its down
     if ((u32)key >= (u32)HELD_KEYS || !checked())
         return &op1f_lfo_more_up != 0 && op1f_lfo_more_up(key) ? 1 : 0;           // base 65: the LFO page's red tap took its down
@@ -3980,6 +4003,7 @@ extern "C" int op1f_input_up(int key) {
 extern "C" int op1f_input_turn(int knob, int turn) OP1F_NAMED("op1f_input_turn");
 extern "C" int op1f_input_turn(int knob, int turn) {
     count(&input.turns);                                                            // M3: masked for the instant
+    op1f_tape_tap(0, 1, 0, state.ms);                                               // a turn breaks a pair
     if (top_input(OP1F_TURN, (u32)knob, turn, 0)) return 1;                         // S1: the base's top page
     if (!checked() || !op1f_slot_any(&state.inputs))
         return &op1f_lfo_more_turn != 0 && op1f_lfo_more_turn(knob, turn) ? 1 : 0; // base 65: the LFO page's red knob
@@ -4718,6 +4742,7 @@ extern "C" void op1f_cards_frame() {
         held_frame(0, 0);                                   // R6b: the loop's renders kept for after the pages, in such a frame too
         hold_frame(0, 0, 0);                                // R9 (base 33): no pack's page, nothing held
         op1f_under_hold = 0;                                // base 73: no card called, no stock hold in the next loop
+        tape_solo_frame();
         return;                                             // no card asks for a call or for keys: nothing of stock is asked, nothing is said
     }
     static Handed handed;                                   // R9 (base 33): base 32's frame and two words behind it; kept out
@@ -4780,6 +4805,7 @@ extern "C" void op1f_cards_frame() {
     // Base 61: the late functions, in the order they joined, of the cards called above: state.framed is set once, at
     // the check, and every slot in it had its frame function called by the loop above.
     if (&op1f_late_frame != 0) op1f_late_frame(&now, &state.framed);
+    tape_solo_frame();
     for (u32 i = 0; i < state.seen; ++i) {                  // each card's measure: this frame's call, its late functions' time with it
         if (!op1f_slot_test(&state.framed, i)) continue;
         Measure* m = &state.measure[i];

@@ -2507,8 +2507,8 @@ typedef void (*Op1fTapeGainFn)(int* gains);
 extern "C" int op1f_tape_gain_join(const Op1fCard* card, Op1fTapeGainFn fn) OP1F_NAMED("op1f_tape_gain_join");
 
 // Where the base keeps each track's gain of the last block that reached the place, the product of the joined
-// functions' (tracks 1 to 8, Q1.31; a track nobody lowers is full, and all eight are full until a function has
-// joined). Written on the audio thread once a block while the tape moves, and only then: once a function has joined,
+// functions' (tracks 1 to 8, Q1.31). A track nobody lowers is full unless a capture or latched solo silences it.
+// Written on the audio thread once a block while the tape moves, and only then. Even with nothing joined,
 // a stopped tape leaves the last block's gains there, so a pack that shows or applies them checks that the tape
 // moves. Never 0, and the same address always: ask once, keep the pointer, read single words on any thread.
 // For a pack that adds tape tracks: tracks 5 to 8's are its to apply; tracks 1 to 4's are applied by the base.

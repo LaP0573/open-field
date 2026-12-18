@@ -28,8 +28,9 @@ volatile int mock_tape_words[4];
 static int* before_read_word;
 static int before_read_calls;
 extern "C" void mock_before_read(int* word) { before_read_word = word; ++before_read_calls; }
-// Base 71's capture, asked first at the place: no capture here (tools/tests/host/tape_capture_test.cpp tests the two together).
-extern "C" int op1f_tape_capture_block(void) { return -1; }
+// Base 71's capture, asked first at the place: a stand-in here (tools/tests/host/tape_capture_test.cpp tests the two together).
+static int capture = -1;
+extern "C" int op1f_tape_capture_block(void) { return capture; }
 
 #include "../../../module/build_b56_tape_gain.cpp"
 
@@ -53,7 +54,12 @@ static bool words(int w1, int w2, int w3, int w4) {
 // The packs' functions.
 static int all_full_seen;                                    // every call handed eight full words
 static void check_full(int* g) { for (int t = 0; t < 8; ++t) if (g[t] != F) all_full_seen = 0; }
-static void track1_half(int* g) { check_full(g); g[0] = HALF; }
+static int saw_solo;
+static void track1_half(int* g) {
+    saw_solo = words(F, 0, 0, 0);                    // packs reading the unit's solo before lowering it
+    check_full(g);
+    g[0] = HALF;
+}
 static void track1_quarter_track6_half(int* g) { check_full(g); g[0] = QUARTER; g[5] = HALF; }
 static void track2_below_zero(int* g) { check_full(g); g[1] = -5; }
 static void nothing(int* g) { check_full(g); }
@@ -62,6 +68,65 @@ static void eighth_everywhere(int* g) { check_full(g); all_to(g, 0x10000000); }
 static void f1(int* g) { nothing(g); } static void f2(int* g) { nothing(g); } static void f3(int* g) { nothing(g); }
 static void f4(int* g) { nothing(g); } static void f5(int* g) { nothing(g); } static void f6(int* g) { nothing(g); }
 static void f7(int* g) { nothing(g); } static void f8(int* g) { nothing(g); }
+
+static void tap(u32 key, u32 ms, u32 length = 50, int plain = 1, int passed = 1) {
+    op1f_tape_tap(key, 1, plain, ms);
+    op1f_tape_tap(key, 0, passed, ms + length);
+}
+
+static void solo_test() {
+    const volatile int* gains = op1f_tape_gain();
+    const u32 t1 = 6, t2 = 7, t3 = 8, t4 = 9;
+    tap(t2, 0);
+    CHECK(op1f_tape_latch_frame(1) == 0);
+    tap(t2, 140);
+    CHECK(op1f_tape_latch_frame(1) == 2);
+    block();
+    CHECK(words(0, F, 0, 0) && gains[1] == F && gains[7] == 0);
+    block(F, 0, F, 0);                               // held T1 + T3 win, even with no gain function joined
+    CHECK(words(F, 0, F, 0) && gains[7] == F);
+    capture = 3;
+    block();
+    CHECK(words(0, 0, 0, F) && gains[3] == F);
+    capture = -1;
+    block();
+    CHECK(words(0, F, 0, 0));
+    tap(t4, 400); tap(t4, 550);                      // switch, then toggle off
+    block();
+    CHECK(words(0, 0, 0, F));
+    tap(t4, 800); tap(t4, 960);
+    block();
+    CHECK(words(F, F, F, F));
+    for (int i = 0; i < 8; ++i) CHECK(gains[i] == F);
+
+    tap(t1, 1200); tap(t2, 1300);                    // different tracks
+    CHECK(op1f_tape_latch_frame(1) == 0);
+    tap(t2, 1700); tap(t2, 1800, 300);               // late pair, then a hold
+    CHECK(op1f_tape_latch_frame(1) == 0);
+    tap(t2, 2150); tap(t2, 2250, 50, 0);             // shifted or outside Tape
+    CHECK(op1f_tape_latch_frame(1) == 0);
+    tap(t2, 2350); tap(t2, 2450, 50, 1, 0);          // taken by a pack
+    CHECK(op1f_tape_latch_frame(1) == 0);
+    tap(t2, 2550); tap(0, 2610); tap(t2, 2680);      // a turn intervened
+    CHECK(op1f_tape_latch_frame(1) == 0);
+    op1f_tape_tap(4, 1, 0, 2750);                    // Tape + track keys belong to 8 tracks
+    tap(t2, 2800); tap(t2, 2920);
+    op1f_tape_tap(4, 0, 0, 3000);
+    CHECK(op1f_tape_latch_frame(1) == 0);
+    op1f_tape_tap(t1, 1, 1, 3100);
+    tap(t3, 3120); tap(t3, 3200);                    // overlapping track keys
+    op1f_tape_tap(t1, 0, 1, 3260);
+    CHECK(op1f_tape_latch_frame(1) == 0);
+    tap(t1, 3400);
+    CHECK(op1f_tape_latch_frame(0) == 0);            // leaving cancels even a single tap
+    tap(t1, 3500);
+    CHECK(op1f_tape_latch_frame(1) == 0);
+    tap(t3, 0xffffff90u); tap(t3, 30);               // two taps across clock wrap
+    CHECK(op1f_tape_latch_frame(1) == 3);
+    CHECK(op1f_tape_latch_frame(0) == 0);
+    block();
+    CHECK(words(F, F, F, F) && masks_open == 0);
+}
 
 int main() {
     Op1fCard a = card("tape automation"), b = card("duck"), sixteen = card("sixteen letters!");
@@ -74,6 +139,10 @@ int main() {
     const volatile int* product = op1f_tape_gain();
     CHECK(product != 0 && product == op1f_tape_gain());
     for (int t = 0; t < 8; ++t) CHECK(product[t] == F);
+
+    solo_test();
+    int calls = before_read_calls;
+    u32 lowered = op1f_tape_gain_lowered;
 
     // The join: refusals, a first join with its line, a second with the same function (no place, no line).
     lines = 0;
@@ -93,7 +162,7 @@ int main() {
     CHECK(product[0] == HALF && product[1] == F && product[7] == F);
     block(0, F, F, F);
     CHECK(words(0, F, F, F));
-    CHECK(before_read_calls == 3 && op1f_tape_gain_lowered == 2);
+    CHECK(before_read_calls == calls + 2 && op1f_tape_gain_lowered == lowered + 2);
 
     // Two functions: multiplied in the order they joined; a gain below 0 is 0; tracks 5 to 8 never in the tape's words.
     CHECK(op1f_tape_gain_join(&b, track1_quarter_track6_half) == 1);
@@ -121,6 +190,13 @@ int main() {
     block();
     CHECK(words(exact(HALF, QUARTER), 0, F, F));
     CHECK(masks_open == 0 && all_full_seen == 1);
+
+    tap(6, 4000); tap(6, 4150);
+    block();
+    CHECK(saw_solo && words(exact(HALF, QUARTER), 0, 0, 0) && product[5] == 0);
+    op1f_tape_latch_frame(0);
+    block();
+    CHECK(words(exact(HALF, QUARTER), 0, F, F) && product[5] == HALF);
 
     printf("tape gain host test: %s (%d failures)\n", failures ? "FAILED" : "ok", failures);
     return failures ? 1 : 0;
