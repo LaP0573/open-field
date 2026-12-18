@@ -209,6 +209,7 @@ CHANGES = "changes"                                             # a listed or bu
 MANUAL = "manual"                                               # a listed entry's manual, a Markdown file in its own repository
 FORMERLY = "formerly"                                           # a renamed pack's entry: the id of the retired entry it replaces
 FORMERLY_HOLDERS = ("listed", "retired")                        # the statuses whose entries may name one
+NOTE = "note"                                                   # a retired entry's one sentence to an owner who still has the pack
 STAGE = "stage"                                                 # a listed pack still being worked on, a beta of its own
 STAGES = ("beta",)                                              # its values: one
 BETA = "beta"                                                   # a stable entry's next version in test: a branch of its own
@@ -217,7 +218,7 @@ REPORT = "report"                                               # where a beta's
 REPORT_LONGEST = 300                                            # its characters at most, as a manual's link (builder/manual.mjs)
 REPORT_FORM = re.compile(r"https://[^\s\x00-\x1f\x7f]+")        # no space and no control character
 OFFERED = ("listed", "retired")                                 # the statuses of an entry owners have had: none gains a stage
-KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE, FILES, CHANGES, MANUAL, FORMERLY, STAGE, BETA, REPORT))
+KEYS = set(ALWAYS + LOCATION + FILE_FACTS + OPTIONAL + (FOLLOW, PICTURE, FILES, CHANGES, MANUAL, FORMERLY, STAGE, BETA, REPORT, NOTE))
 MANUAL_LARGEST = 64 * 1024                                      # a manual file at most this many bytes
 MANUAL_PICTURES_MOST = 12                                       # pictures a manual names at most
 FENCE = re.compile(r"[ \t]*```")                                # a fenced block's first or last line: no picture inside one
@@ -857,6 +858,11 @@ def entry_faults(entry, categories, known_firmwares):
         faults.append("a bundled entry's file lies beside the install page: its path begins with %s" % BUNDLED_IN)
     if "id" in entry and not id_in_form(entry["id"]):
         faults.append("its id is not one to fifteen plain characters that can name a file: none of / \\ : * ? \" < > |, no space or dot at either end")
+    if NOTE in entry:
+        if status != "retired":
+            faults.append("only a retired entry has a note")
+        if not plain(entry[NOTE], DESCRIPTION_MOST):
+            faults.append("its note is not one line of one to %d plain characters" % DESCRIPTION_MOST)
     if FORMERLY in entry:
         if status not in FORMERLY_HOLDERS:
             faults.append("only a listed or a retired entry names a former id")

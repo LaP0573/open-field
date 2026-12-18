@@ -460,6 +460,7 @@
   .tile.yours a.plus { display: block; text-align: center; text-decoration: none; }
   .tile.yours.ask > span { font-size: 13px; }
   .also { margin-top: 28px; }
+  #retiredSay:not(:empty) { margin-bottom: 20px; }
   .also h4 { margin: 0 0 8px; font: 500 12px var(--mono); color: var(--mid); }
   .also .r { display: grid; grid-template-columns: 180px 80px 160px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 9px 0;
     border-top: 1px solid var(--line); font-size: 13px; }
@@ -1001,6 +1002,8 @@
         </div>
         <!-- the base's own words where nothing else says them: a unit with a base this page didn't bring, or with none -->
         <p class="note hidden" id="baseNote"></p>
+        <!-- a retired pack whose file is still on the unit: said here, taken off in the box under the list -->
+        <div id="retiredSay"></div>
         <p class="makenote hidden" id="makeNote">Making a bundle: press + bundle on the packs you want.</p>
         <div class="room hidden" id="roomBox" data-m="ours update loader packs"></div>
 
@@ -3987,6 +3990,8 @@
     const away = (!!openB && !!listing) || filter === BUNDLES_TAB || !!making;
     const others = live && !away ? rowsNow.others : [];
     box.classList.toggle("hidden", !others.length);
+    $("retiredSay").replaceChildren(...(others.length ? P.retiredOnUnit(listing, rowsNow) : []).map((p) =>
+      el("p", "say warn", p.id + " is retired and still on your OP-1: take it off below." + (p.note ? " " + p.note : ""))));
     for (const r of others) {
       const v = resolved.view.get(r.key);
       const line = el("div", "r");
