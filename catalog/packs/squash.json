@@ -2,7 +2,9 @@
   "id": "squash",
   "author": "midnightops94",
   "status": "listed",
-  "manual": {"path": "manuals/squash/manual.md"},
+  "manual": {
+    "path": "manuals/squash/manual.md"
+  },
   "categories": [
     "effects"
   ],
@@ -10,7 +12,7 @@
   "repository": "https://github.com/midnightops94/open-field-midnight94",
   "follow": "stable",
   "path": "packs/squash.pack",
-  "version": 9,
+  "version": 16,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],

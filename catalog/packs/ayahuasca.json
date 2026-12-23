@@ -2,17 +2,19 @@
   "id": "ayahuasca",
   "author": "midnightops94",
   "status": "listed",
-  "manual": {"path": "manuals/ayahuasca/manual.md"},
+  "manual": {
+    "path": "manuals/ayahuasca/manual.md"
+  },
   "categories": [
     "effects"
   ],
-  "description": "Stereo fuzz tremolo for breathing swells, spinning movement, and hard rhythmic chops.",
+  "description": "Make held notes breathe, sway and tear apart: smooth stereo pulses, rhythmic chops or mangled Wreck fuzz.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
-  "commit": "ffa3d61c3e8d752d630e5151cbe068cea9ae7fe2",
+  "commit": "a3a67a52e2f30c6ade74b43ad2aeb29c741f9a14",
   "path": "packs/ayahuasca.pack",
-  "sha256": "9f0af2370f542650402b05f91ad0752fe048e2b5faa7531de46205b676fbae0d",
-  "bytes": 128073,
-  "version": 12,
+  "sha256": "3134220e212b9dfc58e19fcfe20c2dec1d952014b74834391fe0136e3e45e3df",
+  "bytes": 81674,
+  "version": 15,
   "firmware": "1.7.3",
   "places": 0,
   "needs": [],
@@ -23,7 +25,7 @@
   },
   "picture": {
     "path": "thumbs/ayahuasca.png",
-    "sha256": "4c8adc54ca91b355850ae9106333e31570400a266b57ba70a12941c2cfa58407",
-    "bytes": 24755
+    "sha256": "fc76daa5c705d9d6f46cd47421c2e3b1c125b86fd93f24a48d594adf3cc2c656",
+    "bytes": 17961
   }
 }
