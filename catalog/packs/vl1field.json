@@ -6,7 +6,7 @@
     "synths",
     "sequencing"
   ],
-  "description": "VL-1-inspired synth with retro LCD, 18 presets and a universal OneKey melody sequencer.",
+  "description": "VL-1-inspired synth with retro LCD, 32 presets and a universal OneKey melody sequencer.",
   "repository": "https://github.com/dzwerg/VL-1-Field",
   "follow": "master",
   "path": "field/vl1field.pack",
