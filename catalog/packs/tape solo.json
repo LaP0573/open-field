@@ -1,0 +1,31 @@
+{
+  "id": "tape solo",
+  "author": "ha1dcre",
+  "status": "listed",
+  "categories": [
+    "tape"
+  ],
+  "description": "Double-tap T1 to T4 on Tape to keep a track soloed. With 8 Tracks, hold tape for tracks 5 to 8.",
+  "repository": "https://github.com/ha1dcre/field-packs",
+  "commit": "93ee314c2522af3a33abdd9411ac6ef289ab95c1",
+  "path": "tape-solo/tape-solo.pack",
+  "sha256": "a4d0c482a54756373bc35b3851f3e9a81b15b753959192c40533f54dfdc94c49",
+  "bytes": 2348,
+  "version": 1,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 4,
+  "folders": [],
+  "picture": {
+    "path": "tape-solo/picture.png",
+    "sha256": "505f869df43897cbfff70718358badd4af9d5f0f5e76caf11da7a3784926e835",
+    "bytes": 15844
+  },
+  "changes": {
+    "path": "tape-solo/changes.json"
+  },
+  "manual": {
+    "path": "tape-solo/manual.md"
+  }
+}
