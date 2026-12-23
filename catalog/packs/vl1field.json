@@ -19,5 +19,8 @@
   },
   "manual": {
     "path": "field/manual.md"
+  },
+  "picture": {
+    "path": "field/catalog.png"
   }
 }
