@@ -16,7 +16,11 @@
   "folders": [
     {
       "name": "illusions",
-      "place": "illusions"
+      "place": "illusions",
+      "name": "illusions_2",
+      "place": "illusions_2",
+       "name": "illusionstemp",
+      "place": "illusionstemp"
     }
   ],
   "picture": {
