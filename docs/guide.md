@@ -261,5 +261,6 @@ Option 3 carries the same flashing risk as initial installation and has not been
   ```
 - **The helper stops with an error.** Errors print in red and halt all writes. Re-run the command from step 4 (each new step 1 generates a new command) to restart cleanly.
 - **A pack misbehaves.** Boot with **help** held, delete the pack, and reboot.
+- **A pack is still there after you deleted its folders.** A pack is its `.pack` file in `packs/` (`user/pk/` in bootloader drive mode). Deleting the folders it made does not remove it: delete the file, or take it off on the install page, then reboot.
 - **Boot screen shows `stock (4 need base)`.** `base.pack` is missing from `packs/`. Copy `builder/base.pack` into `packs/` (or re-run the install on macOS) and reboot.
 - **Boot screen shows `(1 left out)`.** One or more packs failed to load (e.g., corrupted copy or incompatible base version); all other packs still run. Check the device log for details ([docs/methods.md](methods.md#11-the-log)). Since open-field 0.16, disk mode exposes logs in `logs/`, or click **save logs** on the connected install page to download the last three boot logs as a `.zip` (works on macOS too). When reporting bugs, quote only the relevant lines—never attach full log files.

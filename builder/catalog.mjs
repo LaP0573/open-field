@@ -168,12 +168,13 @@ export function readListing(data, firmware) {
     throw new Error("the listing of packs is not in form");
   }
   const dates = data.listed && typeof data.listed === "object" && !Array.isArray(data.listed) ? data.listed : {};
-  const offered = new Map(), heldBack = new Set();
+  const offered = new Map(), heldBack = new Set(), retired = new Map();   // retired: id in small letters -> {id, note}
   const problems = [];
   let base = null, otherFirmware = 0;
   for (const entry of data.packs) {
     if (!entry || typeof entry !== "object") continue;
     if (entry.status === "bundled" && entry.id === "base") { base = entry; continue; }
+    if (entry.status === "retired" && typeof entry.id === "string") retired.set(entry.id.toLowerCase(), { id: entry.id, note: typeof entry.note === "string" ? entry.note : "" });
     if (entry.status !== "listed") continue;
     const follows = entry.follow !== undefined, waiting = follows && !taken(entry);      // waiting: a followed file not taken
     const fine = idOk(entry.id) && REPOSITORY.test(entry.repository ?? "") && (follows ? branchOk(entry.follow) : COMMIT.test(entry.commit ?? "")) && pathOk(entry.path) &&
@@ -211,7 +212,7 @@ export function readListing(data, firmware) {
   for (const entry of stable) categories.find((c) => c.key === entry.categories[0]).entries.push(entry);
   const labels = new Map(categories.map((c) => [c.key, c.label]));
   const bundles = readBundles(data, stable, problems);
-  return { base, offered, categories: categories.filter((c) => c.entries.length), labels, otherFirmware, problems, stable, staged, bundles };
+  return { base, offered, categories: categories.filter((c) => c.entries.length), labels, otherFirmware, problems, stable, staged, bundles, retired };
 }
 
 // ---- bundles: a named list of packs, offered in one press ----

@@ -627,6 +627,29 @@ const row = (rows, key) => [rows.base, ...rows.listed, ...rows.others].find((r) 
   check("a followed entry's files name a path and a place only", !LF.offered.has("fol") && LF.problems.some((p) => p.startsWith("fol")), JSON.stringify(LF.problems));
 }
 
+// ---------- a retired pack still on the unit is said (made-up entries and fingerprints) ----------
+
+{
+  const GONE = "f1".repeat(32), OLD = "f2".repeat(32);
+  const gone = { id: "gone", author: "someone", status: "retired", categories: ["tools"], description: "made up", path: "gone.pack", sha256: GONE, bytes: 3000, version: 1, firmware: OS, places: 0, needs: [], folders: [], note: "Retired. Use lfo." };
+  const moved = { id: "moved", author: "someone", status: "retired", categories: ["tools"], description: "made up: follows a branch", follow: "main", version: 1 };
+  const old = { ...gone, id: "old name", path: "old name.pack", sha256: OLD, note: undefined };
+  const renamed = { id: "new name", formerly: "old name", author: "someone", status: "listed", categories: ["tools"], description: "made up", repository: "https://github.com/someone/renamed", commit: LATER,
+    path: "new name.pack", sha256: "f3".repeat(32), bytes: 3100, version: 2, firmware: OS, places: 0, needs: [], folders: [] };
+  const data = listingOf(R2, LATER, [gone, moved, old, renamed]);
+  const made = (name, sha, more = {}) => Object.assign({ name, size: 3000, sha256: sha, isPack: true, sizeUnknown: false, nameCut: false }, more);
+  const said = (...files) => {
+    const { listing, rows } = rowsFor(data, [unitFile("base.pack", R2, "base"), ...files], { baseVersion: R2.base.version, release: R2.base.release }, pageBase(R2));
+    return P.retiredOnUnit(listing, rows).map((r) => r.id + "|" + r.note).join();
+  };
+  check("no retired pack's file on the unit: nothing said", said(made("mine.pack", "f4".repeat(32)), unitFile("wink.pack", N1, "wink")) === "");
+  check("a retired pack's file, by its fingerprint under any name: said with its note", said(made("kept.pack", GONE)) === "gone|Retired. Use lfo.");
+  check("a retired entry with no fingerprint, by its header's name or its file's: said", said(made("x.pack", "f5".repeat(32), { headerVersion: 3, headerName: "moved" })) === "moved|" && said(made("Moved.pack", "f6".repeat(32))) === "moved|");
+  check("another pack's header in a file of a retired name: nothing said", said(made("moved.pack", "f7".repeat(32), { headerVersion: 1, headerName: "mine" })) === "");
+  check("the old name of a renamed pack keeps its own words, and a name the loader leaves out is not running: nothing said",
+    said(made("old name.pack", OLD), made("gone.pack", null, { isPack: false })) === "");
+}
+
 // ---------- 8. rule 13: a pack with a new name (made-up entries and fingerprints) ----------
 
 {
