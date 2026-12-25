@@ -10,7 +10,7 @@
   "repository": "https://github.com/hasis/field-packs-releases",
   "path": "packs/lanes.pack",
   "follow": "main",
-  "version": 117,
+  "version": 126,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [
