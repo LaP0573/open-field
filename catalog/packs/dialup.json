@@ -2,17 +2,19 @@
   "id": "dialup",
   "author": "midnightops94",
   "status": "listed",
-  "manual": {"path": "manuals/dialup/manual.md"},
+  "manual": {
+    "path": "manuals/dialup/manual.md"
+  },
   "categories": [
     "effects"
   ],
-  "description": "Packet-loss delay with grainy repeats, playable dropouts, and free or synced timing.",
+  "description": "Echoes from a failing connection: shape the delay, wear down repeats and hold Mix for repeating rhythmic dropouts.",
   "repository": "https://github.com/midnightops94/open-field-midnight94",
-  "commit": "ffa3d61c3e8d752d630e5151cbe068cea9ae7fe2",
+  "commit": "a3a67a52e2f30c6ade74b43ad2aeb29c741f9a14",
   "path": "packs/dialup.pack",
-  "sha256": "b77d4e1a78674eeabd3f2df8bf37d683cebce47749a4ee5ea66658b78d2596d7",
-  "bytes": 50939,
-  "version": 25,
+  "sha256": "4d717559cade5f9669f5b3d6e76afb77a80a1c489700bb2087ec21bef4ec816a",
+  "bytes": 73101,
+  "version": 27,
   "firmware": "1.7.3",
   "places": 0,
   "needs": [],
@@ -23,7 +25,7 @@
   },
   "picture": {
     "path": "thumbs/dialup.png",
-    "sha256": "374b09f6be2c4206764a34d625996fc9300f213886067c1770bd002e982a5064",
-    "bytes": 10250
+    "sha256": "378a75f640070ce9e81c7a8bafb485bbedc9d1da1229656f72585a00f61d451b",
+    "bytes": 4239
   }
 }
