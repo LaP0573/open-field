@@ -1,0 +1,17 @@
+{
+  "id": "dynamix",
+  "author": "Vestax222",
+  "status": "listed",
+  "stage": "beta",
+  "categories": ["drums","synths"],
+  "description": "DYNAMIX: physical modeling drum synth. Tone, noise and click with EQ, distortion and per-key settings. Drum and melodic kits.",
+  "repository": "https://github.com/Vestax222/DYNAMIX",
+  "follow": "main",
+  "path": "dynamix.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {"path": "dynamix.png"},
+  "changes": {"path": "changes.json"}
+}
