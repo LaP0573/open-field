@@ -5,7 +5,7 @@
   "categories": [
     "tools"
   ],
-  "description": "Stereo FM radio: stock always receives in mono. Also finds weaker stations, shows the station's name and sends your tape's name over RDS.",
+  "description": "Enable stereo FM reception, find more stations with auto-seek, show the station's name on the input page, send your tape's name over RDS.",
   "repository": "https://github.com/Reverdy-Carrasco/radio-settings",
   "follow": "main",
   "path": "out/radio settings.pack",
