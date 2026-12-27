@@ -1,0 +1,24 @@
+{
+  "id": "snap",
+  "author": "hasis",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "tape"
+  ],
+  "description": "snap: quantize while you record. The notes you play wait for the next grid line; pick the grid with the 3rd knob on the tape screen.",
+  "repository": "https://github.com/hasis/field-packs-releases",
+  "path": "packs/snap.pack",
+  "follow": "beta",
+  "version": 9,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "changes": {
+    "path": "packs/snap/changes.json"
+  },
+  "report": "https://github.com/hasis/field-packs-releases/issues",
+  "manual": {
+    "path": "packs/snap/MANUAL.md"
+  }
+}
