@@ -2,7 +2,6 @@
   "id": "long play",
   "author": "kimoin",
   "status": "listed",
-  "stage": "beta",
   "categories": [
     "tape"
   ],
@@ -10,7 +9,7 @@
   "repository": "https://github.com/kimoin/field-packs",
   "follow": "main",
   "path": "long play.pack",
-  "version": 141,
+  "version": 144,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [
@@ -27,6 +26,5 @@
   },
   "manual": {
     "path": "long play/manual.md"
-  },
-  "report": "https://github.com/kimoin/field-packs/issues"
+  }
 }
