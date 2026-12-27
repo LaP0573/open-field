@@ -5,12 +5,21 @@
   "categories": [
     "tools"
   ],
-  "description": "Find more stations with auto-seek, force stereo or mono reception : radio settings from the open-field menu.",
+  "description": "Stereo FM radio: stock always receives in mono. Also finds weaker stations, shows the station's name and sends your tape's name over RDS.",
   "repository": "https://github.com/Reverdy-Carrasco/radio-settings",
   "follow": "main",
   "path": "out/radio settings.pack",
-  "version": 12,
+  "version": 16,
   "firmware": "1.7.3",
   "needs": [],
-  "folders": []
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
 }
