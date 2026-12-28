@@ -1,0 +1,25 @@
+{
+  "id": "restart",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "tools"
+  ],
+  "description": "Save your power switch: hold SHIFT and press COM twice to restart.",
+  "repository": "https://github.com/Reverdy-Carrasco/restart",
+  "follow": "main",
+  "path": "out/restart.pack",
+  "version": 3,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
