@@ -5,12 +5,21 @@
   "categories": [
     "tools"
   ],
-  "description": "Find more stations with auto-seek, force stereo or mono reception : radio settings from the open-field menu.",
+  "description": "Enable stereo FM reception, find more stations with auto-seek, show the station's name on the input page, send your tape's name over RDS.",
   "repository": "https://github.com/Reverdy-Carrasco/radio-settings",
   "follow": "main",
   "path": "out/radio settings.pack",
-  "version": 12,
+  "version": 16,
   "firmware": "1.7.3",
   "needs": [],
-  "folders": []
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
 }
