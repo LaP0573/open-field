@@ -1,0 +1,40 @@
+{
+  "id": "flexus",
+  "author": "booboono1",
+  "status": "listed",
+  "stage": "beta",
+  "categories": [
+    "synths"
+  ],
+  "description": "A synth engine for playing: 20 sounds with cutoff, reso, reverb and delay, each with an animated page of its own on T1.",
+  "repository": "https://github.com/booboono1/open-field-packs",
+  "follow": "beta",
+  "path": "flexus.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "flexus",
+      "place": "flexus"
+    }
+  ],
+  "files": [
+    {"path": "flexus/glass/chords.glass", "to": "flexus/chords.glass"},
+    {"path": "flexus/glass/fein.glass", "to": "flexus/fein.glass"},
+    {"path": "flexus/glass/language.glass", "to": "flexus/language.glass"},
+    {"path": "flexus/glass/pretend.glass", "to": "flexus/pretend.glass"},
+    {"path": "flexus/glass/rather.glass", "to": "flexus/rather.glass"},
+    {"path": "flexus/glass/who.glass", "to": "flexus/who.glass"}
+  ],
+  "picture": {
+    "path": "flexus/picture.png"
+  },
+  "changes": {
+    "path": "flexus/changes.json"
+  },
+  "manual": {
+    "path": "flexus/manual.md"
+  },
+  "report": "https://github.com/booboono1/open-field-packs/issues"
+}
