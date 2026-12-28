@@ -1,0 +1,28 @@
+{
+ "id": "Frank",
+ "author": "samplefound",
+ "status": "listed",
+ "stage": "beta",
+ "categories": [
+  "sequencing",
+  "drums"
+ ],
+ "description": "A drummer built from parts. Dig through 100 grooves, swap his limbs, get him drunk, punch in fills and rolls.",
+ "repository": "https://github.com/samplefound/frank-op1f",
+ "follow": "main",
+ "path": "Frank.pack",
+ "version": 1,
+ "firmware": "1.7.3",
+ "needs": [],
+ "folders": [],
+ "picture": {
+  "path": "picture.png"
+ },
+ "changes": {
+  "path": "changes.json"
+ },
+ "manual": {
+  "path": "manual.md"
+ },
+ "report": "https://github.com/samplefound/frank-op1f/issues"
+}
