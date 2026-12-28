@@ -1,0 +1,27 @@
+{
+ "id": "Wren",
+ "author": "samplefound",
+ "status": "listed",
+ "stage": "beta",
+ "categories": [
+  "sequencing"
+ ],
+ "description": "Finds a voice for every chord. Sixteen sit under your fingers, ready to revoice, strum or arpeggiate.",
+ "repository": "https://github.com/samplefound/wren-op1f",
+ "follow": "main",
+ "path": "Wren.pack",
+ "version": 1,
+ "firmware": "1.7.3",
+ "needs": [],
+ "folders": [],
+ "picture": {
+  "path": "picture.png"
+ },
+ "changes": {
+  "path": "changes.json"
+ },
+ "manual": {
+  "path": "manual.md"
+ },
+ "report": "https://github.com/samplefound/wren-op1f/issues"
+}
