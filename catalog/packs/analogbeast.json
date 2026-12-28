@@ -21,6 +21,7 @@
     "folders":  [
 
                 ],
+    "manual":  {"path": "manual.md"},
     "changes":  {"path": "changes.json"},
     "picture":  {
                     "path":  "thumbs/analogbeast.png",
