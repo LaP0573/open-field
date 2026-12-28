@@ -1,0 +1,26 @@
+{
+  "id": "out-in",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "tape",
+    "mixer"
+  ],
+  "description": "Resample the tape over itself: choose where OUT-IN records from, keep the level, and record tape tricks as you hear them.",
+  "repository": "https://github.com/Reverdy-Carrasco/out-in",
+  "follow": "main",
+  "path": "out/out-in.pack",
+  "version": 7,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
