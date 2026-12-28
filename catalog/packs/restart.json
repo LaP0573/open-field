@@ -5,7 +5,7 @@
   "categories": [
     "tools"
   ],
-  "description": "Save your power switch: restart by holding SHIFT+COM from the SHIFT+COM screen.",
+  "description": "Save your power switch: hold SHIFT and press COM twice to restart.",
   "repository": "https://github.com/Reverdy-Carrasco/restart",
   "follow": "main",
   "path": "out/restart.pack",
