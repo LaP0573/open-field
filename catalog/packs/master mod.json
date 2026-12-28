@@ -5,16 +5,21 @@
   "categories": [
     "mixer"
   ],
-  "description": "L+R faders moved after the master compressor, with per-channel makeup; encoder remap and clicks on the Master page; matching SVGs.",
+  "description": "L and R faders after the master compressor, and a Master page rearranged to match.",
   "repository": "https://github.com/Reverdy-Carrasco/master-mod",
-  "commit": "2e10c0a3ebf19cc07cb8a5b73f904bb626c49fed",
+  "follow": "main",
   "path": "out/master mod.pack",
-  "sha256": "672ae21c68275093269c6eccb9aa332c0ed53c9397feeb17482a341161a87eb0",
-  "bytes": 4280,
-  "version": 3,
+  "version": 8,
   "firmware": "1.7.3",
-  "places": 14,
   "needs": [],
-  "level": 2,
-  "folders": []
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
 }
