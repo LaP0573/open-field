@@ -1,0 +1,25 @@
+{
+  "id": "tape tricks",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "tape"
+  ],
+  "description": "Choose where the tape resumes after break, reverse and chop, key by key. As stock until you choose.",
+  "repository": "https://github.com/Reverdy-Carrasco/tape-tricks",
+  "follow": "main",
+  "path": "out/tape-tricks.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
