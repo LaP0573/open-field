@@ -13,7 +13,12 @@
   "version": 1,
   "firmware": "1.7.3",
   "needs": [],
-  "folders": [],
+  "folders": [
+    {
+      "name": "32oz",
+      "place": "32oz"
+    }
+  ],
   "picture": {
     "path": "thumbs/32oz.png"
   },
