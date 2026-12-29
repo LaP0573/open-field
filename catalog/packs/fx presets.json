@@ -1,0 +1,30 @@
+{
+  "id": "fx presets",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "Save, load and rename presets for every effect, just like sounds. Works with effects from other packs too.",
+  "repository": "https://github.com/Reverdy-Carrasco/fx-presets",
+  "follow": "main",
+  "path": "out/fx presets.pack",
+  "version": 2,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "fx-presets",
+      "place": "fx-presets"
+    }
+  ],
+  "picture": {
+    "path": "picture.png"
+  },
+  "manual": {
+    "path": "manual.md"
+  },
+  "changes": {
+    "path": "changes.json"
+  }
+}
