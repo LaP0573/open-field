@@ -1,0 +1,25 @@
+{
+  "id": "disk mode fix",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "tools"
+  ],
+  "description": "Repairs disk mode: files arrive intact, a damaged disk no longer deletes your presets, and the tape stops when the mode opens.",
+  "repository": "https://github.com/Reverdy-Carrasco/disk-mode-fix",
+  "follow": "main",
+  "path": "out/disk mode fix.pack",
+  "version": 3,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
