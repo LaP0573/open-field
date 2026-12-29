@@ -1,8 +1,7 @@
 {
   "id": "zohar",
   "author": "hasis",
-  "status": "listed",
-  "stage": "beta",
+  "status": "retired",
   "categories": [
     "drums"
   ],
@@ -18,12 +17,5 @@
       "name": "zohar",
       "place": "zohar"
     }
-  ],
-  "changes": {
-    "path": "packs/zohar/changes.json"
-  },
-  "report": "https://github.com/hasis/field-packs-releases/issues",
-  "manual": {
-    "path": "packs/zohar/MANUAL.md"
-  }
+  ]
 }

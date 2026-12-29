@@ -1,8 +1,7 @@
 {
   "id": "chief of staff",
   "author": "hasis",
-  "status": "listed",
-  "stage": "beta",
+  "status": "retired",
   "categories": [
     "sequencing"
   ],
@@ -18,12 +17,5 @@
       "name": "seqtrain",
       "place": "seqtrain"
     }
-  ],
-  "changes": {
-    "path": "packs/chief of staff/changes.json"
-  },
-  "report": "https://github.com/hasis/field-packs-releases/issues",
-  "manual": {
-    "path": "packs/chief of staff/MANUAL.md"
-  }
+  ]
 }
