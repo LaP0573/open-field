@@ -1,7 +1,7 @@
 {
   "id": "usage",
   "author": "hasis",
-  "status": "listed",
+  "status": "retired",
   "categories": [
     "tools"
   ],
@@ -17,11 +17,5 @@
       "name": "usage",
       "place": "usage"
     }
-  ],
-  "picture": {
-    "path": "packs/usage/picture.png"
-  },
-  "manual": {
-    "path": "packs/usage/README.md"
-  }
+  ]
 }
