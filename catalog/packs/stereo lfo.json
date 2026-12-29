@@ -1,0 +1,25 @@
+{
+  "id": "stereo lfo",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "modulation"
+  ],
+  "description": "Panning on the unit's own TREMOLO and VALUE LFOs, on their own pages. VALUE also gets volume and pitch.",
+  "repository": "https://github.com/Reverdy-Carrasco/stereo-lfo",
+  "follow": "main",
+  "path": "out/stereo lfo.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "manual": {
+    "path": "manual.md"
+  },
+  "changes": {
+    "path": "changes.json"
+  }
+}
