@@ -1,0 +1,25 @@
+{
+  "id": "led strip",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "looks"
+  ],
+  "description": "Waves of light on the side LEDs while MTP is open: red up when your OP-1 receives a file, white down when it sends one.",
+  "repository": "https://github.com/Reverdy-Carrasco/led-strip",
+  "follow": "main",
+  "path": "out/led strip.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
