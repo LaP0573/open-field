@@ -1,0 +1,26 @@
+{
+  "id": "ghost tape fix",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "tape",
+    "tools"
+  ],
+  "description": "Fixes old audio playing on empty tracks after importing a tape over MTP. Repairs affected tapes when they load.",
+  "repository": "https://github.com/Reverdy-Carrasco/ghost-tape-fix",
+  "follow": "main",
+  "path": "out/ghost tape fix.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
