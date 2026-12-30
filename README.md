@@ -125,6 +125,7 @@ Sending a change: [CONTRIBUTING.md](CONTRIBUTING.md). Coding assistants: [AGENTS
   <a href="https://github.com/bengorilla"><img src="https://github.com/bengorilla.png?size=96" width="48" height="48" alt="bengorilla" title="bengorilla"></a>
   <a href="https://github.com/BHPirkle"><img src="https://github.com/BHPirkle.png?size=96" width="48" height="48" alt="BHPirkle" title="BHPirkle"></a>
   <a href="https://github.com/booboono1"><img src="https://github.com/booboono1.png?size=96" width="48" height="48" alt="booboono1" title="booboono1"></a>
+  <a href="https://github.com/brusjanas"><img src="https://github.com/brusjanas.png?size=96" width="48" height="48" alt="brusjanas" title="brusjanas"></a>
   <a href="https://github.com/dzwerg"><img src="https://github.com/dzwerg.png?size=96" width="48" height="48" alt="dzwerg" title="dzwerg"></a>
   <a href="https://github.com/erhenius"><img src="https://github.com/erhenius.png?size=96" width="48" height="48" alt="erhenius" title="erhenius"></a>
   <a href="https://github.com/fanko89"><img src="https://github.com/fanko89.png?size=96" width="48" height="48" alt="fanko89" title="fanko89"></a>
@@ -151,12 +152,14 @@ Sending a change: [CONTRIBUTING.md](CONTRIBUTING.md). Coding assistants: [AGENTS
   <a href="https://github.com/neutralinsomniac"><img src="https://github.com/neutralinsomniac.png?size=96" width="48" height="48" alt="neutralinsomniac" title="neutralinsomniac"></a>
   <a href="https://github.com/Reverdy-Carrasco"><img src="https://github.com/Reverdy-Carrasco.png?size=96" width="48" height="48" alt="Reverdy-Carrasco" title="Reverdy-Carrasco"></a>
   <a href="https://github.com/Rphljng"><img src="https://github.com/Rphljng.png?size=96" width="48" height="48" alt="Rphljng" title="Rphljng"></a>
+  <a href="https://github.com/samplefound"><img src="https://github.com/samplefound.png?size=96" width="48" height="48" alt="samplefound" title="samplefound"></a>
   <a href="https://github.com/seajaysec"><img src="https://github.com/seajaysec.png?size=96" width="48" height="48" alt="seajaysec" title="seajaysec"></a>
   <a href="https://github.com/shiibe"><img src="https://github.com/shiibe.png?size=96" width="48" height="48" alt="shiibe" title="shiibe"></a>
   <a href="https://github.com/slowmagic222"><img src="https://github.com/slowmagic222.png?size=96" width="48" height="48" alt="slowmagic222" title="slowmagic222"></a>
   <a href="https://github.com/sxvghd"><img src="https://github.com/sxvghd.png?size=96" width="48" height="48" alt="sxvghd" title="sxvghd"></a>
   <a href="https://github.com/THRPYTHRPY"><img src="https://github.com/THRPYTHRPY.png?size=96" width="48" height="48" alt="THRPYTHRPY" title="THRPYTHRPY"></a>
   <a href="https://github.com/vehka"><img src="https://github.com/vehka.png?size=96" width="48" height="48" alt="vehka" title="vehka"></a>
+  <a href="https://github.com/Vestax222"><img src="https://github.com/Vestax222.png?size=96" width="48" height="48" alt="Vestax222" title="Vestax222"></a>
 </p>
 <!-- thanks:end -->
 
