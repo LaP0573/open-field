@@ -1,8 +1,7 @@
 {
   "id": "smpl",
   "author": "hasis",
-  "status": "listed",
-  "stage": "beta",
+  "status": "retired",
   "categories": [
     "synths"
   ],
@@ -18,12 +17,5 @@
       "name": "smpl",
       "place": "smpl"
     }
-  ],
-  "changes": {
-    "path": "packs/smpl/changes.json"
-  },
-  "report": "https://github.com/hasis/field-packs-releases/issues",
-  "manual": {
-    "path": "packs/smpl/MANUAL.md"
-  }
+  ]
 }

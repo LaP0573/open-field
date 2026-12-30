@@ -1,8 +1,7 @@
 {
   "id": "seqslots",
   "author": "hasis",
-  "status": "listed",
-  "stage": "beta",
+  "status": "retired",
   "categories": [
     "sequencing"
   ],
@@ -18,12 +17,5 @@
       "name": "seqslots",
       "place": "seqslots"
     }
-  ],
-  "changes": {
-    "path": "packs/seqslots/changes.json"
-  },
-  "report": "https://github.com/hasis/field-packs-releases/issues",
-  "manual": {
-    "path": "packs/seqslots/MANUAL.md"
-  }
+  ]
 }
