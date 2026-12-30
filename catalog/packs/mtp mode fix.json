@@ -1,0 +1,25 @@
+{
+  "id": "mtp mode fix",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "tools"
+  ],
+  "description": "Repairs WAV import over MTP: 24-bit files no longer turn into noise, and copies no longer block the unit.",
+  "repository": "https://github.com/Reverdy-Carrasco/mtp-mode-fix",
+  "follow": "main",
+  "path": "out/mtp mode fix.pack",
+  "version": 2,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
