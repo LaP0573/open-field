@@ -1,0 +1,30 @@
+{
+  "id": "tape mixdowns",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "tape"
+  ],
+  "description": "Gives each tape its own mixdown sides A and B, up to 9:59 each. They take no space from your tapes or presets.",
+  "repository": "https://github.com/Reverdy-Carrasco/tape-mixdowns",
+  "follow": "main",
+  "path": "out/tape mixdowns.pack",
+  "version": 6,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "tape mixdowns",
+      "place": "tape mixdowns"
+    }
+  ],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
