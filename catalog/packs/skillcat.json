@@ -1,0 +1,25 @@
+{
+  "id": "skillcat",
+  "author": "howdragonsdisappear",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "A cat DJ at two decks: press the knobs to chop, scratch, rewind and bend your sound in time.",
+  "repository": "https://github.com/howdragonsdisappear/skillcat",
+  "follow": "main",
+  "path": "skillcat.pack",
+  "version": 27,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
