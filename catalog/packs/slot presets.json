@@ -1,0 +1,39 @@
+{
+  "id": "slot presets",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "sequencing",
+    "tools"
+  ],
+  "description": "Save a whole slot as one preset: sound, envelope, effect, LFO and sequencer. Each synth and drum slot keeps its own sequencer.",
+  "repository": "https://github.com/Reverdy-Carrasco/slot-presets",
+  "follow": "main",
+  "path": "out/slot presets.pack",
+  "version": 5,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "slot-synth",
+      "place": "slot-synth"
+    },
+    {
+      "name": "slot-drum",
+      "place": "slot-drum"
+    },
+    {
+      "name": "slot-seq",
+      "place": "slot-seq"
+    }
+  ],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
