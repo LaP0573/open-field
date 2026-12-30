@@ -2,7 +2,6 @@
  "id": "Frank",
  "author": "samplefound",
  "status": "listed",
- "stage": "beta",
  "categories": [
   "sequencing",
   "drums"
@@ -11,7 +10,7 @@
  "repository": "https://github.com/samplefound/frank-op1f",
  "follow": "main",
  "path": "Frank.pack",
- "version": 1,
+ "version": 2,
  "firmware": "1.7.3",
  "needs": [],
  "folders": [],
@@ -23,6 +22,5 @@
  },
  "manual": {
   "path": "manual.md"
- },
- "report": "https://github.com/samplefound/frank-op1f/issues"
+ }
 }
