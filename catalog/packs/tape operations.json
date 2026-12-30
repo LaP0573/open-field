@@ -1,0 +1,25 @@
+{
+  "id": "tape operations",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "tape"
+  ],
+  "description": "SHIFT+LIFT can keep the clips and gaps of the loop, and DROP can add to the tape. As stock until you choose.",
+  "repository": "https://github.com/Reverdy-Carrasco/tape-operations",
+  "follow": "main",
+  "path": "out/tape-operations.pack",
+  "version": 35,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
