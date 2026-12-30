@@ -1,7 +1,8 @@
 {
   "id": "wagons",
   "author": "hasis",
-  "status": "listed",
+  "status": "retired",
+  "note": "Similar effects: genloss (tape), footage (chorus), veffurator (drive), ward (freeze), pump (rhythmic volume), smash (master).",
   "categories": [
     "effects",
     "mixer"
@@ -18,11 +19,5 @@
       "name": "beignet",
       "place": "beignet"
     }
-  ],
-  "picture": {
-    "path": "packs/wagons/picture.png"
-  },
-  "manual": {
-    "path": "packs/wagons/README.md"
-  }
+  ]
 }
