@@ -2,7 +2,6 @@
  "id": "Wren",
  "author": "samplefound",
  "status": "listed",
- "stage": "beta",
  "categories": [
   "sequencing"
  ],
@@ -10,7 +9,7 @@
  "repository": "https://github.com/samplefound/wren-op1f",
  "follow": "main",
  "path": "Wren.pack",
- "version": 1,
+ "version": 2,
  "firmware": "1.7.3",
  "needs": [],
  "folders": [],
@@ -22,6 +21,5 @@
  },
  "manual": {
   "path": "manual.md"
- },
- "report": "https://github.com/samplefound/wren-op1f/issues"
+ }
 }
