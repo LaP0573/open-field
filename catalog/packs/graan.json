@@ -1,0 +1,20 @@
+{
+  "id": "graan",
+  "author": "BARNIR",
+  "status": "listed",
+  "categories": [
+    "effects"
+  ],
+  "description": "A granular micro-looper in the unit's lists of effects: eleven algorithms in time with the tempo, with a filter and a reverb behind them.",
+  "repository": "https://github.com/barnierg76/graan-op1",
+  "commit": "3dc8ee4f2cce7898287558d80a8bf26861dd3a9b",
+  "path": "graan.pack",
+  "sha256": "d87c932e3e0c01b2f870bbbb628c0cc838e31d5790dd2f1182e3847a880f6660",
+  "bytes": 30816,
+  "version": 5,
+  "firmware": "1.7.3",
+  "places": 0,
+  "needs": [],
+  "level": 10,
+  "folders": []
+}
