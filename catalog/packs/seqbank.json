@@ -1,8 +1,7 @@
 {
   "id": "seqbank",
   "author": "hasis",
-  "status": "listed",
-  "stage": "beta",
+  "status": "retired",
   "categories": [
     "sequencing"
   ],
@@ -18,12 +17,5 @@
       "name": "seqbank",
       "place": "seqbank"
     }
-  ],
-  "changes": {
-    "path": "packs/seqbank/changes.json"
-  },
-  "report": "https://github.com/hasis/field-packs-releases/issues",
-  "manual": {
-    "path": "packs/seqbank/MANUAL.md"
-  }
+  ]
 }
