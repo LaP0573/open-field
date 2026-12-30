@@ -1,0 +1,26 @@
+{
+  "id": "random fix",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "drums",
+    "effects"
+  ],
+  "description": "SHIFT + DROP randomizes all 24 dbox drum sounds, which stock leaves unchanged, and draws among your packs' effects too.",
+  "repository": "https://github.com/Reverdy-Carrasco/random-fix",
+  "follow": "main",
+  "path": "out/random-fix.pack",
+  "version": 2,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
