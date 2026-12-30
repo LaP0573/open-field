@@ -1,0 +1,30 @@
+{
+  "id": "iris",
+  "author": "TaraTheStar",
+  "status": "listed",
+  "categories": [
+    "sequencing"
+  ],
+  "description": "Chord instrument after the Orchid: chord buttons left, one root key right, voicing, bass, 8 play modes. Plays the synth sound you're on.",
+  "repository": "https://github.com/TaraTheStar/kinnara",
+  "follow": "stable",
+  "path": "iris/iris.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "iris",
+      "place": "iris"
+    }
+  ],
+  "picture": {
+    "path": "iris/img/thumb.png"
+  },
+  "changes": {
+    "path": "iris/changes.json"
+  },
+  "manual": {
+    "path": "iris/manual.md"
+  }
+}
