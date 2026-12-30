@@ -7,20 +7,14 @@
   ],
   "description": "A cat DJ at two decks: press the knobs to chop, scratch, rewind and bend your sound in time.",
   "repository": "https://github.com/howdragonsdisappear/skillcat",
-  "commit": "449019ef1a123ffde06ee5b4b025c395b6d36750",
+  "follow": "main",
   "path": "skillcat.pack",
-  "sha256": "91db9d9da56cc661343b7aaa36ad4d41735f6b9f6d1b40873606bf2caf42647e",
-  "bytes": 48644,
-  "version": 25,
+  "version": 27,
   "firmware": "1.7.3",
-  "places": 0,
   "needs": [],
-  "level": 10,
   "folders": [],
   "picture": {
-    "path": "picture.png",
-    "sha256": "7531c8c4a19726456598d74a4cc652979ad6546270a4b88c43345df586740fc5",
-    "bytes": 38677
+    "path": "picture.png"
   },
   "changes": {
     "path": "changes.json"
