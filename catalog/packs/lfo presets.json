@@ -1,0 +1,30 @@
+{
+  "id": "lfo presets",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "modulation"
+  ],
+  "description": "Save, load and rename presets for each of the unit's own LFOs, just like sounds. LFOs from other packs can join in.",
+  "repository": "https://github.com/Reverdy-Carrasco/lfo-presets",
+  "follow": "main",
+  "path": "out/lfo presets.pack",
+  "version": 1,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [
+    {
+      "name": "lfo-presets",
+      "place": "lfo-presets"
+    }
+  ],
+  "picture": {
+    "path": "picture.png"
+  },
+  "manual": {
+    "path": "manual.md"
+  },
+  "changes": {
+    "path": "changes.json"
+  }
+}
