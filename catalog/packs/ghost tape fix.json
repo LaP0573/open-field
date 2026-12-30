@@ -10,7 +10,7 @@
   "repository": "https://github.com/Reverdy-Carrasco/ghost-tape-fix",
   "follow": "main",
   "path": "out/ghost tape fix.pack",
-  "version": 1,
+  "version": 2,
   "firmware": "1.7.3",
   "needs": [],
   "folders": [],
