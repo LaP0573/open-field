@@ -1,7 +1,7 @@
 {
   "id": "vu_andy",
   "author": "hasis",
-  "status": "listed",
+  "status": "retired",
   "categories": [
     "looks"
   ],
@@ -12,11 +12,5 @@
   "version": 8,
   "firmware": "1.7.3",
   "needs": [],
-  "folders": [],
-  "picture": {
-    "path": "packs/vu_andy/picture.png"
-  },
-  "manual": {
-    "path": "packs/vu_andy/README.md"
-  }
+  "folders": []
 }

@@ -6,7 +6,7 @@
     "looks",
     "tape"
   ],
-  "description": "themes: draws the tape screen, the PERFORM face and the mixer in a look. Needs a look pack: theme_89mph or theme_console.",
+  "description": "themes: draws the tape screen, the PERFORM face and the mixer in a look. Needs a look pack: theme_89mph.",
   "repository": "https://github.com/hasis/field-packs-releases",
   "path": "packs/themes.pack",
   "follow": "main",

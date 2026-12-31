@@ -1,7 +1,7 @@
 {
   "id": "vu_bella",
   "author": "hasis",
-  "status": "listed",
+  "status": "retired",
   "categories": [
     "looks"
   ],
@@ -12,11 +12,5 @@
   "version": 10,
   "firmware": "1.7.3",
   "needs": [],
-  "folders": [],
-  "picture": {
-    "path": "packs/vu_bella/picture.png"
-  },
-  "manual": {
-    "path": "packs/vu_bella/README.md"
-  }
+  "folders": []
 }

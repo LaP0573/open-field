@@ -1,7 +1,7 @@
 {
   "id": "vu_console",
   "author": "hasis",
-  "status": "listed",
+  "status": "retired",
   "categories": [
     "looks"
   ],
@@ -12,11 +12,5 @@
   "version": 4,
   "firmware": "1.7.3",
   "needs": [],
-  "folders": [],
-  "picture": {
-    "path": "packs/vu_console/picture.png"
-  },
-  "manual": {
-    "path": "packs/vu_console/README.md"
-  }
+  "folders": []
 }

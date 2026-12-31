@@ -1,7 +1,7 @@
 {
   "id": "clarinet",
   "author": "hasis",
-  "status": "listed",
+  "status": "retired",
   "categories": [
     "synths"
   ],
@@ -12,11 +12,5 @@
   "version": 23,
   "firmware": "1.7.3",
   "needs": [],
-  "folders": [],
-  "picture": {
-    "path": "packs/clarinet/picture.png"
-  },
-  "manual": {
-    "path": "packs/clarinet/MANUAL.md"
-  }
+  "folders": []
 }
