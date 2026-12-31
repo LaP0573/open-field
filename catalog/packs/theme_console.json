@@ -1,7 +1,7 @@
 {
   "id": "theme_console",
   "author": "hasis",
-  "status": "listed",
+  "status": "retired",
   "categories": [
     "looks"
   ],
@@ -12,11 +12,5 @@
   "version": 11,
   "firmware": "1.7.3",
   "needs": [],
-  "folders": [],
-  "picture": {
-    "path": "packs/theme_console/picture.png"
-  },
-  "manual": {
-    "path": "packs/theme_console/README.md"
-  }
+  "folders": []
 }

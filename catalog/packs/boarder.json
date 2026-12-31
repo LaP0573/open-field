@@ -1,7 +1,7 @@
 {
   "id": "boarder",
   "author": "hasis",
-  "status": "listed",
+  "status": "retired",
   "categories": [
     "synths"
   ],
@@ -12,11 +12,5 @@
   "version": 33,
   "firmware": "1.7.3",
   "needs": [],
-  "folders": [],
-  "picture": {
-    "path": "packs/boarder/picture.png"
-  },
-  "manual": {
-    "path": "packs/boarder/MANUAL.md"
-  }
+  "folders": []
 }
