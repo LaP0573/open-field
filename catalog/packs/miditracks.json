@@ -1,7 +1,7 @@
 {
   "id": "miditracks",
   "author": "hasis",
-  "status": "listed",
+  "status": "retired",
   "categories": [
     "tape",
     "sequencing"
@@ -18,11 +18,5 @@
       "name": "miditracks",
       "place": "miditracks"
     }
-  ],
-  "picture": {
-    "path": "packs/miditracks/picture.png"
-  },
-  "manual": {
-    "path": "packs/miditracks/README.md"
-  }
+  ]
 }
