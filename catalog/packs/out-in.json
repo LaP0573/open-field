@@ -13,7 +13,12 @@
   "version": 7,
   "firmware": "1.7.3",
   "needs": [],
-  "folders": [],
+  "folders": [
+    {
+      "name": "out-in",
+      "place": "out-in"
+    }
+  ],
   "picture": {
     "path": "picture.png"
   },
