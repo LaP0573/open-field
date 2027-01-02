@@ -1,0 +1,25 @@
+{
+  "id": "mixtape",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "tape"
+  ],
+  "description": "A tape type of its own: a cassette of two stereo tracks and twenty-four minutes, at normal speed, with a mixer to match.",
+  "repository": "https://github.com/Reverdy-Carrasco/mixtape",
+  "follow": "main",
+  "path": "out/mixtape.pack",
+  "version": 2,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
