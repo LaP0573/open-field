@@ -1,0 +1,25 @@
+{
+  "id": "mini 4-track",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "tape"
+  ],
+  "description": "Four tapes of three minutes in one of the eight places: a tape type of its own, each with its own line, name, clips and undo.",
+  "repository": "https://github.com/Reverdy-Carrasco/mini-4-track",
+  "follow": "main",
+  "path": "out/mini 4-track.pack",
+  "version": 7,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
