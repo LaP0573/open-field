@@ -1,0 +1,25 @@
+{
+  "id": "disk mini max",
+  "author": "Reverdy-Carrasco",
+  "status": "listed",
+  "categories": [
+    "tape"
+  ],
+  "description": "DISK MINI lasts twelve minutes instead of six, on its four tracks. The disks you already have get longer too.",
+  "repository": "https://github.com/Reverdy-Carrasco/disk-mini-max",
+  "follow": "main",
+  "path": "out/disk mini max.pack",
+  "version": 3,
+  "firmware": "1.7.3",
+  "needs": [],
+  "folders": [],
+  "picture": {
+    "path": "picture.png"
+  },
+  "changes": {
+    "path": "changes.json"
+  },
+  "manual": {
+    "path": "manual.md"
+  }
+}
