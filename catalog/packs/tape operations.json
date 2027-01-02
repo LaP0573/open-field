@@ -5,7 +5,7 @@
   "categories": [
     "tape"
   ],
-  "description": "SHIFT+LIFT can keep the clips and gaps of the loop, and DROP can add to the tape. As stock until you choose.",
+  "description": "SHIFT+LIFT keeps your clips and gaps. DROP over clips asks: overwrite or overdub. LIFT and DROP mixdowns and whole tapes too.",
   "repository": "https://github.com/Reverdy-Carrasco/tape-operations",
   "follow": "main",
   "path": "out/tape-operations.pack",
